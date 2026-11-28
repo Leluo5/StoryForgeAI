@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   articleStructuredSchema,
+  characterStructuredSchema,
   inspirationStructuredSchema,
   knowledgeConflictPolicySchema,
   knowledgeEntryTypeSchema,
@@ -12,7 +13,12 @@ import {
   knowledgeStructureStatusSchema,
   novelStructuredSchema,
   paperStructuredSchema,
-  settingStructuredSchema
+  plotTemplateStructuredSchema,
+  referenceWorkStructuredSchema,
+  readerFeedbackStructuredSchema,
+  settingStructuredSchema,
+  techniqueStructuredSchema,
+  timelineStructuredSchema
 } from './knowledge';
 
 // ============================================================================
@@ -53,13 +59,19 @@ export type KnowledgeFrontMatter = z.infer<typeof knowledgeFrontMatterSchema>;
 
 // ───────────────────────────── 备份条目（§3.7） ─────────────────────────────
 
-// 受控结构化：复用 knowledge.ts 的五类型 discriminated union，按 entry_type 校验
+// 受控结构化：复用 knowledge.ts 的 11 类 discriminated union，按 entry_type 校验
 export const knowledgeBackupEntryStructuredSchema = z.discriminatedUnion('entry_type', [
   articleStructuredSchema.extend({ entry_type: z.literal('article') }).strict(),
   settingStructuredSchema.extend({ entry_type: z.literal('setting') }).strict(),
   paperStructuredSchema.extend({ entry_type: z.literal('paper') }).strict(),
   novelStructuredSchema.extend({ entry_type: z.literal('novel') }).strict(),
-  inspirationStructuredSchema.extend({ entry_type: z.literal('inspiration') }).strict()
+  inspirationStructuredSchema.extend({ entry_type: z.literal('inspiration') }).strict(),
+  characterStructuredSchema.extend({ entry_type: z.literal('character') }).strict(),
+  plotTemplateStructuredSchema.extend({ entry_type: z.literal('plot_template') }).strict(),
+  referenceWorkStructuredSchema.extend({ entry_type: z.literal('reference_work') }).strict(),
+  techniqueStructuredSchema.extend({ entry_type: z.literal('technique') }).strict(),
+  readerFeedbackStructuredSchema.extend({ entry_type: z.literal('reader_feedback') }).strict(),
+  timelineStructuredSchema.extend({ entry_type: z.literal('timeline') }).strict()
 ]);
 export type KnowledgeBackupEntryStructured = z.infer<typeof knowledgeBackupEntryStructuredSchema>;
 

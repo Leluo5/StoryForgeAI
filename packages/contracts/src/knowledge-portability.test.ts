@@ -19,7 +19,13 @@ function entry(localId: string, overrides: Record<string, unknown> = {}) {
     title: '示例标题',
     original_text: '原文',
     content_hash: 'sha256:abc',
-    structured: { entry_type: 'article', sections: [], key_points: [], tags: [] },
+    structured: {
+      entry_type: 'article',
+      paragraphs: [{ order: 1, content: 'p' }],
+      key_points: ['a', 'b', 'c'],
+      summary: 's'.repeat(100),
+      tag_list: []
+    },
     outline: null,
     structure_status: 'ready',
     outline_status: null,
@@ -117,8 +123,9 @@ describe('knowledge front matter', () => {
     expect(knowledgeFrontMatterSchema.safeParse({ title: 't', type: 'article', extra: 1 }).success).toBe(false);
   });
 
-  it('limits type to five and title to 200', () => {
+  it('limits type to eleven and title to 200', () => {
     expect(knowledgeFrontMatterSchema.safeParse({ title: 't', type: 'setting' }).success).toBe(true);
+    expect(knowledgeFrontMatterSchema.safeParse({ title: 't', type: 'character' }).success).toBe(true);
     expect(knowledgeFrontMatterSchema.safeParse({ title: 't', type: 'bogus' }).success).toBe(false);
     expect(knowledgeFrontMatterSchema.safeParse({ title: 'x'.repeat(201), type: 'article' }).success).toBe(false);
   });

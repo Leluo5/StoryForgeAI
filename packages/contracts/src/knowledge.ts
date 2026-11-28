@@ -50,9 +50,31 @@ const coerceQueryBoolean = (value: unknown) => {
 export const knowledgeScopeSchema = z.enum(['global', 'work']);
 export type KnowledgeScope = z.infer<typeof knowledgeScopeSchema>;
 
-// 条目类型：article | paper | novel | inspiration | setting（五类，含 setting）
-export const knowledgeEntryTypeSchema = z.enum(['article', 'paper', 'novel', 'inspiration', 'setting']);
+// 条目类型：核心 5 类 + 扩展 6 类，共 11 类（06-设计更新 §2.1）
+export const KNOWLEDGE_ENTRY_TYPES = [
+  'article',
+  'paper',
+  'novel',
+  'inspiration',
+  'setting',
+  'character',
+  'plot_template',
+  'reference_work',
+  'technique',
+  'reader_feedback',
+  'timeline'
+] as const;
+
+export const knowledgeEntryTypeSchema = z.enum(KNOWLEDGE_ENTRY_TYPES);
 export type KnowledgeEntryType = z.infer<typeof knowledgeEntryTypeSchema>;
+
+// 类型判定来源：LLM 自动 / 手动 / 用户改判（06-设计更新 §5.4）
+export const knowledgeTypeSourceSchema = z.enum(['auto', 'manual', 'user_override']);
+export type KnowledgeTypeSource = z.infer<typeof knowledgeTypeSourceSchema>;
+
+// 类型判定置信度（0–1，仅记录判定时刻值，供确认框与审计展示）
+export const knowledgeTypeConfidenceSchema = z.number().min(0).max(1);
+export type KnowledgeTypeConfidence = z.infer<typeof knowledgeTypeConfidenceSchema>;
 
 // 结构化状态：pending | structuring | ready | failed
 export const knowledgeStructureStatusSchema = z.enum(['pending', 'structuring', 'ready', 'failed']);
@@ -62,8 +84,9 @@ export type KnowledgeStructureStatus = z.infer<typeof knowledgeStructureStatusSc
 export const knowledgeOutlineStatusSchema = z.enum(['pending', 'ready', 'failed']);
 export type KnowledgeOutlineStatus = z.infer<typeof knowledgeOutlineStatusSchema>;
 
-// 录入来源：manual | upload | markdown_import | backup | ref_copy
-export const knowledgeOriginSchema = z.enum(['manual', 'upload', 'markdown_import', 'backup', 'ref_copy']);
+// 录入来源：manual | upload | markdown_import | backup | ref_copy | coze_import
+// 补齐 coze_import，对齐 apps/api/src/database/knowledge-enums.ts
+export const knowledgeOriginSchema = z.enum(['manual', 'upload', 'markdown_import', 'backup', 'ref_copy', 'coze_import']);
 export type KnowledgeOrigin = z.infer<typeof knowledgeOriginSchema>;
 
 // 引用状态：active | source_deleted | invalid
@@ -89,38 +112,52 @@ export type KnowledgeEntryView = z.infer<typeof knowledgeEntryViewSchema>;
 // ───────────────────────────── 结构化结果（§3.5） ─────────────────────────────
 // 全部 `.strict()`，未知字段拒绝；文本长度上限与 DB 一致。
 
-const knowledgeSectionSchema = z
+const knowledgeParagraphSchema = z
   .object({
-    heading: z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX),
-    content: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX)
+    order: z.number().int().positive(),
+    content: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
+    summary: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX).optional()
   })
   .strict();
 
-// article：分段 + 核心观点 + 标签清单
+// article：段落 + 核心观点 + 摘要 + 标签清单（06-设计更新 §3.2）
 export const articleStructuredSchema = z
   .object({
-    sections: z.array(knowledgeSectionSchema).max(100).default([]),
-    key_points: z.array(z.string().trim().max(KNOWLEDGE_POINT_MAX)).max(50).default([]),
-    tags: z.array(z.string().trim().max(KNOWLEDGE_TAG_NAME_MAX)).max(KNOWLEDGE_TAG_COUNT_MAX).default([])
+    paragraphs: z.array(knowledgeParagraphSchema).max(100).default([]),
+    key_points: z.array(z.string().trim().max(KNOWLEDGE_POINT_MAX)).min(3).max(8).default([]),
+    summary: z.string().min(100).max(300),
+    tag_list: z.array(z.string().trim().max(KNOWLEDGE_TAG_NAME_MAX)).max(KNOWLEDGE_TAG_COUNT_MAX).default([])
   })
   .strict();
 // v1.1 类型名带 `Knowledge` 前缀：旧一代 `ArticleStructured` 等类型名保留旧形状（@deprecated），
 // 避免与旧前端 / 旧 service 的 `import type { ArticleStructured }` 冲突。
 export type KnowledgeArticleStructured = z.infer<typeof articleStructuredSchema>;
 
-// setting：设定集复用文章结构（D05）
-export const settingStructuredSchema = articleStructuredSchema;
+// setting：设定集复用文章结构（D05），另加选填 setting_items
+export const settingStructuredSchema = articleStructuredSchema.extend({
+  setting_items: z
+    .array(
+      z
+        .object({
+          name: z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX),
+          content: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
+          category: z.string().trim().max(KNOWLEDGE_TITLE_MAX).optional()
+        })
+        .strict()
+    )
+    .max(100)
+    .optional()
+});
 export type SettingStructured = z.infer<typeof settingStructuredSchema>;
 
-// paper：五要素卡片 + 关键词
+// paper：研究问题 / 方法 / 核心结论 / 局限 / 设计启发（06-设计更新 §3.2，keywords 已删除）
 export const paperStructuredSchema = z
   .object({
     research_question: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
-    method: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
-    findings: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
-    contributions: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
-    limitations: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
-    keywords: z.array(z.string().trim().max(KNOWLEDGE_POINT_MAX)).max(KNOWLEDGE_TAG_COUNT_MAX).default([])
+    research_method: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
+    core_conclusion: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
+    limitation: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
+    design_insight: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX)
   })
   .strict();
 export type KnowledgePaperStructured = z.infer<typeof paperStructuredSchema>;
@@ -128,31 +165,148 @@ export type KnowledgePaperStructured = z.infer<typeof paperStructuredSchema>;
 const novelCharacterSchema = z
   .object({
     name: z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX),
-    role: z.string().trim().max(KNOWLEDGE_TITLE_MAX),
-    description: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX)
+    description: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
+    relationships: z.array(z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX)).max(100).optional()
   })
   .strict();
 
-// novel：角色、情节、叙事风格、世界观
+const novelPlotLineSchema = z
+  .object({
+    type: z.enum(['main', 'branch', 'hidden']),
+    summary: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
+    key_events: z.array(z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX)).max(50).optional()
+  })
+  .strict();
+
+// novel：角色、情节脉络、叙事风格、世界设定（06-设计更新 §3.2；outline 不落地，见 §4.1）
 export const novelStructuredSchema = z
   .object({
     characters: z.array(novelCharacterSchema).max(200).default([]),
-    plot_summary: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
-    narrative_style: z.string().max(KNOWLEDGE_TITLE_MAX),
-    worldview: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX)
+    plot_lines: z.array(novelPlotLineSchema).max(100).default([]),
+    narrative_style: z.array(z.string().trim().max(KNOWLEDGE_TITLE_MAX)).max(50).default([]),
+    world_setting: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX)
   })
   .strict();
 export type KnowledgeNovelStructured = z.infer<typeof novelStructuredSchema>;
 
-// inspiration：原文 + 上下文补全 + 匹配结果
+// inspiration：碎片原文 + 补全文 + 关联条目 id（06-设计更新 §3.2；independent 已删除）
 export const inspirationStructuredSchema = z
   .object({
-    completion: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
-    matched_entry_ids: z.array(id).max(3).default([]),
-    independent: z.boolean()
+    raw_text: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
+    enriched_text: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
+    related_ids: z.array(id).max(3).default([])
   })
   .strict();
 export type KnowledgeInspirationStructured = z.infer<typeof inspirationStructuredSchema>;
+
+// character：角色档案（P0；06-设计更新 §3.3）
+export const characterStructuredSchema = z
+  .object({
+    name: z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX),
+    identity: z.string().max(KNOWLEDGE_TITLE_MAX),
+    personality: z.array(z.string().trim().max(KNOWLEDGE_POINT_MAX)).min(3).max(8),
+    background: z.string().min(100).max(400),
+    relationships: z
+      .array(
+        z
+          .object({
+            target: z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX),
+            relation: z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX)
+          })
+          .strict()
+      )
+      .max(100)
+      .default([]),
+    speech_style: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX).optional(),
+    arc: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX).optional(),
+    abilities: z.array(z.string().trim().max(KNOWLEDGE_POINT_MAX)).max(20).optional(),
+    appearance: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX).optional(),
+    aliases: z.array(z.string().trim().max(KNOWLEDGE_TITLE_MAX)).max(20).optional(),
+    key_quotes: z.array(z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX)).max(5).optional(),
+    notes: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX).optional()
+  })
+  .strict();
+export type KnowledgeCharacterStructured = z.infer<typeof characterStructuredSchema>;
+
+const plotTemplateBeatSchema = z
+  .object({
+    name: z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX),
+    order: z.number().int().positive(),
+    description: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
+    purpose: z.string().max(KNOWLEDGE_TITLE_MAX).optional()
+  })
+  .strict();
+
+// plot_template：情节模板（P0；06-设计更新 §3.3）
+export const plotTemplateStructuredSchema = z
+  .object({
+    structure_name: z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX),
+    description: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
+    beats: z.array(plotTemplateBeatSchema).min(1).max(100),
+    applicable_genres: z.array(z.string().trim().max(KNOWLEDGE_TITLE_MAX)).max(20).optional(),
+    conflict_pattern: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX).optional(),
+    example_usage: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX).optional()
+  })
+  .strict();
+export type KnowledgePlotTemplateStructured = z.infer<typeof plotTemplateStructuredSchema>;
+
+// reference_work：对标作品（P1；06-设计更新 §3.3）
+export const referenceWorkStructuredSchema = z
+  .object({
+    work_title: z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX),
+    genre: z.array(z.string().trim().max(KNOWLEDGE_TITLE_MAX)).max(20).optional(),
+    strengths: z.array(z.string().trim().max(KNOWLEDGE_POINT_MAX)).max(50),
+    weaknesses: z.array(z.string().trim().max(KNOWLEDGE_POINT_MAX)).max(50),
+    key_techniques: z.array(z.string().trim().max(KNOWLEDGE_POINT_MAX)).max(50),
+    takeaways: z.array(z.string().trim().max(KNOWLEDGE_POINT_MAX)).max(50),
+    target_audience: z.string().max(KNOWLEDGE_TITLE_MAX).optional(),
+    notes: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX).optional()
+  })
+  .strict();
+export type KnowledgeReferenceWorkStructured = z.infer<typeof referenceWorkStructuredSchema>;
+
+// technique：写作技法（P1；06-设计更新 §3.3）
+export const techniqueStructuredSchema = z
+  .object({
+    technique_name: z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX),
+    description: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
+    steps: z.array(z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX)).max(50),
+    examples: z.array(z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX)).max(50),
+    common_mistakes: z.array(z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX)).max(50),
+    applicable_scenes: z.array(z.string().trim().max(KNOWLEDGE_TITLE_MAX)).max(20).optional()
+  })
+  .strict();
+export type KnowledgeTechniqueStructured = z.infer<typeof techniqueStructuredSchema>;
+
+// reader_feedback：读者反馈（P2；06-设计更新 §3.3）
+export const readerFeedbackStructuredSchema = z
+  .object({
+    source: z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX),
+    positive_points: z.array(z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX)).max(50),
+    negative_points: z.array(z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX)).max(50),
+    action_suggestions: z.array(z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX)).max(50),
+    data_insights: z.array(z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX)).max(50).optional()
+  })
+  .strict();
+export type KnowledgeReaderFeedbackStructured = z.infer<typeof readerFeedbackStructuredSchema>;
+
+const timelineEventSchema = z
+  .object({
+    date_or_order: z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX),
+    event: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
+    importance: z.enum(['high', 'medium', 'low']).optional()
+  })
+  .strict();
+
+// timeline：时间线（P2；06-设计更新 §3.3）
+export const timelineStructuredSchema = z
+  .object({
+    title: z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX),
+    events: z.array(timelineEventSchema).max(500),
+    scope: z.enum(['story_world', 'creation', 'other'])
+  })
+  .strict();
+export type KnowledgeTimelineStructured = z.infer<typeof timelineStructuredSchema>;
 
 // 结构化结果整体：按 entry_type 判别（§3.5「用 z.discriminatedUnion('entry_type', [...])」）。
 // 每个分支在纯结构基础上追加 `entry_type` 判别字段，全部 `.strict()`。
@@ -161,7 +315,13 @@ export const knowledgeStructuredSchema = z.discriminatedUnion('entry_type', [
   settingStructuredSchema.extend({ entry_type: z.literal('setting') }).strict(),
   paperStructuredSchema.extend({ entry_type: z.literal('paper') }).strict(),
   novelStructuredSchema.extend({ entry_type: z.literal('novel') }).strict(),
-  inspirationStructuredSchema.extend({ entry_type: z.literal('inspiration') }).strict()
+  inspirationStructuredSchema.extend({ entry_type: z.literal('inspiration') }).strict(),
+  characterStructuredSchema.extend({ entry_type: z.literal('character') }).strict(),
+  plotTemplateStructuredSchema.extend({ entry_type: z.literal('plot_template') }).strict(),
+  referenceWorkStructuredSchema.extend({ entry_type: z.literal('reference_work') }).strict(),
+  techniqueStructuredSchema.extend({ entry_type: z.literal('technique') }).strict(),
+  readerFeedbackStructuredSchema.extend({ entry_type: z.literal('reader_feedback') }).strict(),
+  timelineStructuredSchema.extend({ entry_type: z.literal('timeline') }).strict()
 ]);
 export type KnowledgeEntryStructured = z.infer<typeof knowledgeStructuredSchema>;
 
@@ -221,6 +381,8 @@ export const knowledgeEntrySummarySchema = z
     id,
     ref_id: id.optional(),
     entry_type: knowledgeEntryTypeSchema,
+    type_source: knowledgeTypeSourceSchema.default('manual'),
+    type_confidence: knowledgeTypeConfidenceSchema.optional(),
     title: z.string().max(KNOWLEDGE_TITLE_MAX),
     excerpt: z.string().max(KNOWLEDGE_EXCERPT_MAX),
     tags: z.array(knowledgeTagNameSchema).max(KNOWLEDGE_TAG_COUNT_MAX),
@@ -236,10 +398,11 @@ export const knowledgeEntrySummarySchema = z
 export type KnowledgeEntrySummary = z.infer<typeof knowledgeEntrySummarySchema>;
 
 // 条目详情（含原文、结构化、大纲、版本；详情接口才返回 original_text）
+// structured 用只读宽类型以容纳存量旧结构（06-设计更新 §3.4），请求体仍走严格 schema。
 export const knowledgeEntryDetailSchema = knowledgeEntrySummarySchema
   .extend({
     original_text: z.string(),
-    structured: knowledgeStructuredSchema.nullable(),
+    structured: knowledgeStructuredSchema.nullable().or(z.record(z.unknown())).nullable(),
     outline: knowledgeOutlineSchema.nullable(),
     version: z.number().int().nonnegative(),
     content_hash: z.string(),
@@ -457,7 +620,7 @@ export type KnowledgeDetectTypeRequest = z.infer<typeof knowledgeDetectTypeReque
 export const knowledgeDetectTypeResponseSchema = z
   .object({
     type: knowledgeEntryTypeSchema,
-    confidence: z.enum(['high', 'medium', 'low']),
+    confidence: z.number().min(0).max(1),
     reasons: z.array(z.string()),
     warnings: z.array(z.string())
   })
