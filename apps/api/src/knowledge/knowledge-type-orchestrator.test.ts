@@ -14,7 +14,7 @@ function detection(partial: Partial<TypeDetectionResult> = {}): TypeDetectionRes
 }
 
 /** 规则兜底输入（无凭据 / LLM 失败时走 classify） */
-function fallback(rawContent: string, title?: string): ResolveDetectionInput['fallbackInput'] {
+function fallback(rawContent: string, title?: string): NonNullable<ResolveDetectionInput['fallbackInput']> {
   return { ...(title !== undefined ? { title } : {}), rawContent };
 }
 
