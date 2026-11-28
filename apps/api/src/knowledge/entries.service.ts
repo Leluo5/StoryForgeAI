@@ -96,6 +96,8 @@ function toSummary(entity: KnowledgeEntryEntity, tagNames: string[]): KnowledgeE
     id: entity.id,
     entry_type: entity.entry_type as KnowledgeEntryType,
     type_source: entity.type_source as KnowledgeEntrySummary['type_source'],
+    // R09：type_confidence 为 numeric 列存 string|null（惯例 toFixed(2)），契约为 number|null → 转换
+    ...(entity.type_confidence !== null ? { type_confidence: Number(entity.type_confidence) } : {}),
     title: entity.title,
     excerpt: entity.original_text.slice(0, KNOWLEDGE_EXCERPT_MAX),
     tags: tagNames,

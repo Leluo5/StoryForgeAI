@@ -240,6 +240,9 @@ describe('KnowledgeEntriesService · 列表摘要与详情权限', () => {
     expect(item).not.toHaveProperty('original_text');
     expect(item).toHaveProperty('excerpt');
     expect(item).toHaveProperty('title');
+    // R09：摘要响应携带判定来源与置信度（契约 type_source 三值 / type_confidence 0~1 或 null）
+    expect(item).toHaveProperty('type_source');
+    expect(item).toHaveProperty('type_confidence');
   });
 
   it('详情按 library_scope 权限：global 校验 owner_id', async () => {
@@ -254,6 +257,9 @@ describe('KnowledgeEntriesService · 列表摘要与详情权限', () => {
     expect(detail.original_text).toContain('这是一段用于单测的正文内容。');
     expect(detail.version).toBeGreaterThanOrEqual(1);
     expect(detail.entry_type).toBeDefined();
+    // R09：详情响应携带判定来源与置信度
+    expect(detail.type_source).toBeDefined();
+    expect(detail).toHaveProperty('type_confidence');
   });
 
   it('列表按关键词过滤（search_text 命中）', async () => {
