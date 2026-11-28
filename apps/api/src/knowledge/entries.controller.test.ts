@@ -49,7 +49,11 @@ describe('KnowledgeEntriesController · T21 10 端点编排', () => {
     getEntry: vi.fn(),
     updateEntry: vi.fn(),
     softDelete: vi.fn(),
-    setFlags: vi.fn()
+    setFlags: vi.fn(),
+    // R10 批量端点
+    batchExport: vi.fn(),
+    batchDelete: vi.fn(),
+    batchFlags: vi.fn()
   };
   const trash = { restore: vi.fn(), purge: vi.fn() };
   const ingest = { enqueueRestructure: vi.fn() };
@@ -64,6 +68,9 @@ describe('KnowledgeEntriesController · T21 10 端点编排', () => {
     entries.updateEntry.mockResolvedValue({ id: randomUUID(), title: '测试条目' });
     entries.softDelete.mockResolvedValue({ id: randomUUID(), deleted_at: new Date().toISOString(), referenced_by: [] });
     entries.setFlags.mockResolvedValue({ favorite: true, pinned: false });
+    entries.batchExport.mockResolvedValue({ items: [], rejected: [] });
+    entries.batchDelete.mockResolvedValue({ deleted: [], rejected: [] });
+    entries.batchFlags.mockResolvedValue({ updated: [], rejected: [] });
     trash.restore.mockResolvedValue({ ok: true });
     trash.purge.mockResolvedValue({ id: randomUUID(), purged_at: new Date().toISOString(), referenced_by: [] });
     ingest.enqueueRestructure.mockResolvedValue({ job_id: randomUUID(), status: 'queued' });
@@ -204,6 +211,32 @@ describe('KnowledgeEntriesController · T21 10 端点编排', () => {
     const id = randomUUID();
     await controller.setFlags(req(), id, { favorite: true, pinned: false });
     expect(entries.setFlags).toHaveBeenCalledWith(AUTHOR_ID, id, { favorite: true, pinned: false });
+  });
+
+  // ── 4.1.11~4.1.13 R10 批量端点 ──
+
+  it('batchExport：透传 entry_ids 与 scope，返回 ok 包装', async () => {
+    const ids = [randomUUID(), randomUUID()];
+    const res = await controller.batchExport(req(), { entry_ids: ids, scope: 'global' });
+    expect(entries.batchExport).toHaveBeenCalledWith(AUTHOR_ID, ids, 'global');
+    expect(res.data).toHaveProperty('items');
+    expect(res.data).toHaveProperty('rejected');
+  });
+
+  it('batchDelete：透传 entry_ids，返回 ok 包装', async () => {
+    const ids = [randomUUID()];
+    const res = await controller.batchDelete(req(), { entry_ids: ids, scope: 'global' });
+    expect(entries.batchDelete).toHaveBeenCalledWith(AUTHOR_ID, ids);
+    expect(res.data).toHaveProperty('deleted');
+    expect(res.data).toHaveProperty('rejected');
+  });
+
+  it('batchFlags：过滤 undefined 后透传（exactOptionalPropertyTypes）', async () => {
+    const ids = [randomUUID()];
+    const res = await controller.batchFlags(req(), { entry_ids: ids, scope: 'global', favorite: true, pinned: false });
+    expect(entries.batchFlags).toHaveBeenCalledWith(AUTHOR_ID, ids, { favorite: true, pinned: false });
+    expect(res.data).toHaveProperty('updated');
+    expect(res.data).toHaveProperty('rejected');
   });
 });
 

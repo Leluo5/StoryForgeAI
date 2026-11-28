@@ -606,6 +606,75 @@ export const knowledgeRestructureRequestSchema = z
   .strict();
 export type KnowledgeRestructureRequest = z.infer<typeof knowledgeRestructureRequestSchema>;
 
+// ───────────────────────────── R10 批量操作端点（方案 C 多选） ─────────────────────────────
+// 依据：docs/04-功能交付档案/M3c-3-知识库/07-变更任务规划-11类扩展.md §R10
+// 批量上限与既有 entry_ids 口径一致；跨作者/跨作品条目计入 rejected；部分失败不整批回滚。
+export const KNOWLEDGE_BATCH_MAX = 200;
+
+// 批量操作公共：entry_ids 必填（1..200），work_id/scope 可选（作品隔离口径复用条目级校验）
+const knowledgeBatchBaseSchema = z.object({
+  entry_ids: z.array(id).min(1).max(KNOWLEDGE_BATCH_MAX)
+});
+
+// 批量导出：选中条目集合 → 详情数组 + rejected（跨作者/跨作品被过滤）
+export const knowledgeBatchExportRequestSchema = knowledgeBatchBaseSchema
+  .extend({
+    scope: z.enum(['global', 'work']).default('global'),
+    work_id: id.optional()
+  })
+  .strict();
+export type KnowledgeBatchExportRequest = z.infer<typeof knowledgeBatchExportRequestSchema>;
+
+// 批量导出响应
+export const knowledgeBatchExportResponseSchema = z
+  .object({
+    items: z.array(knowledgeEntryDetailSchema),
+    rejected: z.array(id)
+  })
+  .strict();
+export type KnowledgeBatchExportResponse = z.infer<typeof knowledgeBatchExportResponseSchema>;
+
+// 批量软删除（逐条；跨作者/跨作品 → rejected）
+export const knowledgeBatchDeleteRequestSchema = knowledgeBatchBaseSchema
+  .extend({
+    scope: z.enum(['global', 'work']).default('global'),
+    work_id: id.optional()
+  })
+  .strict();
+export type KnowledgeBatchDeleteRequest = z.infer<typeof knowledgeBatchDeleteRequestSchema>;
+
+// 批量删除响应（逐条结果：成功 id 集 + rejected id 集）
+export const knowledgeBatchDeleteResponseSchema = z
+  .object({
+    deleted: z.array(id),
+    rejected: z.array(id)
+  })
+  .strict();
+export type KnowledgeBatchDeleteResponse = z.infer<typeof knowledgeBatchDeleteResponseSchema>;
+
+// 批量收藏/置顶（favorite/pinned 至少一个）
+export const knowledgeBatchFlagsRequestSchema = knowledgeBatchBaseSchema
+  .extend({
+    scope: z.enum(['global', 'work']).default('global'),
+    work_id: id.optional(),
+    favorite: z.boolean().optional(),
+    pinned: z.boolean().optional()
+  })
+  .strict()
+  .refine((v) => v.favorite !== undefined || v.pinned !== undefined, {
+    message: 'favorite or pinned is required'
+  });
+export type KnowledgeBatchFlagsRequest = z.infer<typeof knowledgeBatchFlagsRequestSchema>;
+
+// 批量收藏响应
+export const knowledgeBatchFlagsResponseSchema = z
+  .object({
+    updated: z.array(id),
+    rejected: z.array(id)
+  })
+  .strict();
+export type KnowledgeBatchFlagsResponse = z.infer<typeof knowledgeBatchFlagsResponseSchema>;
+
 // 库摘要查询（可选作品库）
 export const knowledgeSummaryQuerySchema = z
   .object({

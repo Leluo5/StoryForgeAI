@@ -663,6 +663,67 @@ export class KnowledgeEntriesService {
   }
 
   // ═══════════════════════════════════════════════════════════════════
+  // R10 批量操作（方案 C 多选：导出 / 软删 / 收藏置顶）
+  // ═══════════════════════════════════════════════════════════════════
+  // 口径（任务规划 §R10 完成标准）：
+  //   - 上限由契约 KNOWLEDGE_BATCH_MAX=200 保证；
+  //   - 跨作者/跨作品条目计入 rejected（复用条目级权限校验，不新增授权面）；
+  //   - 部分失败不整批回滚：逐条调用单条方法，Promise.allSettled 聚合，不抛中间异常。
+
+  /** 批量导出：逐条 getEntry，跨作者/跨作品（NotFound）→ rejected */
+  async batchExport(
+    authorId: string,
+    entryIds: string[],
+    scope: 'global' | 'work'
+  ): Promise<{ items: KnowledgeEntryDetail[]; rejected: string[] }> {
+    const settled = await Promise.allSettled(
+      entryIds.map((entryId) => this.getEntry(authorId, entryId, { scope }))
+    );
+    const items: KnowledgeEntryDetail[] = [];
+    const rejected: string[] = [];
+    settled.forEach((s, i) => {
+      if (s.status === 'fulfilled') items.push(s.value);
+      else rejected.push(entryIds[i]!);
+    });
+    return { items, rejected };
+  }
+
+  /** 批量软删除：逐条 softDelete，跨作者/跨作品（NotFound）→ rejected */
+  async batchDelete(
+    authorId: string,
+    entryIds: string[]
+  ): Promise<{ deleted: string[]; rejected: string[] }> {
+    const settled = await Promise.allSettled(
+      entryIds.map((entryId) => this.softDelete(authorId, entryId))
+    );
+    const deleted: string[] = [];
+    const rejected: string[] = [];
+    settled.forEach((s, i) => {
+      if (s.status === 'fulfilled') deleted.push(entryIds[i]!);
+      else rejected.push(entryIds[i]!);
+    });
+    return { deleted, rejected };
+  }
+
+  /** 批量收藏/置顶：逐条 setFlags，跨作者/跨作品（NotFound）→ rejected */
+  async batchFlags(
+    authorId: string,
+    entryIds: string[],
+    flags: { favorite?: boolean; pinned?: boolean }
+  ): Promise<{ updated: string[]; rejected: string[] }> {
+    const settled = await Promise.allSettled(
+      entryIds.map((entryId) => this.setFlags(authorId, entryId, flags))
+    );
+    const updated: string[] = [];
+    const rejected: string[] = [];
+    settled.forEach((s, i) => {
+      if (s.status === 'fulfilled') updated.push(entryIds[i]!);
+      else rejected.push(entryIds[i]!);
+    });
+    return { updated, rejected };
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
   // search_text 重算（结构化完成 / 标签变更后调用）
   // ═══════════════════════════════════════════════════════════════════
 

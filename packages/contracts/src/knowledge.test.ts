@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  KNOWLEDGE_BATCH_MAX,
   KNOWLEDGE_ENTRY_TYPES,
+  knowledgeBatchDeleteRequestSchema,
+  knowledgeBatchExportRequestSchema,
+  knowledgeBatchFlagsRequestSchema,
   knowledgeDetectTypeResponseSchema,
   knowledgeEntryDetailSchema,
   knowledgeEntryPatchRequestSchema,
@@ -216,6 +220,54 @@ describe('knowledge contracts', () => {
       content_hash: 'a'.repeat(64)
     });
     expect(detail.structured).toMatchObject({ entry_type: 'article', sections: legacyStructured.sections });
+  });
+
+  // ── R10：批量操作端点 schema（07-变更任务规划 §R10） ──
+  describe('batch endpoints', () => {
+    const EID = '00000000-0000-0000-0000-000000000001';
+    const EID2 = '00000000-0000-0000-0000-000000000002';
+
+    it('上限常量与既有 entry_ids 口径一致（≤200）', () => {
+      expect(KNOWLEDGE_BATCH_MAX).toBe(200);
+    });
+
+    it('export 请求：entry_ids 1..200，scope 默认 global，work_id 可选', () => {
+      const parsed = knowledgeBatchExportRequestSchema.parse({ entry_ids: [EID, EID2] });
+      expect(parsed.scope).toBe('global');
+      expect(parsed.entry_ids).toEqual([EID, EID2]);
+      const withWork = knowledgeBatchExportRequestSchema.parse({
+        entry_ids: [EID],
+        scope: 'work',
+        work_id: EID
+      });
+      expect(withWork.scope).toBe('work');
+    });
+
+    it('export 请求：空 entry_ids 拒绝；超 200 拒绝', () => {
+      expect(() => knowledgeBatchExportRequestSchema.parse({ entry_ids: [] })).toThrow();
+      const many = Array.from({ length: KNOWLEDGE_BATCH_MAX + 1 }, (_, i) =>
+        `00000000-0000-0000-0000-${String(i).padStart(12, '0')}`
+      );
+      expect(() => knowledgeBatchExportRequestSchema.parse({ entry_ids: many })).toThrow();
+    });
+
+    it('flags 请求：favorite/pinned 至少一个，否则拒绝', () => {
+      expect(
+        knowledgeBatchFlagsRequestSchema.parse({ entry_ids: [EID], favorite: true })
+      ).toMatchObject({ favorite: true });
+      expect(
+        knowledgeBatchFlagsRequestSchema.parse({ entry_ids: [EID], pinned: false })
+      ).toMatchObject({ pinned: false });
+      expect(() => knowledgeBatchFlagsRequestSchema.parse({ entry_ids: [EID] })).toThrow();
+    });
+
+    it('delete 请求：接受 entry_ids 与 scope；未知键拒绝（strict）', () => {
+      const parsed = knowledgeBatchDeleteRequestSchema.parse({ entry_ids: [EID], scope: 'work' });
+      expect(parsed.scope).toBe('work');
+      expect(() =>
+        knowledgeBatchDeleteRequestSchema.parse({ entry_ids: [EID], extra: true })
+      ).toThrow();
+    });
   });
 });
 
