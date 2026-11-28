@@ -10,7 +10,8 @@ import {
   ConflictException,
   Inject,
   Injectable,
-  NotFoundException
+  NotFoundException,
+  Optional
 } from '@nestjs/common';
 import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
 import { createHash } from 'node:crypto';
@@ -31,6 +32,12 @@ import { WorkEntity } from '../database/work.entity';
 import { classifyEntryType } from './classify';
 import { normalizeTitleKey } from './knowledge.service';
 import { decodeCursor, encodeCursor, KNOWLEDGE_EXCERPT_MAX } from '@storyforge/contracts';
+import {
+  KNOWLEDGE_TYPE_DETECTION,
+  type KnowledgeTypeDetectionPort,
+  type TypeDetectionResult
+} from './knowledge-type-detection.port';
+import { resolveDetection } from './knowledge-type-orchestrator';
 
 // ───────────────────────────── 内容哈希归一化（§2.2.1） ─────────────────────────────
 // content_hash = sha256( NFKC(原文) → 统一换行(CRLF/CR→LF) → 去首尾空白 )
@@ -225,7 +232,11 @@ async function replaceEntryTags(
 
 @Injectable()
 export class KnowledgeEntriesService {
-  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
+  constructor(
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    /** R06 类型判定端口（可选注入：无凭据/测试缺省时走规则兜底 R07） */
+    @Optional() @Inject(KNOWLEDGE_TYPE_DETECTION) private readonly typeDetection?: KnowledgeTypeDetectionPort
+  ) {}
 
   // ═══════════════════════════════════════════════════════════════════
   // 创建（粘贴录入；同步建条目 + 标签 + 入队结构化由 T12 处理）
@@ -236,14 +247,40 @@ export class KnowledgeEntriesService {
       await assertOwnedLibrary(manager, authorId, input.scope, input.work_id);
       const workId = input.scope === 'work' ? (input.work_id ?? null) : null;
 
-      // 类型识别：显式指定优先，否则 T09 启发式
-      const classified = input.entry_type
-        ? { type: input.entry_type as KnowledgeEntryType }
-        : classifyEntryType({
+      // 类型识别（R08 判定编排）：用户手选优先；有凭据走 R06 LLM，否则 R07 规则兜底；三段阈值分流。
+      // 创建路径无确认框交互，中置信区间默认接受（auto）；改判/弹框交互由 R09/R11 前端负责。
+      let typeSource: 'auto' | 'manual' | 'user_override' = 'manual';
+      let typeConfidence: number | null = null;
+
+      // ① 用户手选：最高优先级，直接采用（manual）
+      if (input.entry_type) {
+        // ② 手选来源落 manual（不覆盖用户指定）
+      }
+
+      // ③ 编排：手选 / LLM / 规则兜底 + 阈值分流（纯函数，LLM 调用先 await）
+      let detection: TypeDetectionResult | undefined;
+      if (!input.entry_type && this.typeDetection) {
+        try {
+          detection = await this.typeDetection.detectType({
             ...(input.title !== undefined ? { title: input.title } : {}),
             rawContent: input.text
           });
-      const entryType = classified.type;
+        } catch {
+          // ⑤ LLM 调用抛错 → 静默回退规则路径（不向客户端报错）
+          detection = undefined;
+        }
+      }
+      const resolution = resolveDetection({
+        ...(input.entry_type !== undefined ? { manualType: input.entry_type } : {}),
+        ...(detection !== undefined ? { detection } : {}),
+        fallbackInput: {
+          ...(input.title !== undefined ? { title: input.title } : {}),
+          rawContent: input.text
+        }
+      });
+      const entryType = resolution.type;
+      typeSource = resolution.type_source;
+      typeConfidence = resolution.type_confidence;
 
       const contentHash = hashContent(input.text);
       const title = (input.title ?? '').trim() || '未命名条目';
@@ -268,6 +305,9 @@ export class KnowledgeEntriesService {
       entity.library_scope = input.scope;
       entity.work_id = workId;
       entity.entry_type = entryType;
+      entity.type_source = typeSource;
+      // numeric(3,2) 列按实体惯例存 string | null
+      entity.type_confidence = typeConfidence !== null ? typeConfidence.toFixed(2) : null;
       entity.title = title;
       entity.title_key = normalizeTitleKey(title);
       entity.original_text = input.text;
@@ -383,7 +423,12 @@ export class KnowledgeEntriesService {
         dirty = true;
       }
       if (patch.entry_type !== undefined) {
+        // 改判（R08）：用户覆盖类型 → type_source='user_override'；触发重新结构化（structure_status='pending'，
+        // 由 job worker 消费重跑 restructure）。成功前保留旧 structured/outline（R05 降级口径：仅失败才降级）。
         entity.entry_type = patch.entry_type;
+        entity.type_source = 'user_override';
+        entity.type_confidence = null;
+        entity.structure_status = 'pending';
         dirty = true;
       }
 
