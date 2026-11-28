@@ -397,12 +397,23 @@ export const knowledgeEntrySummarySchema = z
   .strict();
 export type KnowledgeEntrySummary = z.infer<typeof knowledgeEntrySummarySchema>;
 
+// 响应体只读宽类型分支（06-设计更新 §3.4 存量降级）
+// 详情/摘要等响应体必须能容纳存量旧一代结构化结构（含旧字段 sections/method/plot_summary/completion 等），
+// 否则旧数据会导致详情接口 422。该分支为【只读、响应专用、不可用于请求】——
+// 请求体（knowledgeEntryPatchRequestSchema.structured）仍严格走 knowledgeStructuredSchema，对旧字段一律拒绝。
+// 注意：不得用 z.any() 兜住请求路径；z.record(z.unknown()) 的输入类型不会进入任何请求体 schema。
+// zod 3.25 顶层无 z.readonly() 静态函数（TS2339），只读语义用 ZodType.readonly() 实例方法标记。
+export const knowledgeStructuredResponseSchema = z
+  .union([knowledgeStructuredSchema.nullable(), z.record(z.unknown())])
+  .nullable()
+  .readonly();
+
 // 条目详情（含原文、结构化、大纲、版本；详情接口才返回 original_text）
 // structured 用只读宽类型以容纳存量旧结构（06-设计更新 §3.4），请求体仍走严格 schema。
 export const knowledgeEntryDetailSchema = knowledgeEntrySummarySchema
   .extend({
     original_text: z.string(),
-    structured: knowledgeStructuredSchema.nullable().or(z.record(z.unknown())).nullable(),
+    structured: knowledgeStructuredResponseSchema,
     outline: knowledgeOutlineSchema.nullable(),
     version: z.number().int().nonnegative(),
     content_hash: z.string(),

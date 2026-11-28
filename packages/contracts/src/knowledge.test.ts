@@ -2,13 +2,27 @@ import { describe, expect, it } from 'vitest';
 import {
   KNOWLEDGE_ENTRY_TYPES,
   knowledgeDetectTypeResponseSchema,
+  knowledgeEntryDetailSchema,
+  knowledgeEntryPatchRequestSchema,
   knowledgeEntryTypeSchema,
   knowledgeOriginSchema,
   knowledgeSearchQuerySchema,
+  knowledgeStructuredResponseSchema,
   knowledgeStructuredSchema,
   knowledgeTypeConfidenceSchema,
   knowledgeTypeSourceSchema
 } from './knowledge';
+
+// R02：响应体只读宽类型分支（存量降级，06-设计更新 §3.4）
+// 构造一个「旧一代结构化结构」样本：含旧字段 sections/method/plot_summary/completion 至少两类。
+const legacyStructured = {
+  entry_type: 'article',
+  sections: [{ heading: '一、背景', content: '旧字段 sections' }],
+  method: '文献综述',
+  plot_summary: '旧字段 plot_summary',
+  completion: 0.6,
+  key_points: ['a', 'b', 'c']
+};
 
 // R01：11 类契约扩展（06-设计更新 §2.1 / §3 / §4 / §5.4）
 describe('knowledge contracts', () => {
@@ -159,6 +173,49 @@ describe('knowledge contracts', () => {
       types: ['character', 'plot_template', 'timeline']
     });
     expect(parsed.types).toEqual(['character', 'plot_template', 'timeline']);
+  });
+
+  // ── R02：响应体只读宽类型分支（存量降级，06-设计更新 §3.4） ──
+  // 同一次测试中两条路径分别断言：
+  //   ① 响应宽类型（knowledgeStructuredResponseSchema）接受旧字段结构，避免存量详情接口 422；
+  //   ② 请求严格 schema（knowledgeStructuredSchema / knowledgeEntryPatchRequestSchema）必须拒绝同一对象（422）。
+  it('响应宽类型接受旧字段结构，请求严格 schema 拒绝同一对象', () => {
+    // ① 响应体：含旧字段的 structured 必须能通过
+    const parsed = knowledgeStructuredResponseSchema.parse(legacyStructured);
+    expect(parsed).toMatchObject({
+      entry_type: 'article',
+      sections: [{ heading: '一、背景', content: '旧字段 sections' }],
+      method: '文献综述'
+    });
+
+    // ② 请求体：同一旧字段对象必须被拒绝
+    expect(() => knowledgeStructuredSchema.parse(legacyStructured)).toThrow();
+    expect(() =>
+      knowledgeEntryPatchRequestSchema.parse({ structured: legacyStructured, expected_version: 0 })
+    ).toThrow();
+  });
+
+  it('详情响应 structured 字段接受旧结构并保留只读语义', () => {
+    const detail = knowledgeEntryDetailSchema.parse({
+      kind: 'entry',
+      id: '00000000-0000-0000-0000-000000000001',
+      entry_type: 'article',
+      type_source: 'manual',
+      title: '旧数据条目',
+      excerpt: '旧数据摘要',
+      tags: [],
+      structure_status: 'ready',
+      favorite: false,
+      pinned: false,
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+      original_text: '原文',
+      structured: legacyStructured,
+      outline: null,
+      version: 0,
+      content_hash: 'a'.repeat(64)
+    });
+    expect(detail.structured).toMatchObject({ entry_type: 'article', sections: legacyStructured.sections });
   });
 });
 
