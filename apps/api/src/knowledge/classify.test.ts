@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { classifyEntryType, type ClassifyInput } from './classify';
+import {
+  classifyEntryType,
+  mapRuleConfidenceToScore,
+  ruleToDetectionResult,
+  type ClassifyInput
+} from './classify';
 
 // F2 §5.2 类型识别（纯函数）：论文 / 小说 / 灵感 / 文章（默认）+ 设定集永不自动识别。
 function input(partial: Partial<ClassifyInput> & { rawContent: string }): ClassifyInput {
@@ -91,5 +96,54 @@ describe('classifyEntryType · 默认文章与置信度', () => {
     const r = classifyEntryType(input({ rawContent: '摘要与关键词，参考文献齐全。' }));
     expect(r.confidence).toBe('high');
     expect(r.warnings).not.toContain('KNOWLEDGE_TYPE_UNCERTAIN');
+  });
+});
+
+describe('mapRuleConfidenceToScore · 规则置信度数值映射', () => {
+  it('high → 0.9（精确）', () => {
+    expect(mapRuleConfidenceToScore('high')).toBe(0.9);
+  });
+
+  it('medium → 0.6（精确）', () => {
+    expect(mapRuleConfidenceToScore('medium')).toBe(0.6);
+  });
+
+  it('low → 0.3（精确）', () => {
+    expect(mapRuleConfidenceToScore('low')).toBe(0.3);
+  });
+});
+
+describe('ruleToDetectionResult · 规则结果转检测结果', () => {
+  it('保留 reasons / warnings（默认 article 路径含 KNOWLEDGE_TYPE_UNCERTAIN）', () => {
+    const rule = classifyEntryType(input({ rawContent: '第一段普通内容。\n\n第二段普通内容。\n\n第三段普通内容。' }));
+    const r = ruleToDetectionResult(rule);
+    expect(r.type).toBe('article');
+    expect(r.confidence).toBe(0.3);
+    expect(r.reasons.length).toBeGreaterThan(0);
+    expect(r.warnings).toContain('KNOWLEDGE_TYPE_UNCERTAIN');
+  });
+
+  it('high 置信度规则 → 数值 0.9 且无不确定性警告', () => {
+    const rule = classifyEntryType(input({ rawContent: '摘要与关键词，参考文献齐全。' }));
+    const r = ruleToDetectionResult(rule);
+    expect(r.type).toBe('paper');
+    expect(r.confidence).toBe(0.9);
+    expect(r.warnings).not.toContain('KNOWLEDGE_TYPE_UNCERTAIN');
+  });
+});
+
+describe('classifyEntryType · setting 永不自动识别', () => {
+  it('未传 manualType 时永不返回 setting（自动路径）', () => {
+    // 遍历各信号组合，任何未带 manualType 的输入都不应判为 setting
+    const cases: ClassifyInput[] = [
+      { rawContent: '论文摘要关键词参考文献', fileName: '我的论文.md' },
+      { rawContent: '第一章 开局\n第二章 发展\n第三章 高潮' },
+      { rawContent: '突然想到一个点子。' },
+      { rawContent: '就一句话的短想法。' },
+      { rawContent: '第一段。\n\n第二段。\n\n第三段。' }
+    ];
+    for (const c of cases) {
+      expect(classifyEntryType(c).type).not.toBe('setting');
+    }
   });
 });

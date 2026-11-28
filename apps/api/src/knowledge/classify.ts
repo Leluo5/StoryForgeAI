@@ -99,3 +99,35 @@ export function classifyEntryType(input: ClassifyInput): ClassifyResult {
   warnings.push('KNOWLEDGE_TYPE_UNCERTAIN');
   return { type: 'article', confidence: 'low', reasons, warnings };
 }
+
+// M4 迁移切换 06-设计更新 §5.3：规则兜底置信度 → 数值置信度（0–1），走同一阈值分流。
+// high→0.9（直接采用 auto）、medium→0.6（落确认框区间）、low→0.3（强制手选）。
+export type RuleConfidence = ClassifyResult['confidence'];
+
+/** 规则置信度 → 数值置信度。精确映射：high=0.9 / medium=0.6 / low=0.3。 */
+export function mapRuleConfidenceToScore(confidence: RuleConfidence): number {
+  switch (confidence) {
+    case 'high':
+      return 0.9;
+    case 'medium':
+      return 0.6;
+    case 'low':
+      return 0.3;
+  }
+}
+
+/**
+ * 规则判定结果 → 检测结果（数值置信度）。
+ * 保留 reasons[] / warnings[]（含 KNOWLEDGE_TYPE_UNCERTAIN），供确认框与 UI 提示。
+ * 供 R08 编排复用：规则兜底路径与 LLM 结果进入同一阈值分流。
+ */
+export function ruleToDetectionResult(
+  rule: ClassifyResult
+): { type: KnowledgeEntryType; confidence: number; reasons: string[]; warnings: string[] } {
+  return {
+    type: rule.type,
+    confidence: mapRuleConfidenceToScore(rule.confidence),
+    reasons: rule.reasons,
+    warnings: rule.warnings
+  };
+}
