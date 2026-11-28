@@ -70,20 +70,19 @@ function summarizeText(text: string, max = 200): string {
   return normalized.length > max ? `${normalized.slice(0, max)}…` : normalized;
 }
 
-// 从结构化结果取人物
-function extractCharacters(structured: Record<string, unknown> | null): Array<{ name: string; role: string; description: string }> {
+// 从结构化结果取人物（新契约 novel.characters = { name; description; relationships? }）
+function extractCharacters(structured: Record<string, unknown> | null): Array<{ name: string; description: string }> {
   if (!structured || !Array.isArray(structured.characters)) return [];
-  return (structured.characters as Array<{ name?: string; role?: string; description?: string }>)
+  return (structured.characters as Array<{ name?: string; description?: string }>)
     .filter((c) => c && typeof c.name === 'string' && c.name.trim())
     .map((c) => ({
       name: c.name!.trim(),
-      role: (c.role ?? '').trim(),
       description: (c.description ?? '').trim()
     }));
 }
 
 // 生成人物关系：显式关系词优先，共现兜底「同场」
-function extractRelations(chapters: ChapterBlock[], characters: Array<{ name: string; role: string; description: string }>): Array<{ source: string; target: string; relation: string }> {
+function extractRelations(chapters: ChapterBlock[], characters: Array<{ name: string; description: string }>): Array<{ source: string; target: string; relation: string }> {
   const relations: Array<{ source: string; target: string; relation: string }> = [];
   const seen = new Set<string>();
 
@@ -117,7 +116,7 @@ function extractRelations(chapters: ChapterBlock[], characters: Array<{ name: st
 }
 
 // 故事线：按章节主要角色聚类，聚类数限制 1~5
-function extractStoryLines(chapters: ChapterBlock[], characters: Array<{ name: string; role: string; description: string }>): Array<{ name: string; description: string; chapter_indexes: number[] }> {
+function extractStoryLines(chapters: ChapterBlock[], characters: Array<{ name: string; description: string }>): Array<{ name: string; description: string; chapter_indexes: number[] }> {
   if (chapters.length === 0) return [];
 
   const charNames = characters.map((c) => c.name);

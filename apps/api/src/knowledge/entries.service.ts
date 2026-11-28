@@ -88,6 +88,7 @@ function toSummary(entity: KnowledgeEntryEntity, tagNames: string[]): KnowledgeE
     kind: 'entry',
     id: entity.id,
     entry_type: entity.entry_type as KnowledgeEntryType,
+    type_source: entity.type_source as KnowledgeEntrySummary['type_source'],
     title: entity.title,
     excerpt: entity.original_text.slice(0, KNOWLEDGE_EXCERPT_MAX),
     tags: tagNames,

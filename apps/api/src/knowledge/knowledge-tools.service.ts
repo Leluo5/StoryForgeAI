@@ -16,7 +16,7 @@ import type {
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { KnowledgeEntryEmbeddingEntity } from '../database/knowledge-entry-embedding.entity';
 import { WorkEntity } from '../database/work.entity';
-import { classifyEntryType } from './classify';
+import { classifyEntryType, mapRuleConfidenceToScore } from './classify';
 import { cosineSimilarity } from './similarity';
 
 // 正文→HTML 渲染器（对齐旧 render_body_html：extra≈GFM 表格/删除线、nl2br≈breaks）
@@ -37,7 +37,8 @@ export class KnowledgeToolsService {
     });
     return {
       type: result.type,
-      confidence: result.confidence,
+      // R05：置信度契约为 0–1 数值，规则兜底映射 high=0.9 / medium=0.6 / low=0.3
+      confidence: mapRuleConfidenceToScore(result.confidence),
       reasons: result.reasons,
       warnings: result.warnings
     };

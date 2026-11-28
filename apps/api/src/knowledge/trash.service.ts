@@ -70,6 +70,7 @@ export class KnowledgeTrashService {
         kind: 'entry',
         id: entity.id,
         entry_type: entity.entry_type as KnowledgeEntrySummary['entry_type'],
+        type_source: entity.type_source as KnowledgeEntrySummary['type_source'],
         title: entity.title,
         excerpt: entity.original_text.slice(0, 160),
         tags: await this.loadTagNames(entity.id),

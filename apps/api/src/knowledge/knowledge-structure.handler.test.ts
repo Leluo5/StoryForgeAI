@@ -72,7 +72,10 @@ describe('KnowledgeStructureHandler', () => {
   }
 
   it('结构化成功：article 类型写 structured/ready/search_text', async () => {
-    const entry = await createRawEntry({ entry_type: 'article' });
+    const entry = await createRawEntry({
+      entry_type: 'article',
+      original_text: '这是一段用于结构化的测试正文内容，包含足够的信息量。'.repeat(4)
+    });
     const result = await handler.handle(null, {
       entryId: entry.id,
       rawContent: entry.original_text,
