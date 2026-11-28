@@ -56,8 +56,10 @@ import { MockEmbeddingProvider } from './embedding.mock';
 import { KNOWLEDGE_LLM_PROVIDER, MockKnowledgeLlmProvider, type KnowledgeLlmProvider } from './knowledge-llm.provider';
 import { RealKnowledgeLlmProvider } from './knowledge-llm.real';
 import { RealEmbeddingProvider } from './knowledge-embedding.real';
-import { KnowledgeOpenAiClient } from './knowledge-openai.client';
+import { KnowledgeOpenAiClient, KnowledgeModelError } from './knowledge-openai.client';
 import { KnowledgeCozeClient } from './knowledge-coze.client';
+import { KNOWLEDGE_TYPE_DETECTION, type KnowledgeTypeDetectionPort } from './knowledge-type-detection.port';
+import { RealKnowledgeTypeDetection } from './knowledge-type-detection.real';
 // 队列
 import { createKnowledgeJobsQueue } from './jobs.queue';
 
@@ -153,6 +155,9 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
       }, inject: [KNOWLEDGE_LLM_PROVIDER] },
     { provide: KNOWLEDGE_EMBEDDING_PROVIDER, useFactory: () => buildEmbeddingProvider(resolveEmbeddingFromEnv()) },
     { provide: KNOWLEDGE_LLM_PROVIDER, useFactory: () => buildLlmProvider(resolveLlmFromEnv()) },
+    // ── R06 类型判定端口：复用 LLM 底层（Coze/OpenAI 回退链），输出 {type, confidence, reason} ──
+    // 底层 chat({system,user}) 约定与 knowledge-llm.real.ts 一致；无凭据时 chat 缺省 → 空结果走规则兜底。
+    { provide: KNOWLEDGE_TYPE_DETECTION, useFactory: () => buildTypeDetectionProvider(resolveLlmFromEnv()) },
     // ── 旧一代 service（legacy-alias 复用） ──
     KnowledgeService,
     KnowledgeOutlineService,
@@ -299,4 +304,52 @@ export function buildEmbeddingProvider(
     `[knowledge-embedding] 真实嵌入已装配（model=${openaiCreds.embedModel ?? openaiCreds.model}, dim=${openaiCreds.embedDimensions ?? 1024}）`
   );
   return new RealEmbeddingProvider({ openai: new KnowledgeOpenAiClient(openaiCreds), logger });
+}
+
+/**
+ * 装配 R06 类型判定 Provider（Few-shot LLM）或空结果实现。
+ * 纯函数：复用与 buildLlmProvider 相同的凭据装配（Coze→OpenAI 回退链）；
+ * 无凭据时 chat 缺省，detectType 返回空结果（type:null），上层走规则兜底。
+ * 底层 chat 复用 KnowledgeCozeClient / KnowledgeOpenAiClient 的 chat({system,user}) 约定。
+ */
+export function buildTypeDetectionProvider(
+  input: LlmAssemblyInput,
+  logger: { warn: (message: string) => void; log: (message: string) => void } = knowledgeModelLogger
+): KnowledgeTypeDetectionPort {
+  const { mode, coze: cozeCreds, openai: openaiCreds } = input;
+
+  let coze: KnowledgeCozeClient | null = null;
+  let openai: KnowledgeOpenAiClient | null = null;
+
+  if (mode === 'coze') {
+    if (cozeCreds) coze = new KnowledgeCozeClient(cozeCreds);
+  } else if (mode === 'openai') {
+    if (openaiCreds) openai = new KnowledgeOpenAiClient(openaiCreds);
+  } else {
+    if (cozeCreds) coze = new KnowledgeCozeClient(cozeCreds);
+    if (openaiCreds) openai = new KnowledgeOpenAiClient(openaiCreds);
+  }
+
+  if (!coze && !openai) {
+    logger.warn('[knowledge-type-detection] 无可用 LLM 凭据，类型判定走规则兜底（空结果）');
+    return new RealKnowledgeTypeDetection({});
+  }
+
+  logger.log(
+    `[knowledge-type-detection] Few-shot 判定已装配（coze=${Boolean(coze)}, openai=${Boolean(openai)}, mode=${mode}）`
+  );
+  return new RealKnowledgeTypeDetection({
+    chat: async ({ system, user }) => {
+      if (coze) {
+        try {
+          return await coze.chat({ system, user });
+        } catch (err) {
+          logger.warn(`[knowledge-type-detection] Coze 调用失败，回退 OpenAI：${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      if (openai) return openai.chat({ system, user });
+      throw new KnowledgeModelError('真实 LLM 底层不可用（Coze/OpenAI 均未配置）', 'NOT_CONFIGURED');
+    },
+    logger
+  });
 }
