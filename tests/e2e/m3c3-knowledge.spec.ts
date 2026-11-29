@@ -73,6 +73,27 @@ async function createEntryInDrawer(page: Page, title: string, text: string): Pro
     if (!btn) throw new Error('submit button not found');
     btn.click();
   });
+  // R13 类型判定重构：无 LLM 凭据时走规则兜底（classify.ts），单段短文本（含测试正文）
+  // 判定为 medium（confidence=0.6），落入确认框区间（0.5~0.75）→ 弹「自动判定待确认」。
+  // 高置信（≥0.75）直接创建、弹窗关闭，无确认框。两类场景并行等待：
+  // 确认框出现（medium）→ 点击「接受」（auto 创建）；弹窗关闭（high）→ 直接继续。
+  const confirmModal = page.locator('.sf-modal[aria-label="自动判定待确认"]');
+  await Promise.race([
+    confirmModal.waitFor({ state: 'visible', timeout: 20_000 }),
+    modal.waitFor({ state: 'detached', timeout: 20_000 })
+  ]);
+  if (await confirmModal.isVisible().catch(() => false)) {
+    // 确认框内元素的可操作性判定在该 Modal 下同样不稳定，用 DOM 原生 click 触发接受
+    await page.evaluate(() => {
+      const m = document.querySelector('.sf-modal[aria-label="自动判定待确认"]');
+      if (!m) throw new Error('confirm modal not found');
+      const btn = Array.from(m.querySelectorAll('button')).find((b) =>
+        (b.textContent ?? '').includes('接受')
+      );
+      if (!btn) throw new Error('accept button not found');
+      btn.click();
+    });
+  }
   // 提交成功：面板关闭 + 列表刷新出现该条目
   await expect(modal).not.toBeVisible({ timeout: 20_000 });
   await expect(page.locator('dialog.kb-drawer').getByText(title)).toBeVisible({ timeout: 20_000 });

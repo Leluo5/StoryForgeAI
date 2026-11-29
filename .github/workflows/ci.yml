@@ -239,9 +239,14 @@ jobs:
       - name: Check required author secrets without printing them
         run: node -e "for (const key of ['AUTHOR_EMAIL','AUTHOR_PASSWORD']) { if (!process.env[key]) throw new Error(key + ' repository secret is required'); }"
       - name: Run browser acceptance
-        run: pnpm verify:m1
+        run: pnpm --filter @storyforge/contracts build && pnpm verify:m1
         env:
-          M1_STAGES: docker,browser
+          # e2e 作业使用独立新建的空 storyforge_test 库；API start（synchronize:false / migrationsRun:false）
+          # 不会自动建表，必须先跑 migration-fresh（test:prepare：清表 + 全量迁移 + 自举 author），
+          # 否则 webServer 的 API 因缺表启动失败导致 120s 超时（API failed to start）。
+          # 前置构建 @storyforge/contracts：test:prepare（migration-fresh）需要其 dist/index.js，
+          # 而 e2e 作业不跑 unit-test（该阶段在 allChecks 中先于 migration-fresh 构建 contracts）。
+          M1_STAGES: docker,migration-fresh,browser
       - name: Upload acceptance evidence
         if: always()
         uses: actions/upload-artifact@v4
