@@ -4,17 +4,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { OutlinePanel } from './outline-panel';
 import type { KnowledgeEntryDetail } from '@storyforge/contracts';
 
-const baseDetail = {
-  kind: 'entry' as const,
+const baseDetail: KnowledgeEntryDetail = {
+  kind: 'entry',
   id: 'entry-1',
-  entry_type: 'novel' as const,
+  entry_type: 'novel',
   title: '小说',
   excerpt: '',
   tags: [],
-  structure_status: 'ready' as const,
-  outline_status: 'ready' as const,
+  structure_status: 'ready',
+  outline_status: 'ready',
   favorite: false,
   pinned: false,
+  type_source: 'manual',
   created_at: '2026-11-24T00:00:00.000Z',
   updated_at: '2026-11-24T00:00:00.000Z',
   original_text: 'text',

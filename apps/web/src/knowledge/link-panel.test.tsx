@@ -32,6 +32,7 @@ function candidate(id: string, title: string): KnowledgeEntrySummary {
     structure_status: 'ready',
     favorite: false,
     pinned: false,
+    type_source: 'manual',
     created_at: '2026-11-24T00:00:00.000Z',
     updated_at: '2026-11-24T00:00:00.000Z'
   };

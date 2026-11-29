@@ -12,6 +12,7 @@ const detail = (overrides: Partial<KnowledgeEntryDetail> = {}): KnowledgeEntryDe
   excerpt: '摘要',
   tags: ['设定'],
   structure_status: 'ready',
+  type_source: 'manual',
   favorite: false,
   pinned: false,
   created_at: '2026-11-24T00:00:00.000Z',
@@ -20,9 +21,9 @@ const detail = (overrides: Partial<KnowledgeEntryDetail> = {}): KnowledgeEntryDe
   structured: {
     entry_type: 'novel',
     characters: [{ name: '小明', role: '主角', description: '勇敢' }],
-    plot_summary: '冒险故事',
-    narrative_style: '第一人称',
-    worldview: '现代都市'
+    plot_lines: [{ type: 'main', summary: '冒险故事' }],
+    narrative_style: ['第一人称'],
+    world_setting: '现代都市'
   },
   outline: null,
   version: 3,
@@ -71,11 +72,10 @@ describe('EntryDetail', () => {
       structured: {
         entry_type: 'paper',
         research_question: '如何写作？',
-        method: '实验',
-        findings: '有效',
-        contributions: '贡献',
-        limitations: '样本小',
-        keywords: ['写作']
+        research_method: '实验',
+        core_conclusion: '有效',
+        limitation: '样本小',
+        design_insight: '启发'
       }
     });
     render(<EntryDetail detail={paper} loading={false} versionConflict={null} onReload={() => {}} />);

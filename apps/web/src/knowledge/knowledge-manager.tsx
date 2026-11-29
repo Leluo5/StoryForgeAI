@@ -6,31 +6,36 @@ import type {
   KnowledgeEntryDetail,
   KnowledgeEntryOutline,
   KnowledgeEntrySummary,
-  KnowledgeEntryStructured,
   KnowledgeEntryType,
   KnowledgeImportPreviewResponse,
   KnowledgeRestorePreviewResponse,
   KnowledgeScope,
   KnowledgeTag
 } from '@storyforge/contracts';
+import {
+  KNOWLEDGE_TYPE_GROUPS,
+  knowledgeTypeLabel,
+  type KnowledgeTypeGroup
+} from '@storyforge/contracts';
 import { knowledgeClient } from './knowledge-client';
 import { knowledgeInitialState, knowledgeReducer, knowledgeErrorMessage, type KnowledgeState } from './knowledge-state';
 import { EntryCreate } from './entry-create';
 import { ImportExport, type ExportRange } from './import-export';
 import { BackupPanel } from './backup-panel';
+import { StructuredTemplate } from './structured-template';
 import './knowledge-manager.css';
 
 // ───────────────────────── 常量 ─────────────────────────
 
-const TYPE_META: Record<KnowledgeEntryType, { label: string }> = {
-  article: { label: '文章' },
-  paper: { label: '论文' },
-  novel: { label: '小说' },
-  inspiration: { label: '灵感' },
-  setting: { label: '设定集' }
-};
+// R11：类型标签与 11 类清单来源 contracts（KNOWLEDGE_TYPE_GROUPS / KNOWLEDGE_TYPE_LABELS），
+// 创建、改判、筛选三处入口共用同一分组定义，组件内不硬编码中文映射。
+const ALL_TYPES: KnowledgeEntryType[] = [
+  ...((KNOWLEDGE_TYPE_GROUPS as readonly KnowledgeTypeGroup[]).flatMap((g) => [...g.types]))
+];
 
-const ALL_TYPES: KnowledgeEntryType[] = ['article', 'paper', 'novel', 'inspiration', 'setting'];
+const TYPE_META: Record<KnowledgeEntryType, { label: string }> = Object.fromEntries(
+  ALL_TYPES.map((t) => [t, { label: knowledgeTypeLabel(t) }])
+) as Record<KnowledgeEntryType, { label: string }>;
 
 function isEntryType(value: string | undefined): value is KnowledgeEntryType {
   return Boolean(value) && (ALL_TYPES as string[]).includes(value as string);
@@ -48,8 +53,11 @@ function formatTime(value: string): string {
 // ───────────────────────── 子组件：类型图标 ─────────────────────────
 
 function TypeIcon({ type }: { type: KnowledgeEntryType }): JSX.Element {
+  // R11：11 类全量（核心 5 + 扩展 6）
   const glyph: Record<KnowledgeEntryType, string> = {
-    article: '📄', paper: '📊', novel: '📖', inspiration: '💡', setting: '🌍'
+    article: '📄', paper: '📊', novel: '📖', inspiration: '💡', setting: '🌍',
+    character: '👤', plot_template: '🧩', reference_work: '📚',
+    technique: '✏️', reader_feedback: '💬', timeline: '🕐'
   };
   return <span aria-hidden="true" className="kb-mgr__type-glyph">{glyph[type]}</span>;
 }
@@ -87,98 +95,6 @@ function DetailBlock({ title, children, defaultOpen = true }: {
       {open && <div>{children}</div>}
     </section>
   );
-}
-
-// ───────────────────────── 子组件：类型专属模板 ─────────────────────────
-
-function StructuredTemplate({ structured }: { structured: KnowledgeEntryStructured }): JSX.Element {
-  switch (structured.entry_type) {
-    case 'article':
-    case 'setting': {
-      const { sections, key_points } = structured;
-      return (
-        <>
-          {sections.length > 0 && (
-            <DetailBlock title="分段">
-              {sections.map((sec, i) => (
-                <div key={i} style={{ marginBottom: 8 }}>
-                  <p className="kb-mgr__field"><strong>{sec.heading}</strong></p>
-                  <p className="kb-mgr__field kb-mgr__field--secondary">{sec.content}</p>
-                </div>
-              ))}
-            </DetailBlock>
-          )}
-          {key_points.length > 0 && (
-            <DetailBlock title="核心观点">
-              <ul style={{ margin: 0, paddingLeft: 18 }}>
-                {key_points.map((p, i) => <li key={i} className="kb-mgr__field">{p}</li>)}
-              </ul>
-            </DetailBlock>
-          )}
-        </>
-      );
-    }
-    case 'paper': {
-      const fields: Array<[string, string]> = [
-        ['研究问题', structured.research_question],
-        ['方法', structured.method],
-        ['发现', structured.findings],
-        ['贡献', structured.contributions],
-        ['局限', structured.limitations]
-      ];
-      return (
-        <>
-          {fields.map(([label, value]) => value ? (
-            <DetailBlock key={label} title={label}>
-              <p className="kb-mgr__field">{value}</p>
-            </DetailBlock>
-          ) : null)}
-        </>
-      );
-    }
-    case 'novel': {
-      const { characters, plot_summary, narrative_style, worldview } = structured;
-      return (
-        <>
-          {characters.length > 0 && (
-            <DetailBlock title={`角色（${characters.length}）`}>
-              {characters.map((c, i) => (
-                <div key={i} style={{ marginBottom: 8 }}>
-                  <p className="kb-mgr__field"><strong>{c.name}</strong>{c.role ? ` · ${c.role}` : ''}</p>
-                  {c.description && <p className="kb-mgr__field kb-mgr__field--secondary">{c.description}</p>}
-                </div>
-              ))}
-            </DetailBlock>
-          )}
-          {plot_summary && (
-            <DetailBlock title="情节摘要"><p className="kb-mgr__field">{plot_summary}</p></DetailBlock>
-          )}
-          {narrative_style && (
-            <DetailBlock title="叙事风格"><p className="kb-mgr__field">{narrative_style}</p></DetailBlock>
-          )}
-          {worldview && (
-            <DetailBlock title="世界观"><p className="kb-mgr__field">{worldview}</p></DetailBlock>
-          )}
-        </>
-      );
-    }
-    case 'inspiration': {
-      const { completion, matched_entry_ids, independent } = structured;
-      return (
-        <>
-          {completion && (
-            <DetailBlock title="补充完善"><p className="kb-mgr__field">{completion}</p></DetailBlock>
-          )}
-          <p className="kb-mgr__field kb-mgr__field--secondary">
-            独立灵感：{independent ? '是' : '否'}
-            {matched_entry_ids.length > 0 ? ` · 关联条目 ${matched_entry_ids.length} 条` : ''}
-          </p>
-        </>
-      );
-    }
-    default:
-      return <p className="kb-mgr__field kb-mgr__field--secondary">暂无结构化模板。</p>;
-  }
 }
 
 // ───────────────────────── 子组件：四维大纲 ─────────────────────────
@@ -286,8 +202,13 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite }: {
         </DetailBlock>
 
         <DetailBlock title="结构化内容">
+          {detail.structure_status === 'failed' && (
+            <p className="kb-mgr__field kb-mgr__field--secondary" role="alert">
+              结构化处理失败，已降级为仅原文展示（原因见状态字段）。
+            </p>
+          )}
           {detail.structured
-            ? <StructuredTemplate structured={detail.structured} />
+            ? <StructuredTemplate entryType={detail.entry_type} structured={detail.structured} />
             : <p className="kb-mgr__field kb-mgr__field--secondary">尚无结构化内容，状态：{detail.structure_status}。</p>}
         </DetailBlock>
 
@@ -614,7 +535,7 @@ export function KnowledgeManager(): JSX.Element {
   }, [checkedIds, selectedId]);
 
   const typeCounts = useMemo(() => {
-    const counts: Record<KnowledgeEntryType, number> = { article: 0, paper: 0, novel: 0, inspiration: 0, setting: 0 };
+    const counts = Object.fromEntries(ALL_TYPES.map((t) => [t, 0])) as Record<KnowledgeEntryType, number>;
     for (const item of state.items) counts[item.entry_type] += 1;
     return counts;
   }, [state.items]);

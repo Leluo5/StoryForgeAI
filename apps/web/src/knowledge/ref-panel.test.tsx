@@ -33,6 +33,7 @@ function ref(overrides: Partial<KnowledgeEntrySummary>): KnowledgeEntrySummary {
     favorite: false,
     pinned: false,
     ref_status: 'active',
+    type_source: 'manual',
     created_at: '2026-11-24T00:00:00.000Z',
     updated_at: '2026-11-24T00:00:00.000Z',
     ...overrides

@@ -68,6 +68,43 @@ export const KNOWLEDGE_ENTRY_TYPES = [
 export const knowledgeEntryTypeSchema = z.enum(KNOWLEDGE_ENTRY_TYPES);
 export type KnowledgeEntryType = z.infer<typeof knowledgeEntryTypeSchema>;
 
+// ── R11 类型分组单一来源（06-设计更新 §2.1 / §6.4） ──
+// 创建、改判、筛选三处入口共用；核心 5 类在前，扩展 6 类按 P0→P2 排列。
+// 枚举值来自 KNOWLEDGE_ENTRY_TYPES，中文标签集中定义于此（不硬编码于组件）。
+export interface KnowledgeTypeGroup {
+  key: 'core' | 'extension';
+  title: string;
+  priority?: 'P0' | 'P1' | 'P2';
+  types: KnowledgeEntryType[];
+}
+
+export const KNOWLEDGE_TYPE_GROUPS: readonly KnowledgeTypeGroup[] = [
+  { key: 'core', title: '核心类型', types: ['article', 'paper', 'novel', 'inspiration', 'setting'] },
+  { key: 'extension', title: '扩展类型', priority: 'P0', types: ['character', 'plot_template'] },
+  { key: 'extension', title: '扩展类型', priority: 'P1', types: ['reference_work', 'technique'] },
+  { key: 'extension', title: '扩展类型', priority: 'P2', types: ['reader_feedback', 'timeline'] }
+];
+
+// 枚举值 → 中文标签（11 类全量，来源 KNOWLEDGE_ENTRY_TYPES）
+export const KNOWLEDGE_TYPE_LABELS: Readonly<Record<KnowledgeEntryType, string>> = {
+  article: '文章',
+  paper: '论文',
+  novel: '小说',
+  inspiration: '灵感',
+  setting: '设定集',
+  character: '角色档案',
+  plot_template: '情节模板',
+  reference_work: '对标作品',
+  technique: '写作技法',
+  reader_feedback: '读者反馈',
+  timeline: '时间线'
+};
+
+// 类型标签安全取值（未知/未映射值不抛错，回退枚举值本身）
+export function knowledgeTypeLabel(type: string): string {
+  return KNOWLEDGE_TYPE_LABELS[type as KnowledgeEntryType] ?? type;
+}
+
 // 类型判定来源：LLM 自动 / 手动 / 用户改判（06-设计更新 §5.4）
 export const knowledgeTypeSourceSchema = z.enum(['auto', 'manual', 'user_override']);
 export type KnowledgeTypeSource = z.infer<typeof knowledgeTypeSourceSchema>;

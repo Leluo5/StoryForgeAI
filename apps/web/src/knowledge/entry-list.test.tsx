@@ -12,6 +12,7 @@ const item = (id: string, overrides: Partial<KnowledgeEntrySummary> = {}): Knowl
   excerpt: '摘要内容',
   tags: ['灵感'],
   structure_status: 'ready',
+  type_source: 'manual',
   favorite: false,
   pinned: false,
   created_at: '2026-11-24T00:00:00.000Z',
