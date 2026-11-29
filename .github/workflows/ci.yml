@@ -241,7 +241,10 @@ jobs:
       - name: Run browser acceptance
         run: pnpm verify:m1
         env:
-          M1_STAGES: docker,browser
+          # e2e 作业使用独立新建的空 storyforge_test 库；API start（synchronize:false / migrationsRun:false）
+          # 不会自动建表，必须先跑 migration-fresh（test:prepare：清表 + 全量迁移 + 自举 author），
+          # 否则 webServer 的 API 因缺表启动失败导致 120s 超时（API failed to start）。
+          M1_STAGES: docker,migration-fresh,browser
       - name: Upload acceptance evidence
         if: always()
         uses: actions/upload-artifact@v4
