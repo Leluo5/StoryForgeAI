@@ -31,6 +31,9 @@ vi.mock('./knowledge-client', () => ({
     fetchEntry: vi.fn(async () => mockDetail),
     setEntryFlags: vi.fn(async () => ({ favorite: false, pinned: false })),
     removeEntry: vi.fn(async () => ({ status: 'deleted' })),
+    // R14：批量操作（方案 C 多选）
+    batchDelete: vi.fn(async () => ({ deleted: ['k1', 'k2'], rejected: [] })),
+    batchFlags: vi.fn(async () => ({ updated: [], rejected: [] })),
     // 录入（方案 C §3.5 弹窗）
     createEntryPreview: vi.fn(async () => ({ preview_id: 'p1', conflicts: [] })),
     commitEntry: vi.fn(async () => ({ id: 'k-new', status: 'created' })),
@@ -183,8 +186,7 @@ describe('KnowledgePage（方案 C 三栏）', () => {
     await user.click(screen.getByRole('button', { name: '删除' }));
     expect(await screen.findByText(/确定删除已选中的/)).toBeVisible();
     await user.click(screen.getByRole('button', { name: '确认删除' }));
-    expect(knowledgeClient.removeEntry).toHaveBeenCalledWith('k1');
-    expect(knowledgeClient.removeEntry).toHaveBeenCalledWith('k2');
+    expect(knowledgeClient.batchDelete).toHaveBeenCalledWith(expect.objectContaining({ entry_ids: ['k1', 'k2'] }));
     expect(screen.queryByText('确认删除选中条目')).toBeNull();
   });
 
@@ -197,7 +199,7 @@ describe('KnowledgePage（方案 C 三栏）', () => {
     await user.click(screen.getByRole('button', { name: '删除' }));
     expect(await screen.findByText(/确定删除已选中的/)).toBeVisible();
     await user.click(screen.getByRole('button', { name: '保留' }));
-    expect(knowledgeClient.removeEntry).not.toHaveBeenCalled();
+    expect(knowledgeClient.batchDelete).not.toHaveBeenCalled();
     expect(screen.queryByText('确认删除选中条目')).toBeNull();
   });
 

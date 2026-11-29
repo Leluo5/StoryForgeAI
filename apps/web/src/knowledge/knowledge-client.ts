@@ -51,6 +51,12 @@ import {
   knowledgeErrorCode,
   knowledgeDetectTypeRequestSchema,
   knowledgeDetectTypeResponseSchema,
+  knowledgeBatchExportRequestSchema,
+  knowledgeBatchExportResponseSchema,
+  knowledgeBatchDeleteRequestSchema,
+  knowledgeBatchDeleteResponseSchema,
+  knowledgeBatchFlagsRequestSchema,
+  knowledgeBatchFlagsResponseSchema,
   knowledgeEntrySchema,
   knowledgeEntryListItemSchema,
   createKnowledgeEntryRequestSchema,
@@ -108,6 +114,12 @@ import type {
   KnowledgeEntryListItem,
   KnowledgeDetectTypeRequest,
   KnowledgeDetectTypeResponse,
+  KnowledgeBatchExportRequest,
+  KnowledgeBatchExportResponse,
+  KnowledgeBatchDeleteRequest,
+  KnowledgeBatchDeleteResponse,
+  KnowledgeBatchFlagsRequest,
+  KnowledgeBatchFlagsResponse,
   CreateKnowledgeEntryRequest,
   CommitKnowledgeEntryRequest,
   UpdateKnowledgeEntryRequest,
@@ -382,6 +394,11 @@ export interface KnowledgeClient {
   restructureEntry(entryId: string, input?: KnowledgeRestructureRequest): Promise<{ job_id: string; status: KnowledgeJobStatus }>;
   setEntryFlags(entryId: string, flags: KnowledgeFlagsRequest): Promise<{ favorite: boolean; pinned: boolean }>;
 
+  // R14：批量操作（方案 C 多选：导出 / 删除 / 收藏，逐条结果 + rejected）
+  batchExport(input: KnowledgeBatchExportRequest): Promise<KnowledgeBatchExportResponse>;
+  batchDelete(input: KnowledgeBatchDeleteRequest): Promise<KnowledgeBatchDeleteResponse>;
+  batchFlags(input: KnowledgeBatchFlagsRequest): Promise<KnowledgeBatchFlagsResponse>;
+
   // §6.2 标签（tags）
   listTags(query: KnowledgeTagListQuery): Promise<KnowledgeTag[]>;
   createTag(input: KnowledgeTagRequest): Promise<KnowledgeTag>;
@@ -477,6 +494,22 @@ export const knowledgeClient: KnowledgeClient = {
   async setEntryFlags(entryId, flags): Promise<{ favorite: boolean; pinned: boolean }> {
     const body = knowledgeFlagsRequestSchema.parse(flags);
     return apiRequest<{ favorite: boolean; pinned: boolean }>(`${root}/entries/${part(entryId)}/flags`, entryFlagsSchema, json('PUT', body));
+  },
+
+  // R14：批量操作（方案 C §6.4 多选：导出 / 删除 / 收藏）
+  async batchExport(input: KnowledgeBatchExportRequest): Promise<KnowledgeBatchExportResponse> {
+    const body = knowledgeBatchExportRequestSchema.parse(input);
+    return apiRequest<KnowledgeBatchExportResponse>(`${root}/entries/batch/export`, knowledgeBatchExportResponseSchema, json('POST', body));
+  },
+
+  async batchDelete(input: KnowledgeBatchDeleteRequest): Promise<KnowledgeBatchDeleteResponse> {
+    const body = knowledgeBatchDeleteRequestSchema.parse(input);
+    return apiRequest<KnowledgeBatchDeleteResponse>(`${root}/entries/batch/delete`, knowledgeBatchDeleteResponseSchema, json('POST', body));
+  },
+
+  async batchFlags(input: KnowledgeBatchFlagsRequest): Promise<KnowledgeBatchFlagsResponse> {
+    const body = knowledgeBatchFlagsRequestSchema.parse(input);
+    return apiRequest<KnowledgeBatchFlagsResponse>(`${root}/entries/batch/flags`, knowledgeBatchFlagsResponseSchema, json('POST', body));
   },
 
   // ── 标签 ──
