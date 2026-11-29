@@ -1,7 +1,6 @@
 // M3c-3 知识库 T20 Markdown 导入导出（纯函数，无 DB）
 // 依据：F2 §3.6、§5.9；T03 契约 knowledgeFrontMatterSchema；T20 完成标准
 // 边界（L2 服务层）：front matter 解析/序列化、文件名清洗、判重分类；不写 DB、不写 controller。
-import { basename } from 'node:path';
 import { UnprocessableEntityException } from '@nestjs/common';
 import { parse, stringify } from 'yaml';
 import { knowledgeErrorCode, knowledgeFrontMatterSchema } from '@storyforge/contracts';
@@ -113,7 +112,9 @@ export function serializeMarkdown(input: SerializeMarkdownInput): string {
 
 // ───────────────────────────── 文件名清洗（§3.6 同名 -2 后缀） ─────────────────────────────
 export function cleanMarkdownFileName(raw: string, existing?: Set<string>): string {
-  const base = basename(raw).replace(/[\\/]/g, '').trim();
+  // 平台无关 basename：win32 与 posix 的 basename 行为不同（\ 与 / 分隔符），
+  // 直接按两种分隔符切分，保证 Linux/Windows 一致。
+  const base = raw.split(/[\\/]/).pop()!.replace(/[\\/]/g, '').trim();
   const safe = base || 'untitled';
   if (!existing || !existing.has(safe)) return safe;
   // 同名冲突：a.md → a-2.md

@@ -3,7 +3,7 @@
 // 边界（L2 服务层）：文件→纯文本解析与校验；不建条目、不入队、不写 controller。
 // 覆盖：五格式（.txt/.md/.docx/.pdf/.html）；20MB 上限 413；非法类型 415；
 //       解析失败 422 带文件名；编码探测（GBK/UTF-8）；文件名清洗防路径穿越。
-import { basename } from 'node:path';
+// 文件名清洗防路径穿越。
 import {
   BadRequestException,
   PayloadTooLargeException,
@@ -36,8 +36,10 @@ function isSupportedExtension(ext: string): ext is UploadExtension {
 }
 
 // 文件名清洗：去路径穿越，只取 basename；空名或路径清理后为空抛 422
+// 注意：不能用 node:path 的 basename（平台相关：win32 按 \ 切、posix 按 / 切），
+// 需用平台无关切分，保证 Linux/Windows 行为一致（防路径穿越）。
 export function cleanUploadFileName(raw: string): string {
-  const name = basename(raw).replace(/[\\/]/g, '').trim();
+  const name = raw.split(/[\\/]/).pop()!.replace(/[\\/]/g, '').trim();
   if (!name || name === '.' || name === '..') {
     throw new BadRequestException('文件名为空或非法');
   }

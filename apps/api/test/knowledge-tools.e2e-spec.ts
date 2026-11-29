@@ -132,7 +132,7 @@ describe('knowledge tools endpoints (real PostgreSQL)', () => {
 
     const manual = await post(detectUrl, { raw_content: '世界背景', manual: 'setting' }).expect(200);
     expect(manual.body.data.type).toBe('setting');
-    expect(manual.body.data.confidence).toBe('high');
+    expect(manual.body.data.confidence).toBe(0.9);
   });
 
   // ── similar ──
