@@ -10,14 +10,10 @@
 import { useState } from 'react';
 import { Button, Spinner } from '@storyforge/ui';
 import type { KnowledgeEntryDetail, KnowledgeEntryType } from '@storyforge/contracts';
+import { KNOWLEDGE_TYPE_LABELS } from '@storyforge/contracts';
 
-const TYPE_LABELS: Record<KnowledgeEntryType, string> = {
-  article: '文章',
-  paper: '论文',
-  novel: '小说',
-  inspiration: '灵感',
-  setting: '设定集'
-};
+// R11：类型标签单一来源（contracts），与方案 C 的 TYPE_META 一致。
+const TYPE_LABELS: Record<KnowledgeEntryType, string> = KNOWLEDGE_TYPE_LABELS;
 
 /** 摘要预览：原文前 4 行（`-webkit-line-clamp: 4` 负责视觉截断） */
 function previewText(detail: KnowledgeEntryDetail): string {

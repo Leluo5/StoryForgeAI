@@ -46,6 +46,7 @@ function toRefSummary(ref: KnowledgeWorkRefEntity, entry: KnowledgeEntryEntity |
     id: ref.id,
     ref_id: ref.id,
     entry_type: (entry?.entry_type ?? ref.snapshot_type) as KnowledgeEntrySummary['entry_type'],
+    type_source: (entry?.type_source ?? 'manual') as KnowledgeEntrySummary['type_source'],
     title: entry?.title ?? ref.snapshot_title,
     excerpt: entry ? entry.search_text.slice(0, 160) : ref.snapshot_excerpt,
     tags: (entry ? [] : ref.snapshot_tags) as string[],
@@ -204,6 +205,8 @@ export class KnowledgeRefsService {
       entity.library_scope = 'work';
       entity.work_id = workId;
       entity.entry_type = source.entry_type;
+      entity.type_source = source.type_source;
+      entity.type_confidence = source.type_confidence;
       entity.title = newTitle;
       entity.title_key = normalizeTitleKey(newTitle);
       entity.original_text = source.original_text;
@@ -266,6 +269,7 @@ export class KnowledgeRefsService {
         kind: 'entry',
         id: entity.id,
         entry_type: entity.entry_type as KnowledgeEntryDetail['entry_type'],
+        type_source: entity.type_source as KnowledgeEntryDetail['type_source'],
         title: entity.title,
         excerpt: entity.search_text.slice(0, 160),
         tags: tagNames,

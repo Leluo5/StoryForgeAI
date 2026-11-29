@@ -93,6 +93,7 @@ import { CharacterMapScope1761500000000 } from './migrations/1761500000000-chara
 import { CharacterMapTool1761500001000 } from './migrations/1761500001000-character-map-tool';
 import { LegacyIdMapEntity } from './legacy-id-map.entity';
 import { LegacyIdMap1761600000000 } from './migrations/1761600000000-legacy-id-map';
+import { KnowledgeEntryTypeExpand1761700000000 } from './migrations/1761700000000-knowledge-entry-type-expand';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -192,7 +193,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       WorkflowRunScope1761400000000,
       CharacterMapScope1761500000000,
       CharacterMapTool1761500001000,
-      LegacyIdMap1761600000000
+      LegacyIdMap1761600000000,
+      KnowledgeEntryTypeExpand1761700000000
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

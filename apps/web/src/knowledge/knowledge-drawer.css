@@ -75,6 +75,37 @@ dialog.kb-drawer:not([open]) {
   gap: var(--sp-1);
 }
 
+/* R15：抽屉宽度可调（360~420px，localStorage 记忆） */
+.kb-drawer__width {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-left: auto;
+  color: var(--text-secondary);
+}
+.kb-drawer__width-btn {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-size: var(--fs-caption);
+  line-height: 1;
+  cursor: pointer;
+}
+.kb-drawer__width-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.kb-drawer__width-range { width: 64px; accent-color: var(--cyan-500); }
+.kb-drawer__width-value {
+  min-width: 44px;
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+  text-align: right;
+}
+
 /* ───────────────────────── 库切换 + 搜索 ───────────────────────── */
 
 .kb-drawer__lib {

@@ -240,6 +240,9 @@ describe('KnowledgeEntriesService · 列表摘要与详情权限', () => {
     expect(item).not.toHaveProperty('original_text');
     expect(item).toHaveProperty('excerpt');
     expect(item).toHaveProperty('title');
+    // R09：摘要响应携带判定来源与置信度（契约 type_source 三值 / type_confidence 0~1 或 null）
+    expect(item).toHaveProperty('type_source');
+    expect(item).toHaveProperty('type_confidence');
   });
 
   it('详情按 library_scope 权限：global 校验 owner_id', async () => {
@@ -254,6 +257,9 @@ describe('KnowledgeEntriesService · 列表摘要与详情权限', () => {
     expect(detail.original_text).toContain('这是一段用于单测的正文内容。');
     expect(detail.version).toBeGreaterThanOrEqual(1);
     expect(detail.entry_type).toBeDefined();
+    // R09：详情响应携带判定来源与置信度
+    expect(detail.type_source).toBeDefined();
+    expect(detail).toHaveProperty('type_confidence');
   });
 
   it('列表按关键词过滤（search_text 命中）', async () => {
@@ -332,5 +338,48 @@ describe('KnowledgeEntriesService · summary 库摘要（T21 补漏点2）', () 
   it('带非本人 work_id：404', async () => {
     await expect(service.summary(fixture.otherAuthorId, { work_id: fixture.workId }))
       .rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+// ── R10：批量操作端点（07-变更任务规划 §R10） ──
+// 口径：跨作者/跨作品条目计入 rejected；部分失败不整批回滚；权限沿用条目级校验。
+describe('KnowledgeEntriesService · R10 批量操作', () => {
+  it('batchExport：本作者条目成功，跨作者条目 rejected', async () => {
+    const mine = await service.createEntry(fixture.authorId, createInput({ title: '我的条目', text: '批量导出我的唯一正文。' }));
+    const other = await service.createEntry(fixture.otherAuthorId, createInput({ title: '他人条目', text: '批量导出他人唯一正文。' }));
+    const res = await service.batchExport(fixture.authorId, [mine.id, other.id], 'global');
+    expect(res.items.map((i) => i.id)).toEqual([mine.id]);
+    expect(res.rejected).toEqual([other.id]);
+  });
+
+  it('batchExport：不存在的 id 计入 rejected，不抛错', async () => {
+    const mine = await service.createEntry(fixture.authorId, createInput({ title: '条目A', text: '批量导出条目A唯一正文。' }));
+    const ghost = randomUUID();
+    const res = await service.batchExport(fixture.authorId, [mine.id, ghost], 'global');
+    expect(res.items.map((i) => i.id)).toEqual([mine.id]);
+    expect(res.rejected).toEqual([ghost]);
+  });
+
+  it('batchDelete：成功条目 deleted，跨作者/不存在 rejected（不整批回滚）', async () => {
+    const a = await service.createEntry(fixture.authorId, createInput({ title: '删A', text: '批量删除A唯一正文。' }));
+    const b = await service.createEntry(fixture.authorId, createInput({ title: '删B', text: '批量删除B唯一正文。' }));
+    const other = await service.createEntry(fixture.otherAuthorId, createInput({ title: '他人删', text: '批量删除他人唯一正文。' }));
+    const res = await service.batchDelete(fixture.authorId, [a.id, b.id, other.id, randomUUID()]);
+    expect(res.deleted.sort()).toEqual([a.id, b.id].sort());
+    expect(res.rejected).toHaveLength(2);
+    // 已删条目详情 404
+    await expect(service.getEntry(fixture.authorId, a.id, { scope: 'global' }))
+      .rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('batchFlags：收藏与置顶逐条成功，跨作者 rejected', async () => {
+    const a = await service.createEntry(fixture.authorId, createInput({ title: '藏A', text: '批量收藏A唯一正文。' }));
+    const other = await service.createEntry(fixture.otherAuthorId, createInput({ title: '他人藏', text: '批量收藏他人唯一正文。' }));
+    const res = await service.batchFlags(fixture.authorId, [a.id, other.id], { favorite: true, pinned: true });
+    expect(res.updated).toEqual([a.id]);
+    expect(res.rejected).toEqual([other.id]);
+    const detail = await service.getEntry(fixture.authorId, a.id, { scope: 'global' });
+    expect(detail.favorite).toBe(true);
+    expect(detail.pinned).toBe(true);
   });
 });

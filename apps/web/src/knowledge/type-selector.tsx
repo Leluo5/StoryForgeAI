@@ -1,14 +1,20 @@
 // ============================================================================
-// M3c-3 知识库 · 类型选择器（T32）
-// 依据：docs/04-功能交付档案/M3c-3-知识库/02-技术方案.md §6.4
+// M3c-3 知识库 · 类型选择器（T32 → R11 扩展 11 类分组）
+// 依据：docs/04-功能交付档案/M3c-3-知识库/06-设计更新-11类扩展与判定重构.md §6.4
 //
-// 职责：选择条目类型，「自动」+ 5 类（article/paper/novel/inspiration/setting）。
-//       自动表示不指定类型，由服务端解析推断；选择后以受控 value 上报。
+// 职责：选择条目类型，「自动」+ 11 类（核心 5 类 / 扩展 6 类按 P0→P2 分组）。
+//       枚举与中文标签来源 contracts（KNOWLEDGE_TYPE_GROUPS / KNOWLEDGE_TYPE_LABELS），
+//       组件内不硬编码中文映射；创建、改判、筛选三处入口共用同一分组定义。
 // ============================================================================
 
-import type { KnowledgeEntryType } from '@storyforge/contracts';
+import {
+  KNOWLEDGE_TYPE_GROUPS,
+  knowledgeTypeLabel,
+  type KnowledgeEntryType,
+  type KnowledgeTypeGroup
+} from '@storyforge/contracts';
 
-/** 选择器值：'auto' 表示交由服务端自动推断，其余为五类显式类型 */
+/** 选择器值：'auto' 表示交由服务端自动推断，其余为 11 类显式类型 */
 export type KnowledgeTypeValue = KnowledgeEntryType | 'auto';
 
 export interface TypeOption {
@@ -18,11 +24,9 @@ export interface TypeOption {
 
 export const KNOWLEDGE_TYPE_OPTIONS: TypeOption[] = [
   { value: 'auto', label: '自动' },
-  { value: 'article', label: '文章' },
-  { value: 'paper', label: '论文' },
-  { value: 'novel', label: '小说' },
-  { value: 'inspiration', label: '灵感' },
-  { value: 'setting', label: '设定' }
+  ...(KNOWLEDGE_TYPE_GROUPS as readonly KnowledgeTypeGroup[]).flatMap((group) =>
+    group.types.map((type) => ({ value: type, label: knowledgeTypeLabel(type) }))
+  )
 ];
 
 interface Props {
@@ -33,26 +37,48 @@ interface Props {
   label?: string;
 }
 
-/** 类型选择器：`role="radiogroup"` + `aria-checked`，按钮组语义，键盘 Tab 可聚焦。 */
+/** 类型选择器：`role="radiogroup"` + `aria-checked`，按钮组语义，键盘 Tab 可聚焦。
+ *  R11：自动选项 + 核心 5 类 / 扩展 6 类分组渲染（分组标题来自 contracts）。 */
 export function TypeSelector({ value, onChange, disabled = false, label = '条目类型' }: Props) {
+  const groups = KNOWLEDGE_TYPE_GROUPS as readonly KnowledgeTypeGroup[];
   return (
     <div className="type-selector" role="radiogroup" aria-label={label}>
-      {KNOWLEDGE_TYPE_OPTIONS.map((option) => {
-        const selected = value === option.value;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            className={['type-selector__option', selected ? 'is-selected' : ''].filter(Boolean).join(' ')}
-            disabled={disabled}
-            onClick={() => onChange(option.value)}
-          >
-            {option.label}
-          </button>
-        );
-      })}
+      <button
+        type="button"
+        role="radio"
+        aria-checked={value === 'auto'}
+        className={['type-selector__option', value === 'auto' ? 'is-selected' : ''].filter(Boolean).join(' ')}
+        disabled={disabled}
+        onClick={() => onChange('auto')}
+      >
+        {KNOWLEDGE_TYPE_OPTIONS[0]?.label ?? '自动'}
+      </button>
+      {groups.map((group, groupIndex) => (
+        <div key={`${group.title}-${group.priority ?? groupIndex}`} className="type-selector__group">
+          <span className="type-selector__group-title">
+            {group.title}
+            {group.priority ? ` · ${group.priority}` : ''}
+          </span>
+          <div className="type-selector__group-options">
+            {group.types.map((type) => {
+              const selected = value === type;
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={['type-selector__option', selected ? 'is-selected' : ''].filter(Boolean).join(' ')}
+                  disabled={disabled}
+                  onClick={() => onChange(type)}
+                >
+                  {knowledgeTypeLabel(type)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

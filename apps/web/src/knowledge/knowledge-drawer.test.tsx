@@ -6,9 +6,10 @@
 // ============================================================================
 
 import { createRef } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { KnowledgeDrawer, type KnowledgeDrawerHandle } from './knowledge-drawer';
 import { knowledgeClient } from './knowledge-client';
 import type { KnowledgeEntryDetail, KnowledgeEntrySummary } from '@storyforge/contracts';
@@ -72,13 +73,23 @@ beforeEach(() => {
   ]);
   fetchEntry.mockResolvedValue(DETAIL);
   createRefs.mockResolvedValue([]);
+  window.localStorage.clear();
 });
 
-function openDrawer(props: { workId: string | null } = { workId: 'w1' }) {
+function openDrawer(props: { workId: string | null; initialEntries?: string } = { workId: 'w1' }) {
   const ref = createRef<KnowledgeDrawerHandle>();
-  render(<KnowledgeDrawer ref={ref} workId={props.workId} />);
+  render(
+    <MemoryRouter {...(props.initialEntries ? { initialEntries: [props.initialEntries] } : {})}>
+      <KnowledgeDrawer ref={ref} workId={props.workId} />
+    </MemoryRouter>
+  );
   ref.current!.open();
   return ref;
+}
+
+/** 类型 Chip 行（role=group aria-label=筛选条件）——卡片 meta 也渲染类型名，必须用作用域限定 */
+function chipLabel(name: string) {
+  return within(screen.getByRole('group', { name: '筛选条件' })).getByRole('button', { name });
 }
 
 /** 卡片标题按钮内是首个同名文本节点，取它避免点到详情区重复文本 */
@@ -176,9 +187,7 @@ describe('KnowledgeDrawer（方案 D）', () => {
 
   it('「全屏管理 →」跳转携带当前筛选与选中条目', async () => {
     const winOpen = vi.spyOn(window, 'open').mockImplementation(() => null);
-    const ref = createRef<KnowledgeDrawerHandle>();
-    render(<KnowledgeDrawer ref={ref} workId="w1" />);
-    ref.current!.open();
+    openDrawer();
     await waitFor(() => expect(screen.getAllByText('世界观速记').length).toBeGreaterThan(0));
     await userEvent.click(cardHit('世界观速记'));
     await userEvent.click(screen.getByRole('button', { name: '全屏管理 →' }));
@@ -186,5 +195,61 @@ describe('KnowledgeDrawer（方案 D）', () => {
     expect(url).toContain('/knowledge');
     expect(url).toContain('entry=e1');
     winOpen.mockRestore();
+  });
+
+  // ───────────────────────── R15 · 方案 D 补强 ─────────────────────────
+
+  it('R15 抽屉宽度默认 380px 且可调窄/调宽', async () => {
+    openDrawer();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveStyle({ width: '380px' });
+    await userEvent.click(screen.getByRole('button', { name: '调窄抽屉' }));
+    expect(dialog).toHaveStyle({ width: '360px' });
+    expect(screen.getByRole('button', { name: '调窄抽屉' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: '调宽抽屉' }));
+    await userEvent.click(screen.getByRole('button', { name: '调宽抽屉' }));
+    expect(dialog).toHaveStyle({ width: '400px' });
+  });
+
+  it('R15 宽度变更持久化到 localStorage', async () => {
+    openDrawer();
+    await userEvent.click(screen.getByRole('button', { name: '调宽抽屉' }));
+    expect(window.localStorage.getItem('kb-drawer-width')).toBe('400');
+  });
+
+  it('R15 宽度从 localStorage 还原并在重开抽屉时生效', async () => {
+    window.localStorage.setItem('kb-drawer-width', '400');
+    openDrawer();
+    expect(screen.getByRole('dialog')).toHaveStyle({ width: '400px' });
+  });
+
+  it('R15 宽度夹取范围 360~420（超界回退夹取）', async () => {
+    window.localStorage.setItem('kb-drawer-width', '500');
+    openDrawer();
+    expect(screen.getByRole('dialog')).toHaveStyle({ width: '420px' });
+  });
+
+  it('R15 URL 携带 q/type 时抽屉直达还原筛选', async () => {
+    openDrawer({ workId: 'w1', initialEntries: '/work?q=%E4%BA%BA%E7%89%A9&type=novel' });
+    await waitFor(() => {
+      const last = listEntries.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+      expect(last.keyword).toBe('人物');
+      expect(last.types).toEqual(['novel']);
+    });
+    // 类型 Chip 直达还原后应处于激活态
+    expect(chipLabel('小说')).toHaveAttribute('aria-pressed', 'true');
+    expect(chipLabel('文章')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('R15 筛选变化触发带参数的服务端检索', async () => {
+    openDrawer();
+    await waitFor(() => expect(screen.getAllByText('世界观速记').length).toBeGreaterThan(0));
+    await userEvent.type(screen.getByLabelText('搜索知识条目'), '设定');
+    await userEvent.click(chipLabel('文章'));
+    await waitFor(() => {
+      const last = listEntries.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+      expect(last.keyword).toBe('设定');
+      expect(last.types).toEqual(['article']);
+    });
   });
 });

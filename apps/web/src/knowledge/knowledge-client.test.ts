@@ -88,6 +88,7 @@ const summaryFixture: KnowledgeEntrySummary = {
   tags: ['tag1'],
   structure_status: 'ready',
   outline_status: 'ready',
+  type_source: 'manual',
   favorite: false,
   pinned: false,
   created_at: TS,

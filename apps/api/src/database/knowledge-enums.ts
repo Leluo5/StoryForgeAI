@@ -1,7 +1,10 @@
 // M3c-3 知识库枚举常量：实体类型与迁移 CHECK 共用同一份清单，避免两处漂移
 // 清单来源：docs/04-功能交付档案/M3c-3-知识库/02-技术方案.md §2.2
 
-export const KNOWLEDGE_ENTRY_TYPES = ['article', 'paper', 'novel', 'inspiration', 'setting'] as const;
+import { KNOWLEDGE_ENTRY_TYPES as CONTRACT_KNOWLEDGE_ENTRY_TYPES } from '@storyforge/contracts';
+
+// 条目类型 11 值：单一来源为 @storyforge/contracts（R04 单一来源化），本文件仅转发，禁止再硬编码清单
+export const KNOWLEDGE_ENTRY_TYPES = CONTRACT_KNOWLEDGE_ENTRY_TYPES;
 export const KNOWLEDGE_LIBRARY_SCOPES = ['global', 'work'] as const;
 export const KNOWLEDGE_STRUCTURE_STATUSES = ['pending', 'structuring', 'ready', 'failed'] as const;
 export const KNOWLEDGE_OUTLINE_STATUSES = ['pending', 'ready', 'failed'] as const;

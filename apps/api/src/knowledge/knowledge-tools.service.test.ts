@@ -78,14 +78,16 @@ describe('KnowledgeToolsService', () => {
       raw_content: '摘要：本文研究知识库。\n关键词：知识库\n参考文献：[1] 张三。'
     });
     expect(res.type).toBe('paper');
-    expect(['high', 'medium', 'low']).toContain(res.confidence);
+    // confidence 已按既定设计改为数值（high=0.9 / medium=0.6 / low=0.3，见 classify.mapRuleConfidenceToScore）
+    expect([0.9, 0.6, 0.3]).toContain(res.confidence);
     expect(Array.isArray(res.reasons)).toBe(true);
   });
 
   it('detectType 含 manual：显式指定优先（setting 仅能由此进入）', async () => {
     const res = await service.detectType({ raw_content: '世界背景', manual: 'setting' });
     expect(res.type).toBe('setting');
-    expect(res.confidence).toBe('high');
+    // 显式指定 → high → 0.9（数值置信度）
+    expect(res.confidence).toBe(0.9);
   });
 
   it('detectType 短文本无信号 → inspiration（classify 默认链路）', async () => {

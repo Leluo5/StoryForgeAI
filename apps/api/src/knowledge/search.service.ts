@@ -45,6 +45,7 @@ type SortDir = (typeof SORT_DIRS)[number];
 interface SearchRow {
   id: string;
   entry_type: string;
+  type_source: string;
   title: string;
   excerpt: string;
   search_text: string;
@@ -170,6 +171,7 @@ export class KnowledgeSearchService {
       SELECT
         k.id,
         k.entry_type,
+        k.type_source,
         k.title,
         k.search_text,
         k.structure_status,
@@ -192,6 +194,7 @@ export class KnowledgeSearchService {
       SELECT
         k.id,
         k.entry_type,
+        k.type_source,
         k.title,
         k.search_text,
         k.structure_status,
@@ -417,6 +420,7 @@ export class KnowledgeSearchService {
     return {
       id: r.id as string,
       entry_type: r.entry_type as string,
+      type_source: (r.type_source as string) ?? 'manual',
       title: r.title as string,
       excerpt: (r.original_text as string ?? '').slice(0, 160),
       search_text: (r.search_text as string) ?? '',
@@ -444,6 +448,7 @@ export class KnowledgeSearchService {
       kind: row.kind,
       id: row.id,
       entry_type: row.entry_type as KnowledgeEntryType,
+      type_source: row.type_source as KnowledgeEntrySummary['type_source'],
       title: row.title,
       excerpt: row.excerpt,
       tags,

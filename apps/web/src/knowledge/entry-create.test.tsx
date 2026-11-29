@@ -7,11 +7,13 @@ import { ApiError } from '../api/client';
 
 vi.mock('./knowledge-client', () => ({
   knowledgeClient: {
-    createEntry: vi.fn()
+    createEntry: vi.fn(),
+    detectType: vi.fn()
   }
 }));
 
 const createEntry = knowledgeClient.createEntry as ReturnType<typeof vi.fn>;
+const detectType = knowledgeClient.detectType as ReturnType<typeof vi.fn>;
 
 const detailResponse = {
   kind: 'entry',
@@ -32,6 +34,14 @@ const detailResponse = {
   content_hash: 'h'
 };
 
+// R13：高置信默认响应（≥0.75 → 直接 auto 创建），保持既有 auto 用例行为不变
+const highConfidenceResponse = {
+  type: 'article',
+  confidence: 0.9,
+  reasons: ['正文包含典型文章特征'],
+  warnings: []
+};
+
 describe('parseTags', () => {
   it('splits by comma / Chinese comma / ideographic comma / newline', () => {
     expect(parseTags('世界观, 人物、组织\n地点')).toEqual(['世界观', '人物', '组织', '地点']);
@@ -49,6 +59,8 @@ describe('parseTags', () => {
 describe('EntryCreate', () => {
   beforeEach(() => {
     createEntry.mockReset();
+    detectType.mockReset();
+    detectType.mockResolvedValue(highConfidenceResponse);
   });
 
   it('disables submit until title and text are filled', async () => {
@@ -137,5 +149,82 @@ describe('EntryCreate', () => {
 
     await waitFor(() => expect(screen.getByLabelText('标题')).toHaveValue(''));
     expect(screen.getByLabelText('正文')).toHaveValue('');
+  });
+});
+
+describe('EntryCreate R13 判定确认框', () => {
+  beforeEach(() => {
+    createEntry.mockReset();
+    detectType.mockReset();
+    detectType.mockResolvedValue(highConfidenceResponse);
+    createEntry.mockResolvedValue(detailResponse);
+  });
+
+  const fillForm = async (): Promise<void> => {
+    await userEvent.type(screen.getByLabelText('标题'), 'T');
+    await userEvent.type(screen.getByLabelText('正文'), 'B');
+  };
+
+  it('高置信（≥0.75）：直接以 auto 创建，不弹确认框', async () => {
+    detectType.mockResolvedValue({ type: 'article', confidence: 0.9, reasons: ['x'], warnings: [] });
+    render(<EntryCreate scope="global" />);
+    await fillForm();
+    await userEvent.click(screen.getByRole('button', { name: '录入素材' }));
+
+    await waitFor(() => expect(createEntry).toHaveBeenCalledTimes(1));
+    expect(createEntry.mock.calls[0]![0]).not.toHaveProperty('entry_type');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('中置信（0.5~0.75）：弹确认框展示推荐类型与判定理由，不自动创建', async () => {
+    detectType.mockResolvedValue({
+      type: 'character',
+      confidence: 0.6,
+      reasons: ['文本出现人名与性格描述'],
+      warnings: []
+    });
+    render(<EntryCreate scope="global" />);
+    await fillForm();
+    await userEvent.click(screen.getByRole('button', { name: '录入素材' }));
+
+    await waitFor(() => expect(detectType).toHaveBeenCalledTimes(1));
+    expect(createEntry).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toHaveTextContent('角色档案');
+    expect(screen.getByRole('dialog')).toHaveTextContent('60%');
+    expect(screen.getByRole('dialog')).toHaveTextContent('文本出现人名与性格描述');
+  });
+
+  it('中置信·接受：以 auto 创建', async () => {
+    detectType.mockResolvedValue({ type: 'character', confidence: 0.6, reasons: ['r'], warnings: [] });
+    render(<EntryCreate scope="global" />);
+    await fillForm();
+    await userEvent.click(screen.getByRole('button', { name: '录入素材' }));
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: '接受' }));
+    await waitFor(() => expect(createEntry).toHaveBeenCalledTimes(1));
+    expect(createEntry.mock.calls[0]![0]).not.toHaveProperty('entry_type');
+  });
+
+  it('中置信·改判：以推荐类型创建（manual 来源）', async () => {
+    detectType.mockResolvedValue({ type: 'character', confidence: 0.6, reasons: ['r'], warnings: [] });
+    render(<EntryCreate scope="global" />);
+    await fillForm();
+    await userEvent.click(screen.getByRole('button', { name: '录入素材' }));
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: '改判为推荐类型' }));
+    await waitFor(() => expect(createEntry).toHaveBeenCalledTimes(1));
+    expect(createEntry).toHaveBeenCalledWith(expect.objectContaining({ entry_type: 'character' }));
+  });
+
+  it('低置信（<0.5）：不强推，提示用户手选', async () => {
+    detectType.mockResolvedValue({ type: 'paper', confidence: 0.3, reasons: ['r'], warnings: [] });
+    render(<EntryCreate scope="global" />);
+    await fillForm();
+    await userEvent.click(screen.getByRole('button', { name: '录入素材' }));
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('置信度较低'));
+    expect(createEntry).not.toHaveBeenCalled();
   });
 });

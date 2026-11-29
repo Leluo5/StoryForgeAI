@@ -49,6 +49,14 @@ import {
   knowledgeEntryPurgeRequestSchema,
   knowledgeJobEventSchema,
   knowledgeErrorCode,
+  knowledgeDetectTypeRequestSchema,
+  knowledgeDetectTypeResponseSchema,
+  knowledgeBatchExportRequestSchema,
+  knowledgeBatchExportResponseSchema,
+  knowledgeBatchDeleteRequestSchema,
+  knowledgeBatchDeleteResponseSchema,
+  knowledgeBatchFlagsRequestSchema,
+  knowledgeBatchFlagsResponseSchema,
   knowledgeEntrySchema,
   knowledgeEntryListItemSchema,
   createKnowledgeEntryRequestSchema,
@@ -104,6 +112,14 @@ import type {
   KnowledgeType,
   KnowledgeEntry,
   KnowledgeEntryListItem,
+  KnowledgeDetectTypeRequest,
+  KnowledgeDetectTypeResponse,
+  KnowledgeBatchExportRequest,
+  KnowledgeBatchExportResponse,
+  KnowledgeBatchDeleteRequest,
+  KnowledgeBatchDeleteResponse,
+  KnowledgeBatchFlagsRequest,
+  KnowledgeBatchFlagsResponse,
   CreateKnowledgeEntryRequest,
   CommitKnowledgeEntryRequest,
   UpdateKnowledgeEntryRequest,
@@ -368,6 +384,8 @@ export interface KnowledgeClient {
   fetchSummary(query?: KnowledgeSummaryQuery): Promise<KnowledgeLibrarySummary>;
   listEntries(query: KnowledgeSearchQueryInput): Promise<KnowledgeSearchResponse>;
   createEntry(input: KnowledgeEntryCreateRequest): Promise<KnowledgeEntryDetail>;
+  /** R13：录入前类型检测预览（规则链路置信度映射 0.9/0.6/0.3，供三段分流） */
+  detectType(input: KnowledgeDetectTypeRequest): Promise<KnowledgeDetectTypeResponse>;
   fetchEntry(entryId: string, opts?: { workId?: string }): Promise<KnowledgeEntryDetail>;
   patchEntry(entryId: string, patch: KnowledgeEntryPatchRequest): Promise<KnowledgeEntryDetail>;
   removeEntry(entryId: string): Promise<KnowledgeSoftDeleteResult>;
@@ -375,6 +393,11 @@ export interface KnowledgeClient {
   purgeEntry(entryId: string): Promise<KnowledgePurgeResult>;
   restructureEntry(entryId: string, input?: KnowledgeRestructureRequest): Promise<{ job_id: string; status: KnowledgeJobStatus }>;
   setEntryFlags(entryId: string, flags: KnowledgeFlagsRequest): Promise<{ favorite: boolean; pinned: boolean }>;
+
+  // R14：批量操作（方案 C 多选：导出 / 删除 / 收藏，逐条结果 + rejected）
+  batchExport(input: KnowledgeBatchExportRequest): Promise<KnowledgeBatchExportResponse>;
+  batchDelete(input: KnowledgeBatchDeleteRequest): Promise<KnowledgeBatchDeleteResponse>;
+  batchFlags(input: KnowledgeBatchFlagsRequest): Promise<KnowledgeBatchFlagsResponse>;
 
   // §6.2 标签（tags）
   listTags(query: KnowledgeTagListQuery): Promise<KnowledgeTag[]>;
@@ -434,6 +457,12 @@ export const knowledgeClient: KnowledgeClient = {
     return apiRequest<KnowledgeEntryDetail>(`${root}/entries`, knowledgeEntryDetailSchema, json('POST', body));
   },
 
+  /** R13：录入前类型检测预览（规则链路置信度映射 0.9/0.6/0.3，供三段分流） */
+  async detectType(input: KnowledgeDetectTypeRequest): Promise<KnowledgeDetectTypeResponse> {
+    const body = knowledgeDetectTypeRequestSchema.parse(input);
+    return apiRequest<KnowledgeDetectTypeResponse>(`${root}/detect-type`, knowledgeDetectTypeResponseSchema, json('POST', body));
+  },
+
   async fetchEntry(entryId, opts): Promise<KnowledgeEntryDetail> {
     const qs = opts?.workId ? `?work_id=${part(opts.workId)}` : '';
     return apiRequest<KnowledgeEntryDetail>(`${root}/entries/${part(entryId)}${qs}`, knowledgeEntryDetailSchema, { method: 'GET' });
@@ -465,6 +494,22 @@ export const knowledgeClient: KnowledgeClient = {
   async setEntryFlags(entryId, flags): Promise<{ favorite: boolean; pinned: boolean }> {
     const body = knowledgeFlagsRequestSchema.parse(flags);
     return apiRequest<{ favorite: boolean; pinned: boolean }>(`${root}/entries/${part(entryId)}/flags`, entryFlagsSchema, json('PUT', body));
+  },
+
+  // R14：批量操作（方案 C §6.4 多选：导出 / 删除 / 收藏）
+  async batchExport(input: KnowledgeBatchExportRequest): Promise<KnowledgeBatchExportResponse> {
+    const body = knowledgeBatchExportRequestSchema.parse(input);
+    return apiRequest<KnowledgeBatchExportResponse>(`${root}/entries/batch/export`, knowledgeBatchExportResponseSchema, json('POST', body));
+  },
+
+  async batchDelete(input: KnowledgeBatchDeleteRequest): Promise<KnowledgeBatchDeleteResponse> {
+    const body = knowledgeBatchDeleteRequestSchema.parse(input);
+    return apiRequest<KnowledgeBatchDeleteResponse>(`${root}/entries/batch/delete`, knowledgeBatchDeleteResponseSchema, json('POST', body));
+  },
+
+  async batchFlags(input: KnowledgeBatchFlagsRequest): Promise<KnowledgeBatchFlagsResponse> {
+    const body = knowledgeBatchFlagsRequestSchema.parse(input);
+    return apiRequest<KnowledgeBatchFlagsResponse>(`${root}/entries/batch/flags`, knowledgeBatchFlagsResponseSchema, json('POST', body));
   },
 
   // ── 标签 ──

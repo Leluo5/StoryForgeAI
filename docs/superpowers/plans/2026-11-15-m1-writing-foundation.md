@@ -5896,3 +5896,27 @@ git commit -m "test: verify the M1 writing foundation"
 7. 作品库、卷章节树、三栏工作台、章节深链、窄屏 dialog、焦点恢复、键盘操作、明暗主题和四个规定宽度的浏览器/axe 验收全部通过。
 8. M1 只记录带硬件、操作系统、Chromium 版本、数据集和网络说明的性能基线；千级章节虚拟化、最新两个主版本四浏览器矩阵、正式性能门槛和发布门槛仍属 M5，不得在本里程碑宣称完成。
 9. 旧 Flask、旧 JSON 业务数据和旧写入路径保持不变；不迁移旧数据、不双写，不提前交付 M2+ 修订、评论、AI、剧情树或知识库。
+
+---
+
+## 四、交付后补强（2026-11-29 追加）
+
+> 本节为 M1 交付后追加的补强任务，不改变 §三 的完成定义与已验收结论；目的是解除多页签编辑的前置阻塞。
+
+### Task 15: 补 `flush` 完成回调（多页签前置）
+
+**背景**：保存控制器现有 `canWrite()` / `append()` / `flush()` 与 acknowledge，但没有「本次 flush 已被服务端确认落盘」的显式信号。多页签要求「切页签前先 flush 完成、再释放租约」，缺此信号无法保证不丢字（见 `docs/01-产品与设计/多页签编辑设计.md` §十一）。
+
+**范围**：
+
+- 新增 `flushAndWait(): Promise<FlushResult>`，等当前 pending 全部被确认（或失败）后 resolve；
+- 返回 `{ status: 'confirmed' | 'failed' | 'superseded', lastConfirmedSeq, error? }`；
+- 不改变既有 `flush()` 行为与 WAL「只确认连续边界」语义；
+- 租约释放由调用方在 `confirmed` 后执行，控制器不自动释放。
+
+**测试**：
+
+- 单测：pending 为空时立即 `confirmed`；有 pending 时等待确认；确认前释放租约返回 `superseded`；
+- E2E：断网下调用 → 超时后 `failed` 且不丢 pending；网络恢复后重试 `confirmed`。
+
+**完成标准**：断网与崩溃两场景下切换页签不丢已输入内容；`pnpm run ci` 全绿；验收后在 `05-测试与验收报告/M1写作基座验收报告.md` 追加一条补强记录（不改原验收结论）。

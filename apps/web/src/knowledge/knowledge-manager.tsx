@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useState, type JSX } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useState, type JSX } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button, Badge, Spinner, Modal } from '@storyforge/ui';
 import type {
@@ -6,37 +6,73 @@ import type {
   KnowledgeEntryDetail,
   KnowledgeEntryOutline,
   KnowledgeEntrySummary,
-  KnowledgeEntryStructured,
   KnowledgeEntryType,
   KnowledgeImportPreviewResponse,
   KnowledgeRestorePreviewResponse,
   KnowledgeScope,
   KnowledgeTag
 } from '@storyforge/contracts';
+import {
+  KNOWLEDGE_TYPE_GROUPS,
+  knowledgeTypeLabel,
+  type KnowledgeTypeGroup
+} from '@storyforge/contracts';
 import { knowledgeClient } from './knowledge-client';
 import { knowledgeInitialState, knowledgeReducer, knowledgeErrorMessage, type KnowledgeState } from './knowledge-state';
 import { EntryCreate } from './entry-create';
 import { ImportExport, type ExportRange } from './import-export';
 import { BackupPanel } from './backup-panel';
+import { StructuredTemplate } from './structured-template';
 import './knowledge-manager.css';
 
 // ───────────────────────── 常量 ─────────────────────────
 
-const TYPE_META: Record<KnowledgeEntryType, { label: string }> = {
-  article: { label: '文章' },
-  paper: { label: '论文' },
-  novel: { label: '小说' },
-  inspiration: { label: '灵感' },
-  setting: { label: '设定集' }
-};
+// R11：类型标签与 11 类清单来源 contracts（KNOWLEDGE_TYPE_GROUPS / KNOWLEDGE_TYPE_LABELS），
+// 创建、改判、筛选三处入口共用同一分组定义，组件内不硬编码中文映射。
+const ALL_TYPES: KnowledgeEntryType[] = [
+  ...((KNOWLEDGE_TYPE_GROUPS as readonly KnowledgeTypeGroup[]).flatMap((g) => [...g.types]))
+];
 
-const ALL_TYPES: KnowledgeEntryType[] = ['article', 'paper', 'novel', 'inspiration', 'setting'];
+const TYPE_META: Record<KnowledgeEntryType, { label: string }> = Object.fromEntries(
+  ALL_TYPES.map((t) => [t, { label: knowledgeTypeLabel(t) }])
+) as Record<KnowledgeEntryType, { label: string }>;
 
 function isEntryType(value: string | undefined): value is KnowledgeEntryType {
   return Boolean(value) && (ALL_TYPES as string[]).includes(value as string);
 }
 
 type SortField = 'updated_at' | 'created_at' | 'title';
+
+// R14：时间范围筛选（服务端参数 time_from/time_to；'today'|'7d'|'30d'|'custom'）
+type TimeRange = 'today' | '7d' | '30d' | 'custom';
+
+// R14：批量操作逐条结果提示（成功/失败明细）
+interface BatchResultMessage {
+  action: 'favorite' | 'delete' | 'export';
+  succeeded: number;
+  failed: Array<{ id: string; message: string }>;
+}
+
+function isTimeRange(value: string | undefined): value is TimeRange {
+  return value === 'today' || value === '7d' || value === '30d' || value === 'custom';
+}
+
+/** 由时间范围计算服务端 time_from（ISO；'custom' 由输入框决定，其余相对当前时刻） */
+function timeRangeFrom(range: TimeRange | undefined, customFrom: string): string | undefined {
+  if (!range) return undefined;
+  if (range === 'custom') return customFrom || undefined;
+  const now = Date.now();
+  const days = range === 'today' ? 0 : range === '7d' ? 7 : 30;
+  const d = new Date(now - days * 24 * 60 * 60 * 1000);
+  if (range === 'today') d.setHours(0, 0, 0, 0);
+  return d.toISOString();
+}
+
+/** 由时间范围计算服务端 time_to（'custom' 由输入框决定，其余 undefined） */
+function timeRangeTo(range: TimeRange | undefined, customTo: string): string | undefined {
+  if (range === 'custom') return customTo || undefined;
+  return undefined;
+}
 
 function formatTime(value: string): string {
   const d = new Date(value);
@@ -48,8 +84,11 @@ function formatTime(value: string): string {
 // ───────────────────────── 子组件：类型图标 ─────────────────────────
 
 function TypeIcon({ type }: { type: KnowledgeEntryType }): JSX.Element {
+  // R11：11 类全量（核心 5 + 扩展 6）
   const glyph: Record<KnowledgeEntryType, string> = {
-    article: '📄', paper: '📊', novel: '📖', inspiration: '💡', setting: '🌍'
+    article: '📄', paper: '📊', novel: '📖', inspiration: '💡', setting: '🌍',
+    character: '👤', plot_template: '🧩', reference_work: '📚',
+    technique: '✏️', reader_feedback: '💬', timeline: '🕐'
   };
   return <span aria-hidden="true" className="kb-mgr__type-glyph">{glyph[type]}</span>;
 }
@@ -87,98 +126,6 @@ function DetailBlock({ title, children, defaultOpen = true }: {
       {open && <div>{children}</div>}
     </section>
   );
-}
-
-// ───────────────────────── 子组件：类型专属模板 ─────────────────────────
-
-function StructuredTemplate({ structured }: { structured: KnowledgeEntryStructured }): JSX.Element {
-  switch (structured.entry_type) {
-    case 'article':
-    case 'setting': {
-      const { sections, key_points } = structured;
-      return (
-        <>
-          {sections.length > 0 && (
-            <DetailBlock title="分段">
-              {sections.map((sec, i) => (
-                <div key={i} style={{ marginBottom: 8 }}>
-                  <p className="kb-mgr__field"><strong>{sec.heading}</strong></p>
-                  <p className="kb-mgr__field kb-mgr__field--secondary">{sec.content}</p>
-                </div>
-              ))}
-            </DetailBlock>
-          )}
-          {key_points.length > 0 && (
-            <DetailBlock title="核心观点">
-              <ul style={{ margin: 0, paddingLeft: 18 }}>
-                {key_points.map((p, i) => <li key={i} className="kb-mgr__field">{p}</li>)}
-              </ul>
-            </DetailBlock>
-          )}
-        </>
-      );
-    }
-    case 'paper': {
-      const fields: Array<[string, string]> = [
-        ['研究问题', structured.research_question],
-        ['方法', structured.method],
-        ['发现', structured.findings],
-        ['贡献', structured.contributions],
-        ['局限', structured.limitations]
-      ];
-      return (
-        <>
-          {fields.map(([label, value]) => value ? (
-            <DetailBlock key={label} title={label}>
-              <p className="kb-mgr__field">{value}</p>
-            </DetailBlock>
-          ) : null)}
-        </>
-      );
-    }
-    case 'novel': {
-      const { characters, plot_summary, narrative_style, worldview } = structured;
-      return (
-        <>
-          {characters.length > 0 && (
-            <DetailBlock title={`角色（${characters.length}）`}>
-              {characters.map((c, i) => (
-                <div key={i} style={{ marginBottom: 8 }}>
-                  <p className="kb-mgr__field"><strong>{c.name}</strong>{c.role ? ` · ${c.role}` : ''}</p>
-                  {c.description && <p className="kb-mgr__field kb-mgr__field--secondary">{c.description}</p>}
-                </div>
-              ))}
-            </DetailBlock>
-          )}
-          {plot_summary && (
-            <DetailBlock title="情节摘要"><p className="kb-mgr__field">{plot_summary}</p></DetailBlock>
-          )}
-          {narrative_style && (
-            <DetailBlock title="叙事风格"><p className="kb-mgr__field">{narrative_style}</p></DetailBlock>
-          )}
-          {worldview && (
-            <DetailBlock title="世界观"><p className="kb-mgr__field">{worldview}</p></DetailBlock>
-          )}
-        </>
-      );
-    }
-    case 'inspiration': {
-      const { completion, matched_entry_ids, independent } = structured;
-      return (
-        <>
-          {completion && (
-            <DetailBlock title="补充完善"><p className="kb-mgr__field">{completion}</p></DetailBlock>
-          )}
-          <p className="kb-mgr__field kb-mgr__field--secondary">
-            独立灵感：{independent ? '是' : '否'}
-            {matched_entry_ids.length > 0 ? ` · 关联条目 ${matched_entry_ids.length} 条` : ''}
-          </p>
-        </>
-      );
-    }
-    default:
-      return <p className="kb-mgr__field kb-mgr__field--secondary">暂无结构化模板。</p>;
-  }
 }
 
 // ───────────────────────── 子组件：四维大纲 ─────────────────────────
@@ -286,8 +233,13 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite }: {
         </DetailBlock>
 
         <DetailBlock title="结构化内容">
+          {detail.structure_status === 'failed' && (
+            <p className="kb-mgr__field kb-mgr__field--secondary" role="alert">
+              结构化处理失败，已降级为仅原文展示（原因见状态字段）。
+            </p>
+          )}
           {detail.structured
-            ? <StructuredTemplate structured={detail.structured} />
+            ? <StructuredTemplate entryType={detail.entry_type} structured={detail.structured} />
             : <p className="kb-mgr__field kb-mgr__field--secondary">尚无结构化内容，状态：{detail.structure_status}。</p>}
         </DetailBlock>
 
@@ -354,7 +306,7 @@ function EntryCard({ item, selected, checked, onSelect, onToggleCheck }: {
 // ───────────────────────── 主组件 ─────────────────────────
 
 export function KnowledgeManager(): JSX.Element {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   // 当前作品 id：来自 URL 查询参数 `?work_id=xxx`（方案 C §3.5「当前作品」库需已选中作品，
   // 从工作台/抽屉「全屏管理」跳转携带）。无 work_id 时禁用「当前作品」库。
   const urlWorkId = searchParams.get('work_id') ?? undefined;
@@ -362,6 +314,7 @@ export function KnowledgeManager(): JSX.Element {
   const urlKeyword = searchParams.get('q') ?? '';
   const urlType = searchParams.get('type') ?? '';
   const urlEntry = searchParams.get('entry') ?? '';
+  const urlTimeRange = searchParams.get('time_range') ?? '';
   const [state, dispatch] = useReducer(knowledgeReducer, knowledgeInitialState, (init) => {
     if (!urlWorkId) return init;
     const next: KnowledgeState = { ...init, scope: 'work', workId: urlWorkId };
@@ -378,6 +331,14 @@ export function KnowledgeManager(): JSX.Element {
   const [tags, setTags] = useState<KnowledgeTag[]>([]);
   const [keyword, setKeyword] = useState(() => urlKeyword);
   const [sortField, setSortField] = useState<SortField>('updated_at');
+  // R14：时间范围（服务端 time_from/time_to；'today'|'7d'|'30d'|'custom'|undefined）与标签云点击筛选
+  const [timeRange, setTimeRange] = useState<TimeRange | undefined>(() => (isTimeRange(urlTimeRange) ? urlTimeRange : undefined));
+  const [activeTag, setActiveTag] = useState<string | undefined>(undefined);
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  // R14：批量收藏进度与逐条结果提示
+  const [batchBusy, setBatchBusy] = useState<false | 'favorite' | 'delete' | 'export'>(false);
+  const [batchResult, setBatchResult] = useState<BatchResultMessage | undefined>(undefined);
 
   // 录入 / 导入导出 / 备份 弹窗（方案 C §3.5）
   const [createOpen, setCreateOpen] = useState(false);
@@ -413,27 +374,52 @@ export function KnowledgeManager(): JSX.Element {
     return () => { cancelled = true; };
   }, [effectiveScope, workId]);
 
-  // 加载列表（筛选变化即时请求）
+  // R14：关键词 300ms 防抖（useDeferredValue 延迟触发，筛选 effect 只依赖防抖值）
+  const deferredKeyword = useDeferredValue(keyword);
+
+  // 加载列表（筛选变化即时请求；关键词经防抖，时间范围/标签作为服务端参数）
   useEffect(() => {
     let cancelled = false;
     dispatch({ type: 'LIST_LOADING' });
     const types = activeType === 'all' ? undefined : [activeType];
+    const timeFrom = timeRangeFrom(timeRange, customFrom);
+    const timeTo = timeRangeTo(timeRange, customTo);
     knowledgeClient.listEntries({
       scope: effectiveScope,
       work_id: workId,
-      keyword: keyword || undefined,
+      keyword: deferredKeyword || undefined,
       types,
+      tag_ids: activeTag ? [activeTag] : undefined,
       time_field: sortField === 'title' ? 'updated_at' : sortField,
+      ...(timeFrom !== undefined ? { time_from: timeFrom } : {}),
+      ...(timeTo !== undefined ? { time_to: timeTo } : {}),
       limit: 50
     }).then((res) => {
       if (cancelled) return;
-      const cacheKey = [effectiveScope, workId ?? '', keyword, types?.join(',') ?? ''].join('|');
+      const cacheKey = [effectiveScope, workId ?? '', deferredKeyword, types?.join(',') ?? '', activeTag ?? '', timeFrom ?? ''].join('|');
       dispatch({ type: 'LIST_LOADED', items: res.items, nextCursor: res.next_cursor, total: res.total, cacheKey });
     }).catch(() => {
       if (!cancelled) dispatch({ type: 'LIST_ERROR', message: '加载失败' });
     });
     return () => { cancelled = true; };
-  }, [effectiveScope, workId, activeType, keyword, sortField]);
+  }, [effectiveScope, workId, activeType, deferredKeyword, sortField, activeTag, timeRange, customFrom, customTo]);
+
+  // R14：筛选状态写入 URL（q/type/time_range），支持直达还原与分享；不残留脏参数
+  useEffect(() => {
+    const params = new URLSearchParams(searchParams);
+    const nextKeyword = keyword.trim();
+    if (nextKeyword) params.set('q', nextKeyword);
+    else params.delete('q');
+    if (activeType !== 'all') params.set('type', activeType);
+    else params.delete('type');
+    if (timeRange) params.set('time_range', timeRange);
+    else params.delete('time_range');
+    if (activeTag) params.set('tag', activeTag);
+    else params.delete('tag');
+    if (params.toString() !== searchParams.toString()) {
+      setSearchParams(params, { replace: true });
+    }
+  }, [keyword, activeType, timeRange, activeTag, searchParams, setSearchParams]);
 
   // 选中条目加载详情
   useEffect(() => {
@@ -454,6 +440,10 @@ export function KnowledgeManager(): JSX.Element {
     setCheckedIds(new Set());
     setActiveType('all');
     setKeyword('');
+    setTimeRange(undefined);
+    setActiveTag(undefined);
+    setCustomFrom('');
+    setCustomTo('');
   }, [urlWorkId]);
 
   const handleToggleFavorite = useCallback((detail: KnowledgeEntryDetail) => {
@@ -475,6 +465,8 @@ export function KnowledgeManager(): JSX.Element {
   const handleExport = useCallback(async (range: ExportRange) => {
     setIoLoading(true);
     setIoError(undefined);
+    setBatchBusy('export');
+    setBatchResult(undefined);
     try {
       const res = await knowledgeClient.exportKnowledge({
         scope: effectiveScope,
@@ -489,10 +481,18 @@ export function KnowledgeManager(): JSX.Element {
       a.download = `knowledge-export-${res.job_id}.md`;
       a.click();
       URL.revokeObjectURL(url);
+      if (range === 'selection') {
+        setBatchResult({ action: 'export', succeeded: checkedIds.size, failed: [] });
+        setCheckedIds(new Set());
+      }
     } catch (cause) {
       setIoError(knowledgeErrorMessage(cause));
+      if (range === 'selection') {
+        setBatchResult({ action: 'export', succeeded: 0, failed: [{ id: '', message: knowledgeErrorMessage(cause) }] });
+      }
     } finally {
       setIoLoading(false);
+      setBatchBusy(false);
     }
   }, [effectiveScope, workId, checkedIds]);
 
@@ -584,37 +584,67 @@ export function KnowledgeManager(): JSX.Element {
     }
   }, []);
 
-  // ── 批量删除：软删除选中条目（方案 C §3.4） ──
+  // ── 批量删除：软删除选中条目（方案 C §3.4；R14 改用服务端批量端点，逐条结果 + rejected） ──
   const handleBatchDelete = useCallback(async () => {
     if (checkedIds.size === 0) return;
     setDeleteBusy(true);
     setDeleteError(undefined);
-    const ids = [...checkedIds];
-    const failed: Array<{ id: string; message: string }> = [];
-    for (const id of ids) {
-      try {
-        await knowledgeClient.removeEntry(id);
-      } catch (cause) {
-        failed.push({ id, message: knowledgeErrorMessage(cause) });
+    setBatchBusy('delete');
+    try {
+      const res = await knowledgeClient.batchDelete({
+        entry_ids: [...checkedIds],
+        scope: effectiveScope,
+        ...(effectiveScope === 'work' && workId ? { work_id: workId } : {})
+      });
+      const failedIds = new Set(res.rejected);
+      const failed = [...res.rejected].map((id) => ({ id, message: '无权操作或条目不存在' }));
+      if (failed.length > 0) {
+        const firstMsg = failed[0]?.message ?? '未知错误';
+        setDeleteError(`部分条目删除失败（${failed.length}/${checkedIds.size}）：${firstMsg}`);
+        setCheckedIds(new Set(failedIds));
+        setBatchResult({ action: 'delete', succeeded: res.deleted.length, failed });
+        return;
       }
+      setDeleteOpen(false);
+      setCheckedIds(new Set());
+      if (selectedId && res.deleted.includes(selectedId)) setSelectedId(null);
+      dispatch({ type: 'CACHE_INVALIDATE' });
+      setActiveType('all');
+      setBatchResult({ action: 'delete', succeeded: res.deleted.length, failed: [] });
+    } catch (cause) {
+      setDeleteError(knowledgeErrorMessage(cause));
+    } finally {
+      setDeleteBusy(false);
+      setBatchBusy(false);
     }
-    setDeleteBusy(false);
-    if (failed.length > 0) {
-      const first = failed[0];
-      const firstMsg = first?.message ?? '未知错误';
-      setDeleteError(`部分条目删除失败（${failed.length}/${ids.length}）：${firstMsg}`);
-      setCheckedIds(new Set(ids.filter((id) => failed.some((f) => f.id === id))));
-      return;
+  }, [checkedIds, selectedId, effectiveScope, workId]);
+
+  // ── 批量收藏：收藏选中条目（方案 C §3.4；R10 批量端点，逐条结果 + rejected） ──
+  const handleBatchFavorite = useCallback(async () => {
+    if (checkedIds.size === 0 || batchBusy) return;
+    setBatchBusy('favorite');
+    setBatchResult(undefined);
+    try {
+      const res = await knowledgeClient.batchFlags({
+        entry_ids: [...checkedIds],
+        scope: effectiveScope,
+        ...(effectiveScope === 'work' && workId ? { work_id: workId } : {}),
+        favorite: true
+      });
+      const failed = [...res.rejected].map((id) => ({ id, message: '无权操作或条目不存在' }));
+      setBatchResult({ action: 'favorite', succeeded: res.updated.length, failed });
+      setCheckedIds(new Set(res.rejected));
+      dispatch({ type: 'CACHE_INVALIDATE' });
+      setActiveType('all');
+    } catch (cause) {
+      setBatchResult({ action: 'favorite', succeeded: 0, failed: [{ id: '', message: knowledgeErrorMessage(cause) }] });
+    } finally {
+      setBatchBusy(false);
     }
-    setDeleteOpen(false);
-    setCheckedIds(new Set());
-    if (selectedId && ids.includes(selectedId)) setSelectedId(null);
-    dispatch({ type: 'CACHE_INVALIDATE' });
-    setActiveType('all');
-  }, [checkedIds, selectedId]);
+  }, [checkedIds, effectiveScope, workId, batchBusy]);
 
   const typeCounts = useMemo(() => {
-    const counts: Record<KnowledgeEntryType, number> = { article: 0, paper: 0, novel: 0, inspiration: 0, setting: 0 };
+    const counts = Object.fromEntries(ALL_TYPES.map((t) => [t, 0])) as Record<KnowledgeEntryType, number>;
     for (const item of state.items) counts[item.entry_type] += 1;
     return counts;
   }, [state.items]);
@@ -750,8 +780,10 @@ export function KnowledgeManager(): JSX.Element {
                       <button
                         key={tag.id}
                         type="button"
-                        className="kb-mgr__tag-chip"
+                        className={`kb-mgr__tag-chip${activeTag === tag.id ? ' kb-mgr__tag-chip--active' : ''}`}
                         title={`${tag.name} (${tag.entry_count})`}
+                        aria-pressed={activeTag === tag.id}
+                        onClick={() => setActiveTag((prev) => (prev === tag.id ? undefined : tag.id))}
                       >
                         {tag.name}
                       </button>
@@ -759,6 +791,11 @@ export function KnowledgeManager(): JSX.Element {
                   </div>
                 ) : (
                   <p className="kb-mgr__nav-empty">暂无标签</p>
+                )}
+                {activeTag && (
+                  <button type="button" className="kb-mgr__tag-clear" onClick={() => setActiveTag(undefined)}>
+                    清除标签筛选
+                  </button>
                 )}
               </div>
               <div className="kb-mgr__nav-section">
@@ -799,15 +836,77 @@ export function KnowledgeManager(): JSX.Element {
               <option value="created_at">按创建时间</option>
               <option value="title">按标题</option>
             </select>
+            <select
+              className="kb-mgr__select"
+              value={timeRange ?? ''}
+              onChange={(e) => setTimeRange(e.target.value ? (e.target.value as TimeRange) : undefined)}
+              aria-label="时间范围"
+            >
+              <option value="">全部时间</option>
+              <option value="today">今天</option>
+              <option value="7d">近 7 天</option>
+              <option value="30d">近 30 天</option>
+              <option value="custom">自定义</option>
+            </select>
+            {timeRange === 'custom' && (
+              <>
+                <input
+                  type="date"
+                  className="kb-mgr__select"
+                  value={customFrom}
+                  onChange={(e) => setCustomFrom(e.target.value)}
+                  aria-label="自定义开始日期"
+                />
+                <span className="kb-mgr__type-count">至</span>
+                <input
+                  type="date"
+                  className="kb-mgr__select"
+                  value={customTo}
+                  onChange={(e) => setCustomTo(e.target.value)}
+                  aria-label="自定义结束日期"
+                />
+              </>
+            )}
+            {activeTag && (
+              <button type="button" className="kb-mgr__tag-clear" onClick={() => setActiveTag(undefined)}>
+                ✕ 标签筛选
+              </button>
+            )}
             <span className="kb-mgr__type-count">共 {state.total} 条</span>
           </div>
 
           {checkedIds.size > 0 && (
             <div className="kb-mgr__batch" role="toolbar" aria-label="批量操作">
               <span className="kb-mgr__batch-count">已选 {checkedIds.size} 条</span>
-              <Button variant="secondary" size="sm" onClick={() => { void handleExport('selection'); }}>导出选中</Button>
-              <Button variant="danger" size="sm" onClick={() => { setDeleteError(undefined); setDeleteOpen(true); }}>删除</Button>
+              <Button variant="secondary" size="sm" onClick={() => { void handleExport('selection'); }} disabled={batchBusy !== false}>
+                {batchBusy === 'export' ? '导出中…' : '导出选中'}
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => { void handleBatchFavorite(); }} disabled={batchBusy !== false}>
+                {batchBusy === 'favorite' ? '收藏中…' : '收藏'}
+              </Button>
+              <Button variant="danger" size="sm" onClick={() => { setDeleteError(undefined); setDeleteOpen(true); }} disabled={batchBusy !== false}>
+                删除
+              </Button>
               <Button variant="ghost" size="sm" onClick={() => setCheckedIds(new Set())}>取消</Button>
+            </div>
+          )}
+
+          {batchResult && (
+            <div className="kb-mgr__batch-result" role="status">
+              <p>
+                {batchResult.action === 'favorite' && `收藏完成：成功 ${batchResult.succeeded} 条`}
+                {batchResult.action === 'delete' && `删除完成：成功 ${batchResult.succeeded} 条`}
+                {batchResult.action === 'export' && `导出完成：成功 ${batchResult.succeeded} 条`}
+                {batchResult.failed.length > 0 && `，失败 ${batchResult.failed.length} 条`}
+              </p>
+              {batchResult.failed.length > 0 && (
+                <ul className="kb-mgr__batch-result-failed">
+                  {batchResult.failed.map((f, i) => (
+                    <li key={`${f.id}-${i}`}>{f.id ? f.id : '请求'}: {f.message}</li>
+                  ))}
+                </ul>
+              )}
+              <Button variant="ghost" size="sm" onClick={() => setBatchResult(undefined)}>知道了</Button>
             </div>
           )}
 

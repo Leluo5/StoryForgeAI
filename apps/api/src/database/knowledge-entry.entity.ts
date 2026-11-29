@@ -26,9 +26,17 @@ export class KnowledgeEntryEntity {
   @Column({ type: 'uuid', nullable: true })
   work_id!: string | null;
 
-  // article / paper / novel / inspiration / setting
-  @Column({ type: 'varchar', length: 16 })
+  // 11 类条目类型，清单单一来源见 @storyforge/contracts 的 KNOWLEDGE_ENTRY_TYPES
+  @Column({ type: 'varchar', length: 32 })
   entry_type!: string;
+
+  // auto / manual / user_override（类型判定来源）
+  @Column({ type: 'varchar', length: 16, default: 'manual' })
+  type_source!: string;
+
+  // 类型判定置信度 0-1（numeric(3,2)），手动录入为 NULL
+  @Column({ type: 'numeric', precision: 3, scale: 2, nullable: true })
+  type_confidence!: string | null;
 
   @Column({ type: 'varchar', length: 200 })
   title!: string;

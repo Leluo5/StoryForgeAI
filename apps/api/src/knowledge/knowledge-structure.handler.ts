@@ -20,7 +20,7 @@ import { KnowledgeEntryLinkEntity } from '../database/knowledge-entry-link.entit
 import { KnowledgeJobService } from './jobs.processor';
 import { KnowledgeEntriesService, hashContent } from './entries.service';
 import { extractOutline } from './outline.extractor';
-import { chunkText, mergeStructured } from './structure.provider';
+import { chunkText, mergeStructured, isStructuredComplete } from './structure.provider';
 import { findSimilar } from './similarity';
 import {
   KNOWLEDGE_STRUCTURE_PROVIDER,
@@ -124,6 +124,23 @@ export class KnowledgeStructureHandler {
       });
       const structured = merged.structured;
 
+      // 4.1 必填缺失降级（06-设计更新 §3.1）：合并结果不满足 entry_type 对应 schema
+      //     → 仅保留 raw_content + type，structure_status='failed'，不整条丢弃
+      //     （仍可检索 / 可编辑 / 可重试 restructure）。写入点：markFailed()。
+      if (!isStructuredComplete(structured)) {
+        const reason = merged.warnings.join(',') || '';
+        const failedErr = {
+          code: 'KNOWLEDGE_STRUCTURE_INCOMPLETE',
+          message: '必填字段缺失，结构化降级：已保留原文，可编辑或重试',
+          ...(reason ? { reason } : {})
+        };
+        await this.markFailed(input.entryId, failedErr);
+        if (jobId) {
+          await this.jobService.markFailed(jobId, failedErr).catch(() => undefined);
+        }
+        return { ok: false, structured: null, error: failedErr };
+      }
+
       // 5. 大纲（仅小说）
       let outline: Record<string, unknown> | null = null;
       let outlineStatus: string | null = null;
@@ -226,16 +243,26 @@ export class KnowledgeStructureHandler {
   private buildEmbedText(entry: KnowledgeEntryEntity, structured: KnowledgeEntryStructured): string {
     const parts: string[] = [entry.title];
     const s = structured as Record<string, unknown>;
-    if (Array.isArray(s.sections)) {
-      for (const sec of s.sections as Array<{ heading?: string; content?: string }>) {
-        if (sec.heading) parts.push(sec.heading);
-        if (sec.content) parts.push(sec.content);
+    // 段落（article / setting：新契约 paragraphs，{ order, content }）
+    if (Array.isArray(s.paragraphs)) {
+      for (const p of s.paragraphs as Array<{ content?: string }>) {
+        if (p.content) parts.push(p.content);
       }
     }
-    if (typeof s.key_points === 'string') parts.push(s.key_points);
+    if (typeof s.summary === 'string') parts.push(s.summary);
     if (Array.isArray(s.key_points)) parts.push((s.key_points as string[]).join(' '));
-    if (typeof s.findings === 'string') parts.push(s.findings);
-    if (typeof s.plot_summary === 'string') parts.push(s.plot_summary);
+    if (typeof s.core_conclusion === 'string') parts.push(s.core_conclusion);
+    if (typeof s.world_setting === 'string') parts.push(s.world_setting);
+    if (Array.isArray(s.plot_lines)) {
+      parts.push((s.plot_lines as Array<{ summary?: string }>).map((l) => l.summary ?? '').join(' '));
+    }
+    if (typeof s.enriched_text === 'string') parts.push(s.enriched_text);
+    if (Array.isArray(s.beats)) {
+      parts.push((s.beats as Array<{ name?: string }>).map((b) => b.name ?? '').join(' '));
+    }
+    if (Array.isArray(s.events)) {
+      parts.push((s.events as Array<{ event?: string }>).map((e) => e.event ?? '').join(' '));
+    }
     parts.push(entry.original_text.slice(0, 2000));
     return parts.filter(Boolean).join(' ');
   }
@@ -351,14 +378,14 @@ export class KnowledgeStructureHandler {
       const entity = await repo.findOneBy({ id: entryId });
       if (!entity) throw new Error('KNOWLEDGE_ENTRY_NOT_FOUND');
 
-      // 灵感自动关联回写 structured.completion/independent/matched_entry_ids
+      // 灵感自动关联回写：新契约 inspiration 仅 raw_text / enriched_text / related_ids
       let finalStructured = structured;
       if (inspirationMeta && structured.entry_type === 'inspiration') {
         finalStructured = {
           ...structured,
-          completion: inspirationMeta.completion,
-          independent: inspirationMeta.independent,
-          matched_entry_ids: inspirationMeta.matched
+          ...(inspirationMeta.completion ? { enriched_text: inspirationMeta.completion } : {}),
+          // 关联结果去重并截断至 3（F2 §5.5：相似 Top-10 → score≥0.35 → 前 3）
+          related_ids: [...new Set([...structured.related_ids, ...inspirationMeta.matched])].slice(0, 3)
         } as KnowledgeEntryStructured;
       }
 
@@ -399,17 +426,20 @@ export class KnowledgeStructureHandler {
 
   private extractSummary(structured: Record<string, unknown>): string {
     const parts: string[] = [];
-    if (Array.isArray(structured.sections)) {
-      for (const s of structured.sections as Array<{ heading?: string; content?: string }>) {
-        if (s.heading) parts.push(s.heading);
-        if (s.content) parts.push(s.content);
+    if (Array.isArray(structured.paragraphs)) {
+      for (const p of structured.paragraphs as Array<{ content?: string }>) {
+        if (p.content) parts.push(p.content);
       }
     }
+    if (typeof structured.summary === 'string') parts.push(structured.summary);
     if (typeof structured.key_points === 'string') parts.push(structured.key_points);
     if (Array.isArray(structured.key_points)) parts.push((structured.key_points as string[]).join(' '));
-    if (typeof structured.findings === 'string') parts.push(structured.findings);
-    if (typeof structured.plot_summary === 'string') parts.push(structured.plot_summary);
-    return parts.join(' ');
+    if (typeof structured.core_conclusion === 'string') parts.push(structured.core_conclusion);
+    if (Array.isArray(structured.plot_lines)) {
+      parts.push((structured.plot_lines as Array<{ summary?: string }>).map((l) => l.summary ?? '').join(' '));
+    }
+    if (typeof structured.enriched_text === 'string') parts.push(structured.enriched_text);
+    return parts.filter(Boolean).join(' ');
   }
 
   private async markFailed(entryId: string, error: { code: string; message: string; reason?: string }): Promise<void> {

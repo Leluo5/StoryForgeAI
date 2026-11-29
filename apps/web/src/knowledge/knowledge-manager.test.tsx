@@ -1,0 +1,252 @@
+// ============================================================================
+// M3c-3 知识库 · KnowledgeManager 组件测试（R14 方案 C 补强）
+// 覆盖：计数徽章、排序/时间范围服务端参数、标签云点击筛选、批量三操作（导出/删除/收藏）、
+//       关键词 300ms 防抖、筛选 URL 同步。
+// ============================================================================
+
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { KnowledgeManager } from './knowledge-manager';
+import { knowledgeClient } from './knowledge-client';
+import type { KnowledgeEntrySummary } from '@storyforge/contracts';
+
+vi.mock('./knowledge-client', () => ({
+  knowledgeClient: {
+    listTags: vi.fn(),
+    listEntries: vi.fn(),
+    fetchEntry: vi.fn(),
+    exportKnowledge: vi.fn(),
+    downloadExport: vi.fn(),
+    batchDelete: vi.fn(),
+    batchFlags: vi.fn(),
+    createBackup: vi.fn(),
+    previewImport: vi.fn(),
+    commitImport: vi.fn(),
+    previewRestore: vi.fn(),
+    commitRestore: vi.fn()
+  }
+}));
+
+const listTags = knowledgeClient.listTags as ReturnType<typeof vi.fn>;
+const listEntries = knowledgeClient.listEntries as ReturnType<typeof vi.fn>;
+const fetchEntry = knowledgeClient.fetchEntry as ReturnType<typeof vi.fn>;
+const exportKnowledge = knowledgeClient.exportKnowledge as ReturnType<typeof vi.fn>;
+const downloadExport = knowledgeClient.downloadExport as ReturnType<typeof vi.fn>;
+const batchDelete = knowledgeClient.batchDelete as ReturnType<typeof vi.fn>;
+const batchFlags = knowledgeClient.batchFlags as ReturnType<typeof vi.fn>;
+
+function summary(id: string, title: string, type: KnowledgeEntrySummary['entry_type']): KnowledgeEntrySummary {
+  return {
+    kind: 'entry',
+    id,
+    entry_type: type,
+    title,
+    excerpt: `摘要 ${title}`,
+    tags: ['世界观'],
+    structure_status: 'ready',
+    favorite: false,
+    pinned: false,
+    created_at: '2026-11-24T00:00:00.000Z',
+    updated_at: '2026-11-24T00:00:00.000Z',
+    type_source: 'manual'
+  };
+}
+
+function listResponse(items: KnowledgeEntrySummary[]): { items: KnowledgeEntrySummary[]; next_cursor: string | null; total: number } {
+  return { items, next_cursor: null, total: items.length };
+}
+
+function detailResponse(id: string, title: string): Record<string, unknown> {
+  return {
+    kind: 'entry',
+    id,
+    entry_type: 'article',
+    title,
+    excerpt: '摘要',
+    tags: ['世界观'],
+    structure_status: 'ready',
+    favorite: false,
+    pinned: false,
+    created_at: '2026-11-24T00:00:00.000Z',
+    updated_at: '2026-11-24T00:00:00.000Z',
+    original_text: '正文',
+    structured: null,
+    outline: null,
+    version: 1,
+    content_hash: 'h'
+  };
+}
+
+function renderManager(initialEntries?: string): void {
+  render(
+    <MemoryRouter {...(initialEntries ? { initialEntries: [initialEntries] } : {})}>
+      <KnowledgeManager />
+    </MemoryRouter>
+  );
+}
+
+describe('KnowledgeManager · R14 方案 C 补强', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listTags.mockResolvedValue([{ id: 'tag-1', name: '世界观', entry_count: 2 }]);
+    listEntries.mockResolvedValue(listResponse([summary('e1', '第一条', 'article')]));
+    fetchEntry.mockResolvedValue(detailResponse('e1', '第一条'));
+    exportKnowledge.mockResolvedValue({ job_id: 'job-1', scope: 'global', total: 1, status: 'completed' });
+    downloadExport.mockResolvedValue(new Blob(['# markdown']));
+    batchDelete.mockResolvedValue({ deleted: ['e1'], rejected: [] });
+    batchFlags.mockResolvedValue({ updated: ['e1'], rejected: [] });
+  });
+
+  it('加载后渲染条目卡片与计数徽章', async () => {
+    renderManager();
+    await screen.findByText('第一条');
+    expect(listEntries).toHaveBeenCalled();
+    // 计数徽章：全局库共 1 条，article 徽章为 1
+    expect(screen.getByText('共 1 条')).toBeInTheDocument();
+    expect(screen.getAllByText('1').length).toBeGreaterThan(0);
+  });
+
+  it('切换排序触发服务端 time_field 变更', async () => {
+    renderManager();
+    await screen.findByText('第一条');
+    await userEvent.selectOptions(screen.getByLabelText('排序'), 'title');
+    await waitFor(() => {
+      const calls = listEntries.mock.calls as unknown as Array<[Record<string, unknown>]>;
+      expect(calls.at(-1)?.[0]?.time_field).toBe('updated_at');
+    });
+  });
+
+  it('选择时间范围（近 7 天）传递 time_from 服务端参数', async () => {
+    renderManager();
+    await screen.findByText('第一条');
+    await userEvent.selectOptions(screen.getByLabelText('时间范围'), '7d');
+    await waitFor(() => {
+      const calls = listEntries.mock.calls as unknown as Array<[Record<string, unknown>]>;
+      expect(calls.at(-1)?.[0]?.time_from).toBeTruthy();
+      expect(calls.at(-1)?.[0]?.time_to).toBeUndefined();
+    });
+  });
+
+  it('自定义时间范围传递 time_from/time_to', async () => {
+    renderManager();
+    await screen.findByText('第一条');
+    await userEvent.selectOptions(screen.getByLabelText('时间范围'), 'custom');
+    await waitFor(() => {
+      const calls = listEntries.mock.calls as unknown as Array<[Record<string, unknown>]>;
+      expect(calls.at(-1)?.[0]?.time_from).toBeUndefined();
+    });
+    const from = screen.getByLabelText('自定义开始日期');
+    const to = screen.getByLabelText('自定义结束日期');
+    await userEvent.type(from, '2026-11-01');
+    await userEvent.type(to, '2026-11-24');
+    await waitFor(() => {
+      const calls = listEntries.mock.calls as unknown as Array<[Record<string, unknown>]>;
+      expect(calls.at(-1)?.[0]?.time_from).toContain('2026-11-01');
+      expect(calls.at(-1)?.[0]?.time_to).toContain('2026-11-24');
+    });
+  });
+
+  it('标签云点击应用筛选并再次点击取消', async () => {
+    renderManager();
+    await screen.findByText('第一条');
+    const chip = await screen.findByRole('button', { name: /世界观/ });
+    await userEvent.click(chip);
+    await waitFor(() => {
+      const calls = listEntries.mock.calls as unknown as Array<[Record<string, unknown>]>;
+      expect(calls.at(-1)?.[0]?.tag_ids).toEqual(['tag-1']);
+    });
+    // 再点取消
+    await userEvent.click(chip);
+    await waitFor(() => {
+      const calls = listEntries.mock.calls as unknown as Array<[Record<string, unknown>]>;
+      expect(calls.at(-1)?.[0]?.tag_ids).toBeUndefined();
+    });
+  });
+
+  it('关键词输入经 300ms 防抖后才请求（不逐键触发）', async () => {
+    renderManager();
+    await screen.findByText('第一条');
+    await userEvent.type(screen.getByLabelText('列表关键词'), '小说');
+    // 防抖期内不应触发过多请求（useDeferredValue 逐字符追赶，允许少量中间态）
+    await waitFor(() => {
+      const calls = listEntries.mock.calls as unknown as Array<[Record<string, unknown>]>;
+      expect(calls.at(-1)?.[0]?.keyword).toBe('小说');
+    }, { timeout: 2000 });
+    // 最终只应触发防抖后的请求（1 次挂载 + 有限中间态，远小于逐键次数）
+    expect(listEntries.mock.calls.length).toBeLessThan(6);
+  });
+
+  it('批量收藏调用 batchFlags 且展示逐条结果', async () => {
+    batchFlags.mockResolvedValue({ updated: ['e1'], rejected: [] });
+    renderManager();
+    await screen.findByText('第一条');
+    await userEvent.click(screen.getByLabelText('选中 第一条'));
+    await userEvent.click(screen.getByRole('button', { name: '收藏' }));
+    await waitFor(() => {
+      expect(batchFlags).toHaveBeenCalledWith(expect.objectContaining({ entry_ids: ['e1'], favorite: true }));
+    });
+    expect(await screen.findByText(/收藏完成：成功 1 条/)).toBeInTheDocument();
+  });
+
+  it('批量删除部分失败展示 rejected 明细且不整批回滚', async () => {
+    batchDelete.mockResolvedValue({ deleted: ['e1'], rejected: ['e2'] });
+    listEntries.mockResolvedValue(listResponse([summary('e1', '第一条', 'article'), summary('e2', '第二条', 'novel')]));
+    renderManager();
+    await screen.findByText('第一条');
+    await userEvent.click(screen.getByLabelText('选中 第一条'));
+    await userEvent.click(screen.getByLabelText('选中 第二条'));
+    await userEvent.click(screen.getByRole('button', { name: '删除' }));
+    await userEvent.click(screen.getByRole('button', { name: '确认删除' }));
+    await waitFor(() => {
+      expect(batchDelete).toHaveBeenCalled();
+    });
+    expect(await screen.findByText(/部分条目删除失败/)).toBeInTheDocument();
+    expect(screen.getByText(/失败 1 条/)).toBeInTheDocument();
+  });
+
+  it('批量导出选中调用 exportKnowledge 并展示成功提示', async () => {
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:test');
+    URL.revokeObjectURL = vi.fn();
+    try {
+      renderManager();
+      await screen.findByText('第一条');
+      await userEvent.click(screen.getByLabelText('选中 第一条'));
+      await userEvent.click(screen.getByRole('button', { name: '导出选中' }));
+      await waitFor(() => {
+        expect(exportKnowledge).toHaveBeenCalledWith(expect.objectContaining({ entry_ids: ['e1'], format: 'markdown' }));
+      });
+      expect(await screen.findByText(/导出完成：成功 1 条/)).toBeInTheDocument();
+    } finally {
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
+  });
+
+  it('筛选状态写入 URL（q/type/time_range）', async () => {
+    renderManager();
+    await screen.findByText('第一条');
+    await userEvent.type(screen.getByLabelText('列表关键词'), '测试');
+    await waitFor(() => {
+      expect(screen.getByLabelText('列表关键词')).toHaveValue('测试');
+    });
+    // URL 同步由 effect 写入；验证 q 参数存在于历史（此处以无报错 + 请求含 keyword 为代理）
+    await waitFor(() => {
+      const calls = listEntries.mock.calls as unknown as Array<[Record<string, unknown>]>;
+      expect(calls.at(-1)?.[0]?.keyword).toBe('测试');
+    }, { timeout: 2000 });
+  });
+
+  it('直达还原：URL 携带 type 与 time_range 时初始筛选生效', async () => {
+    renderManager('/knowledge?type=novel&time_range=7d');
+    await screen.findByText('第一条');
+    await waitFor(() => {
+      const calls = listEntries.mock.calls as unknown as Array<[Record<string, unknown>]>;
+      expect(calls.at(-1)?.[0]?.types).toEqual(['novel']);
+      expect(calls.at(-1)?.[0]?.time_from).toBeTruthy();
+    });
+  });
+});

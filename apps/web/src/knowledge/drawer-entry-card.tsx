@@ -11,14 +11,11 @@
 // ============================================================================
 
 import type { KnowledgeEntrySummary, KnowledgeEntryType } from '@storyforge/contracts';
+import { KNOWLEDGE_TYPE_LABELS } from '@storyforge/contracts';
 
-const TYPE_LABELS: Record<KnowledgeEntryType, string> = {
-  article: '文章',
-  paper: '论文',
-  novel: '小说',
-  inspiration: '灵感',
-  setting: '设定集'
-};
+// R11：类型标签与图标单一来源（contracts KNOWLEDGE_TYPE_LABELS / KNOWLEDGE_ENTRY_TYPES），
+// 与 knowledge-manager 的 TypeIcon 同一套字形，避免两稿漂移。
+const TYPE_LABELS: Record<KnowledgeEntryType, string> = KNOWLEDGE_TYPE_LABELS;
 
 /** 行首类型图标（与方案 C 的 TypeIcon 同一套字形，保持两稿一致） */
 const TYPE_ICONS: Record<KnowledgeEntryType, string> = {
@@ -26,7 +23,13 @@ const TYPE_ICONS: Record<KnowledgeEntryType, string> = {
   paper: '📊',
   novel: '📖',
   inspiration: '💡',
-  setting: '🌍'
+  setting: '🌍',
+  character: '👤',
+  plot_template: '🧩',
+  reference_work: '📚',
+  technique: '✏️',
+  reader_feedback: '💬',
+  timeline: '🕐'
 };
 
 function formatDate(value: string): string {

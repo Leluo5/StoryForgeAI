@@ -20,6 +20,9 @@ import {
   UseGuards
 } from '@nestjs/common';
 import {
+  knowledgeBatchDeleteRequestSchema,
+  knowledgeBatchExportRequestSchema,
+  knowledgeBatchFlagsRequestSchema,
   knowledgeEntryCreateRequestSchema,
   knowledgeEntryPatchRequestSchema,
   knowledgeEntryPurgeRequestSchema,
@@ -29,6 +32,9 @@ import {
   knowledgeSummaryQuerySchema
 } from '@storyforge/contracts';
 import type {
+  KnowledgeBatchDeleteRequest,
+  KnowledgeBatchExportRequest,
+  KnowledgeBatchFlagsRequest,
   KnowledgeEntryCreateRequest,
   KnowledgeEntryPatchRequest,
   KnowledgeEntryPurgeRequest,
@@ -210,5 +216,45 @@ export class KnowledgeEntriesController {
     if (body.favorite !== undefined) flags.favorite = body.favorite;
     if (body.pinned !== undefined) flags.pinned = body.pinned;
     return ok(request, await this.entries.setFlags(request.author.id, entryId, flags));
+  }
+
+  // ── 4.1.11 批量导出（方案 C 多选；上限由契约 KNOWLEDGE_BATCH_MAX=200） ──
+
+  @Post('entries/batch/export')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CsrfGuard)
+  async batchExport(
+    @Req() request: AuthenticatedRequest,
+    @Body(new ZodValidationPipe(knowledgeBatchExportRequestSchema)) body: KnowledgeBatchExportRequest
+  ) {
+    return ok(request, await this.entries.batchExport(request.author.id, body.entry_ids, body.scope));
+  }
+
+  // ── 4.1.12 批量软删除（逐条；跨作者/跨作品计入 rejected） ──
+
+  @Post('entries/batch/delete')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CsrfGuard)
+  async batchDelete(
+    @Req() request: AuthenticatedRequest,
+    @Body(new ZodValidationPipe(knowledgeBatchDeleteRequestSchema)) body: KnowledgeBatchDeleteRequest
+  ) {
+    return ok(request, await this.entries.batchDelete(request.author.id, body.entry_ids));
+  }
+
+  // ── 4.1.13 批量收藏/置顶（favorite/pinned 至少一个） ──
+
+  @Post('entries/batch/flags')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CsrfGuard)
+  async batchFlags(
+    @Req() request: AuthenticatedRequest,
+    @Body(new ZodValidationPipe(knowledgeBatchFlagsRequestSchema)) body: KnowledgeBatchFlagsRequest
+  ) {
+    // exactOptionalPropertyTypes：过滤 undefined
+    const flags: { favorite?: boolean; pinned?: boolean } = {};
+    if (body.favorite !== undefined) flags.favorite = body.favorite;
+    if (body.pinned !== undefined) flags.pinned = body.pinned;
+    return ok(request, await this.entries.batchFlags(request.author.id, body.entry_ids, flags));
   }
 }

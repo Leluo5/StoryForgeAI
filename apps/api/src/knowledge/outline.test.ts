@@ -19,13 +19,13 @@ const novelInput: OutlineExtractInput = {
   structured: {
     entry_type: 'novel',
     characters: [
-      { name: '林逸', role: '主角', description: '山村少年' },
-      { name: '苏青', role: '女主', description: '神秘少女' },
-      { name: '玄清', role: '长老', description: '青云宗长老' }
+      { name: '林逸', description: '山村少年' },
+      { name: '苏青', description: '神秘少女' },
+      { name: '玄清', description: '青云宗长老' }
     ],
-    plot_summary: '林逸拜师修行，与苏青并肩探险。',
-    narrative_style: '第三人称',
-    worldview: '修仙大陆'
+    plot_lines: [{ type: 'main', summary: '林逸拜师修行，与苏青并肩探险。' }],
+    narrative_style: ['第三人称'],
+    world_setting: '修仙大陆'
   }
 };
 
@@ -73,7 +73,7 @@ describe('KnowledgeOutlineExtractor', () => {
     const res = extractOutline({
       entryType: 'article',
       originalText: '普通文章正文，无章节标题。',
-      structured: { entry_type: 'article', sections: [], key_points: [], tags: [] }
+      structured: { entry_type: 'article', paragraphs: [], key_points: [], summary: '', tag_list: [] }
     });
     expect(res.status).toBe('failed');
   });
@@ -108,9 +108,9 @@ describe('KnowledgeOutlineExtractor', () => {
       structured: {
         entry_type: 'novel',
         characters: [
-          { name: '林逸', role: '主角', description: '' },
-          { name: '苏青', role: '女主', description: '' },
-          { name: '玄清', role: '长老', description: '' }
+          { name: '林逸', description: '' },
+          { name: '苏青', description: '' },
+          { name: '玄清', description: '' }
         ]
       }
     });
