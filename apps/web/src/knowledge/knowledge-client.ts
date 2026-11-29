@@ -49,6 +49,8 @@ import {
   knowledgeEntryPurgeRequestSchema,
   knowledgeJobEventSchema,
   knowledgeErrorCode,
+  knowledgeDetectTypeRequestSchema,
+  knowledgeDetectTypeResponseSchema,
   knowledgeEntrySchema,
   knowledgeEntryListItemSchema,
   createKnowledgeEntryRequestSchema,
@@ -104,6 +106,8 @@ import type {
   KnowledgeType,
   KnowledgeEntry,
   KnowledgeEntryListItem,
+  KnowledgeDetectTypeRequest,
+  KnowledgeDetectTypeResponse,
   CreateKnowledgeEntryRequest,
   CommitKnowledgeEntryRequest,
   UpdateKnowledgeEntryRequest,
@@ -368,6 +372,8 @@ export interface KnowledgeClient {
   fetchSummary(query?: KnowledgeSummaryQuery): Promise<KnowledgeLibrarySummary>;
   listEntries(query: KnowledgeSearchQueryInput): Promise<KnowledgeSearchResponse>;
   createEntry(input: KnowledgeEntryCreateRequest): Promise<KnowledgeEntryDetail>;
+  /** R13：录入前类型检测预览（规则链路置信度映射 0.9/0.6/0.3，供三段分流） */
+  detectType(input: KnowledgeDetectTypeRequest): Promise<KnowledgeDetectTypeResponse>;
   fetchEntry(entryId: string, opts?: { workId?: string }): Promise<KnowledgeEntryDetail>;
   patchEntry(entryId: string, patch: KnowledgeEntryPatchRequest): Promise<KnowledgeEntryDetail>;
   removeEntry(entryId: string): Promise<KnowledgeSoftDeleteResult>;
@@ -432,6 +438,12 @@ export const knowledgeClient: KnowledgeClient = {
   async createEntry(input): Promise<KnowledgeEntryDetail> {
     const body = knowledgeEntryCreateRequestSchema.parse(input);
     return apiRequest<KnowledgeEntryDetail>(`${root}/entries`, knowledgeEntryDetailSchema, json('POST', body));
+  },
+
+  /** R13：录入前类型检测预览（规则链路置信度映射 0.9/0.6/0.3，供三段分流） */
+  async detectType(input: KnowledgeDetectTypeRequest): Promise<KnowledgeDetectTypeResponse> {
+    const body = knowledgeDetectTypeRequestSchema.parse(input);
+    return apiRequest<KnowledgeDetectTypeResponse>(`${root}/detect-type`, knowledgeDetectTypeResponseSchema, json('POST', body));
   },
 
   async fetchEntry(entryId, opts): Promise<KnowledgeEntryDetail> {
