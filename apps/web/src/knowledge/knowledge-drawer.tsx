@@ -12,6 +12,7 @@
 // ============================================================================
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useReducer, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Button, Modal } from '@storyforge/ui';
 import type {
   KnowledgeEntryType,
@@ -39,6 +40,26 @@ const SEARCH_DEBOUNCE_MS = 300;
 /** 引用成功高亮时长 */
 const HIGHLIGHT_MS = 1800;
 
+// R15：抽屉宽度可配置（方案 D §5.4）——360~420px 可调，localStorage 持久化
+const DRAWER_WIDTH_MIN = 360;
+const DRAWER_WIDTH_MAX = 420;
+const DRAWER_WIDTH_DEFAULT = 380;
+const DRAWER_WIDTH_STORAGE_KEY = 'kb-drawer-width';
+
+function clampDrawerWidth(value: number): number {
+  if (!Number.isFinite(value)) return DRAWER_WIDTH_DEFAULT;
+  return Math.min(DRAWER_WIDTH_MAX, Math.max(DRAWER_WIDTH_MIN, Math.round(value)));
+}
+
+function loadDrawerWidth(): number {
+  try {
+    const raw = window.localStorage.getItem(DRAWER_WIDTH_STORAGE_KEY);
+    return raw ? clampDrawerWidth(Number(raw)) : DRAWER_WIDTH_DEFAULT;
+  } catch {
+    return DRAWER_WIDTH_DEFAULT;
+  }
+}
+
 const TYPE_CHIPS: Array<{ value: KnowledgeEntryType; label: string }> = [
   { value: 'article', label: '文章' },
   { value: 'paper', label: '论文' },
@@ -46,6 +67,9 @@ const TYPE_CHIPS: Array<{ value: KnowledgeEntryType; label: string }> = [
   { value: 'inspiration', label: '灵感' },
   { value: 'setting', label: '设定集' }
 ];
+
+// R15：类型 Chip 合法值集合（用于 URL ?type= 直达还原的过滤）
+const TYPE_CHIP_VALUES = TYPE_CHIPS.map((chip) => chip.value);
 
 type PanelMode = 'create' | 'import';
 
@@ -87,6 +111,14 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
   { workId, onClose },
   ref
 ) {
+  // R15：筛选状态 URL 记忆（方案 D §5.4）——打开时从 ?q=&type= 直达还原，变化写回
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlQuery = searchParams.get('q') ?? '';
+  const urlTypes = (searchParams.get('type') ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s): s is KnowledgeEntryType => TYPE_CHIP_VALUES.includes(s as KnowledgeEntryType));
+
   const [state, dispatch] = useReducer(knowledgeReducer, knowledgeInitialState, (init): KnowledgeState => ({
     ...init,
     // 有作品上下文时默认「本作品」库（方案 D §4.1），否则回退全局库
@@ -94,7 +126,10 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
     ...(workId ? { workId } : {})
   }));
 
-  const [filters, setFilters] = useState<DrawerFilters>({ keyword: '', types: [], tagIds: [] });
+  // R15：宽度可配置 + localStorage 记忆（360~420 夹取）
+  const [width, setWidth] = useState<number>(loadDrawerWidth);
+
+  const [filters, setFilters] = useState<DrawerFilters>({ keyword: urlQuery, types: urlTypes, tagIds: [] });
   const [tags, setTags] = useState<KnowledgeTag[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -146,6 +181,30 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2200);
   }, []);
+
+  // R15：宽度持久化（localStorage，夹取 360~420）
+  const handleWidthChange = useCallback((next: number) => {
+    const clamped = clampDrawerWidth(next);
+    setWidth(clamped);
+    try {
+      window.localStorage.setItem(DRAWER_WIDTH_STORAGE_KEY, String(clamped));
+    } catch {
+      /* localStorage 不可用时静默（偏好不持久化，不影响本次会话） */
+    }
+  }, []);
+
+  // R15：筛选状态写回 URL（?q=&type=；仅抽屉打开时同步，不残留脏参数）
+  useEffect(() => {
+    if (!opened) return;
+    const params = new URLSearchParams(searchParams);
+    if (filters.keyword.trim()) params.set('q', filters.keyword.trim());
+    else params.delete('q');
+    if (filters.types.length > 0) params.set('type', filters.types.join(','));
+    else params.delete('type');
+    if (params.toString() !== searchParams.toString()) {
+      setSearchParams(params, { replace: true });
+    }
+  }, [opened, filters.keyword, filters.types.join(','), searchParams, setSearchParams]);
 
   /** 按当前筛选加载列表（复用 T28 列表缓存，避免重复请求） */
   const loadList = useCallback((opts?: { append?: boolean; force?: boolean }) => {
@@ -314,10 +373,41 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
 
   return (
     <>
-      <dialog ref={dialogRef} className="kb-drawer" aria-labelledby="kb-drawer-title" onClose={handleDialogClose}>
-        {/* 头部：标题 + 关闭 + 全屏管理 → */}
+      <dialog ref={dialogRef} className="kb-drawer" style={{ width }} aria-labelledby="kb-drawer-title" onClose={handleDialogClose}>
+        {/* 头部：标题 + 宽度调节 + 关闭 + 全屏管理 → */}
         <div className="kb-drawer__header">
           <h2 id="kb-drawer-title" className="kb-drawer__title">知识库</h2>
+          <div className="kb-drawer__width" aria-label="抽屉宽度">
+            <button
+              type="button"
+              className="kb-drawer__width-btn"
+              aria-label="调窄抽屉"
+              disabled={width <= DRAWER_WIDTH_MIN}
+              onClick={() => handleWidthChange(width - 20)}
+            >
+              −
+            </button>
+            <input
+              type="range"
+              className="kb-drawer__width-range"
+              aria-label="抽屉宽度滑块"
+              min={DRAWER_WIDTH_MIN}
+              max={DRAWER_WIDTH_MAX}
+              step={20}
+              value={width}
+              onChange={(e) => handleWidthChange(Number(e.target.value))}
+            />
+            <span className="kb-drawer__width-value">{width}px</span>
+            <button
+              type="button"
+              className="kb-drawer__width-btn"
+              aria-label="调宽抽屉"
+              disabled={width >= DRAWER_WIDTH_MAX}
+              onClick={() => handleWidthChange(width + 20)}
+            >
+              +
+            </button>
+          </div>
           <div className="kb-drawer__actions">
             <Button variant="ghost" size="sm" onClick={() => dialogRef.current?.close()}>关闭知识库</Button>
             <Button variant="ghost" size="sm" onClick={() => openFullManager(selectedId)}>全屏管理 →</Button>
@@ -363,7 +453,7 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
         </div>
 
         {/* 类型 / 标签 Chip 筛选（可一键清除） */}
-        <div className="kb-drawer__filters" aria-label="筛选条件">
+        <div className="kb-drawer__filters" role="group" aria-label="筛选条件">
           {TYPE_CHIPS.map((chip) => (
             <button
               key={chip.value}
