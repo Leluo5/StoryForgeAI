@@ -31,6 +31,7 @@ const EVENT_LABEL: Record<AiTaskEventType, string> = {
   queued: '任务已入队',
   running: 'AI 开始生成',
   progress: '进度更新',
+  candidate: '候选生成',
   succeeded: '生成完成',
   failed: '生成失败',
   cancelled: '任务已取消',
