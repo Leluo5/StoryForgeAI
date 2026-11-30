@@ -207,6 +207,11 @@ export interface EmbeddingAssemblyInput {
 
 /** 从全局 env 解析 LLM 装配输入（凭据缺失时省略该属性，兼容 exactOptionalPropertyTypes） */
 function resolveLlmFromEnv(): LlmAssemblyInput {
+  // 测试环境不装配真实 LLM：类型判定走规则兜底（空结果），
+  // 避免 knowledge e2e 在 CI 中因调用外部 Coze/OpenAI 服务而阻塞（.env 含真实凭据）。
+  // 生产环境不受影响；符合「测试不依赖外部服务」原则。
+  // 返回 mode='auto' 且无凭据：buildLlmProvider/buildTypeDetectionProvider 内部自动回退 Mock/空结果。
+  if (env.NODE_ENV === 'test') return { mode: 'auto' };
   return {
     mode: env.KNOWLEDGE_LLM_PROVIDER,
     ...(env.COZE_API_BASE && env.COZE_PAT && env.COZE_BOT_ID
