@@ -17,9 +17,10 @@ import { WorkflowModule } from './workflow/workflow.module';
 import { ModelModule } from './model/model.module';
 import { SiteConfigModule } from './site-config/site-config.module';
 import { ChatRoomModule } from './chat-room/chat-room.module';
+import { SelectionTaskModule } from './editor/selection-task.module';
 
 @Module({
-  imports: [TypeOrmModule.forRoot({ ...AppDataSource.options }), AuthModule, WritingModule, RevisionModule, AiTaskModule, AgentModule, PlotModule, CharacterModule, ArkClawModule, CollabModule, KnowledgeModule, WorkflowModule, ModelModule, SiteConfigModule, ChatRoomModule],
+  imports: [TypeOrmModule.forRoot({ ...AppDataSource.options }), AuthModule, WritingModule, RevisionModule, AiTaskModule, AgentModule, PlotModule, CharacterModule, ArkClawModule, CollabModule, KnowledgeModule, WorkflowModule, ModelModule, SiteConfigModule, ChatRoomModule, SelectionTaskModule],
   controllers: [HealthController]
 })
 export class AppModule implements NestModule {
