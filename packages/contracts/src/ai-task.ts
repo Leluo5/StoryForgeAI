@@ -8,15 +8,17 @@ const timestamp = z.string().datetime();
 
 export const aiTaskStatusSchema = z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']);
 // SSE 推送事件类型（含传输层包装 snapshot）
-export const aiTaskEventTypeSchema = z.enum(['queued', 'running', 'progress', 'succeeded', 'failed', 'cancelled', 'snapshot']);
+// candidate：M-Ed-2 选区 AI 产出候选（写 ai_task_events，不进 revision_sets）
+export const aiTaskEventTypeSchema = z.enum(['queued', 'running', 'progress', 'candidate', 'succeeded', 'failed', 'cancelled', 'snapshot']);
 // ai_task_events 表持久化类型（对齐 DB CHECK，不含 snapshot）
-export const aiTaskPersistedEventTypeSchema = z.enum(['queued', 'running', 'progress', 'succeeded', 'failed', 'cancelled']);
+export const aiTaskPersistedEventTypeSchema = z.enum(['queued', 'running', 'progress', 'candidate', 'succeeded', 'failed', 'cancelled']);
 // 工具标识：M3b 起工具权威移至 DB 表 ai_tools（tool_id 自由字符串，由服务端权威校验存在性）
 export const aiToolSchema = z.string().min(1).max(40);
 // 任务作用域：chapter（章节正文修订）/ plot（剧情推衍与结构生成）
 // character（角色版图生成）/ role_profile（F11 角色资料）/ workflow_run（M4-T7 工作流运行）
 // character_map（M4-T8 AI 建图：仅基于已入库角色生成关系边）
-export const aiTaskScopeSchema = z.enum(['chapter', 'plot', 'character', 'role_profile', 'workflow_run', 'character_map']);
+// editor（M-Ed-2 选区 AI：只产候选进 ai_task_events，接受时才物化修订集）
+export const aiTaskScopeSchema = z.enum(['chapter', 'plot', 'character', 'role_profile', 'workflow_run', 'character_map', 'editor']);
 
 export type AiTaskStatus = z.infer<typeof aiTaskStatusSchema>;
 export type AiTaskEventType = z.infer<typeof aiTaskEventTypeSchema>;
