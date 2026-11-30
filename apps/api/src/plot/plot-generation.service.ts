@@ -238,7 +238,8 @@ export class PlotGenerationService {
           position_x: 0,
           position_y: 0,
           group_id: null,
-          origin: draft.source
+          origin: draft.source,
+          created_at: new Date(Date.now() + index)
         }));
         created.push(node);
       }
