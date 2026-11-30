@@ -24,6 +24,11 @@ import { PlotNodeEntity } from '../database/plot-node.entity';
 import { PlotGenerationDraftEntity } from '../database/plot-generation-draft.entity';
 import { PlotTaskHandler } from '../plot/plot-task.handler';
 import { MockPlotModelProvider, PLOT_MODEL_PROVIDER } from '../plot/plot-model.provider';
+import {
+  SELECTION_REWRITE_PROVIDER,
+  buildSelectionRewriteProvider,
+  resolveSelectionRewriteFromEnv
+} from './selection-rewrite.provider';
 import { CharacterModule } from '../character/character.module';
 import { CollabModule } from '../collab/collab.module';
 
@@ -66,7 +71,9 @@ import { CollabModule } from '../collab/collab.module';
     { provide: AI_MODEL_PROVIDER, useFactory: () => new MockAiModelProvider({ latencyMs: env.NODE_ENV === 'test' ? 400 : 0 }) },
     // 剧情推衍模型（M3c）：与章节创作模型隔离
     PlotTaskHandler,
-    { provide: PLOT_MODEL_PROVIDER, useFactory: () => new MockPlotModelProvider({ delayMs: env.NODE_ENV === 'test' ? 200 : 0 }) }
+    { provide: PLOT_MODEL_PROVIDER, useFactory: () => new MockPlotModelProvider({ delayMs: env.NODE_ENV === 'test' ? 200 : 0 }) },
+    // 选区 AI 模型（M-Ed-2 T22）：NODE_ENV=test 或无 Coze/OpenAI 凭据一律 Mock，保证测试不触真实模型
+    { provide: SELECTION_REWRITE_PROVIDER, useFactory: () => buildSelectionRewriteProvider(resolveSelectionRewriteFromEnv()) }
   ],
   controllers: [AiTaskController],
   exports: [AiTaskService, AiTaskSseService, AiTaskProcessor, AI_TASK_QUEUE, AI_TASK_EVENT_BUS]

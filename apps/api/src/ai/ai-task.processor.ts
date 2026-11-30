@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger, Optional, forwardRef } from '@nestjs/common
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { Job, Worker, UnrecoverableError } from 'bullmq';
-import type { PlotTreeDraftPayload, ProseMirrorNode } from '@storyforge/contracts';
+import type { AiTaskEvent, PlotTreeDraftPayload, ProseMirrorNode } from '@storyforge/contracts';
 import { AiTaskEntity } from '../database/ai-task.entity';
 import { AiTaskEventEntity } from '../database/ai-task-event.entity';
 import { ChapterEntity } from '../database/chapter.entity';
@@ -36,6 +36,16 @@ import { CollabTaskHandler } from '../collab/collab-task.handler';
 import { CollabUpstreamError } from '../collab/channel/collab-upstream.error';
 import { WorkflowRunHandler } from '../collab/workflow-run.handler';
 import { env } from '../config/env';
+import {
+  MockSelectionRewriteProvider,
+  SELECTION_REWRITE_PROVIDER,
+  SelectionRewriteError,
+  buildSelectionWindow,
+  deriveCandidateId,
+  trimToBudget,
+  type SelectionRewriteInput,
+  type SelectionRewriteProvider
+} from './selection-rewrite.provider';
 
 // ───────────────────────────── 结果映射端口（A6 实现，避免 A5↔A6 循环依赖） ─────────────────────────────
 
@@ -66,8 +76,10 @@ async function appendEvent(
   manager: EntityManager,
   task: AiTaskEntity,
   bus: AiTaskEventBus,
-  type: 'running' | 'progress' | 'succeeded' | 'failed' | 'cancelled',
-  payload: Record<string, unknown>
+  type: 'queued' | 'running' | 'progress' | 'candidate' | 'succeeded' | 'failed' | 'cancelled',
+  payload: Record<string, unknown>,
+  /** 候选事件去重键（M-Ed-2）：局部唯一索引冲突时抛 AppendEventDuplicateError，调用方静默跳过 */
+  candidateId?: string
 ): Promise<void> {
   const seq = task.event_seq + 1;
   const event = manager.getRepository(AiTaskEventEntity).create();
@@ -76,7 +88,14 @@ async function appendEvent(
   event.event_seq = seq;
   event.type = type;
   event.payload = payload;
-  await manager.save(event);
+  event.candidate_id = candidateId ?? null;
+  try {
+    await manager.save(event);
+  } catch (err) {
+    // 候选去重：uq_ai_task_events_candidate 冲突（23505）→ 同任务同 index 已有候选，静默跳过
+    if (isUniqueViolation(err)) throw new AppendEventDuplicateError('candidate already exists');
+    throw err;
+  }
   task.event_seq = seq;
   await manager.save(task);
   // 广播给该任务的所有 SSE 订阅者（payload 完整，订阅者无需回读 DB；事务内广播安全）
@@ -84,10 +103,18 @@ async function appendEvent(
     id: event.id,
     task_id: task.id,
     event_seq: seq,
-    type: type as 'running',
+    type: type as AiTaskEvent['type'],
     payload,
     created_at: event.created_at.toISOString()
   });
+}
+
+/** 候选事件去重冲突（Postgres 局部唯一索引 23505）：同任务同 index 重试复用同一 candidate_id */
+class AppendEventDuplicateError extends Error {}
+
+/** 判定是否为唯一约束冲突（Postgres 23505） */
+function isUniqueViolation(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { code?: string }).code === '23505';
 }
 
 interface BaseProcessContext {
@@ -144,7 +171,33 @@ interface WorkflowRunProcessContext extends BaseProcessContext {
   workId: string | null; // M4-T7 工作流运行任务可能无作品归属
 }
 
-type ProcessContext = ChapterProcessContext | PlotProcessContext | CharacterProcessContext | RoleProfileProcessContext | WorkflowRunProcessContext | CharacterMapProcessContext;
+/**
+ * M-Ed-2 选区 AI 任务上下文（scope='editor'）。
+ * 选区原文不入库（input_summary 只存 mode/from/to/length/tone/ratio），
+ * 由 startRunning 按 chapter_id + base_version 读权威正文重建。
+ */
+interface EditorProcessContext extends BaseProcessContext {
+  kind: 'editor';
+  workId: string;
+  chapterId: string;
+  baseVersion: number;
+  /** 上下文窗口（已按 6000 字预算裁剪，供 Provider 组装提示词） */
+  windowBefore: string;
+  windowAfter: string;
+  chapterTitle: string;
+  /** 权威选区原文（服务端从 document 取出；with input_summary.length 不一致时以服务端为准） */
+  selectionText: string;
+  selectionLength: number;
+  from: number;
+  to: number;
+  mode: 'continue' | 'polish' | 'expand' | 'condense' | 'rewrite';
+  tone: 'concise' | 'webnovel' | 'literary';
+  ratio: number | null;
+  /** 候选条数（1–3，缺省 1） */
+  candidates: number;
+}
+
+type ProcessContext = ChapterProcessContext | PlotProcessContext | CharacterProcessContext | RoleProfileProcessContext | WorkflowRunProcessContext | CharacterMapProcessContext | EditorProcessContext;
 
 /**
  * AI 任务处理器：消费 BullMQ 队列，执行一次 AI 创作任务。
@@ -174,7 +227,10 @@ export class AiTaskProcessor {
     private readonly collabHandler?: CollabTaskHandler,
     @Optional()
     @Inject(WorkflowRunHandler)
-    private readonly workflowRunHandler?: WorkflowRunHandler
+    private readonly workflowRunHandler?: WorkflowRunHandler,
+    @Optional()
+    @Inject(SELECTION_REWRITE_PROVIDER)
+    private readonly selectionRewrite: SelectionRewriteProvider = new MockSelectionRewriteProvider()
   ) {}
 
   /** 创建消费该队列的 BullMQ Worker（A8 在 main.ts 启动；测试可直接调用） */
@@ -264,6 +320,12 @@ export class AiTaskProcessor {
         return;
       }
 
+      // M-Ed-2 选区 AI（scope='editor'）：候选只写 ai_task_events，不进 revision_sets、不进正文
+      if (started.context.kind === 'editor') {
+        await this.handleEditorTask(started.context);
+        return;
+      }
+
       if (started.context.kind === 'plot') {
         if (started.context.operation === 'generation') {
           const payload = await this.plotModel.generateTree(started.context.plot);
@@ -281,7 +343,11 @@ export class AiTaskProcessor {
     } catch (err) {
       // 不可重试或最后一次尝试 → 标 failed；否则保持 running，由 BullMQ 退避重试
       const retryable =
-        err instanceof AiModelError || err instanceof PlotModelError ? err.retryable : false;
+        err instanceof AiModelError ||
+        err instanceof PlotModelError ||
+        err instanceof SelectionRewriteError
+          ? err.retryable
+          : false;
       const shouldMarkFailed = isFinalAttempt || !retryable;
       if (shouldMarkFailed) {
         await this.markFailed(taskId, err).catch(() => undefined);
@@ -379,6 +445,11 @@ export class AiTaskProcessor {
             inputSummary: task.input_summary
           }
         };
+      }
+
+      // scope='editor'（M-Ed-2 选区 AI）：读权威正文重建上下文；选区原文不入库
+      if (task.scope === 'editor') {
+        return { skipped: false, context: await this.buildEditorContext(manager, task) };
       }
 
       // scope='plot' 的任务无章节，按推衍会话构建上下文
@@ -713,6 +784,236 @@ export class AiTaskProcessor {
 
       return { skipped: false };
     });
+  }
+
+  // ─────────────────────── M-Ed-2 选区 AI（scope='editor'，T19 + T22） ───────────────────────
+  // 候选只写 ai_task_events.payload（不进 revision_sets、不进正文）；接受时才惰性物化。
+
+  /**
+   * 构建选区上下文：按 chapter_id 读权威正文，用 from/to 从 document 取选区文本。
+   * input_summary 只存参数摘要（不存选区原文）；与 input_summary.length 不一致时以服务端为准。
+   */
+  private async buildEditorContext(manager: EntityManager, task: AiTaskEntity): Promise<EditorProcessContext> {
+    if (!task.chapter_id) throw new Error(`Editor task ${task.id} missing chapter_id`);
+    if (!task.work_id) throw new Error(`Editor task ${task.id} missing work_id`);
+    const chapter = await manager.getRepository(ChapterEntity).findOneByOrFail({ id: task.chapter_id });
+
+    const summary = task.input_summary;
+    const mode = (summary.mode as EditorProcessContext['mode']) ?? 'polish';
+    const from = Number(summary.from ?? 0);
+    const to = Number(summary.to ?? 0);
+    const tone = (summary.tone as EditorProcessContext['tone']) ?? 'webnovel';
+    const ratioRaw = Number(summary.ratio);
+    const candidates = Math.max(1, Math.min(3, Math.round(Number(summary.candidates ?? 1)) || 1));
+    const ratio = Number.isFinite(ratioRaw) ? ratioRaw : null;
+    if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) {
+      throw new SelectionRewriteError('选区范围非法', false, 'INVALID_RANGE');
+    }
+    if (mode !== 'continue') {
+      const declaredLength = Number(summary.length ?? 0);
+      if (to - from < 1 && (Number.isFinite(declaredLength) ? declaredLength : 1) < 1) {
+        throw new SelectionRewriteError('润色/扩写/缩写/改写必须有非空选区', false, 'MODE_SELECTION_MISMATCH');
+      }
+    }
+
+    // 从权威正文取选区原文与上下文窗口（选区文本不入库，一律以 document 为准）
+    const { selectionText, selectionLength, windowBefore, windowAfter } = this.readSelectionFromDocument(
+      chapter.document as ProseMirrorNode,
+      from,
+      to
+    );
+    const chapterTitle = chapter.title;
+    const window = trimToBudget(
+      buildSelectionWindow({ mode, windowBefore, windowAfter, selectionText, chapterTitle }),
+      selectionText
+    );
+    // 一致性校验：选区长度以服务端 document 为准（input_summary.length 仅供诊断，不一致时记日志）
+    const declaredLength = Number(summary.length);
+    if (Number.isFinite(declaredLength) && declaredLength > 0 && declaredLength !== selectionLength) {
+      this.logger.warn(
+        `选区长度与服务端不一致，以服务端为准（task=${task.id} declared=${declaredLength} server=${selectionLength}）`
+      );
+    }
+
+    return {
+      kind: 'editor',
+      taskId: task.id,
+      authorId: task.created_by,
+      workId: task.work_id,
+      tool: task.tool,
+      inputSummary: task.input_summary,
+      chapterId: task.chapter_id,
+      baseVersion: task.base_version,
+      windowBefore: window.windowBefore,
+      windowAfter: window.windowAfter,
+      chapterTitle,
+      selectionText,
+      selectionLength,
+      from,
+      to,
+      mode,
+      tone,
+      ratio,
+      candidates
+    };
+  }
+
+  /**
+   * 从 ProseMirror 正文取选区文本与上下文窗口。
+   * 实现：逐节点累计 doc 位置与文本，定位 from/to 所在节点并切出片段；
+   * 窗口按段落（doc.content 顶层 block）切分，供 buildSelectionWindow 再取前后 N 段。
+   */
+  private readSelectionFromDocument(
+    document: ProseMirrorNode,
+    from: number,
+    to: number
+  ): { selectionText: string; selectionLength: number; windowBefore: string; windowAfter: string } {
+    let cursor = 0;
+    let selectionText = '';
+    let beforeText = '';
+    let afterText = '';
+
+    // 收集单个节点内的全部文本（深度优先）
+    const collectText = (node: ProseMirrorNode): string => {
+      let text = '';
+      for (const child of node.content ?? []) {
+        if (child.type === 'text' && typeof child.text === 'string') text += child.text;
+        else if (child.content) text += collectText(child);
+      }
+      return text;
+    };
+
+    for (const block of document.content ?? []) {
+      const blockText = block.type === 'text' && typeof block.text === 'string' ? block.text : collectText(block);
+      const start = cursor;
+      const end = cursor + blockText.length;
+      cursor = end;
+
+      if (end <= from) {
+        beforeText += blockText;
+        continue;
+      }
+      if (start >= to) {
+        afterText += blockText;
+        continue;
+      }
+      // 本块跨越选区边界：切出 [from, to) 片段，块内其余部分归入前/后窗口
+      const localFrom = Math.max(0, from - start);
+      const localTo = Math.min(blockText.length, to - start);
+      if (localTo > localFrom) selectionText += blockText.slice(localFrom, localTo);
+      if (localFrom > 0) beforeText += blockText.slice(0, localFrom);
+      if (localTo < blockText.length) afterText += blockText.slice(localTo);
+    }
+
+    return {
+      selectionText: selectionText.slice(0, to - from),
+      selectionLength: selectionText.length,
+      windowBefore: beforeText,
+      windowAfter: afterText
+    };
+  }
+
+  /** 选区 AI 执行：running{context} → generate/progress → 逐条 candidate → succeeded（原子写事件） */
+  private async handleEditorTask(context: EditorProcessContext): Promise<void> {
+    const startedAt = Date.now();
+    await this.dataSource.transaction(async (manager) => {
+      const task = await this.lockTask(manager, context.taskId);
+      if (!task || task.status !== 'running') return;
+      await appendEvent(manager, task, this.eventBus, 'running', { tool: context.tool, stage: 'context' });
+    });
+
+    const input: SelectionRewriteInput = {
+      mode: context.mode,
+      tone: context.tone,
+      ratio: context.ratio,
+      selectionText: context.selectionText,
+      selectionLength: context.selectionLength,
+      windowBefore: context.windowBefore,
+      windowAfter: context.windowAfter,
+      chapterTitle: context.chapterTitle,
+      candidates: context.candidates,
+      from: context.from,
+      to: context.to
+    };
+
+    await this.dataSource.transaction(async (manager) => {
+      const task = await this.lockTask(manager, context.taskId);
+      if (!task || task.status !== 'running') return;
+      await appendEvent(manager, task, this.eventBus, 'running', { tool: context.tool, stage: 'generate' });
+    });
+
+    const candidates = await this.selectionRewrite.generate(input);
+    const count = await this.writeEditorCandidates(context, candidates);
+    await this.finishEditorSucceeded(context, count, Date.now() - startedAt);
+  }
+
+  /** 事务：锁任务，succeeded + 审计（选区任务无修订集，result_revision_set_id 保持为空） */
+  private async finishEditorSucceeded(
+    context: EditorProcessContext,
+    candidatesCount: number,
+    latencyMs: number
+  ): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      const task = await this.lockTask(manager, context.taskId);
+      if (!task || task.status !== 'running') return;
+      task.status = 'succeeded';
+      await appendEvent(manager, task, this.eventBus, 'succeeded', {
+        tool: context.tool,
+        candidates_count: candidatesCount,
+        latency_ms: Math.max(0, Math.round(latencyMs))
+      });
+      await this.auditService.record(context.authorId, 'ai_task_succeeded', 'ai_task', task.id, {
+        tool: context.tool,
+        scope: 'editor',
+        candidates_count: candidatesCount,
+        latency_ms: Math.max(0, Math.round(latencyMs))
+      }, context.workId);
+    });
+  }
+
+  /**
+   * 逐条写候选事件（每条一个事务，独立 event_seq 单调递增）。
+   * candidate_id 由 sha256(taskId|index) 派生：同任务同 index 重试复用同一 id，
+   * 局部唯一索引冲突（23505）静默跳过 —— 去重幂等，不抛错。
+   */
+  private async writeEditorCandidates(
+    context: EditorProcessContext,
+    candidates: Array<{ index: number; kind: 'insert' | 'replace'; text: string; finish_reason: string; tokens?: number }>
+  ): Promise<number> {
+    let written = 0;
+    for (const candidate of candidates) {
+      const candidateId = deriveCandidateId(context.taskId, candidate.index);
+      const payload: Record<string, unknown> = {
+        candidate: {
+          candidate_id: candidateId,
+          index: candidate.index,
+          kind: candidate.kind,
+          text: candidate.text,
+          from: context.from,
+          to: context.to,
+          finish_reason: candidate.finish_reason
+        }
+      };
+      try {
+        await this.dataSource.transaction(async (manager) => {
+          const task = await this.lockTask(manager, context.taskId);
+          if (!task || task.status !== 'running') return;
+          await appendEvent(manager, task, this.eventBus, 'candidate', payload, candidateId);
+          written += 1;
+        });
+      } catch (err) {
+        if (err instanceof AppendEventDuplicateError) continue; // 去重命中：已有同 index 候选
+        throw err;
+      }
+    }
+    return written;
+  }
+
+  private async lockTask(manager: EntityManager, taskId: string): Promise<AiTaskEntity | null> {
+    return manager.getRepository(AiTaskEntity).createQueryBuilder('task')
+      .where('task.id = :taskId', { taskId })
+      .setLock('pessimistic_write')
+      .getOne();
   }
 
   /** 标记任务失败：锁任务，仅 running/queued 可转 failed（终态跳过，幂等） */
