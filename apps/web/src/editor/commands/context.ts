@@ -1,0 +1,49 @@
+import type { CommandId, CommandParams, EditorCommandContext, SaveState, SelectionSnapshot } from '../types';
+import { readCommandParams, type ParamStorage } from './params';
+
+// ───────────────────────────── 能力上下文构建（T05） ─────────────────────────────
+// 真源：M-Ed-1 交互细则 §4.1 —— 菜单打开时记录快照、计算命令树（能力快照，不中途变更）。
+
+export interface BuildContextInput {
+  snapshot: SelectionSnapshot;
+  readonly: boolean;
+  saveState: SaveState;
+  aiTaskRunning: boolean;
+  capabilities: {
+    knowledge: boolean;
+    recommend: boolean;
+    roleMarks: boolean;
+    aiMenu: boolean;
+  };
+}
+
+/**
+ * 构建能力探测上下文。参数记忆在打开时读取一次（快照），
+ * 供 `when` 能力探测与 `formatParamLabel` 结果前置使用（§3.13 D25）。
+ */
+export function buildCommandContext(input: BuildContextInput, storage?: ParamStorage): EditorCommandContext {
+  const params: Partial<Record<CommandId, CommandParams>> = {};
+  if (storage) {
+    for (const id of AI_PARAM_COMMANDS) {
+      const stored = readCommandParams(id, storage);
+      if (stored) params[id] = stored;
+    }
+  }
+  return {
+    snapshot: input.snapshot,
+    readonly: input.readonly,
+    saveState: input.saveState,
+    aiTaskRunning: input.aiTaskRunning,
+    capabilities: input.capabilities,
+    params,
+  };
+}
+
+/** 带参数记忆的 AI 命令（结果前置只对 AI 组有效） */
+export const AI_PARAM_COMMANDS: readonly CommandId[] = [
+  'ai.polish',
+  'ai.expand',
+  'ai.condense',
+  'ai.rewrite',
+  'ai.continue',
+];
