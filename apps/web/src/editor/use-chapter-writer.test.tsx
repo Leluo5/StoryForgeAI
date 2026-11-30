@@ -8,7 +8,7 @@ import type { Chapter, SaveChangeRequest } from '@storyforge/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import { WalStore } from '../persistence/wal';
-import { useChapterWriter, type WriterLease } from './use-chapter-writer';
+import { useChapterWriter, type FlushResult, type WriterLease } from './use-chapter-writer';
 
 // restoreMocks 会在每个用例前清空 mock 实现，因此租约必须在用例内创建
 const createLease = (): WriterLease => ({
@@ -154,6 +154,120 @@ describe('useChapterWriter', () => {
 
     await act(() => result.current.append([insert], document));
     expect(result.current.status).toBe('local_saved');
+    expect((await config.store.recover(config.workId, config.chapterId)).pending).toHaveLength(1);
+  });
+
+  it('resolves confirmed immediately when there is no pending change', async () => {
+    const config = options(async (input) => ({ change_id: input.change_id, server_version: 1, content_hash: digest(document) }));
+    const { result } = renderHook(() => useChapterWriter(config));
+    await waitFor(() => expect(result.current.status).toBe('synced'));
+    const flushed = await act(async () => result.current.flushAndWait());
+    expect(flushed).toEqual({
+      status: 'confirmed',
+      lastConfirmedSeq: 0
+    });
+    expect(config.saveChange).not.toHaveBeenCalled();
+  });
+
+  it('does not claim the write is persisted until the server acknowledges it', async () => {
+    // save 挂起，制造「请求已发出、服务端尚未确认」的窗口
+    let releaseSave: (() => void) | undefined;
+    const config = options(async (input) => {
+      await new Promise<void>((resolve) => { releaseSave = resolve; });
+      return { change_id: input.change_id, server_version: 1, content_hash: digest(document) };
+    });
+    const store = config.store;
+    const { result } = renderHook(() => useChapterWriter(config));
+    await waitFor(() => expect(result.current.status).toBe('synced'));
+    await act(() => result.current.append([insert], document));
+    const [pending] = (await store.recover(config.workId, config.chapterId)).pending;
+    expect(pending).toBeDefined();
+
+    // 不包在 act 里等待：act 会刷微任务到内部 promise 全部结算，与服务端挂起互相死锁
+    const inFlight = result.current.flushAndWait();
+    let settled: FlushResult | undefined;
+    inFlight.then((value) => { settled = value; });
+    // 同步请求已发出（进入 syncing）但 ack 尚未返回：此时绝不能宣称落盘
+    await waitFor(() => expect(result.current.status).toBe('syncing'));
+    expect(settled).toBeUndefined();
+    expect((await store.recover(config.workId, config.chapterId)).pending).toHaveLength(1);
+
+    releaseSave?.();
+    const flushed = await act(async () => inFlight);
+    expect(flushed).toEqual({ status: 'confirmed', lastConfirmedSeq: pending!.sequence });
+    expect(result.current.status).toBe('synced');
+    expect((await store.recover(config.workId, config.chapterId)).pending).toHaveLength(0);
+  });
+
+  it('returns failed with the network error and keeps every pending change', async () => {
+    const failure = new TypeError('network down');
+    const config = options(async () => { throw failure; });
+    const store = config.store;
+    const { result } = renderHook(() => useChapterWriter(config));
+    await waitFor(() => expect(result.current.status).toBe('synced'));
+    await act(() => result.current.append([insert], document));
+
+    const flushed = await act(async () => result.current.flushAndWait());
+    expect(flushed).toMatchObject({ status: 'failed', lastConfirmedSeq: 0 });
+    expect(flushed.error).toBe(failure);
+    expect(result.current.status).toBe('offline_pending');
+    // 失败不丢字：WAL 原样保留，等待重试
+    expect((await store.recover(config.workId, config.chapterId)).pending).toHaveLength(1);
+  });
+
+  it('reports failed on timeout, then confirms once the network recovers', async () => {
+    let releaseSave: (() => void) | undefined;
+    const config = options(async (input) => {
+      await new Promise<void>((resolve) => { releaseSave = resolve; });
+      return { change_id: input.change_id, server_version: 1, content_hash: digest(document) };
+    });
+    const store = config.store;
+    const { result } = renderHook(() => useChapterWriter(config));
+    await waitFor(() => expect(result.current.status).toBe('synced'));
+    await act(() => result.current.append([insert], document));
+    const [pending] = (await store.recover(config.workId, config.chapterId)).pending;
+    expect(pending).toBeDefined();
+    expect(pending!.sequence).toBeGreaterThan(0);
+
+    // 超时只结束本次「等待」，底层 flush 继续跑，pending 原样保留以便重试
+    const timedOut = await act(async () => result.current.flushAndWait({ timeoutMs: 20 }));
+    expect(timedOut).toMatchObject({ status: 'failed', lastConfirmedSeq: 0 });
+    expect(timedOut.error).toMatchObject({ message: 'flush timed out' });
+    expect((await store.recover(config.workId, config.chapterId)).pending).toHaveLength(1);
+
+    releaseSave?.();
+    // 超时并未取消底层 flush：它最终仍会把 pending 确认掉（网络恢复即成功）
+    await waitFor(async () => expect((await store.recover(config.workId, config.chapterId)).pending).toHaveLength(0));
+    const retried = await act(async () => result.current.flushAndWait());
+    // 此时已无 pending，本轮没有新确认可做，seq 保持 0 边界值
+    expect(retried).toEqual({ status: 'confirmed', lastConfirmedSeq: 0 });
+  });
+
+  it('returns superseded without releasing the lease when the writer loses its right before the flush', async () => {
+    let held = true;
+    const localLease: WriterLease = {
+      start: vi.fn().mockImplementation(async () => held),
+      takeover: vi.fn().mockImplementation(async () => held),
+      stop: vi.fn().mockResolvedValue(undefined),
+      canWrite: () => held
+    };
+    const config = {
+      ...options(async (input) => ({ change_id: input.change_id, server_version: 1, content_hash: digest(document) })),
+      lease: localLease
+    };
+    const { result } = renderHook(() => useChapterWriter(config));
+    await waitFor(() => expect(result.current.status).toBe('synced'));
+    await act(() => result.current.append([insert], document));
+    expect((await config.store.recover(config.workId, config.chapterId)).pending).toHaveLength(1);
+
+    held = false;
+    const flushed = await act(async () => result.current.flushAndWait());
+    expect(flushed).toEqual({
+      status: 'superseded',
+      lastConfirmedSeq: 0
+    });
+    expect(config.saveChange).not.toHaveBeenCalled();
+    expect(localLease.stop).not.toHaveBeenCalled();
     expect((await config.store.recover(config.workId, config.chapterId)).pending).toHaveLength(1);
   });
 

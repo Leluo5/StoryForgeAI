@@ -41,6 +41,35 @@ interface Options {
   saveChange?: (workId: string, chapterId: string, input: SaveChangeRequest) => Promise<SaveChangeResponse>;
 }
 
+/**
+ * flush 的最终信号：多页签要求「切页签前先 flush 完成、再释放租约」。
+ * confirmed  —— 本轮把 pending 全部 acknowledge 到服务端，且结束时已无剩余 pending；
+ * failed     —— 本轮以错误结束（409 / <500 / 网络错误），超时，或结束时仍有 pending 残留；
+ * superseded —— 写入资格已丢失（ready 为 false 或 canWrite 为 false），本次 flush 已被后来者取代；
+ *              此时即使 pending 已被 ack 也不能由本页面宣称落盘，落盘责任移交给接管方。
+ * 租约释放由调用方在拿到 confirmed 之后自行执行，控制器不自动释放。
+ */
+export interface FlushResult {
+  status: 'confirmed' | 'failed' | 'superseded';
+  /**
+   * 本轮最后一条已确认变更的 WAL sequence。
+   * 取 0 表示「本轮没有任何确认」：sequence 由 WAL 计数器递增，最小实际值为 1，故 0 是与任何真实
+   * sequence 都不冲突的边界值；调用方可用 `lastConfirmedSeq === 0` 判断「什么都没落盘」。
+   */
+  lastConfirmedSeq: number;
+  /** failed 与超时时携带底层错误；confirmed 与 superseded 时缺省 */
+  error?: Error | undefined;
+}
+interface FlushOptions {
+  /** 等待服务端确认的时长上限；到点即按 failed 返回，但底层 flush 继续跑完，不丢 pending */
+  timeoutMs?: number;
+}
+interface FlushObservation {
+  outcome: 'success' | 'failed';
+  lastConfirmedSeq: number;
+  error?: Error | undefined;
+}
+
 export function useChapterWriter(options: Options) {
   const { workId, chapterId, clientId } = options;
   const store = useRef(options.store ?? new WalStore());
@@ -52,6 +81,9 @@ export function useChapterWriter(options: Options) {
   const [conflict, setConflict] = useState<WriterConflict>();
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const flushing = useRef<Promise<void> | undefined>(undefined);
+  // flush() 的 catch 是静默的（保持既有状态机行为），这里只记一份观测结果供 flushAndWait 使用
+  const observation = useRef<FlushObservation>({ outcome: 'success', lastConfirmedSeq: 0 });
+  const outcome = useRef<Promise<FlushObservation>>(Promise.resolve({ outcome: 'success', lastConfirmedSeq: 0 }));
   const autoSave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const ready = useRef(false);
   // StrictMode 会先执行一次挂载清理再重新挂载，用代际号防止旧清理释放新租约
@@ -61,14 +93,24 @@ export function useChapterWriter(options: Options) {
   // 单飞刷新：同一时刻只允许一个同步循环，避免重复 acknowledge 与重复请求
   const flush = useCallback((): Promise<void> => {
     if (flushing.current) return flushing.current;
+    observation.current = { outcome: 'success', lastConfirmedSeq: 0 };
     const operation = (async () => {
-      if (!ready.current || !lease.current.canWrite()) { if (ready.current) setStatus('read_only'); return; }
+      if (!ready.current || !lease.current.canWrite()) {
+        if (ready.current) setStatus('read_only');
+        // 没有资格写入时不算成功落盘，让 flushAndWait 能判定 superseded
+        observation.current = { outcome: 'failed', lastConfirmedSeq: 0 };
+        return;
+      }
       let acknowledged = false;
       try {
         for (;;) {
           const pending = await store.current.nextPending(workId, chapterId);
           if (!pending) break;
-          if (!lease.current.canWrite()) { setStatus('read_only'); return; }
+          if (!lease.current.canWrite()) {
+            setStatus('read_only');
+            observation.current = { outcome: 'failed', lastConfirmedSeq: observation.current.lastConfirmedSeq };
+            return;
+          }
           setStatus('syncing');
           const response = await save.current(workId, chapterId, {
             change_id: pending.change_id,
@@ -79,11 +121,17 @@ export function useChapterWriter(options: Options) {
           });
           // 只有服务端确认后才推进本地快照，禁止提前假装保存成功
           await store.current.acknowledge(pending.change_id, response.server_version, response.content_hash);
+          observation.current.lastConfirmedSeq = pending.sequence;
           setChapter((current) => current ? { ...current, version: response.server_version, content_hash: response.content_hash } : current);
           acknowledged = true;
         }
         if (acknowledged) setStatus('synced');
       } catch (error) {
+        observation.current = {
+          outcome: 'failed',
+          lastConfirmedSeq: observation.current.lastConfirmedSeq,
+          error: error instanceof Error ? error : new Error('save failed')
+        };
         if (error instanceof ApiError && error.status === 409) {
           const details = versionConflictDetailsSchema.parse(error.details) as VersionConflictDetails;
           const recovered = await store.current.recover(workId, chapterId);
@@ -105,9 +153,52 @@ export function useChapterWriter(options: Options) {
       }
     })();
     flushing.current = operation;
-    void operation.finally(() => { if (flushing.current === operation) flushing.current = undefined; });
+    // 观测结果必须在本轮 operation 结算的那一刻快照，否则紧随其后的新一轮 flush 会把 ref 重置成空结果
+    const settled = operation.then(() => ({ ...observation.current }));
+    outcome.current = settled;
+    void settled.finally(() => { if (flushing.current === operation) flushing.current = undefined; });
     return operation;
   }, [chapterId, workId]);
+
+  // 与 flush() 共用同一单飞循环，但等到服务端确认（或失败）后才返回，供「切页签前先落盘」使用
+  const flushAndWait = useCallback(async (options: FlushOptions = {}): Promise<FlushResult> => {
+    const operation = flush();
+    // 立刻取走本轮的结算句柄：等待期间新启动的 flush 会改写 outcome.current，晚取会读到别人的结果
+    const pending = outcome.current;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      if (options.timeoutMs !== undefined) {
+        // 超时只影响本次「等待」，不取消底层 flush，pending 与 WAL 原样保留以便重试
+        const raced = await Promise.race([
+          operation,
+          new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), options.timeoutMs); })
+        ]);
+        if (raced === undefined) {
+          // 此刻服务端仍未确认，只能同步读已确认到哪一条，绝不能再等 pending 结算
+          return {
+            status: 'failed',
+            lastConfirmedSeq: observation.current.lastConfirmedSeq,
+            error: new Error('flush timed out')
+          };
+        }
+      } else {
+        await operation;
+      }
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    const observed = await pending;
+    if (!ready.current || !lease.current.canWrite()) {
+      // 写入资格已不在手上：后续由接管方负责落盘，这里不能宣称成功
+      return { status: 'superseded', lastConfirmedSeq: observed.lastConfirmedSeq };
+    }
+    const remaining = await store.current.nextPending(workId, chapterId);
+    if (observed.outcome === 'failed' || remaining) {
+      // 失败或仍有残留（含等待期间新追加的）都算 failed：pending 未被确认就不能当作已落盘
+      return { status: 'failed', lastConfirmedSeq: observed.lastConfirmedSeq, error: observed.error };
+    }
+    return { status: 'confirmed', lastConfirmedSeq: observed.lastConfirmedSeq };
+  }, [flush, workId, chapterId]);
 
   useEffect(() => {
     const run = generation.current + 1;
@@ -259,7 +350,7 @@ export function useChapterWriter(options: Options) {
   return {
     chapter, document, status, conflict,
     readOnly: status === 'recovering' || status === 'read_only',
-    append, flush, takeover, resolveConflict, restoreFromServer,
+    append, flush, flushAndWait, takeover, resolveConflict, restoreFromServer,
     saveMarkdownDraft: (source: string) => store.current.saveMarkdown(chapterId, source),
     exportRecovery: () => store.current.exportChapter(workId, chapterId)
   };
