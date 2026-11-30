@@ -20,3 +20,4 @@ export * from './site-config';
 export * from './chat-room';
 export * from './coze-import';
 export * from './experience';
+export * from './editor-ai';
