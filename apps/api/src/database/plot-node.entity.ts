@@ -8,6 +8,8 @@ export class PlotNodeEntity {
   @Column({ type: 'uuid' }) tree_id!: string;
   // 父节点（空为根节点）
   @Column({ type: 'uuid', nullable: true }) parent_id!: string | null;
+  // M3c-4 分支归属：branch_id 为空即主线节点；分支删除时节点级联删除
+  @Column({ type: 'uuid', nullable: true }) branch_id!: string | null;
   @Column({ type: 'integer', default: 0 }) sibling_order!: number;
   @Column({ type: 'varchar', length: 120 }) title!: string;
   @Column({ type: 'varchar', length: 255, nullable: true }) summary!: string | null;

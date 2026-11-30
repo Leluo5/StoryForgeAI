@@ -21,6 +21,9 @@ import { PlotTreeEntity } from './plot-tree.entity';
 import { PlotGroupEntity } from './plot-group.entity';
 import { PlotNodeEntity } from './plot-node.entity';
 import { PlotLinkEntity } from './plot-link.entity';
+import { PlotBranchEntity } from './plot-branch.entity';
+import { PlotVersionEntity } from './plot-version.entity';
+import { PlotNodeTextAnchorEntity } from './plot-node-text-anchor.entity';
 import { DerivationSessionEntity } from './derivation-session.entity';
 import { DerivationStepEntity } from './derivation-step.entity';
 import { DerivationCandidateEntity } from './derivation-candidate.entity';
@@ -94,6 +97,10 @@ import { CharacterMapTool1761500001000 } from './migrations/1761500001000-charac
 import { LegacyIdMapEntity } from './legacy-id-map.entity';
 import { LegacyIdMap1761600000000 } from './migrations/1761600000000-legacy-id-map';
 import { KnowledgeEntryTypeExpand1761700000000 } from './migrations/1761700000000-knowledge-entry-type-expand';
+import { PlotBranchVersion1761800000000 } from './migrations/1761800000000-plot-branch-version';
+import { DerivationCharacterRefs1761800001000 } from './migrations/1761800001000-derivation-character-refs';
+import { PlotNodeTextAnchors1761800002000 } from './migrations/1761800002000-plot-node-text-anchors';
+import { AiTaskEditorScope1761900000000 } from './migrations/1761900000000-ai-task-editor-scope';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -120,6 +127,9 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       PlotGroupEntity,
       PlotNodeEntity,
       PlotLinkEntity,
+      PlotBranchEntity,
+      PlotVersionEntity,
+      PlotNodeTextAnchorEntity,
       DerivationSessionEntity,
       DerivationStepEntity,
       DerivationCandidateEntity,
@@ -194,7 +204,11 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       CharacterMapScope1761500000000,
       CharacterMapTool1761500001000,
       LegacyIdMap1761600000000,
-      KnowledgeEntryTypeExpand1761700000000
+      KnowledgeEntryTypeExpand1761700000000,
+      PlotBranchVersion1761800000000,
+      DerivationCharacterRefs1761800001000,
+      PlotNodeTextAnchors1761800002000,
+      AiTaskEditorScope1761900000000
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

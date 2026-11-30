@@ -85,6 +85,8 @@ export const plotNodeSchema = z.object({
   position: plotPositionSchema,
   group_id: id.nullable(),
   origin: plotNodeOriginSchema,
+  // M3c-4 分支归属：为空即主线节点；旧响应缺此字段时按主线解析
+  branch_id: id.nullable().optional(),
   created_at: timestamp,
   updated_at: timestamp
 });
@@ -153,6 +155,38 @@ const queryBoolean = (defaultValue: boolean) =>
     return value;
   }, z.boolean().optional().default(defaultValue));
 
+// ───────────────────────────── M3c-4 剧情增强（分支与版本 + 角色接入 + 正文锚点） ─────────────────────────────
+
+// 变更类型：manual（手动保存）/ auto（回写确认、建树提交、导入）/ rollback（回滚）
+export const plotChangeTypeSchema = z.enum(['manual', 'auto', 'rollback']);
+export const plotAnchorStatusSchema = z.enum(['active', 'invalid']);
+export const plotAnchorReasonSchema = z.enum(['paragraph_missing']);
+export const plotBranchScopeSchema = z.union([z.literal('main'), id]);
+
+export type PlotChangeType = z.infer<typeof plotChangeTypeSchema>;
+export type PlotAnchorStatus = z.infer<typeof plotAnchorStatusSchema>;
+export type PlotAnchorReason = z.infer<typeof plotAnchorReasonSchema>;
+export type PlotBranchScope = z.infer<typeof plotBranchScopeSchema>;
+
+// 分支：parent_branch_id 为空即一级分支；分支名允许重复，标识以 id 为准
+export const plotBranchSchema = z.object({
+  id,
+  tree_id: id,
+  parent_branch_id: id.nullable(),
+  parent_node_id: id,
+  name: z.string().trim().min(1).max(80),
+  sort_order: z.number().int().nonnegative(),
+  created_at: timestamp,
+  updated_at: timestamp
+});
+
+// 挂载点快照：分支视图下返回只读信息，不复制整节点
+export const plotMountNodeSchema = z.object({
+  id,
+  title: z.string().trim().min(1).max(120),
+  branch_id: id.nullable().optional()
+});
+
 export const plotTreeQuerySchema = z.object({
   includeArchivedOwner: queryBoolean(false)
 });
@@ -165,11 +199,124 @@ export const plotTreeResponseSchema = z.object({
   groups: z.array(plotGroupSchema),
   // M3c-2 新增可选字段：旧客户端忽略，nodes/links/groups 结构不变
   owners: z.array(plotNodeOwnerSchema).optional(),
-  archived_owner_nodes: z.array(archivedOwnerNodeSchema).optional()
+  archived_owner_nodes: z.array(archivedOwnerNodeSchema).optional(),
+  // M3c-4 分支：旧响应缺此字段时按主线（空数组 + main 作用域 + 无挂载点）语义
+  // 用 optional() 而非 default()：Zod 的 default() 会让 z.infer 输出类型变必填，
+  // 破坏「不改变既有响应字段」与既有调用点类型兼容；运行时默认值由服务层（T03）填充
+  branches: z.array(plotBranchSchema).optional(),
+  branch_scope: plotBranchScopeSchema.optional(),
+  mount_node: plotMountNodeSchema.nullable().optional()
 });
 
-// ───────────────────────────── 剧情树请求 ─────────────────────────────
+// ───────────────────────────── M3c-4 其余 Schema（版本 / 锚点 / diff / 请求） ─────────────────────────────
 
+// 版本：不含 snapshot（列表与详情都不返回），diff_summary 为差异计数摘要
+export const plotVersionSchema = z.object({
+  id,
+  tree_id: id,
+  version_no: z.number().int().positive(),
+  parent_version_no: z.number().int().positive().nullable(),
+  restored_from_version_no: z.number().int().positive().nullable(),
+  change_type: plotChangeTypeSchema,
+  note: z.string().trim().max(200),
+  diff_summary: z.record(z.unknown()),
+  created_by: id,
+  created_at: timestamp
+});
+
+// 版本差异：两版本快照对比结果
+export const plotVersionDiffSchema = z.object({
+  base_version_no: z.number().int().positive(),
+  target_version_no: z.number().int().positive(),
+  added_nodes: z.array(plotNodeSchema),
+  removed_nodes: z.array(plotNodeSchema),
+  modified_nodes: z.array(plotNodeSchema),
+  added_links: z.array(plotLinkSchema),
+  removed_links: z.array(plotLinkSchema),
+  added_branches: z.array(plotBranchSchema),
+  removed_branches: z.array(plotBranchSchema)
+});
+
+// 正文锚点：只存 paragraph_pid + excerpt 快照，正文零写入
+export const plotTextAnchorSchema = z.object({
+  id,
+  node_id: id,
+  chapter_id: id,
+  paragraph_pid: z.string().trim().min(1).max(36),
+  excerpt: z.string().max(120),
+  status: plotAnchorStatusSchema,
+  invalid_reason: plotAnchorReasonSchema.nullable(),
+  created_at: timestamp
+});
+
+// 建分支：parent_node_id 必填，parent_branch_id 可空，name 1–80，sort_order 可选非负
+export const createPlotBranchRequestSchema = z.object({
+  parent_node_id: id,
+  parent_branch_id: id.nullable().optional(),
+  name: z.string().trim().min(1).max(80),
+  sort_order: z.number().int().nonnegative().optional(),
+  expected_version: expectedVersion
+});
+
+// 改分支：不可改挂载点；name / sort_order 可选
+export const updatePlotBranchRequestSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  sort_order: z.number().int().nonnegative().optional(),
+  expected_version: expectedVersion
+});
+
+// 批量排序（同父级）
+export const reorderPlotBranchesRequestSchema = z.object({
+  branches: z
+    .array(
+      z.object({
+        branch_id: id,
+        sort_order: z.number().int().nonnegative()
+      })
+    )
+    .min(1)
+    .max(200),
+  expected_version: expectedVersion
+});
+
+// 建版本：note ≤ 200 可空；不接受客户端传 snapshot（服务端生成快照）
+export const createPlotVersionRequestSchema = z.object({
+  note: z.string().trim().max(200).optional()
+});
+
+// 回滚：confirm 必填 true；expected_version 可选（树结构乐观锁）
+export const rollbackPlotVersionRequestSchema = z
+  .object({
+    confirm: z.boolean(),
+    expected_version: expectedVersion
+  })
+  .refine((value) => value.confirm === true, {
+    message: '回滚必须显式确认',
+    path: ['confirm']
+  });
+
+// 版本对比：against 取 current 或版本号，默认 current
+export const plotVersionDiffQuerySchema = z.object({
+  against: z.string().trim().max(20).optional().default('current')
+});
+
+// 建锚点：chapter_id / paragraph_pid / excerpt ≤ 120；重复关联按幂等处理
+export const createPlotTextAnchorRequestSchema = z.object({
+  chapter_id: id,
+  paragraph_pid: z.string().trim().min(1).max(36),
+  excerpt: z.string().max(120).default('')
+});
+
+// 推衍会话角色接入（M3c-4 扩展）：character_refs ≤ 6 且去重；characters 仍 1–20；两者至少一项非空；合计 ≤ 20
+export const derivationCharacterRefSchema = z.object({
+  character_id: id,
+  name: z.string().trim().min(1).max(60),
+  source: z.enum(['text', 'roster'])
+});
+
+export type DerivationCharacterRef = z.infer<typeof derivationCharacterRefSchema>;
+
+// ───────────────────────────── 剧情树请求 ─────────────────────────────
 export const createPlotTreeRequestSchema = z.object({
   title: title.optional()
 });
@@ -334,17 +481,29 @@ export const derivationEventSchema = z.object({
   description: z.string().trim().max(500).default('')
 });
 
-export const createDerivationSessionRequestSchema = z.object({
-  start_node_id: id,
-  place: z.string().trim().min(1).max(120),
-  background: z.string().trim().min(1).max(4000),
-  time_node: z.string().trim().max(120).optional().nullable(),
-  premise_node_ids: z.array(id).max(50).default([]),
-  related_node_ids: z.array(id).max(50).default([]),
-  characters: z.array(derivationCharacterSchema).min(1).max(20),
-  random_enabled: z.boolean().default(true),
-  random_character_enabled: z.boolean().default(true)
-});
+// 建会话：characters 仍 1–20；character_refs 可选 ≤6 且去重；两者至少一项非空；合计 ≤ 20
+// 兼容：旧请求只传 characters 时 character_refs 默认空数组
+export const createDerivationSessionRequestSchema = z
+  .object({
+    start_node_id: id,
+    place: z.string().trim().min(1).max(120),
+    background: z.string().trim().min(1).max(4000),
+    time_node: z.string().trim().max(120).optional().nullable(),
+    premise_node_ids: z.array(id).max(50).default([]),
+    related_node_ids: z.array(id).max(50).default([]),
+    characters: z.array(derivationCharacterSchema).min(1).max(20),
+    character_refs: z.array(derivationCharacterRefSchema).max(6).default([]),
+    random_enabled: z.boolean().default(true),
+    random_character_enabled: z.boolean().default(true)
+  })
+  .refine((value) => new Set(value.character_refs.map((ref) => ref.character_id)).size === value.character_refs.length, {
+    message: '同一角色不能重复引用',
+    path: ['character_refs']
+  })
+  .refine((value) => value.character_refs.length + value.characters.length <= 20, {
+    message: '角色引用与文本录入合计不超过 20',
+    path: ['character_refs']
+  });
 
 export const updateDerivationSessionRequestSchema = z.object({
   place: z.string().trim().min(1).max(120).optional(),
@@ -369,6 +528,11 @@ export const derivationSessionSchema = z.object({
   premise_node_ids: z.array(id),
   related_node_ids: z.array(id),
   characters: z.array(derivationCharacterSchema),
+  // M3c-4 角色接入：旧响应缺此字段时按空数组解析
+  character_refs: z.array(derivationCharacterRefSchema).optional(),
+  character_sources: z
+    .array(z.object({ character_id: id.optional(), name: z.string().trim().min(1).max(60).optional(), source: z.enum(['text', 'roster']) }))
+    .optional(),
   random_enabled: z.boolean(),
   random_character_enabled: z.boolean(),
   status: derivationStatusSchema,
@@ -499,3 +663,13 @@ export type PlotGenerationSource = z.infer<typeof plotGenerationSourceSchema>;
 export type PlotGenerationDraft = z.infer<typeof plotGenerationDraftSchema>;
 export type SyncRoomAction = z.infer<typeof syncRoomActionSchema>;
 export type SyncRoomInput = z.input<typeof syncRoomSchema>;
+export type PlotBranch = z.infer<typeof plotBranchSchema>;
+export type PlotMountNode = z.infer<typeof plotMountNodeSchema>;
+export type PlotVersion = z.infer<typeof plotVersionSchema>;
+export type PlotVersionDiff = z.infer<typeof plotVersionDiffSchema>;
+export type PlotTextAnchor = z.infer<typeof plotTextAnchorSchema>;
+export type CreatePlotBranchInput = z.input<typeof createPlotBranchRequestSchema>;
+export type UpdatePlotBranchInput = z.input<typeof updatePlotBranchRequestSchema>;
+export type RollbackPlotVersionInput = z.input<typeof rollbackPlotVersionRequestSchema>;
+export type CreatePlotTextAnchorInput = z.input<typeof createPlotTextAnchorRequestSchema>;
+export type PlotVersionDiffQuery = z.infer<typeof plotVersionDiffQuerySchema>;

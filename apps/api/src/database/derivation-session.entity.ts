@@ -16,6 +16,9 @@ export class DerivationSessionEntity {
   @Column({ type: 'uuid', array: true, default: () => "'{}'" }) related_node_ids!: string[];
   // 参与角色文本列表：[{name, description}]（本期不接角色库）
   @Column({ type: 'jsonb', default: () => "'[]'" }) characters!: Array<{ name: string; description: string }>;
+  // M3c-4 角色版图引用（uuid[]，不建外键）与来源标注（jsonb，数组元素弱引用）
+  @Column({ type: 'uuid', array: true, default: () => "'{}'" }) character_refs!: string[];
+  @Column({ type: 'jsonb', default: () => "'[]'" }) character_sources!: Array<Record<string, unknown>>;
   @Column({ type: 'boolean', default: true }) random_enabled!: boolean;
   @Column({ type: 'boolean', default: true }) random_character_enabled!: boolean;
   // idle/running/paused/finished/failed

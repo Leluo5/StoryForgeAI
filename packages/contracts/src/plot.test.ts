@@ -15,7 +15,16 @@ import {
   createPlotGenerationRequestSchema,
   commitPlotGenerationRequestSchema,
   syncRoomSchema,
-  syncRoomActionSchema
+  syncRoomActionSchema,
+  plotBranchSchema,
+  plotVersionSchema,
+  plotTextAnchorSchema,
+  plotVersionDiffSchema,
+  createPlotBranchRequestSchema,
+  updatePlotBranchRequestSchema,
+  rollbackPlotVersionRequestSchema,
+  createPlotTextAnchorRequestSchema,
+  plotBranchScopeSchema
 } from './plot';
 
 const uuid = () => crypto.randomUUID();
@@ -234,5 +243,148 @@ describe('plot contracts', () => {
   it('accepts sync_room_origin inside strict node attributes', () => {
     expect(plotNodeAttributesSchema.safeParse({ sync_room_origin: `sync-room:${uuid()}:1` }).success).toBe(true);
     expect(plotNodeAttributesSchema.safeParse({ sync_room_origin: 'x'.repeat(201) }).success).toBe(false);
+  });
+
+  // ── M3c-4 剧情增强契约 ──
+
+  it('enforces branch name bounds (1~80) and mount node requirement', () => {
+    const base = { parent_node_id: uuid(), name: '支线A' };
+    expect(createPlotBranchRequestSchema.safeParse(base).success).toBe(true);
+    expect(createPlotBranchRequestSchema.safeParse({ ...base, name: '' }).success).toBe(false);
+    expect(createPlotBranchRequestSchema.safeParse({ ...base, name: 'x'.repeat(81) }).success).toBe(false);
+    // parent_node_id 必填
+    expect(createPlotBranchRequestSchema.safeParse({ name: '支线A' }).success).toBe(false);
+    expect(createPlotBranchRequestSchema.safeParse({ ...base, sort_order: -1 }).success).toBe(false);
+  });
+
+  it('keeps branch name repeatable (no uniqueness) and validates update payload', () => {
+    const branch = {
+      id: uuid(),
+      tree_id: uuid(),
+      parent_branch_id: null,
+      parent_node_id: uuid(),
+      name: '支线A',
+      sort_order: 0,
+      created_at: now,
+      updated_at: now
+    };
+    expect(plotBranchSchema.safeParse(branch).success).toBe(true);
+    expect(plotBranchSchema.safeParse({ ...branch, parent_branch_id: uuid() }).success).toBe(true);
+    expect(plotBranchSchema.safeParse({ ...branch, sort_order: -1 }).success).toBe(false);
+    expect(updatePlotBranchRequestSchema.safeParse({ name: '改名' }).success).toBe(true);
+    expect(updatePlotBranchRequestSchema.safeParse({ sort_order: 1 }).success).toBe(true);
+    expect(updatePlotBranchRequestSchema.safeParse({ name: '' }).success).toBe(false);
+  });
+
+  it('extends plotNode with optional branch_id and tree response with branch defaults', () => {
+    const n = node();
+    expect(plotNodeSchema.safeParse(n).success).toBe(true);
+    expect(plotNodeSchema.safeParse(node({ branch_id: uuid() })).success).toBe(true);
+    // 旧响应缺 branch_id 仍通过（向后兼容）
+    expect(plotNodeSchema.safeParse(n).success).toBe(true);
+    // 树响应旧字段缺省时分支字段可缺（类型层面可选，运行时由服务层填充默认）
+    const parsed = plotTreeResponseSchema.parse({ tree: null, nodes: [], links: [], groups: [] });
+    expect(parsed.branches ?? []).toEqual([]);
+    expect(parsed.branch_scope ?? 'main').toBe('main');
+    expect(parsed.mount_node ?? null).toBeNull();
+  });
+
+  it('parses branch_scope as main or uuid and rejects others', () => {
+    expect(plotBranchScopeSchema.safeParse('main').success).toBe(true);
+    expect(plotBranchScopeSchema.safeParse(uuid()).success).toBe(true);
+    expect(plotBranchScopeSchema.safeParse('branch-1').success).toBe(false);
+  });
+
+  it('validates version schema without snapshot and requires confirm on rollback', () => {
+    const version = {
+      id: uuid(),
+      tree_id: uuid(),
+      version_no: 1,
+      parent_version_no: null,
+      restored_from_version_no: null,
+      change_type: 'manual',
+      note: '',
+      diff_summary: {},
+      created_by: uuid(),
+      created_at: now
+    };
+    expect(plotVersionSchema.safeParse(version).success).toBe(true);
+    // snapshot 不属于响应字段：宽松 schema 会剥离多余键（与既有 schema 风格一致，不报错）
+    expect(plotVersionSchema.parse({ ...version, snapshot: {} }).snapshot).toBeUndefined();
+    expect(plotVersionSchema.safeParse({ ...version, change_type: 'rollback', restored_from_version_no: 1 }).success).toBe(true);
+    expect(plotVersionSchema.safeParse({ ...version, change_type: 'bogus' }).success).toBe(false);
+    // 回滚 confirm 必填 true
+    expect(rollbackPlotVersionRequestSchema.safeParse({ confirm: false }).success).toBe(false);
+    expect(rollbackPlotVersionRequestSchema.safeParse({ confirm: true }).success).toBe(true);
+    expect(rollbackPlotVersionRequestSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('rejects over-long anchor excerpt and validates anchor status', () => {
+    expect(createPlotTextAnchorRequestSchema.safeParse({ chapter_id: uuid(), paragraph_pid: uuid(), excerpt: '段首' }).success).toBe(true);
+    expect(createPlotTextAnchorRequestSchema.safeParse({ chapter_id: uuid(), paragraph_pid: uuid(), excerpt: 'x'.repeat(121) }).success).toBe(false);
+    const anchor = {
+      id: uuid(),
+      node_id: uuid(),
+      chapter_id: uuid(),
+      paragraph_pid: uuid(),
+      excerpt: '段首摘要',
+      status: 'active',
+      invalid_reason: null,
+      created_at: now
+    };
+    expect(plotTextAnchorSchema.safeParse(anchor).success).toBe(true);
+    expect(plotTextAnchorSchema.safeParse({ ...anchor, status: 'invalid', invalid_reason: 'paragraph_missing' }).success).toBe(true);
+    expect(plotTextAnchorSchema.safeParse({ ...anchor, status: 'gone' }).success).toBe(false);
+  });
+
+  it('dedupes character_refs and enforces the 6-ref cap with combined limit', () => {
+    const base = {
+      start_node_id: uuid(),
+      place: '雾都旅馆',
+      background: '侦探调查失踪案'
+    };
+    const cid = uuid();
+    const ref = (id: string) => ({ character_id: id, name: '林远', source: 'roster' });
+    expect(
+      createDerivationSessionRequestSchema.safeParse({ ...base, characters: [{ name: '林远', description: '' }], character_refs: [ref(cid)] }).success
+    ).toBe(true);
+    // 重复角色引用失败
+    expect(
+      createDerivationSessionRequestSchema.safeParse({ ...base, characters: [{ name: '林远', description: '' }], character_refs: [ref(cid), ref(cid)] }).success
+    ).toBe(false);
+    // 超过 6 个引用失败
+    expect(
+      createDerivationSessionRequestSchema.safeParse({
+        ...base,
+        characters: [{ name: '林远', description: '' }],
+        character_refs: Array.from({ length: 7 }, () => ref(uuid()))
+      }).success
+    ).toBe(false);
+    // 引用 + 文本合计 > 20 失败
+    expect(
+      createDerivationSessionRequestSchema.safeParse({
+        ...base,
+        characters: Array.from({ length: 20 }, () => ({ name: '角色', description: '' })),
+        character_refs: Array.from({ length: 1 }, () => ref(uuid()))
+      }).success
+    ).toBe(false);
+    // 旧请求不传 character_refs 仍通过（默认空数组）
+    expect(createDerivationSessionRequestSchema.safeParse({ ...base, characters: [{ name: '林远', description: '' }] }).success).toBe(true);
+  });
+
+  it('parses version diff payload with node/link/branch arrays', () => {
+    const diff = {
+      base_version_no: 1,
+      target_version_no: 2,
+      added_nodes: [node()],
+      removed_nodes: [],
+      modified_nodes: [],
+      added_links: [],
+      removed_links: [],
+      added_branches: [],
+      removed_branches: []
+    };
+    expect(plotVersionDiffSchema.safeParse(diff).success).toBe(true);
+    expect(plotVersionDiffSchema.safeParse({ ...diff, base_version_no: 0 }).success).toBe(false);
   });
 });
