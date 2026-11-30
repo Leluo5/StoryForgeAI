@@ -1,0 +1,45 @@
+// ───────────────────────────── 编辑器 feature flags（T03） ─────────────────────────────
+// 真源：技术方案 §六 开关与灰度。全部为前端本机开关（作者维度），非作品维度。
+//   editor.contextMenu  开   —— 关闭后回退系统菜单（逃生阀）
+//   editor.aiMenu       关   —— M-Ed-2 打开 AI 组（M-Ed-1 整组不渲染）
+//   editor.selectionBar 关   —— 划词浮条（M-Ed-2）
+// 本文件为纯函数 + 常量，不依赖 React；storage 可注入以便测试。
+
+export type FeatureFlagKey = 'editor.contextMenu' | 'editor.aiMenu' | 'editor.selectionBar';
+
+/** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关 */
+export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
+  'editor.contextMenu': true,
+  'editor.aiMenu': false,
+  'editor.selectionBar': false,
+};
+
+/** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
+export function parseFlag(raw: string | null, fallback: boolean): boolean {
+  if (raw == null) return fallback;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === '1' || normalized === 'true' || normalized === 'yes' || normalized === 'on') return true;
+  if (normalized === '0' || normalized === 'false' || normalized === 'no' || normalized === 'off') return false;
+  return fallback;
+}
+
+export interface FlagStorage {
+  getItem(key: string): string | null;
+}
+
+/** 读取单个开关；storage 缺省用 localStorage（jsdom 有，Node 用 setup 兜底） */
+export function readFeatureFlag(key: FeatureFlagKey, storage?: FlagStorage): boolean {
+  const fallback = DEFAULT_FEATURE_FLAGS[key];
+  const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+  if (!store) return fallback;
+  return parseFlag(store.getItem(key), fallback);
+}
+
+/** 读取全部开关（一次快照，供打开菜单时使用，避免中途变更——细则 §4.1 能力快照） */
+export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKey, boolean> {
+  return {
+    'editor.contextMenu': readFeatureFlag('editor.contextMenu', storage),
+    'editor.aiMenu': readFeatureFlag('editor.aiMenu', storage),
+    'editor.selectionBar': readFeatureFlag('editor.selectionBar', storage),
+  };
+}
