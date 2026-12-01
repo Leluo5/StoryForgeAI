@@ -130,3 +130,53 @@ describe('resolveSidebarOnExit（§3.9 恢复意图）', () => {
     expect(resolveSidebarOnExit(null, null)).toEqual({ left: false, right: false });
   });
 });
+
+describe('useWorkbenchMode 打字机态（T12 §4.3 FSM）', () => {
+  it('初始 isTypewriter = false（冷启动标准）', () => {
+    const { result } = renderHook(() => useWorkbenchMode(makeOptions()));
+    expect(result.current.isTypewriter).toBe(false);
+  });
+
+  it('enterTypewriter 未在焦点时自动先进入焦点（standard→focus→typewriter）', () => {
+    const { result } = renderHook(() => useWorkbenchMode(makeOptions()));
+    act(() => result.current.enterTypewriter());
+    expect(result.current.isFocus).toBe(true);
+    expect(result.current.isTypewriter).toBe(true);
+  });
+
+  it('toggleTypewriter：typewriter → focus（保留 isFocus）', () => {
+    const { result } = renderHook(() => useWorkbenchMode(makeOptions()));
+    act(() => result.current.enterTypewriter());
+    expect(result.current.isTypewriter).toBe(true);
+    act(() => result.current.toggleTypewriter());
+    expect(result.current.isTypewriter).toBe(false);
+    expect(result.current.isFocus).toBe(true);
+  });
+
+  it('exitFocus 时必退出打字机（focus/typewriter → standard）', () => {
+    const { result } = renderHook(() => useWorkbenchMode(makeOptions()));
+    act(() => result.current.enterTypewriter());
+    expect(result.current.isTypewriter).toBe(true);
+    act(() => result.current.exitFocus());
+    expect(result.current.isTypewriter).toBe(false);
+    expect(result.current.isFocus).toBe(false);
+  });
+
+  it('Esc 时打字机态先退打字机再退焦点（typewriter → focus → standard）', () => {
+    const { result } = renderHook(() => useWorkbenchMode(makeOptions({ escStack: [] })));
+    act(() => result.current.enterTypewriter());
+    expect(result.current.isTypewriter).toBe(true);
+    expect(result.current.isFocus).toBe(true);
+    // Esc 1 次：退打字机，保留焦点
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(result.current.isTypewriter).toBe(false);
+    expect(result.current.isFocus).toBe(true);
+    // Esc 2 次：退焦点
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(result.current.isFocus).toBe(false);
+  });
+});
