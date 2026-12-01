@@ -8,8 +8,8 @@ import {
   tryAcquireSelectionRateLimit
 } from './selection-task.service';
 
-// 两段落文本正文：段落 0「春天来了。」(5 字 + 1 边界)，段落 1「太阳升起。」(5 字 + 1 边界)
-// 总可写字符数 = 5 + 1 + 5 + 1 = 12
+// 两段落文本正文：每段 nodeSize = 5 + 2 = 7，doc 总尺寸 14，最大合法位置 = 13
+// （与 ProseMirror doc.content.size - 1 一致；含块边界）
 const document = {
   type: 'doc',
   content: [
@@ -125,6 +125,14 @@ describe('mode 与选区匹配校验（422）', () => {
 
   it('to 越界 → INVALID_RANGE（按权威正文长度判定）', async () => {
     await expectSelectionCode(() => validateSelection(makeInput({ from: 1, to: 999 }), document), SELECTION_ERROR.INVALID_RANGE);
+  });
+
+  it('跨段全选（PM 末尾位置 13）合法，超出 1 位才拒绝（T29 回归）', async () => {
+    expect(() => validateSelection(makeInput({ from: 1, to: 13 }), document)).not.toThrow();
+    await expectSelectionCode(
+      () => validateSelection(makeInput({ from: 1, to: 14 }), document),
+      SELECTION_ERROR.INVALID_RANGE
+    );
   });
 
   it('选区超长 → SELECTION_TOO_LONG（上限 4000）', async () => {

@@ -111,17 +111,30 @@ export function computeAcceptIdempotencyKey(candidateId: string, baseVersion: nu
   return `${candidateId}:${baseVersion}`;
 }
 
-/** 从权威正文（ProseMirror JSON）按块级坐标累计可写字符数（段落间计入 1 个边界） */
+/**
+ * ProseMirror 节点尺寸（与 PM 的 nodeSize 一致）：
+ * text = 文本长度；hard_break = 1；其余节点 = 开始/结束各 1 + 子节点尺寸。
+ */
+type JsonNode = { type?: string; text?: string; content?: unknown[] };
+
+function nodeSize(node: JsonNode): number {
+  if (node.type === 'text') return node.text?.length ?? 0;
+  if (node.type === 'hard_break') return 1;
+  const children = (Array.isArray(node.content) ? node.content : []) as JsonNode[];
+  return 2 + children.reduce<number>((sum, child) => sum + nodeSize(child), 0);
+}
+
+/**
+ * 权威正文的最大合法位置（与前端选区坐标同一坐标系）。
+ * 旧实现按「文本字符 + 每块 1」估算，单段时碰巧等于 PM 末尾位置，
+ * 多段时会小于真实 doc.content.size - 1，导致合法跨段选区被误判 INVALID_RANGE
+ * （M-Ed-2 T29 E2E 实测：两段正文全选必然 422）。
+ */
 function documentCharRange(document: unknown): { chars: number } {
-  const root = document as { type?: string; content?: Array<{ content?: Array<{ type?: string; text?: string }> }> } | undefined;
-  let chars = 0;
-  for (const block of root?.content ?? []) {
-    for (const inline of block?.content ?? []) {
-      if (inline?.type === 'text' && typeof inline.text === 'string') chars += inline.text.length;
-    }
-    chars += 1;
-  }
-  return { chars };
+  const root = document as { content?: unknown[] } | undefined;
+  const blocks = (Array.isArray(root?.content) ? root.content : []) as JsonNode[];
+  const size = blocks.reduce<number>((sum, block) => sum + nodeSize(block), 0);
+  return { chars: Math.max(0, size - 1) };
 }
 
 /**
