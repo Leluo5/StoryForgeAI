@@ -7,11 +7,13 @@ import { EditorState, Selection, type Plugin } from 'prosemirror-state';
 import { DecorationSet, EditorView } from 'prosemirror-view';
 import { PreviewDecorationSource, type PreviewActions } from './ai/inline-preview';
 import './ai/inline-preview.css';
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, forwardRef, type ForwardedRef } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, forwardRef, type ForwardedRef } from 'react';
 import 'prosemirror-view/style/prosemirror.css';
 import { EditorContextMenuHost, type EditorMenuHostDeps } from './context-menu/context-menu-host';
 import { createContextMenuPlugin, type ContextMenuRequest, type ContextMenuTrigger } from './plugins/context-menu';
+import { createSelectionBarPlugin, type SelectionBarInfo } from './plugins/selection-bar';
 import { createTypewriterPlugin } from './plugins/typewriter';
+import { SelectionBar } from './selection-bar';
 import { RoleDecorationSource, marksSignature, type ChapterRoleMarkNotice, type RoleMark } from './role-marks';
 import { UndoBar } from './undo/undo-bar-view';
 
@@ -43,6 +45,8 @@ export interface ProseMirrorEditorProps {
   typewriter?: boolean | undefined;
   /** AI 候选内联预览（T25）；缺省不渲染任何装饰 */
   aiPreview?: AiPreviewView | undefined;
+  /** 划词浮条（T27，editor.selectionBar；默认关） */
+  selectionBar?: boolean | undefined;
 }
 
 /** 编辑器句柄（T09）：暴露 EditorView 给命令层做锚点采集 / 坐标定位 / 选区恢复 */
@@ -55,7 +59,7 @@ export interface ProseMirrorEditorHandle {
 
 export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirrorEditorProps>(
   function ProseMirrorEditor(
-    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview },
+    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false },
     ref: ForwardedRef<ProseMirrorEditorHandle>
   ) {
   const host = useRef<HTMLDivElement>(null);
@@ -71,6 +75,10 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   const [menuRequest, setMenuRequest] = useState<{ payload: ContextMenuRequest; trigger: ContextMenuTrigger } | null>(null);
   const menuOpen = useRef(false);
   menuOpen.current = menuRequest !== null;
+  // 划词浮条（T27）：插件上报选区坐标，React 渲染浮条
+  const selectionBarEnabled = useRef(selectionBar);
+  selectionBarEnabled.current = selectionBar;
+  const [selectionBarInfo, setSelectionBarInfo] = useState<SelectionBarInfo | null>(null);
   // T31：view 就绪后触发重渲染，使 UndoBar 拿到最新 EditorView（ref 变化不触发 React 重渲染）
   const [viewReady, setViewReady] = useState<EditorView | undefined>(undefined);
   const callback = useRef(onDocument);
@@ -133,6 +141,10 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       // 打字机行位跟随（T12）：默认关闭，由工作台模式驱动；滚动容器为工作台正文区
       createTypewriterPlugin({ getEnabled: () => typewriterEnabled.current, scrollerSelector: '.workbench-center' })
     ];
+    // 划词浮条（T27）：默认关；打开后插件只上报选区坐标
+    if (selectionBarEnabled.current) {
+      plugins.push(createSelectionBarPlugin({ onSelectionChange: setSelectionBarInfo }));
+    }
     // 右键菜单（T08）：宿主导入依赖且开关打开时安装，否则保留浏览器系统菜单
     if (menuDeps.current && menuEnabled.current) {
       plugins.push(createContextMenuPlugin({
@@ -185,6 +197,36 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   });
 
   useEffect(() => { view.current?.setProps({ editable: () => !readOnly }); }, [readOnly]);
+
+  // 「更多」：以浮条位置与当前选区打开同构菜单（§3.1）
+  const openMenuAtSelection = useCallback((): void => {
+    const editor = view.current;
+    const deps = menuDeps.current;
+    if (!editor || !deps) return;
+    const { from, to } = editor.state.selection;
+    let coords = selectionBarInfo?.coords;
+    if (!coords) {
+      try {
+        const at = editor.coordsAtPos(to);
+        coords = { top: at.top, bottom: at.bottom, left: at.left, right: at.right };
+      } catch {
+        return;
+      }
+    }
+    setSelectionBarInfo(null);
+    setMenuRequest({
+      payload: {
+        snapshot: {
+          from,
+          to,
+          text: editor.state.doc.textBetween(from, to, '\n', '\n'),
+          baseVersion: deps.getBaseVersion()
+        },
+        coords
+      },
+      trigger: 'keyboard'
+    });
+  }, [selectionBarInfo]);
   useEffect(() => {
     const editor = view.current;
     if (!editor) return;
@@ -223,6 +265,16 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
           request={menuRequest}
           deps={menu}
           onClose={() => setMenuRequest(null)}
+        />
+      ) : null}
+      {/* T27 划词浮条：默认关；「更多」复用同一菜单宿主 */}
+      {menu && selectionBar && viewReady && selectionBarInfo ? (
+        <SelectionBar
+          view={viewReady}
+          menu={menu}
+          coords={selectionBarInfo.coords}
+          onDismiss={() => setSelectionBarInfo(null)}
+          onMore={contextMenuEnabled ? openMenuAtSelection : undefined}
         />
       ) : null}
     </div>

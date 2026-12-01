@@ -54,12 +54,14 @@ export interface EditorPaneProps {
   documentVersion?: number | undefined;
   /** 是否存在未落盘修改（T26：先同步再接受，避免覆盖本地写入） */
   hasPendingWrites?: boolean | undefined;
+  /** 划词浮条（T27，editor.selectionBar；默认关） */
+  selectionBar?: boolean | undefined;
 }
 
 export function EditorPane({
   initialDocument, readOnly, onDocument, onMarkdownDraft, roleMarks, chapterMarks, onDismissMark,
   menu, contextMenuEnabled = true, chapterId, isFocus = false, typewriter = false, onAiAccepted,
-  documentVersion, hasPendingWrites = false
+  documentVersion, hasPendingWrites = false, selectionBar = false
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
   const [document, setDocument] = useState(initialDocument);
@@ -275,6 +277,7 @@ export function EditorPane({
       ? <ProseMirrorEditor ref={editorRef} initialDocument={document} readOnly={readOnly} roleMarks={roleMarks}
           chapterMarks={chapterMarks} onDismissMark={onDismissMark} menu={editorMenu}
           contextMenuEnabled={contextMenuEnabled} typewriter={typewriter} aiPreview={aiPreview}
+          selectionBar={selectionBar}
           onDocument={(operations, next) => {
           setDocument(next); onDocument(operations, next);
         }} />

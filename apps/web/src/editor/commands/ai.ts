@@ -190,6 +190,9 @@ export async function runAiCommand(
   } else if (mode === 'expand') {
     ratio = params['ai.expand']?.ratio ?? 2;
     if (ratio < 1) mode = 'condense';
+  } else if (mode === 'condense') {
+    // 浮条直接走缩写时默认 0.6×（与「扩写 / 缩写」子菜单一致）
+    ratio = params['ai.condense']?.ratio ?? 0.6;
   }
 
   const selectionText = mode === 'continue' ? '' : snapshot.text;
