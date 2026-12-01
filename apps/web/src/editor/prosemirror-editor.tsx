@@ -8,6 +8,7 @@ import { EditorView } from 'prosemirror-view';
 import { useEffect, useImperativeHandle, useRef, useState, forwardRef, type ForwardedRef } from 'react';
 import 'prosemirror-view/style/prosemirror.css';
 import { RoleDecorationSource, marksSignature, type ChapterRoleMarkNotice, type RoleMark } from './role-marks';
+import { UndoBar } from './undo/undo-bar-view';
 
 export interface ProseMirrorEditorProps {
   initialDocument: ProseMirrorNode;
@@ -33,6 +34,8 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   ) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | undefined>(undefined);
+  // T31：view 就绪后触发重渲染，使 UndoBar 拿到最新 EditorView（ref 变化不触发 React 重渲染）
+  const [viewReady, setViewReady] = useState<EditorView | undefined>(undefined);
   const callback = useRef(onDocument);
   callback.current = onDocument;
 
@@ -82,7 +85,8 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       }
     });
     view.current = editor;
-    return () => { editor.destroy(); view.current = undefined; };
+    setViewReady(editor);
+    return () => { editor.destroy(); view.current = undefined; setViewReady(undefined); };
   }, []);
 
   // roleMarks 变化时只刷新装饰（setProps），不触发 dispatch、不重建文档。
@@ -123,6 +127,8 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       ) : null}
       {/* contenteditable 的通用容器必须带 textbox 角色，aria-label 才合法 */}
       <div ref={host} role="textbox" aria-multiline="true" aria-label="富文本正文" />
+      {/* T31 撤销条：3s 内可还原写类动作（§3.13 + D26 + TC-ED-MENU-10） */}
+      <UndoBar view={viewReady} />
     </div>
   );
 });

@@ -1,0 +1,61 @@
+/* T31 撤销条（§3.13）：底部居中浮层，3s 自动消失，悬停暂停 */
+.editor-undo-bar {
+  position: fixed;
+  left: 50%;
+  bottom: var(--sp-6, 32px);
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2, 8px);
+  max-width: min(92vw, 420px);
+  padding: var(--sp-2, 8px) var(--sp-3, 12px);
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  font-size: var(--fs-sm, 13px);
+  animation: editor-undo-bar-in 0.16s ease-out;
+}
+
+.editor-undo-bar__text {
+  flex: 1 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.editor-undo-bar__btn {
+  flex: 0 0 auto;
+  padding: var(--sp-1, 4px) var(--sp-3, 12px);
+  color: var(--brand-600);
+  background: var(--brand-100);
+  border: 0;
+  border-radius: var(--radius-sm, 6px);
+  font-weight: var(--fw-semibold, 600);
+  cursor: pointer;
+}
+
+.editor-undo-bar__btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.editor-undo-bar__close {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm, 6px);
+  line-height: 1;
+  cursor: pointer;
+}
+
+@keyframes editor-undo-bar-in {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}

@@ -1,6 +1,8 @@
 import type { CommentAnchor, SelectionRewriteMode } from '@storyforge/contracts';
 // EditorView 仅作类型引用（import type 编译期擦除），不引入 ProseMirror 运行时实现，仍保证可单测。
 import type { EditorView } from 'prosemirror-view';
+// UndoToken 同样仅作类型引用（§3.13 撤销条）；运行时实现由 undo/undo-bar.ts 提供。
+import type { UndoToken } from './undo/undo-bar';
 
 // ───────────────────────────── 编辑器前端基础类型（T03） ─────────────────────────────
 // 真源：M-Ed-1 交互细则 §1.2/§2.2/§3.5/§3.8 + 技术方案 §五/§六。
@@ -121,6 +123,12 @@ export interface EditorCommandHost {
   clipboard: ClipboardLike;
   /** 分片粘贴进度（§3.7 超大粘贴显示进度，不阻塞输入）；未接线时为 undefined */
   onPasteProgress?: ((done: number, total: number) => void) | undefined;
+  /**
+   * 撤销条（§3.13 + D26 + TC-ED-MENU-10）：写类命令执行成功后调用，3s 内可还原。
+   * 可选以兼容既有调用方/测试宿主；命令层检测存在才调用（否则保持原 Toast 行为）。
+   * AI 接受（selection-rewrite / 内联接受）走版本回滚，不产生撤销条（D26 排除项）。
+   */
+  showUndoBar?: ((token: UndoToken) => void) | undefined;
 }
 
 /** 评论输入浮层负载（§3.7 添加评论：锚定快照与 baseVersion） */

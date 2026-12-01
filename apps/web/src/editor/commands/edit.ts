@@ -1,6 +1,7 @@
 import { Fragment } from 'prosemirror-model';
+import type { Node } from 'prosemirror-model';
 import type { EditorView } from 'prosemirror-view';
-import type { Transform } from 'prosemirror-transform';
+import type { Step, Transform } from 'prosemirror-transform';
 import type { Transaction } from 'prosemirror-state';
 import { schema } from '@storyforge/editor-schema';
 import type {
@@ -10,6 +11,7 @@ import type {
   EditorCommandHost,
   SelectionSnapshot,
 } from '../types';
+import type { UndoToken } from '../undo/undo-bar';
 
 // ───────────────────────────── 编辑组命令（T10） ─────────────────────────────
 // 真源：M-Ed-1 交互细则 §3.7 逐项动作（剪切/复制/粘贴/加粗/斜体/清除格式）+ §3.5 禁用矩阵。
@@ -106,7 +108,15 @@ async function runCopy(ctx: EditorCommandContext, host: EditorCommandHost, cut: 
     await host.clipboard.writeText(snapshot.text);
     if (cut) {
       const { from, to } = rangeInDoc(host.view, snapshot);
-      if (to > from) dispatchTr(host.view, host.view.state.tr.delete(from, to));
+      if (to > from) {
+        const before = host.view.state.doc;
+        const tr = host.view.state.tr.delete(from, to);
+        dispatchTr(host.view, tr);
+        // T31 撤销条（§3.13 + D26 + TC-ED-MENU-10）：dispatch 后以应用后文档作为快照
+        if (tr.steps.length > 0) {
+          host.showUndoBar?.(makeUndoToken('撤销剪切', before, tr.steps, host.view.state.doc));
+        }
+      }
     }
     return true;
   } catch (cause) {
@@ -123,13 +133,20 @@ async function runPaste(ctx: EditorCommandContext, host: EditorCommandHost): Pro
     if (!text) return true;
     const { from, to } = rangeInDoc(host.view, snapshot);
     const chunks = chunkInsertText(text);
+    const before = host.view.state.doc;
+    const allSteps: Step[] = [];
     let cursor = from;
     for (let i = 0; i < chunks.length; i += 1) {
       const tr = host.view.state.tr;
       // 首片替换选区（粘贴覆盖选中内容），其余片纯插入
       cursor = insertPlainText(tr, cursor, i === 0 ? to : from, chunks[i] ?? '');
+      for (const step of tr.steps) allSteps.push(step);
       dispatchTr(host.view, tr);
       host.onPasteProgress?.(i + 1, chunks.length);
+    }
+    // T31：多片粘贴视为一次动作，撤销还原整体（before→最终文档）
+    if (allSteps.length > 0) {
+      host.showUndoBar?.(makeUndoToken('撤销粘贴', before, allSteps, host.view.state.doc));
     }
     return true;
   } catch (cause) {
@@ -138,16 +155,34 @@ async function runPaste(ctx: EditorCommandContext, host: EditorCommandHost): Pro
   }
 }
 
+/**
+ * T31：构造 UndoToken。
+ * - label：撤销动作标签
+ * - before：应用前文档（还原目标）
+ * - steps：已应用事务步骤
+ * - after：应用后文档（当前文档快照，用于期间改动判定）
+ */
+function makeUndoToken(label: string, before: Node, steps: readonly Step[], after: Node): UndoToken {
+  return { label, before, after, steps };
+}
+
 /** 在快照范围上应用标记事务（加粗/斜体/清除格式共用）；越界或空范围不做事务 */
 function applyMarkRange(
   ctx: EditorCommandContext,
   host: EditorCommandHost,
+  label: string,
   apply: (tr: Transform, from: number, to: number) => Transform
 ): boolean {
   const { from, to } = rangeInDoc(host.view, ctx.snapshot);
   if (to <= from) return true;
+  const before = host.view.state.doc;
+  const tr = apply(host.view.state.tr, from, to);
   // 运行时 view.state.tr 是 Transaction（Transform 子类）；类型声明分离，此处断言
-  dispatchTr(host.view, apply(host.view.state.tr, from, to));
+  dispatchTr(host.view, tr);
+  // T31：仅当实际产生步骤（标记确实生效）才弹撤销条；空事务不产生 token
+  if (tr.steps.length > 0) {
+    host.showUndoBar?.(makeUndoToken(label, before, tr.steps, host.view.state.doc));
+  }
   return true;
 }
 
@@ -201,7 +236,7 @@ export function createEditCommands(): EditorCommand[] {
       },
       run: (ctx) => {
         if (!ctx.host || !schemaSupportsMark('strong')) return true;
-        return applyMarkRange(ctx, ctx.host, (tr, from, to) => tr.addMark(from, to, schema.mark('strong')));
+        return applyMarkRange(ctx, ctx.host, '撤销加粗', (tr, from, to) => tr.addMark(from, to, schema.mark('strong')));
       },
     },
     {
@@ -217,7 +252,7 @@ export function createEditCommands(): EditorCommand[] {
       },
       run: (ctx) => {
         if (!ctx.host || !schemaSupportsMark('em')) return true;
-        return applyMarkRange(ctx, ctx.host, (tr, from, to) => tr.addMark(from, to, schema.mark('em')));
+        return applyMarkRange(ctx, ctx.host, '撤销斜体', (tr, from, to) => tr.addMark(from, to, schema.mark('em')));
       },
     },
     {
@@ -228,7 +263,7 @@ export function createEditCommands(): EditorCommand[] {
       run: (ctx) => {
         if (!ctx.host) return true;
         // §3.7：同范围 unsetAllMarks（removeMark 覆盖 schema 全部标记）
-        return applyMarkRange(ctx, ctx.host, (tr, from, to) => tr.removeMark(from, to));
+        return applyMarkRange(ctx, ctx.host, '撤销清除格式', (tr, from, to) => tr.removeMark(from, to));
       },
     },
   ];

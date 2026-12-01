@@ -1,0 +1,89 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Selection } from 'prosemirror-state';
+import type { EditorView } from 'prosemirror-view';
+import { showToast } from '../lib/toast';
+import './undo-bar.css';
+import {
+  buildRevertSteps,
+  canRevert,
+  dismissUndoBar,
+  pauseUndoBar,
+  resumeUndoBar,
+  subscribeUndoBar,
+  UNDO_BAR_DURATION_MS,
+  type UndoBarStateSnapshot,
+} from './undo-bar';
+
+// ───────────────────────────── 撤销条组件（T31） ─────────────────────────────
+// 真源：M-Ed-1 交互细则 §3.13 撤销条 + DoD D26 + TC-ED-MENU-10。
+//
+// - 3s 自动消失（§3.13）；鼠标悬停暂停计时，离开恢复。
+// - 唯一性：同一时刻只显示一条（新动作替换旧条，旧 token 丢弃）。
+// - 点「撤销」：构造反向事务 dispatch；文档已被改动（canRevert=false）则提示无法撤销（TC-ED-MENU-10）。
+// - 与 Toast 互斥：撤销条优先，命令层显示撤销条时跳过对应 Toast。
+
+export interface UndoBarProps {
+  /** 编辑器视图：撤销时构造反向事务并 dispatch；未就绪时撤销按钮禁用 */
+  view?: EditorView | undefined;
+}
+
+export function UndoBar({ view }: UndoBarProps): React.ReactElement | null {
+  const [snapshot, setSnapshot] = useState<UndoBarStateSnapshot>({
+    state: 'idle',
+    token: null,
+    remainingMs: UNDO_BAR_DURATION_MS,
+  });
+
+  useEffect(() => subscribeUndoBar(setSnapshot), []);
+
+  const onUndo = useCallback(() => {
+    const token = snapshot.token;
+    if (!token || !view) return;
+    // TC-ED-MENU-10：期间文档被改动（其他写入）→ 提示无法撤销，不还原
+    if (!canRevert(view.state.doc, token)) {
+      dismissUndoBar();
+      showToast('文档已变更，无法撤销', { durationMs: 3000 });
+      return;
+    }
+    const steps = buildRevertSteps(token);
+    if (steps.length === 0) {
+      dismissUndoBar();
+      showToast('文档已变更，无法撤销', { durationMs: 3000 });
+      return;
+    }
+    const tr = view.state.tr;
+    for (const step of steps) tr.step(step);
+    // 反向后光标落到 before 文档内的合理位置
+    const target = Math.min(token.before.content.size, Math.max(0, view.state.selection.from));
+    tr.setSelection(Selection.near(token.before.resolve(target)));
+    view.dispatch(tr);
+    dismissUndoBar();
+  }, [snapshot.token, view]);
+
+  if (snapshot.state === 'idle' || !snapshot.token) return null;
+
+  return (
+    <div
+      className="editor-undo-bar"
+      role="status"
+      aria-label="撤销提示"
+      onMouseEnter={pauseUndoBar}
+      onMouseLeave={resumeUndoBar}
+    >
+      <span className="editor-undo-bar__text">{snapshot.token.label}</span>
+      <button type="button" className="editor-undo-bar__btn" onClick={onUndo} disabled={!view}>
+        撤销
+      </button>
+      <button
+        type="button"
+        className="editor-undo-bar__close"
+        aria-label="关闭撤销提示"
+        onClick={dismissUndoBar}
+      >
+        ×
+      </button>
+    </div>
+  );
+}
+
+export default UndoBar;
