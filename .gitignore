@@ -57,6 +57,7 @@ test-results/
 .env
 .env.*
 !.env.example
+.pnpm-store/
 
 # 本地 brainstorm 产物
 .superpowers/
