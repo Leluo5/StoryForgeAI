@@ -11,6 +11,7 @@ import {
   type EditorCommandContext,
   type ParamOption,
 } from '../types';
+import { createRequestId } from '../lib/request-id';
 import { formatParamLabel } from './params';
 
 // ───────────────────────────── AI 组命令（T23，M-Ed-2） ─────────────────────────────
@@ -161,17 +162,6 @@ export function collectContextWindows(
 }
 
 // ───────────────────────────── 发起任务 ─────────────────────────────
-
-/** 幂等请求 id（服务端按 client_request_id 去重） */
-export function createRequestId(): string {
-  const cryptoObj = globalThis.crypto;
-  if (cryptoObj && typeof cryptoObj.randomUUID === 'function') return cryptoObj.randomUUID();
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
-    const random = Math.floor(Math.random() * 16);
-    const value = char === 'x' ? random : (random & 0x3) | 0x8;
-    return value.toString(16);
-  });
-}
 
 /**
  * 发起选区 AI 任务（导出便于单测）：

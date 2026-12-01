@@ -367,6 +367,30 @@ describe('useSelectionTask', () => {
     expect(result.current.baseVersion).toBe(5);
   });
 
+  it('再生成换新 client_request_id，避免被服务端幂等去重（T26）', async () => {
+    const harness = streamHarness();
+    const createTask = vi.fn().mockResolvedValue({ task_id: 'task-1' });
+    const { result } = renderHook(() =>
+      useSelectionTask({ createTask, subscribe: harness.subscribe })
+    );
+    await act(async () => {
+      await result.current.start(request);
+      harness.emit({ seq: 1, type: 'candidate', payload: { candidate: makeCandidate('c-1', 0) } });
+      harness.emit({ seq: 2, type: 'succeeded', payload: { candidates_count: 1, latency_ms: 400 } });
+    });
+
+    let outcome: Awaited<ReturnType<typeof result.current.actions.regenerate>> | undefined;
+    await act(async () => {
+      outcome = await result.current.actions.regenerate();
+    });
+
+    expect(outcome).toMatchObject({ ok: true });
+    expect(createTask).toHaveBeenCalledTimes(2);
+    const first = createTask.mock.calls[0]?.[0]?.client_request_id;
+    const second = createTask.mock.calls[1]?.[0]?.client_request_id;
+    expect(second).not.toBe(first);
+  });
+
   it('exposes a rejected candidate without touching the version', async () => {
     const harness = streamHarness();
     const rejectCandidate = vi.fn().mockResolvedValue(undefined);

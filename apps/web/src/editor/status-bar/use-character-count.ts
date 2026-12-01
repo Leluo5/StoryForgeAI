@@ -105,6 +105,12 @@ export function useCharacterCount(doc: ProseMirrorNode | undefined, chapterId: s
     lastDocRef.current = doc;
   }, [doc]);
 
+  // 卸载时清理防抖/空闲定时器，避免测试环境销毁后回调仍触发 setState
+  useEffect(() => () => {
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+  }, []);
+
   // 今日新增 = 峰值 - 基线（只累计正向；删除不降）
   const todayChars = useMemo(() => todayDelta(baselineRef.current ?? 0, peakRef.current), [chars]);
 

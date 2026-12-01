@@ -48,13 +48,18 @@ export interface EditorPaneProps {
   isFocus?: boolean | undefined;
   /** 打字机模式（当前行行位跟随） */
   typewriter?: boolean | undefined;
-  /** 接受 AI 候选后刷新权威正文（T25 接线；详细门禁由 T26 收口） */
+  /** 接受 AI 候选后刷新权威正文 */
   onAiAccepted?: ((chapterVersion: number) => Promise<void> | void) | undefined;
+  /** 当前权威文档版本（T26 版本冲突门禁；与任务 base_version 不一致即拒绝接受） */
+  documentVersion?: number | undefined;
+  /** 是否存在未落盘修改（T26：先同步再接受，避免覆盖本地写入） */
+  hasPendingWrites?: boolean | undefined;
 }
 
 export function EditorPane({
   initialDocument, readOnly, onDocument, onMarkdownDraft, roleMarks, chapterMarks, onDismissMark,
-  menu, contextMenuEnabled = true, chapterId, isFocus = false, typewriter = false, onAiAccepted
+  menu, contextMenuEnabled = true, chapterId, isFocus = false, typewriter = false, onAiAccepted,
+  documentVersion, hasPendingWrites = false
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
   const [document, setDocument] = useState(initialDocument);
@@ -71,9 +76,9 @@ export function EditorPane({
 
   // ───────────────────────── AI 选区任务与内联预览（T25 接线） ─────────────────────────
   // useSelectionTask 负责发起/SSE/候选；预览只走 Decoration，不改 doc（D13/D22）。
-  const aiTask = useSelectionTask({}, { readonly: readOnly });
+  // documentVersion 每次渲染刷新（保存推进后版本 +1），供 gateConflict 判定 409
+  const aiTask = useSelectionTask({}, { readonly: readOnly, documentVersion: documentVersion ?? null });
   const [aiAnchor, setAiAnchor] = useState<{ from: number; to: number } | null>(null);
-  const lastAiInput = useRef<StartSelectionTaskInput | null>(null);
 
   // 命令层快照 → 契约请求；成功后记录装饰定位坐标（失败由下方 effect 统一提示并清理）
   const startAiTask = useCallback(async (input: AiSelectionTaskInput): Promise<boolean> => {
@@ -93,7 +98,6 @@ export function EditorPane({
       candidates: input.candidates,
       client_request_id: input.clientRequestId
     };
-    lastAiInput.current = request;
     setAiAnchor({ from: input.from, to: input.to });
     return (await aiTask.start(request)) !== null;
   }, [menu, aiTask.start]);
@@ -105,6 +109,11 @@ export function EditorPane({
   );
 
   const acceptAi = useCallback(async (candidateId: string) => {
+    // T26：本地还有未落盘修改时先不接受（服务端接受会以权威正文为准，刷新后本地改动会丢）
+    if (hasPendingWrites) {
+      menu?.showToast('有未保存修改，请等待同步后再接受', { durationMs: 0 });
+      return;
+    }
     const outcome = await aiTask.actions.accept(candidateId);
     if (!outcome.ok) {
       menu?.showToast(outcome.message, { durationMs: 0 });
@@ -112,13 +121,14 @@ export function EditorPane({
     }
     aiTask.reset();
     setAiAnchor(null);
-    menu?.showToast('已接受 AI 修改');
+    // 本期只提示，撤回走版本回滚（T26 决策 4）
+    menu?.showToast('已接受 AI 修改，可在版本历史回滚');
     try {
       await onAiAccepted?.(outcome.chapterVersion ?? 0);
     } catch {
       menu?.showToast('正文刷新失败，请手动刷新', { durationMs: 0 });
     }
-  }, [aiTask.actions, aiTask.reset, menu, onAiAccepted]);
+  }, [aiTask.actions, aiTask.reset, menu, onAiAccepted, hasPendingWrites]);
 
   const rejectAi = useCallback(async (candidateId: string) => {
     const outcome = await aiTask.actions.reject(candidateId);
@@ -142,8 +152,10 @@ export function EditorPane({
       onAccept: (candidateId) => { void acceptAi(candidateId); },
       onReject: (candidateId) => { void rejectAi(candidateId); },
       onRegenerate: () => {
-        const input = lastAiInput.current;
-        if (input) void aiTask.regenerate(input);
+        // T26：走 actions 门禁（生成中不允许换批），再生成换新幂等键
+        void aiTask.actions.regenerate().then((outcome) => {
+          if (!outcome.ok) menu?.showToast(outcome.message, { durationMs: 0 });
+        });
       },
       onNext: () => {
         // D16：只向前推进；最后一条不再循环（操作条同时置灰）
@@ -154,7 +166,7 @@ export function EditorPane({
     };
   }, [
     menu, aiAnchor, aiTask.phase, aiTask.candidates, aiTask.activeIndex,
-    aiTask.setActiveCandidate, aiTask.regenerate, acceptAi, rejectAi
+    aiTask.setActiveCandidate, aiTask.actions, acceptAi, rejectAi
   ]);
 
   // 任务失败：提示并清理预览（不把错误留在装饰层）

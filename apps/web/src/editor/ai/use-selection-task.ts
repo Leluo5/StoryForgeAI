@@ -12,6 +12,7 @@ import {
   type SelectionTaskSnapshot
 } from './selection-tasks';
 import { type SelectionEvent, type SelectionEventStream, type StreamState, subscribeSelectionEvents } from './selection-events';
+import { createRequestId } from '../lib/request-id';
 
 // ───────────────────────────── 选区任务状态机（T24） ─────────────────────────────
 // 状态表来自技术方案 §5.2：候选区 idle / loading / loaded / empty / failed。
@@ -346,7 +347,10 @@ export function useSelectionTask(deps: SelectionTaskDeps = {}, context: Selectio
           regenerate: async () => {
             const input = lastInputRef.current;
             if (!input) return false;
-            return (await start(input)) !== null;
+            // 换一批必须换幂等键：沿用旧 client_request_id 会被服务端去重成同一任务
+            const next = { ...input, client_request_id: createRequestId() };
+            lastInputRef.current = next;
+            return (await start(next)) !== null;
           }
         }
       ),
