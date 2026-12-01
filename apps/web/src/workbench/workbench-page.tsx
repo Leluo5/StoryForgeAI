@@ -11,7 +11,6 @@ import { readFeatureFlag } from '../editor/feature-flags';
 import { showToast } from '../editor/lib/toast';
 import { ToastHost } from '../editor/lib/toast-host';
 import { showUndoBar } from '../editor/undo/undo-bar';
-import { createSelectionTask } from '../editor/ai/selection-tasks';
 import type { CommentComposerPayload, SaveState } from '../editor/types';
 import { CommentComposer } from '../revision/comment-composer';
 import { useWorkbenchMode } from './mode/use-workbench-mode';
@@ -197,31 +196,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     getBaseVersion: () => versionRef.current,
     openCommentComposer: (payload) => setComposer(payload),
     showToast,
-    showUndoBar,
-    // T23：命令层采集快照后在此发起真实选区任务；候选消费与内联预览由 T24/T25 接管
-    startAiTask: async (input) => {
-      try {
-        await createSelectionTask({
-          work_id: workId,
-          chapter_id: chapterId,
-          mode: input.mode,
-          from: input.from,
-          to: input.to,
-          selection_text: input.selectionText,
-          base_version: input.baseVersion,
-          ...(input.windowBefore !== undefined && { window_before: input.windowBefore }),
-          ...(input.windowAfter !== undefined && { window_after: input.windowAfter }),
-          ...(input.tone !== undefined && { tone: input.tone }),
-          ...(input.ratio !== undefined && { ratio: input.ratio }),
-          candidates: input.candidates,
-          client_request_id: input.clientRequestId
-        });
-        return true;
-      } catch (cause) {
-        showToast(cause instanceof Error ? cause.message : 'AI 任务发起失败', { durationMs: 0 });
-        return false;
-      }
-    }
+    showUndoBar
+    // startAiTask 由 EditorPane 用 useSelectionTask 包装（T24/T25），此处不直接发任务
   }), [workId, chapterId, writer.readOnly, menuSaveState, roleMarks.length, aiMenuEnabled]);
 
   // 合法右侧面板：chapter（章节信息）/ revision（修订）/ version（版本）/ comment（评论）/ todo（待办）/ ai（AI 创作）/ agent（Agent 管理）/ plot（剧情）/ role（角色版图）
@@ -522,6 +498,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           <EditorPane initialDocument={writer.document} readOnly={writer.readOnly}
             chapterId={chapterId} menu={menuDeps} contextMenuEnabled={contextMenuEnabled}
             isFocus={mode.isFocus} typewriter={mode.isTypewriter}
+            onAiAccepted={async () => { await writer.restoreFromServer(); }}
             roleMarks={roleMarks} chapterMarks={chapterMarks}
             onDismissMark={(mark) => {
               if (!mark.anchorId) return;
