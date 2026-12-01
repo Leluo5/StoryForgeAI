@@ -1,0 +1,79 @@
+/* 评论输入浮层：锚定选区末端，浮于正文之上 */
+.comment-composer {
+  position: fixed;
+  z-index: 1150;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  padding: var(--sp-3);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-md, 0 12px 32px rgb(15 23 42 / 18%));
+  color: var(--text-primary);
+  font-size: var(--fs-small);
+}
+
+.comment-composer__quote {
+  margin: 0 0 var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  border-left: 3px solid var(--accent-500);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comment-composer__label {
+  display: block;
+  margin-bottom: var(--sp-1);
+  color: var(--text-secondary);
+}
+
+.comment-composer textarea {
+  width: 100%;
+  resize: vertical;
+  padding: var(--sp-2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.comment-composer textarea:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: 1px;
+}
+
+.comment-composer__error {
+  margin: var(--sp-1) 0 0;
+  color: var(--danger-600, #dc2626);
+}
+
+.comment-composer__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+
+.comment-composer__actions button {
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.comment-composer__actions button.primary {
+  border-color: var(--accent-500);
+  background: var(--accent-500);
+  color: #fff;
+}
+
+.comment-composer__actions button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

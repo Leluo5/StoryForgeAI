@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { MenuCloseReason, MenuGroupModel, MenuItemModel, SelectionSnapshot } from '../types';
-import { placeMenu, placeSubmenu, type AnchorRect } from '../lib/place-menu';
+import { placeMenu, placeSubmenu, type AnchorRect, type Size } from '../lib/place-menu';
 import { MenuSurface } from './menu-surface';
 
 // ───────────────────────────── 菜单 Portal（T07） ─────────────────────────────
@@ -41,6 +41,8 @@ export interface EditorContextMenuPortalProps {
   onRestoreFocus?: () => void;
   /** 是否已有展开的子菜单（决定 ← 消费） */
   hasSubmenuOpen?: boolean;
+  /** 菜单渲染后回报实测尺寸（宿主据此重算翻转/clamp；未提供时沿用 anchor.size） */
+  onMeasure?: (size: Size) => void;
 }
 
 /** 子菜单悬停展开延迟（C-07：299ms 不出现，300ms 出现） */
@@ -59,6 +61,7 @@ export function EditorContextMenuPortal({
   onClose,
   onInvoke,
   onRestoreFocus,
+  onMeasure,
 }: EditorContextMenuPortalProps) {
   const [searchActive, setSearchActive] = useState(false);
   const [query, setQuery] = useState('');
@@ -97,6 +100,22 @@ export function EditorContextMenuPortal({
     if (!open || !anchor) return null;
     return placeMenu(anchor.rect, anchor.size, anchor.viewport);
   }, [open, anchor]);
+
+  // 渲染后回报实测尺寸：宿主用真实宽高重算翻转/夹取（jsdom 无布局时值为 0，回退初始估算）
+  useEffect(() => {
+    const element = menuRef.current;
+    if (!open || !element || !onMeasure) return undefined;
+    const report = (): void => {
+      const width = element.offsetWidth;
+      const height = element.offsetHeight;
+      if (width > 0 && height > 0) onMeasure({ width, height });
+    };
+    report();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(report);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [open, onMeasure, groups]);
 
   // 子菜单定位（§3.2 第 6 条）：默认右展，空间不足左展
   const submenuPosition = useMemo(() => {

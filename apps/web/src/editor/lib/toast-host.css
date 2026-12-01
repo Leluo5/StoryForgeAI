@@ -1,0 +1,59 @@
+/* Toast 宿主：固定底部居中，浮于正文之上，不参与布局 */
+.editor-toast-host {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--sp-5) + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 1200;
+  pointer-events: none;
+}
+
+.editor-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  max-width: min(92vw, 480px);
+  padding: var(--sp-2) var(--sp-4);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-md, 0 8px 24px rgb(15 23 42 / 18%));
+  font-size: var(--fs-small);
+  pointer-events: auto;
+}
+
+.editor-toast__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-toast__action,
+.editor-toast__close {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  border-radius: var(--radius-sm, 4px);
+  padding: 2px var(--sp-2);
+}
+
+.editor-toast__action {
+  color: var(--accent-600);
+  font-weight: var(--fw-medium, 500);
+}
+
+.editor-toast__action:hover,
+.editor-toast__close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.editor-toast__action:focus-visible,
+.editor-toast__close:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: 2px;
+}

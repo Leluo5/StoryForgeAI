@@ -1,0 +1,125 @@
+/* 底栏状态栏（T13）：字数 / 今日新增 / 目标进度（§3.11 + D10） */
+.editor-status-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-height: 32px;
+  padding: var(--sp-1) var(--sp-3);
+  border-top: 1px solid var(--border-color);
+  color: var(--text-tertiary);
+  font-size: var(--fs-small);
+}
+
+.status-counts {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.status-today {
+  color: var(--text-tertiary);
+}
+
+.status-goal {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 160px;
+}
+
+.status-goal-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  overflow: hidden;
+}
+
+.status-goal-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-500);
+  transition: width 200ms ease;
+}
+
+.status-right {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+
+.status-goal-btn {
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.status-goal-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.status-goal-btn:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: 1px;
+}
+
+.status-goal-pop {
+  position: absolute;
+  right: var(--sp-2);
+  bottom: calc(100% + var(--sp-2));
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: 240px;
+  padding: var(--sp-3);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-md, 0 12px 32px rgb(15 23 42 / 18%));
+  color: var(--text-primary);
+}
+
+.status-goal-pop input {
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.status-goal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+.status-goal-actions button {
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.status-goal-actions button.primary {
+  border-color: var(--accent-500);
+  background: var(--accent-500);
+  color: #fff;
+}
+
+/* 焦点模式：底栏精简（隐藏今日新增以外的次要信息，§3.9） */
+.editor-status-bar.is-focus {
+  border-top-color: transparent;
+  background: transparent;
+}

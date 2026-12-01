@@ -3,10 +3,13 @@ import { canonicalizeContent, parseDocument } from '@storyforge/editor-schema';
 import { baseKeymap } from 'prosemirror-commands';
 import { history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
-import { EditorState, Selection } from 'prosemirror-state';
+import { EditorState, Selection, type Plugin } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { useEffect, useImperativeHandle, useRef, useState, forwardRef, type ForwardedRef } from 'react';
 import 'prosemirror-view/style/prosemirror.css';
+import { EditorContextMenuHost, type EditorMenuHostDeps } from './context-menu/context-menu-host';
+import { createContextMenuPlugin, type ContextMenuRequest, type ContextMenuTrigger } from './plugins/context-menu';
+import { createTypewriterPlugin } from './plugins/typewriter';
 import { RoleDecorationSource, marksSignature, type ChapterRoleMarkNotice, type RoleMark } from './role-marks';
 import { UndoBar } from './undo/undo-bar-view';
 
@@ -17,6 +20,12 @@ export interface ProseMirrorEditorProps {
   roleMarks?: RoleMark[] | undefined;
   chapterMarks?: ChapterRoleMarkNotice[] | undefined;
   onDismissMark?: ((mark: RoleMark) => void) | undefined;
+  /** 右键菜单宿主依赖（缺省不装菜单插件，保留系统菜单作为逃生阀） */
+  menu?: EditorMenuHostDeps | undefined;
+  /** editor.contextMenu 开关（关时不装插件，回退系统菜单） */
+  contextMenuEnabled?: boolean | undefined;
+  /** 打字机模式（T12：当前行稳定在 35%–50% 带内） */
+  typewriter?: boolean | undefined;
 }
 
 /** 编辑器句柄（T09）：暴露 EditorView 给命令层做锚点采集 / 坐标定位 / 选区恢复 */
@@ -29,11 +38,22 @@ export interface ProseMirrorEditorHandle {
 
 export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirrorEditorProps>(
   function ProseMirrorEditor(
-    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks },
+    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter },
     ref: ForwardedRef<ProseMirrorEditorHandle>
   ) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | undefined>(undefined);
+  // 插件在挂载时创建一次，通过 ref 读取最新依赖（保存状态/版本号），避免重建 EditorState
+  const menuDeps = useRef(menu);
+  menuDeps.current = menu;
+  const menuEnabled = useRef(contextMenuEnabled);
+  menuEnabled.current = contextMenuEnabled;
+  const typewriterEnabled = useRef(typewriter === true);
+  typewriterEnabled.current = typewriter === true;
+  // 菜单请求：插件上报后渲染宿主；选区塌陷时清空（§3.4）
+  const [menuRequest, setMenuRequest] = useState<{ payload: ContextMenuRequest; trigger: ContextMenuTrigger } | null>(null);
+  const menuOpen = useRef(false);
+  menuOpen.current = menuRequest !== null;
   // T31：view 就绪后触发重渲染，使 UndoBar 拿到最新 EditorView（ref 变化不触发 React 重渲染）
   const [viewReady, setViewReady] = useState<EditorView | undefined>(undefined);
   const callback = useRef(onDocument);
@@ -68,10 +88,21 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
     const source = decorationSource.current;
     if (!source) return;
     source.setMarks(marksRef.current);
-    const state = EditorState.create({
-      doc: parseDocument(initialDocument),
-      plugins: [history(), keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo }), keymap(baseKeymap)]
-    });
+    const plugins: Plugin[] = [
+      history(),
+      keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo }),
+      keymap(baseKeymap),
+      // 打字机行位跟随（T12）：默认关闭，由工作台模式驱动；滚动容器为工作台正文区
+      createTypewriterPlugin({ getEnabled: () => typewriterEnabled.current, scrollerSelector: '.workbench-center' })
+    ];
+    // 右键菜单（T08）：宿主导入依赖且开关打开时安装，否则保留浏览器系统菜单
+    if (menuDeps.current && menuEnabled.current) {
+      plugins.push(createContextMenuPlugin({
+        getBaseVersion: () => menuDeps.current?.getBaseVersion() ?? 0,
+        onRequestMenu: (payload, trigger) => setMenuRequest({ payload, trigger })
+      }));
+    }
+    const state = EditorState.create({ doc: parseDocument(initialDocument), plugins });
     const editor = new EditorView(host.current, {
       state,
       editable: () => !readOnly,
@@ -79,6 +110,11 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       dispatchTransaction(transaction) {
         const next = editor.state.apply(transaction);
         editor.updateState(next);
+        // 菜单打开期间选区塌陷 → 关闭菜单且不执行动作（§3.4）
+        if (menuOpen.current && next.selection.empty) {
+          menuOpen.current = false;
+          setMenuRequest(null);
+        }
         if (transaction.docChanged) {
           callback.current(transaction.steps.map((step) => step.toJSON()), next.doc.toJSON() as ProseMirrorNode);
         }
@@ -129,6 +165,15 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       <div ref={host} role="textbox" aria-multiline="true" aria-label="富文本正文" />
       {/* T31 撤销条：3s 内可还原写类动作（§3.13 + D26 + TC-ED-MENU-10） */}
       <UndoBar view={viewReady} />
+      {/* T08/T09/T10 菜单宿主：插件上报请求 → 命令注册表 → Portal（§三决策 1） */}
+      {menu ? (
+        <EditorContextMenuHost
+          view={viewReady}
+          request={menuRequest}
+          deps={menu}
+          onClose={() => setMenuRequest(null)}
+        />
+      ) : null}
     </div>
   );
 });

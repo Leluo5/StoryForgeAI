@@ -110,8 +110,9 @@ export function EditorStatusBar(props: EditorStatusBarProps): React.ReactElement
   const progress = goal !== null && goal > 0 ? Math.min(1, chars / goal) : 0;
   const percent = Math.round(progress * 100);
 
+  // 字数随输入高频变化：用 group 而非 status，避免读屏每 300ms 播报一次；保存状态由页头 SaveStatusView 承担
   return (
-    <div className={`editor-status-bar${isFocus ? ' is-focus' : ''}`} role="status" aria-label="编辑器状态栏">
+    <div className={`editor-status-bar${isFocus ? ' is-focus' : ''}`} role="group" aria-label="编辑器状态栏">
       <div className="status-counts">
         <span className="status-chars" title={`本章字数 ${chars}`}>{formatCount(chars)}</span>
         <span className="status-today" title="今日新增（会话级）">今日 +{todayChars}</span>
