@@ -11,6 +11,7 @@ import { readFeatureFlag } from '../editor/feature-flags';
 import { showToast } from '../editor/lib/toast';
 import { ToastHost } from '../editor/lib/toast-host';
 import { showUndoBar } from '../editor/undo/undo-bar';
+import { createSelectionTask } from '../editor/ai/selection-tasks';
 import type { CommentComposerPayload, SaveState } from '../editor/types';
 import { CommentComposer } from '../revision/comment-composer';
 import { useWorkbenchMode } from './mode/use-workbench-mode';
@@ -178,6 +179,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   versionRef.current = writer.chapter?.version ?? 0;
   const [composer, setComposer] = useState<CommentComposerPayload | null>(null);
   const contextMenuEnabled = readFeatureFlag('editor.contextMenu');
+  // AI 组开关（T23）：默认关（M-Ed-1 整组不渲染），打开后菜单出现 AI 四项
+  const aiMenuEnabled = readFeatureFlag('editor.aiMenu');
   // 仅冲突/恢复中映射到禁用态；本地保存中视作已保存快照（禁用矩阵只看冲突）
   const menuSaveState: SaveState = writer.status === 'conflict' ? 'conflict'
     : writer.status === 'recovering' ? 'recovering'
@@ -190,12 +193,36 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     readonly: writer.readOnly,
     saveState: menuSaveState,
     aiTaskRunning: false,
-    capabilities: { knowledge: false, recommend: false, roleMarks: roleMarks.length > 0, aiMenu: false },
+    capabilities: { knowledge: false, recommend: false, roleMarks: roleMarks.length > 0, aiMenu: aiMenuEnabled },
     getBaseVersion: () => versionRef.current,
     openCommentComposer: (payload) => setComposer(payload),
     showToast,
-    showUndoBar
-  }), [workId, chapterId, writer.readOnly, menuSaveState, roleMarks.length]);
+    showUndoBar,
+    // T23：命令层采集快照后在此发起真实选区任务；候选消费与内联预览由 T24/T25 接管
+    startAiTask: async (input) => {
+      try {
+        await createSelectionTask({
+          work_id: workId,
+          chapter_id: chapterId,
+          mode: input.mode,
+          from: input.from,
+          to: input.to,
+          selection_text: input.selectionText,
+          base_version: input.baseVersion,
+          ...(input.windowBefore !== undefined && { window_before: input.windowBefore }),
+          ...(input.windowAfter !== undefined && { window_after: input.windowAfter }),
+          ...(input.tone !== undefined && { tone: input.tone }),
+          ...(input.ratio !== undefined && { ratio: input.ratio }),
+          candidates: input.candidates,
+          client_request_id: input.clientRequestId
+        });
+        return true;
+      } catch (cause) {
+        showToast(cause instanceof Error ? cause.message : 'AI 任务发起失败', { durationMs: 0 });
+        return false;
+      }
+    }
+  }), [workId, chapterId, writer.readOnly, menuSaveState, roleMarks.length, aiMenuEnabled]);
 
   // 合法右侧面板：chapter（章节信息）/ revision（修订）/ version（版本）/ comment（评论）/ todo（待办）/ ai（AI 创作）/ agent（Agent 管理）/ plot（剧情）/ role（角色版图）
   const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'role'];
