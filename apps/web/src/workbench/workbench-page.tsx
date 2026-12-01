@@ -498,6 +498,11 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           <EditorPane initialDocument={writer.document} readOnly={writer.readOnly}
             chapterId={chapterId} menu={menuDeps} contextMenuEnabled={contextMenuEnabled}
             isFocus={mode.isFocus} typewriter={mode.isTypewriter}
+            documentVersion={writer.chapter?.version ?? 0}
+            hasPendingWrites={
+              writer.status === 'local_saving' || writer.status === 'syncing'
+              || writer.status === 'offline_pending' || writer.status === 'save_failed'
+            }
             onAiAccepted={async () => { await writer.restoreFromServer(); }}
             roleMarks={roleMarks} chapterMarks={chapterMarks}
             onDismissMark={(mark) => {
