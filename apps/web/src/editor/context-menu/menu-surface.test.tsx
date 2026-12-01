@@ -163,4 +163,55 @@ describe('MenuSurface', () => {
     expect(screen.queryByRole('group', { name: '注释' })).not.toBeInTheDocument();
     expect(screen.getByRole('group', { name: '编辑' })).toBeInTheDocument();
   });
+
+  // ─────────────── T15 补齐：C-01 / C-02 / C-05 / C-12 / A-01 ───────────────
+
+  it('C-01/A-01: 组间渲染 role="separator"，数量为渲染组数 - 1，且无 AI 组', () => {
+    renderMenu();
+    const separators = screen.getAllByRole('separator');
+    expect(separators).toHaveLength(1); // 两个渲染组 → 1 个分隔符
+    expect(screen.queryByRole('group', { name: 'AI' })).not.toBeInTheDocument();
+  });
+
+  it('C-02: 打开时首个可用项 tabindex=0 并获得焦点，其余为 -1', () => {
+    const disabledFirst: MenuGroupModel[] = [
+      {
+        id: 'annotate',
+        label: '注释',
+        items: [
+          item('comment.add', '添加评论', { available: false, reason: '当前标签只读' }),
+          item('todo.add', '添加待办'),
+        ],
+      },
+    ];
+    renderMenu({ groups: disabledFirst });
+    const first = screen.getByRole('menuitem', { name: /添加评论/ });
+    const second = screen.getByRole('menuitem', { name: /添加待办/ });
+    expect(second).toHaveAttribute('tabindex', '0');
+    expect(second).toHaveFocus();
+    expect(first).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('C-05: 点击禁用项不调用 onInvoke，也不打开子菜单', () => {
+    const { onInvoke, onOpenSubmenu } = renderMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: /粘贴/ }));
+    expect(onInvoke).not.toHaveBeenCalled();
+    expect(onOpenSubmenu).not.toHaveBeenCalled();
+  });
+
+  it("C-12: 一级菜单 Esc 以 reason='esc' 关闭一次", async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderMenu();
+    screen.getByRole('menuitem', { name: /添加评论/ }).focus();
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledWith('esc');
+  });
+
+  it('C-06/A-01: 快捷键以 <kbd> 呈现并暴露 aria-keyshortcuts', () => {
+    renderMenu();
+    const copy = screen.getByRole('menuitem', { name: /复制/ });
+    expect(copy).toHaveAttribute('aria-keyshortcuts', 'Ctrl+C');
+    expect(screen.getByText('Ctrl+C').tagName).toBe('KBD');
+  });
 });

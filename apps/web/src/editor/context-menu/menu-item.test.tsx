@@ -44,4 +44,24 @@ describe('MenuItem', () => {
     screen.getByRole('menuitem').click();
     expect(onInvoke).toHaveBeenCalledTimes(1);
   });
+
+  // ─────────────────────────── T15 补齐：C-06 / A-04 ───────────────────────────
+
+  it('C-06: 快捷键用 <kbd> 呈现并暴露 aria-keyshortcuts', () => {
+    render(<MenuItem item={item({ shortcut: 'Ctrl+C' })} active={false} onActivate={vi.fn()} onInvoke={vi.fn()} onHoverIntent={vi.fn()} />);
+    const el = screen.getByRole('menuitem');
+    expect(el).toHaveAttribute('aria-keyshortcuts', 'Ctrl+C');
+    expect(screen.getByText('Ctrl+C').tagName).toBe('KBD');
+  });
+
+  it('A-04: 子菜单开合时父项 aria-expanded 随之变化', () => {
+    const child: MenuItemModel = { id: 'tone.concise' as MenuItemModel['id'], label: '精炼', available: true, hidden: false };
+    const parent = item({ children: [child] });
+    const { rerender } = render(
+      <MenuItem item={parent} active={false} submenuOpen={false} onActivate={vi.fn()} onInvoke={vi.fn()} onHoverIntent={vi.fn()} />
+    );
+    expect(screen.getByRole('menuitem')).toHaveAttribute('aria-expanded', 'false');
+    rerender(<MenuItem item={parent} active submenuOpen onActivate={vi.fn()} onInvoke={vi.fn()} onHoverIntent={vi.fn()} />);
+    expect(screen.getByRole('menuitem')).toHaveAttribute('aria-expanded', 'true');
+  });
 });

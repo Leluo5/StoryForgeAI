@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { EditorContextMenuPortal } from './portal';
@@ -140,5 +140,98 @@ describe('EditorContextMenuPortal', () => {
     copy.focus();
     await user.keyboard('复');
     expect(screen.getByRole('searchbox')).toBeInTheDocument();
+  });
+
+  // ───────────── T15 补齐：C-07~C-11 / C-14 / C-16 / C-18 / C-19 / A-05 ─────────────
+
+  it('C-07/C-08: 鼠标悬停 299ms 不展开，300ms 展开且不抢焦点', () => {
+    vi.useFakeTimers();
+    try {
+      renderPortal();
+      const bold = screen.getByRole('menuitem', { name: /加粗/ });
+      bold.focus();
+      fireEvent.mouseEnter(bold);
+      act(() => {
+        vi.advanceTimersByTime(299);
+      });
+      expect(screen.queryByRole('menuitem', { name: /精炼/ })).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(screen.getByRole('menuitem', { name: /精炼/ })).toBeInTheDocument();
+      // 鼠标态：焦点不自动进入子菜单
+      expect(screen.getByRole('menuitem', { name: /精炼/ })).not.toHaveFocus();
+      expect(bold).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('C-09: 键盘 → 立即展开子菜单并聚焦首项', async () => {
+    const user = userEvent.setup();
+    renderPortal();
+    screen.getByRole('menuitem', { name: /复制/ }).focus();
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: /加粗/ })).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('menuitem', { name: /精炼/ })).toHaveFocus();
+  });
+
+  it('C-10: 子菜单内按 ← 关闭子菜单并把焦点还给父项', async () => {
+    const user = userEvent.setup();
+    renderPortal();
+    screen.getByRole('menuitem', { name: /复制/ }).focus();
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowRight}');
+    expect(screen.getByRole('menuitem', { name: /精炼/ })).toHaveFocus();
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.queryByRole('menuitem', { name: /精炼/ })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: /加粗/ })).toHaveFocus();
+  });
+
+  it('C-11: 子菜单内按 Esc 只收起子菜单，一级菜单仍在', async () => {
+    const user = userEvent.setup();
+    renderPortal();
+    screen.getByRole('menuitem', { name: /复制/ }).focus();
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowRight}');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menuitem', { name: /精炼/ })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: /复制/ })).toBeInTheDocument();
+  });
+
+  it("C-14: 菜单外 pointerdown 以 reason='outside' 关闭", () => {
+    const { onClose } = renderPortal();
+    fireEvent.mouseDown(document.body);
+    expect(onClose).toHaveBeenCalledWith('outside');
+  });
+
+  it("C-16: 滚动以 reason='scroll' 关闭且不执行动作", () => {
+    const { onClose, onInvoke } = renderPortal();
+    fireEvent.scroll(document);
+    expect(onClose).toHaveBeenCalledWith('scroll');
+    expect(onInvoke).not.toHaveBeenCalled();
+  });
+
+  it("C-18: Tab 以 reason='tab' 关闭", async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderPortal();
+    screen.getByRole('menuitem', { name: /复制/ }).focus();
+    await user.keyboard('{Tab}');
+    expect(onClose).toHaveBeenCalledWith('tab');
+  });
+
+  it('C-19: 执行动作只回调一次并自动关闭、归还焦点', () => {
+    const { onInvoke, onClose, onRestoreFocus } = renderPortal();
+    fireEvent.click(screen.getByRole('menuitem', { name: /复制/ }));
+    expect(onInvoke).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onRestoreFocus).toHaveBeenCalledTimes(1);
+  });
+
+  it('A-05: 动作结果经 aria-live=polite 播报', () => {
+    renderPortal();
+    fireEvent.click(screen.getByRole('menuitem', { name: /复制/ }));
+    const status = screen.getByRole('status');
+    expect(status).toHaveAttribute('aria-live', 'polite');
+    expect(status).toHaveTextContent('已执行：复制');
   });
 });
