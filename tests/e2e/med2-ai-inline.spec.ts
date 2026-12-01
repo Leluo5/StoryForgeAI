@@ -1,0 +1,151 @@
+import { expect, test, type Page } from '@playwright/test';
+import { getServerChapter, loginAndOpenChapter, type ChapterLocation } from './m1-helpers';
+
+// ───────────────────────────── M-Ed-2 AI 内联 E2E（T29） ─────────────────────────────
+// 真源：01-需求澄清 §验收用例 TC-ED-AI-01/02/07 + D13–D22/D24。
+// 环境：API 以 NODE_ENV=test 启动，选区 Provider 固定 Mock（selection-rewrite.provider.ts），
+// 不调用真实模型；候选文本确定性生成，可安全断言。
+// 开关：通过 init script 打开 editor.aiMenu / editor.selectionBar（默认关）。
+
+const ORIGINAL_TEXT = '夜色漫过城楼，他握紧刀柄，听见远处马蹄声渐近，风里带着血腥气。';
+
+async function enableAiFlags(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    localStorage.setItem('editor.aiMenu', 'on');
+    localStorage.setItem('editor.selectionBar', 'on');
+  });
+}
+
+/** 登录建作品 → 输入正文 → 全选，返回章节定位 */
+async function prepareChapter(page: Page, title: string): Promise<{ location: ChapterLocation; editor: ReturnType<Page['locator']> }> {
+  await enableAiFlags(page);
+  const location = await loginAndOpenChapter(page, title);
+  const editor = page.locator('.ProseMirror');
+  await expect(editor).toBeEditable();
+  await editor.fill(ORIGINAL_TEXT);
+  await editor.click();
+  // 用段内选择（而非 AllSelection）：浮条取末端坐标更稳定
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  // 等自动保存完成，任务的 base_version 才稳定
+  await expect(page.getByRole('status').filter({ hasText: '已同步' })).toBeVisible({ timeout: 20_000 });
+  return { location, editor };
+}
+
+/** 右键打开菜单并走「润色 → 更网文」子菜单（T23 参数子菜单） */
+async function runPolishFromMenu(page: Page): Promise<void> {
+  const editor = page.locator('.ProseMirror');
+  await editor.click({ button: 'right' });
+  await expect(page.getByRole('menu').first()).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /润色/ })).toBeVisible();
+
+  await page.getByRole('menuitem', { name: /润色/ }).hover();
+  await expect(page.getByRole('menuitem', { name: '更网文' })).toBeVisible();
+  await page.getByRole('menuitem', { name: '更网文' }).click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+}
+
+/** 等候选预览出现并返回候选文本 */
+async function waitCandidate(page: Page): Promise<string> {
+  const preview = page.locator('.ai-candidate-preview');
+  await expect(preview).toBeVisible({ timeout: 30_000 });
+  const text = (await page.locator('.ai-candidate-text').first().textContent())?.trim() ?? '';
+  expect(text.length).toBeGreaterThan(0);
+  // 候选返回后紧接 succeeded，避免点亮后立即接受被「仍在生成中」拦截
+  await page.waitForTimeout(800);
+  return text;
+}
+
+test.describe('M-Ed-2 AI 内联（T29）', () => {
+  test('TC-ED-AI-01 + TC-07：AI 组与参数子菜单、预览不入正文、接受后版本 +1', async ({ page }) => {
+    const { location } = await prepareChapter(page, `M-Ed-2 接受 ${Date.now()}`);
+
+    // 右键菜单出现 AI 组四项（中文标签）
+    await page.locator('.ProseMirror').click({ button: 'right' });
+    const menu = page.getByRole('menu').first();
+    await expect(menu).toBeVisible();
+    for (const label of [/续写/, /润色/, /扩写 \/ 缩写/, /改写/]) {
+      await expect(page.getByRole('menuitem', { name: label })).toBeVisible();
+    }
+    await page.keyboard.press('Escape');
+
+    await runPolishFromMenu(page);
+    const candidateText = await waitCandidate(page);
+
+    // TC-07 / D22：预览只是装饰，接受前服务端正文与版本都不动
+    const before = await getServerChapter(page, location);
+    expect(JSON.stringify(before.document)).toContain('夜色漫过城楼');
+
+    // TC-ED-AI-01：接受 → 正文来自修订接受，版本 +1
+    await page.getByRole('button', { name: '接受候选 1' }).click();
+    await expect(page.getByText('已接受 AI 修改，可在版本历史回滚').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.ai-candidate-preview')).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: '已同步' })).toBeVisible({ timeout: 20_000 });
+
+    await expect.poll(async () => {
+      const chapter = await getServerChapter(page, location);
+      return { version: chapter.version, contains: JSON.stringify(chapter.document).includes(candidateText.slice(0, 8)) };
+    }, { timeout: 20_000 }).toEqual({
+      version: before.version + 1,
+      contains: true
+    });
+  });
+
+  test('TC-ED-AI-02：拒绝候选后正文逐字不变且预览销毁', async ({ page }) => {
+    const { location } = await prepareChapter(page, `M-Ed-2 拒绝 ${Date.now()}`);
+    const before = await getServerChapter(page, location);
+
+    await runPolishFromMenu(page);
+    const candidateText = await waitCandidate(page);
+
+    // TC-07：切 Markdown 读 doc 模型 —— 预览文本不得进入源文
+    await page.getByRole('button', { name: 'Markdown' }).click();
+    const source = await page.locator('#markdown-source').inputValue();
+    expect(source.trim()).toBe(ORIGINAL_TEXT);
+    // 切回富文本后预览应恢复（Decoration 来自 aiPreview props，不随视图重建丢失）
+    await page.getByRole('button', { name: '富文本' }).click();
+    await expect(page.locator('.ai-candidate-preview')).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: '拒绝候选 1' }).click();
+    await expect(page.locator('.ai-candidate-preview')).toHaveCount(0);
+
+    // 正文与服务端均未变化，版本不推进（候选文本可能复用原文，故用深比较而非子串）
+    await expect(page.locator('.ProseMirror')).toContainText('夜色漫过城楼');
+    const after = await getServerChapter(page, location);
+    expect(after.version).toBe(before.version);
+    expect(after.document).toEqual(before.document);
+    expect(candidateText.length).toBeGreaterThan(0);
+  });
+
+  test('D21 + D24：划词浮条 4 项在 1024/1440 可用，「更多」打开同构菜单且不出视口', async ({ page }) => {
+    await prepareChapter(page, `M-Ed-2 浮条 ${Date.now()}`);
+
+    for (const size of [{ width: 1024, height: 768 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(size);
+      // 每档重新建立选区，浮条才会重新出现
+      await page.locator('.ProseMirror').click();
+      await page.keyboard.press('Home');
+      await page.keyboard.press('Shift+End');
+      const bar = page.getByRole('toolbar', { name: '划词快捷操作' });
+      await expect(bar).toBeVisible();
+      expect((await bar.innerText()).replace(/\s+/g, '')).toContain('润色扩写缩写改写更多');
+
+      const barBox = await bar.boundingBox();
+      expect(barBox).not.toBeNull();
+      expect(barBox!.x).toBeGreaterThanOrEqual(0);
+      expect(barBox!.y).toBeGreaterThanOrEqual(0);
+      expect(barBox!.x + barBox!.width).toBeLessThanOrEqual(size.width);
+
+      // 「更多」→ 同构菜单，边界仍在视口内
+      await page.getByRole('button', { name: /更多操作/ }).click();
+      const menu = page.getByRole('menu').first();
+      await expect(menu).toBeVisible();
+      const menuBox = await menu.boundingBox();
+      expect(menuBox).not.toBeNull();
+      expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(size.width);
+      expect(menuBox!.y + menuBox!.height).toBeLessThanOrEqual(size.height);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+    }
+  });
+});
