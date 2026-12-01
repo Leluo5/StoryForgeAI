@@ -90,12 +90,20 @@ export interface EditorCommandContext {
   host?: EditorCommandHost;
 }
 
+/** 剪贴板适配器（T10 编辑组：§3.7 剪切/复制/粘贴/复制 Markdown 走原生剪贴板） */
+export interface ClipboardLike {
+  writeText(text: string): Promise<void>;
+  readText(): Promise<string>;
+}
+
 /**
  * 命令宿主依赖（T09）：命令执行时访问编辑器实例与宿主服务。
  * - view：ProseMirror 编辑器视图（锚点采集、坐标定位、选区恢复）
  * - workId / chapterId：当前章节归属（createComment / createTodo 必填）
  * - openCommentComposer：打开评论输入浮层（§3.7 添加评论）
  * - showToast：轻量 Toast（§3.7 添加待办反馈）
+ * - clipboard：原生剪贴板适配器（T10 编辑组 / 导出组）
+ * - onPasteProgress：分片粘贴进度回报（§3.7 超大粘贴 > 100KB 显示进度）
  * 宿主在菜单打开时一次性注入（C8 快照一致），菜单存活期间不随编辑器状态变化。
  */
 export interface EditorCommandHost {
@@ -109,6 +117,10 @@ export interface EditorCommandHost {
   openCommentComposer(payload: CommentComposerPayload): void;
   /** 轻量 Toast（§3.7 添加待办：成功「已添加待办」+可撤销；失败提示） */
   showToast(message: string, options?: ToastOptions): void;
+  /** 原生剪贴板（T10：写失败时命令层回退纯文本 + 提示） */
+  clipboard: ClipboardLike;
+  /** 分片粘贴进度（§3.7 超大粘贴显示进度，不阻塞输入）；未接线时为 undefined */
+  onPasteProgress?: ((done: number, total: number) => void) | undefined;
 }
 
 /** 评论输入浮层负载（§3.7 添加评论：锚定快照与 baseVersion） */

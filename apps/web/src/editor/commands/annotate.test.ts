@@ -3,7 +3,7 @@ import { parseDocument, schema } from '@storyforge/editor-schema';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { EditorCommandContext, EditorCommandHost, SelectionSnapshot } from '../types';
+import type { ClipboardLike, EditorCommandContext, EditorCommandHost, SelectionSnapshot } from '../types';
 import {
   annotateAvailability,
   captureAnchor,
@@ -149,16 +149,17 @@ function makeHost(overrides: Partial<EditorCommandHost> = {}): EditorCommandHost
 } {
   const showToastMock = vi.fn();
   const openCommentComposerMock = vi.fn();
-  return {
+  const clipboard: ClipboardLike = { writeText: vi.fn(async () => undefined), readText: vi.fn(async () => '') };
+  const base: EditorCommandHost = {
     view: track(makeView('被选中文字内容')),
     workId: 'work-1',
     chapterId: 'chapter-1',
     openCommentComposer: openCommentComposerMock,
     showToast: showToastMock,
+    clipboard,
     ...overrides,
-    showToastMock,
-    openCommentComposerMock,
-  };
+  } as EditorCommandHost;
+  return { ...base, showToastMock, openCommentComposerMock };
 }
 
 function makeDeps(createTodoImpl: AnnotateCommandDeps['createTodo'] = vi.fn(async () => ({ todo: {} as never }))): AnnotateCommandDeps {
