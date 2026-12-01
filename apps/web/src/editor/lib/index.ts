@@ -6,3 +6,6 @@ export { resolveEscTarget, menuCloseChain } from './esc';
 export type { EscLayer, EscLayerKind, EscResolution } from './esc';
 export { resolveRestoreIntent, captureRestoreIntent, isSidebarCollapsed } from './restore';
 export type { RestoreIntent, SidebarState } from './restore';
+// T09 轻量 Toast（订阅式，宿主接入）
+export { showToast, dismissToast, subscribeToast } from './toast';
+export type { ToastMessage } from './toast';

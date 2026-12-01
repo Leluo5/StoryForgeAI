@@ -1,4 +1,6 @@
-import type { SelectionRewriteMode } from '@storyforge/contracts';
+import type { CommentAnchor, SelectionRewriteMode } from '@storyforge/contracts';
+// EditorView 仅作类型引用（import type 编译期擦除），不引入 ProseMirror 运行时实现，仍保证可单测。
+import type { EditorView } from 'prosemirror-view';
 
 // ───────────────────────────── 编辑器前端基础类型（T03） ─────────────────────────────
 // 真源：M-Ed-1 交互细则 §1.2/§2.2/§3.5/§3.8 + 技术方案 §五/§六。
@@ -80,6 +82,51 @@ export interface EditorCommandContext {
   };
   /** 记忆参数（结果前置 D25），打开时按 `editor.cmdParams` 读取 */
   params: Partial<Record<CommandId, CommandParams>>;
+  /**
+   * 宿主依赖（T09 命令接入真实后端所需）。菜单打开时由宿主注入；纯同步，不触发渲染。
+   * 可选以兼容既有调用方（buildCommandContext 未注入 host 时为空）；annotate 命令需宿主，
+   * 未注入时命令以提示结束（不静默降级）。
+   */
+  host?: EditorCommandHost;
+}
+
+/**
+ * 命令宿主依赖（T09）：命令执行时访问编辑器实例与宿主服务。
+ * - view：ProseMirror 编辑器视图（锚点采集、坐标定位、选区恢复）
+ * - workId / chapterId：当前章节归属（createComment / createTodo 必填）
+ * - openCommentComposer：打开评论输入浮层（§3.7 添加评论）
+ * - showToast：轻量 Toast（§3.7 添加待办反馈）
+ * 宿主在菜单打开时一次性注入（C8 快照一致），菜单存活期间不随编辑器状态变化。
+ */
+export interface EditorCommandHost {
+  /** ProseMirror 编辑器视图（锚点采集用；菜单打开时已就绪） */
+  view: EditorView;
+  /** 当前作品 id（createComment/createTodo 路径参数） */
+  workId: string;
+  /** 当前章节 id（createComment 路径参数；todo 可选归属） */
+  chapterId: string;
+  /** 打开评论输入浮层：锚定快照 + baseVersion（§3.7 添加评论；提交失败保留草稿由浮层自身保证） */
+  openCommentComposer(payload: CommentComposerPayload): void;
+  /** 轻量 Toast（§3.7 添加待办：成功「已添加待办」+可撤销；失败提示） */
+  showToast(message: string, options?: ToastOptions): void;
+}
+
+/** 评论输入浮层负载（§3.7 添加评论：锚定快照与 baseVersion） */
+export interface CommentComposerPayload {
+  /** 菜单打开瞬间的快照（C8 快照一致） */
+  snapshot: SelectionSnapshot;
+  /** 采集的锚点（选区末端/光标；无选区按空锚点策略 §3.2） */
+  anchor: CommentAnchor;
+  /** 锚点定位坐标（选区末端 view.coordsAtPos(to)，无选区取光标） */
+  coords: { top: number; bottom: number; left: number; right: number };
+}
+
+/** Toast 选项（§3.13 撤销条与 Toast 互斥；此处仅需基础可撤销） */
+export interface ToastOptions {
+  /** 可撤销时长 ms（默认 3000；§3.7 添加待办可撤销 3s） */
+  durationMs?: number;
+  /** 撤销回调（§3.13 撤销条；此处为轻量扩展） */
+  onUndo?: (() => void) | undefined;
 }
 
 /** 能力探测结果：disabled 带原因（可读），hidden 表示不渲染（C7 隐藏优于禁用） */

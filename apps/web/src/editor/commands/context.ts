@@ -1,4 +1,4 @@
-import type { CommandId, CommandParams, EditorCommandContext, SaveState, SelectionSnapshot } from '../types';
+import type { CommandId, CommandParams, EditorCommandContext, EditorCommandHost, SaveState, SelectionSnapshot } from '../types';
 import { readCommandParams, type ParamStorage } from './params';
 
 // ───────────────────────────── 能力上下文构建（T05） ─────────────────────────────
@@ -15,6 +15,8 @@ export interface BuildContextInput {
     roleMarks: boolean;
     aiMenu: boolean;
   };
+  /** T09 宿主依赖（可省略；省略时 annotate 命令以提示结束，不静默降级） */
+  host?: EditorCommandHost;
 }
 
 /**
@@ -36,6 +38,7 @@ export function buildCommandContext(input: BuildContextInput, storage?: ParamSto
     aiTaskRunning: input.aiTaskRunning,
     capabilities: input.capabilities,
     params,
+    ...(input.host !== undefined && { host: input.host }),
   };
 }
 

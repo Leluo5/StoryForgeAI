@@ -15,3 +15,6 @@ export {
   NEUTRAL_LABEL,
 } from './params';
 export type { ParamStorage } from './params';
+// T09 注释组命令
+export { createAnnotateCommands, annotateCommands, annotateAvailability, captureAnchor, captureCoords, todoTitle, runTodoAdd } from './annotate';
+export type { AnnotateCommandDeps } from './annotate';

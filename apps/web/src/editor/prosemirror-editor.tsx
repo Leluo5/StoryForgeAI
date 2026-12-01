@@ -3,9 +3,9 @@ import { canonicalizeContent, parseDocument } from '@storyforge/editor-schema';
 import { baseKeymap } from 'prosemirror-commands';
 import { history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
-import { EditorState } from 'prosemirror-state';
+import { EditorState, Selection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, forwardRef, type ForwardedRef } from 'react';
 import 'prosemirror-view/style/prosemirror.css';
 import { RoleDecorationSource, marksSignature, type ChapterRoleMarkNotice, type RoleMark } from './role-marks';
 
@@ -18,11 +18,35 @@ export interface ProseMirrorEditorProps {
   onDismissMark?: ((mark: RoleMark) => void) | undefined;
 }
 
-export function ProseMirrorEditor({ initialDocument, readOnly, onDocument, roleMarks, chapterMarks }: ProseMirrorEditorProps) {
+/** 编辑器句柄（T09）：暴露 EditorView 给命令层做锚点采集 / 坐标定位 / 选区恢复 */
+export interface ProseMirrorEditorHandle {
+  /** 当前 EditorView（挂载后可用；卸载后为 undefined） */
+  getView(): EditorView | undefined;
+  /** 聚焦并恢复到指定位置（§3.4 归还规则） */
+  focusAt(pos: number): void;
+}
+
+export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirrorEditorProps>(
+  function ProseMirrorEditor(
+    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks },
+    ref: ForwardedRef<ProseMirrorEditorHandle>
+  ) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | undefined>(undefined);
   const callback = useRef(onDocument);
   callback.current = onDocument;
+
+  useImperativeHandle(ref, () => ({
+    getView: () => view.current,
+    focusAt: (pos: number) => {
+      const editor = view.current;
+      if (!editor) return;
+      editor.focus();
+      const { state } = editor;
+      const clamped = Math.max(0, Math.min(pos, state.doc.content.size));
+      editor.dispatch(state.tr.setSelection(Selection.near(state.doc.resolve(clamped))));
+    },
+  }), []);
 
   // 装饰源常驻；React 重渲染不会重建 EditorState，也不会产生 transaction。
   const decorationSource = useRef<RoleDecorationSource | undefined>(undefined);
@@ -101,4 +125,5 @@ export function ProseMirrorEditor({ initialDocument, readOnly, onDocument, roleM
       <div ref={host} role="textbox" aria-multiline="true" aria-label="富文本正文" />
     </div>
   );
-}
+});
+
