@@ -65,6 +65,41 @@ export interface CommandParams {
   ratio?: number;
 }
 
+/**
+ * 参数子菜单选项（T23 + §3.13 结果前置）：
+ * 子项 id 由父命令 id + key 运行时拼出，执行时以 parentId 回查父命令。
+ */
+export interface ParamOption {
+  /** 唯一后缀（拼进子项 id，保证同层 React key 不重复） */
+  key: string;
+  /** 子项展示文案（1.5× / 更网文 / 恢复默认） */
+  label: string;
+  /** 选中后生效并写入记忆的参数；空对象表示「恢复默认」 */
+  param: CommandParams;
+  /** 实际执行的父命令（缺省同父命令；扩写的 0.6× 仍归 ai.expand，由命令内部改 mode） */
+  target?: CommandId;
+  /** 是否为当前默认项（勾选展示）；入参为全部记忆参数 */
+  isDefault?: (params: Partial<Record<CommandId, CommandParams>>) => boolean;
+}
+
+/**
+ * 选区 AI 任务发起入参（T23）：命令层采集快照与上下文窗口后交由宿主转交 T24。
+ * 正文不随请求携带（服务端以 chapter_id 读权威正文），此处只用于本地发起与降级提示。
+ */
+export interface AiSelectionTaskInput {
+  mode: AiCommandMode;
+  from: number;
+  to: number;
+  selectionText: string;
+  baseVersion: number;
+  windowBefore?: string;
+  windowAfter?: string;
+  tone?: CommandParams['tone'];
+  ratio?: number;
+  candidates: number;
+  clientRequestId: string;
+}
+
 /** 能力探测输入：when 依赖的上下文（细则 §3.5 禁用矩阵） */
 export interface EditorCommandContext {
   /** 菜单打开瞬间的快照（C8 快照一致） */
@@ -129,6 +164,11 @@ export interface EditorCommandHost {
    * AI 接受（selection-rewrite / 内联接受）走版本回滚，不产生撤销条（D26 排除项）。
    */
   showUndoBar?: ((token: UndoToken) => void) | undefined;
+  /**
+   * 发起选区 AI 任务（T23，D13 前置）：返回 true 表示已受理；false / 抛错表示失败。
+   * 未接线时命令提示「AI 生成暂未就绪」，不静默降级。候选消费与预览由 T24/T25 接管。
+   */
+  startAiTask?: ((input: AiSelectionTaskInput) => boolean | Promise<boolean>) | undefined;
 }
 
 /** 评论输入浮层负载（§3.7 添加评论：锚定快照与 baseVersion） */
@@ -173,6 +213,10 @@ export interface EditorCommand {
   run: (ctx: EditorCommandContext) => boolean | Promise<boolean>;
   /** 搜索别名（菜单内搜索 D27：标签、别名、快捷键字母匹配） */
   aliases?: readonly string[];
+  /** 参数子菜单选项（T23 + §3.13）：提供时构建二级菜单，选中即写回记忆 */
+  paramOptions?: readonly ParamOption[];
+  /** 结果前置自定义标签（默认用 formatParamLabel；扩写/缩写共用一个父项时需要） */
+  labelWithParams?: (params: Partial<Record<CommandId, CommandParams>>) => string;
 }
 
 /** 菜单项渲染模型（useEditorCommands 产物；§2.2 MenuItem） */
@@ -190,6 +234,12 @@ export interface MenuItemModel {
   reason?: string;
   /** 子菜单当前默认值（结果前置 D25） */
   defaultParam?: string;
+  /** 参数子项：实际执行的父命令 id（子项 id 只作唯一键） */
+  parentId?: CommandId;
+  /** 参数子项：选中后生效并记忆的参数；空对象表示恢复默认 */
+  param?: CommandParams;
+  /** 参数子项：是否为当前默认项（子菜单勾选） */
+  checked?: boolean;
 }
 
 /** 菜单组（§2.2 MenuGroup） */

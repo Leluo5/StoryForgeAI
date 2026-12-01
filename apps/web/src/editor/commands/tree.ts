@@ -37,10 +37,29 @@ function toMenuItem(command: EditorCommand, ctx: EditorCommandContext): MenuItem
     };
   }
 
-  // 结果前置：命中记忆时标签带参数（§3.13）
+  // 结果前置：命中记忆时标签带参数（§3.13）；扩写/缩写共用父项时由命令自定义
   const hasParam = PARAM_SUBMENU_COMMANDS.has(command.id);
   const remembered = hasParam ? ctx.params[command.id] : undefined;
-  const label = remembered ? formatParamLabel(command.id, remembered) : command.label;
+  const label = command.labelWithParams
+    ? command.labelWithParams(ctx.params)
+    : remembered
+      ? formatParamLabel(command.id, remembered)
+      : command.label;
+
+  // 参数子菜单（T23）：子项 id 仅作唯一键，执行时以 parentId 回查父命令
+  const children: MenuItemModel[] | undefined = command.paramOptions?.map((option): MenuItemModel => {
+    const checked = option.isDefault?.(ctx.params) === true;
+    return {
+      id: `${command.id}:${option.key}` as CommandId,
+      label: option.label,
+      available: availability.available,
+      hidden: false,
+      parentId: option.target ?? command.id,
+      param: option.param,
+      ...(checked && { checked: true }),
+      ...(availability.reason !== undefined && { reason: availability.reason }),
+    };
+  });
 
   return {
     id: command.id,
@@ -50,6 +69,7 @@ function toMenuItem(command: EditorCommand, ctx: EditorCommandContext): MenuItem
     ...(command.shortcut !== undefined && { shortcut: command.shortcut }),
     ...(availability.reason !== undefined && { reason: availability.reason }),
     ...(hasParam && remembered && { defaultParam: JSON.stringify(remembered) }),
+    ...(children && children.length > 0 && { children }),
   };
 }
 

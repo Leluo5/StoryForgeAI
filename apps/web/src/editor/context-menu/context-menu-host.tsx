@@ -1,15 +1,18 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
+import { createAiCommands } from '../commands/ai';
 import { createAnnotateCommands } from '../commands/annotate';
 import { buildCommandContext } from '../commands/context';
 import { createEditCommands } from '../commands/edit';
 import { createExportCommands } from '../commands/export';
+import { applyParamChoice } from '../commands/params';
 import { createCommandRegistry } from '../commands/registry';
 import { buildCommandTree } from '../commands/tree';
 import type { Size } from '../lib/place-menu';
 import type { ContextMenuRequest, ContextMenuTrigger } from '../plugins/context-menu';
 import type {
+  AiSelectionTaskInput,
   ClipboardLike,
   CommentComposerPayload,
   EditorCommandContext,
@@ -53,6 +56,8 @@ export interface EditorMenuHostDeps {
   clipboard?: ClipboardLike | undefined;
   onPasteProgress?: ((done: number, total: number) => void) | undefined;
   showUndoBar?: ((token: UndoToken) => void) | undefined;
+  /** 发起选区 AI 任务（T23）；未接线时命令提示「AI 生成暂未就绪」 */
+  startAiTask?: ((input: AiSelectionTaskInput) => boolean | Promise<boolean>) | undefined;
 }
 
 /** 浏览器原生剪贴板适配（不可用时写抛错、读返回空串，由命令层提示） */
@@ -82,6 +87,7 @@ export function createEditorCommandHost(deps: EditorMenuHostDeps, view: EditorVi
     clipboard: deps.clipboard ?? createBrowserClipboard(),
     ...(deps.onPasteProgress !== undefined && { onPasteProgress: deps.onPasteProgress }),
     ...(deps.showUndoBar !== undefined && { showUndoBar: deps.showUndoBar }),
+    ...(deps.startAiTask !== undefined && { startAiTask: deps.startAiTask }),
   };
 }
 
@@ -104,10 +110,11 @@ export function EditorContextMenuHost({ view, request, deps, onClose }: EditorCo
   const depsRef = useRef(deps);
   depsRef.current = deps;
 
-  // 三入口共用同一注册表（D12）：注释 + 编辑 + 导出
+  // 三入口共用同一注册表（D12）：注释 + AI + 编辑 + 导出
   const registry = useMemo(
     () => createCommandRegistry([
       ...createAnnotateCommands({ createTodo }),
+      ...createAiCommands(),
       ...createEditCommands(),
       ...createExportCommands(),
     ]),
@@ -162,9 +169,19 @@ export function EditorContextMenuHost({ view, request, deps, onClose }: EditorCo
 
   const invoke = useCallback(
     (item: MenuItemModel): void => {
-      const command = registry.get(item.id);
-      if (!command || !context) return;
-      void command.run(context);
+      if (!context) return;
+      // 参数子项：子项 id 只作唯一键，实际执行父命令（T23 + §3.13）
+      const targetId = item.parentId ?? item.id;
+      const command = registry.get(targetId);
+      if (!command) return;
+      if (item.param) {
+        // 改选立即写回记忆；空参数表示恢复默认（删除记忆）
+        if (typeof localStorage !== 'undefined') applyParamChoice(targetId, item.param, localStorage);
+      }
+      const runContext = item.param
+        ? { ...context, params: { ...context.params, [targetId]: item.param } }
+        : context;
+      void command.run(runContext);
     },
     [context, registry]
   );

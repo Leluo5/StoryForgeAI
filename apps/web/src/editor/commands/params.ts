@@ -92,3 +92,12 @@ export function writeCommandParams(commandId: CommandId, params: CommandParams, 
 export function clearCommandParams(commandId: CommandId, storage: ParamStorage): void {
   storage.removeItem(`${PARAMS_STORAGE_PREFIX}${commandId}`);
 }
+
+/**
+ * 应用一次参数子菜单选择（T23）：空对象表示「恢复默认」，删除记忆；否则立即写回。
+ * 由菜单宿主在子项执行前调用，保证「改选后立即写回」（§3.13）。
+ */
+export function applyParamChoice(commandId: CommandId, params: CommandParams, storage: ParamStorage): void {
+  if (Object.keys(params).length === 0) clearCommandParams(commandId, storage);
+  else writeCommandParams(commandId, params, storage);
+}

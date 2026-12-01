@@ -81,6 +81,14 @@
   outline-offset: -2px;
 }
 
+/* 子菜单当前默认项勾选（§3.13 打开时高亮当前默认值） */
+.editor-menu-item-check {
+  flex: none;
+  width: 1em;
+  color: var(--accent-600);
+  font-size: var(--fs-caption);
+}
+
 .editor-menu-item-label {
   flex: 1;
   min-width: 0;

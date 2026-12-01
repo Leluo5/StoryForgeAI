@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyParamChoice,
   clearCommandParams,
   formatParamLabel,
   parseParams,
@@ -71,5 +72,15 @@ describe('read/write/clearCommandParams', () => {
     clearCommandParams('ai.polish', store);
     expect(store.data['editor.cmdParams.ai.polish']).toBeUndefined();
     expect(readCommandParams('ai.polish', store)).toBeNull();
+  });
+});
+
+describe('applyParamChoice（T23 子菜单写回）', () => {
+  it('选中参数立即写回；空对象表示恢复默认并删除记忆', () => {
+    const store = storage();
+    applyParamChoice('ai.expand', { ratio: 0.6 }, store);
+    expect(readCommandParams('ai.expand', store)).toEqual({ ratio: 0.6 });
+    applyParamChoice('ai.expand', {}, store);
+    expect(readCommandParams('ai.expand', store)).toBeNull();
   });
 });

@@ -73,7 +73,11 @@ export function SubmenuSurface({
             }}
             title={disabled && item.reason ? item.reason : undefined}
           >
+            {item.checked && (
+              <span className="editor-menu-item-check" aria-hidden="true">✓</span>
+            )}
             <span className="editor-menu-item-label">{item.label}</span>
+            {item.checked && <span className="sr-only">（当前默认）</span>}
             {item.shortcut && <span className="editor-menu-item-shortcut">{item.shortcut}</span>}
             {disabled && item.reason && (
               <span id={`submenu-item-desc-${item.id}`} className="editor-menu-item-desc sr-only">
