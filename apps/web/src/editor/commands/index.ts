@@ -18,3 +18,15 @@ export type { ParamStorage } from './params';
 // T09 注释组命令
 export { createAnnotateCommands, annotateCommands, annotateAvailability, captureAnchor, captureCoords, todoTitle, runTodoAdd } from './annotate';
 export type { AnnotateCommandDeps } from './annotate';
+// T10 编辑组命令（剪切/复制/粘贴/加粗/斜体/清除格式）
+export {
+  createEditCommands,
+  editCommands,
+  editAvailability,
+  schemaSupportsMark,
+  chunkInsertText,
+  clampRange,
+  PASTE_CHUNK_SIZE,
+} from './edit';
+// T10 导出组命令（复制 Markdown）
+export { createExportCommands, exportCommands, exportAvailability, selectionToMarkdown } from './export';
