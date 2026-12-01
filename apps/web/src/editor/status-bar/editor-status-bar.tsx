@@ -1,0 +1,159 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { showToast } from '../lib/toast';
+
+// ─────────────────────────── 底栏状态栏（T13） ───────────────────────────
+// 真源：M-Ed-1 交互细则 §3.11 + §4.4 字数/目标 FSM + DoD D10。
+//
+// - 底栏常驻：本章字数、今日新增（会话级）、章节目标进度条。
+// - 目标：未设置不显示进度条；设置入口在状态栏「目标」轻量弹层。
+// - 达标：进度条满格 + 一次轻提示（Toast 3s），不弹窗、不抢焦点、不重复提示（§4.4 reached）。
+// - 纯展示 + 目标设置回调；字数由 useCharacterCount 提供（§2.2 组件职责）。
+
+/** 目标设置 localStorage 键（按作者全局，不按作品隔离，同 §3.13 记忆键惯例） */
+export const GOAL_STORAGE_KEY = 'editor.statusBar.goal';
+
+export interface EditorStatusBarProps {
+  /** 本章字数（规范化口径） */
+  chars: number;
+  /** 今日新增（会话级） */
+  todayChars: number;
+  /** 当前保存态（用于状态栏显示，可选） */
+  saveStatus?: string;
+  /** 焦点模式是否开启（§3.10 焦点模式状态栏精简） */
+  isFocus?: boolean;
+}
+
+interface GoalState {
+  /** 目标字数；未设置（null）则不显示进度条 */
+  goal: number | null;
+  /** 目标是否已达成且提示过（§4.4 reached：只提示一次） */
+  reached: boolean;
+}
+
+function readGoal(): number | null {
+  try {
+    const raw = localStorage.getItem(GOAL_STORAGE_KEY);
+    if (!raw) return null;
+    const value = Number(raw);
+    return Number.isFinite(value) && value > 0 ? Math.floor(value) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeGoal(goal: number | null): void {
+  try {
+    if (goal === null) localStorage.removeItem(GOAL_STORAGE_KEY);
+    else localStorage.setItem(GOAL_STORAGE_KEY, String(goal));
+  } catch {
+    // localStorage 不可用时静默（目标是增强，非阻断）
+  }
+}
+
+/** 字数格式化：千分位 + 「字」（同 chapter-tree 惯例） */
+function formatCount(count: number): string {
+  return `${count.toLocaleString('zh-CN')} 字`;
+}
+
+export function EditorStatusBar(props: EditorStatusBarProps): React.ReactElement {
+  const { chars, todayChars, saveStatus, isFocus = false } = props;
+  const [goal, setGoal] = useState<number | null>(readGoal);
+  const [goalOpen, setGoalOpen] = useState(false);
+  const [goalInput, setGoalInput] = useState('');
+  // §4.4 reached：达标只提示一次，字数回落再超时才再次提示
+  const reachedRef = useRef(false);
+  const prevCharsRef = useRef(chars);
+
+  // 达标检测：进度条满格 + 一次轻提示（§3.11 不弹窗、不抢焦点、不重复）
+  useEffect(() => {
+    if (goal === null || goal <= 0) return;
+    if (chars >= goal) {
+      if (!reachedRef.current) {
+        reachedRef.current = true;
+        showToast(`本章已达标 ${formatCount(goal)}`, { durationMs: 3000 });
+      }
+    } else {
+      // 字数回落到目标以下 → 复位，允许再次达标提示（§4.4 reached）
+      if (prevCharsRef.current >= goal) reachedRef.current = false;
+    }
+    prevCharsRef.current = chars;
+  }, [chars, goal]);
+
+  const openGoalPanel = useCallback((): void => {
+    setGoalInput(goal === null ? '' : String(goal));
+    setGoalOpen(true);
+  }, [goal]);
+
+  const applyGoal = useCallback((): void => {
+    const value = Number(goalInput);
+    if (!Number.isFinite(value) || value <= 0) {
+      // 无效输入视为清除目标
+      setGoal(null);
+      writeGoal(null);
+      reachedRef.current = false;
+    } else {
+      const next = Math.floor(value);
+      setGoal(next);
+      writeGoal(next);
+      reachedRef.current = false;
+    }
+    setGoalOpen(false);
+  }, [goalInput]);
+
+  const clearGoal = useCallback((): void => {
+    setGoal(null);
+    writeGoal(null);
+    reachedRef.current = false;
+    setGoalOpen(false);
+  }, []);
+
+  const progress = goal !== null && goal > 0 ? Math.min(1, chars / goal) : 0;
+  const percent = Math.round(progress * 100);
+
+  return (
+    <div className={`editor-status-bar${isFocus ? ' is-focus' : ''}`} role="status" aria-label="编辑器状态栏">
+      <div className="status-counts">
+        <span className="status-chars" title={`本章字数 ${chars}`}>{formatCount(chars)}</span>
+        <span className="status-today" title="今日新增（会话级）">今日 +{todayChars}</span>
+      </div>
+
+      {goal !== null && goal > 0 && (
+        <div className="status-goal" title={`目标 ${formatCount(goal)} · 已完成 ${percent}%`}>
+          <div className="status-goal-bar" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+            <div className="status-goal-fill" style={{ width: `${percent}%` }} />
+          </div>
+          <span className="status-goal-remain">剩 {Math.max(0, goal - chars)}</span>
+        </div>
+      )}
+
+      <div className="status-right">
+        {saveStatus && <span className="status-save">{saveStatus}</span>}
+        <button type="button" className="status-goal-btn" onClick={openGoalPanel} aria-label="设置目标">
+          目标
+        </button>
+      </div>
+
+      {goalOpen && (
+        <div className="status-goal-pop" role="dialog" aria-label="设置章节目标">
+          <label htmlFor="goal-input">章节目标（字）</label>
+          <input
+            id="goal-input"
+            type="number"
+            min={1}
+            value={goalInput}
+            onChange={(event) => setGoalInput(event.target.value)}
+            placeholder="如 3000"
+            autoFocus
+          />
+          <div className="status-goal-actions">
+            <button type="button" onClick={clearGoal}>清除</button>
+            <button type="button" onClick={() => setGoalOpen(false)}>取消</button>
+            <button type="button" className="primary" onClick={applyGoal}>确定</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default EditorStatusBar;
