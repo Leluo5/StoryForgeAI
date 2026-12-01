@@ -180,6 +180,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const contextMenuEnabled = readFeatureFlag('editor.contextMenu');
   // AI 组开关（T23）：默认关（M-Ed-1 整组不渲染），打开后菜单出现 AI 四项
   const aiMenuEnabled = readFeatureFlag('editor.aiMenu');
+  // 划词浮条（T27）：默认关，开启后仅 4 个高频 AI 动作
+  const selectionBarEnabled = readFeatureFlag('editor.selectionBar');
   // 仅冲突/恢复中映射到禁用态；本地保存中视作已保存快照（禁用矩阵只看冲突）
   const menuSaveState: SaveState = writer.status === 'conflict' ? 'conflict'
     : writer.status === 'recovering' ? 'recovering'
@@ -497,7 +499,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           </div>
           <EditorPane initialDocument={writer.document} readOnly={writer.readOnly}
             chapterId={chapterId} menu={menuDeps} contextMenuEnabled={contextMenuEnabled}
-            isFocus={mode.isFocus} typewriter={mode.isTypewriter}
+            isFocus={mode.isFocus} typewriter={mode.isTypewriter} selectionBar={selectionBarEnabled}
             documentVersion={writer.chapter?.version ?? 0}
             hasPendingWrites={
               writer.status === 'local_saving' || writer.status === 'syncing'
