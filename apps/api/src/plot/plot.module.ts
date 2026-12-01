@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { PlotTreeEntity } from '../database/plot-tree.entity';
 import { PlotNodeEntity } from '../database/plot-node.entity';
+import { PlotBranchEntity } from '../database/plot-branch.entity';
+import { PlotVersionEntity } from '../database/plot-version.entity';
 import { PlotLinkEntity } from '../database/plot-link.entity';
 import { PlotGroupEntity } from '../database/plot-group.entity';
 import { PlotNodeCharacterOwnerEntity } from '../database/plot-node-character-owner.entity';
@@ -22,6 +24,7 @@ import { AiTaskModule } from '../ai/ai-task.module';
 import { ChatRoomModule } from '../chat-room/chat-room.module';
 import { PlotController } from './plot.controller';
 import { PlotTreeService } from './plot-tree.service';
+import { PlotBranchService } from './plot-branch.service';
 import { PlotDerivationService } from './plot-derivation.service';
 import { PlotRoomSyncService } from './plot-room-sync.service';
 import { PlotOwnerService } from './plot-owner.service';
@@ -35,6 +38,8 @@ import { PlotOwnerController } from './plot-owner.controller';
     TypeOrmModule.forFeature([
       PlotTreeEntity,
       PlotNodeEntity,
+      PlotBranchEntity,
+      PlotVersionEntity,
       PlotLinkEntity,
       PlotGroupEntity,
       PlotNodeCharacterOwnerEntity,
@@ -56,6 +61,7 @@ import { PlotOwnerController } from './plot-owner.controller';
   ],
   providers: [
     PlotTreeService,
+    PlotBranchService,
     PlotDerivationService,
     PlotRoomSyncService,
     PlotOwnerService,
@@ -63,6 +69,6 @@ import { PlotOwnerController } from './plot-owner.controller';
     AuditService
   ],
   controllers: [PlotController, PlotGenerationController, PlotOwnerController],
-  exports: [PlotTreeService, PlotDerivationService, PlotOwnerService, PlotGenerationService]
+  exports: [PlotTreeService, PlotBranchService, PlotDerivationService, PlotOwnerService, PlotGenerationService]
 })
 export class PlotModule {}

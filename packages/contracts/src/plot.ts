@@ -188,7 +188,9 @@ export const plotMountNodeSchema = z.object({
 });
 
 export const plotTreeQuerySchema = z.object({
-  includeArchivedOwner: queryBoolean(false)
+  includeArchivedOwner: queryBoolean(false),
+  // 读取作用域：main 为默认主线；uuid 为指定分支（属于其他树时服务层 404）
+  branch: plotBranchScopeSchema.optional().default('main')
 });
 
 // 整树读取响应：无树时 tree 为 null，其余为空数组
@@ -335,6 +337,8 @@ export const plotNodeInputSchema = z.object({
   parent_id: id.nullable().optional(),
   sibling_order: z.number().int().nonnegative().optional(),
   group_id: id.nullable().optional(),
+  // M3c-4：创建时确定分支归属；为空即主线节点
+  branch_id: id.nullable().optional(),
   origin: plotNodeOriginSchema.default('manual')
 });
 

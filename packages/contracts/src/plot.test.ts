@@ -226,8 +226,14 @@ describe('plot contracts', () => {
   });
 
   it('defaults includeArchivedOwner to false and coerces query strings', () => {
-    expect(plotTreeQuerySchema.parse({})).toEqual({ includeArchivedOwner: false });
-    expect(plotTreeQuerySchema.parse({ includeArchivedOwner: 'true' })).toEqual({ includeArchivedOwner: true });
+    expect(plotTreeQuerySchema.parse({})).toEqual({ includeArchivedOwner: false, branch: 'main' });
+    expect(plotTreeQuerySchema.parse({ includeArchivedOwner: 'true' })).toEqual({
+      includeArchivedOwner: true,
+      branch: 'main'
+    });
+    expect(
+      plotTreeQuerySchema.parse({ branch: '11111111-1111-4111-8111-111111111111' })
+    ).toEqual({ includeArchivedOwner: false, branch: '11111111-1111-4111-8111-111111111111' });
   });
 
   it('validates sync-room action enum and accepts push/pull payloads', () => {

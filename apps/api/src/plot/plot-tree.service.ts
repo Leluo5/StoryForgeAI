@@ -10,6 +10,7 @@ import {
 import type { EntityManager, QueryDeepPartialEntity } from 'typeorm';
 import { DataSource, In, QueryFailedError } from 'typeorm';
 import {
+  type PlotBranchScope,
   type PlotGroup,
   type PlotLink,
   type PlotNode,
@@ -19,6 +20,7 @@ import {
 } from '@storyforge/contracts';
 import { WorkEntity } from '../database/work.entity';
 import { CharacterEntity } from '../database/character.entity';
+import { PlotBranchEntity } from '../database/plot-branch.entity';
 import { PlotTreeEntity } from '../database/plot-tree.entity';
 import { PlotNodeEntity } from '../database/plot-node.entity';
 import { PlotLinkEntity } from '../database/plot-link.entity';
@@ -27,6 +29,7 @@ import { AuditService } from '../revision/audit.service';
 import { assertLinearAcyclic, assertParentAcyclic } from './plot-cycle';
 import { PlotImportError, validateImportPayload } from './plot-import';
 import { PlotOwnerService } from './plot-owner.service';
+import { mapPlotBranch } from './plot-branch.mapper';
 
 export interface CreateTreeInput {
   title?: string | undefined;
@@ -46,6 +49,8 @@ export interface CreateNodeInput {
   parent_id?: string | null | undefined;
   sibling_order?: number | undefined;
   group_id?: string | null | undefined;
+  // M3c-4：分支归属；为空即主线节点。节点归属在创建时确定，不做跨分支移动
+  branch_id?: string | null | undefined;
   origin?: string | undefined;
   expected_version?: number | undefined;
 }
@@ -149,6 +154,7 @@ function mapNode(entity: PlotNodeEntity): PlotNode {
     id: entity.id,
     tree_id: entity.tree_id,
     parent_id: entity.parent_id,
+    branch_id: entity.branch_id,
     sibling_order: entity.sibling_order,
     title: entity.title,
     summary: entity.summary,
@@ -297,15 +303,30 @@ export class PlotTreeService {
     return Number(row?.max ?? -1) + 1;
   }
 
+  /** 解析读取作用域：main=主线，uuid=指定分支，all=全部（导出/版本快照内部使用） */
+  private async resolveScopeBranch(
+    manager: EntityManager,
+    treeId: string,
+    scope: PlotBranchScope | 'all'
+  ): Promise<PlotBranchEntity | null> {
+    if (scope === 'main' || scope === 'all') return null;
+    const branch = await manager.getRepository(PlotBranchEntity).findOneBy({ id: scope, tree_id: treeId });
+    if (!branch) throw new NotFoundException('分支不存在');
+    return branch;
+  }
+
   async getTree(
     authorId: string,
     workId: string,
-    options: { includeArchivedOwner?: boolean } = {}
+    options: { includeArchivedOwner?: boolean; branch?: PlotBranchScope | 'all' } = {}
   ): Promise<PlotTreeResponse> {
     await this.assertOwnedWork(this.dataSource.manager, authorId, workId);
     const tree = await this.findTree(this.dataSource.manager, workId);
     if (!tree) return { tree: null, nodes: [], links: [], groups: [] };
-    const [nodes, links, groups] = await Promise.all([
+
+    const scope = options.branch ?? 'main';
+    const branch = await this.resolveScopeBranch(this.dataSource.manager, tree.id, scope);
+    const [allNodes, allLinks, groups, branches] = await Promise.all([
       this.dataSource.getRepository(PlotNodeEntity).find({
         where: { tree_id: tree.id },
         order: { sibling_order: 'ASC', created_at: 'ASC' }
@@ -314,15 +335,31 @@ export class PlotTreeService {
       this.dataSource.getRepository(PlotGroupEntity).find({
         where: { tree_id: tree.id },
         order: { order_index: 'ASC', created_at: 'ASC' }
+      }),
+      this.dataSource.getRepository(PlotBranchEntity).find({
+        where: { tree_id: tree.id },
+        order: { sort_order: 'ASC', created_at: 'ASC' }
       })
     ]);
 
+    // 顺序固定（§5.1）：先作用域过滤 → 再归档隐藏过滤；反过来会让隐藏统计夸大为整棵树
+    const scopedNodes =
+      scope === 'all'
+        ? allNodes
+        : branch
+          ? allNodes.filter((node) => node.branch_id === branch.id)
+          : allNodes.filter((node) => node.branch_id === null);
+    const scopedNodeIds = new Set(scopedNodes.map((node) => node.id));
+    const scopedLinks = allLinks.filter(
+      (link) => scopedNodeIds.has(link.source_id) && scopedNodeIds.has(link.target_id)
+    );
+
     const includeArchivedOwner = options.includeArchivedOwner === true;
     const ownerMap = this.owners
-      ? await this.owners.bulkList(authorId, workId, nodes.map((n) => n.id))
+      ? await this.owners.bulkList(authorId, workId, scopedNodes.map((n) => n.id))
       : new Map<string, { owners: Array<{ character_id: string; is_exclusive?: boolean }>; hidden: boolean }>();
 
-    const owners = nodes.flatMap((node) => {
+    const owners = scopedNodes.flatMap((node) => {
       const entry = ownerMap.get(node.id);
       return (entry?.owners ?? []).map((owner) => ({
         node_id: node.id,
@@ -331,27 +368,37 @@ export class PlotTreeService {
       }));
     });
 
+    const mountNode = branch ? allNodes.find((node) => node.id === branch.parent_node_id) ?? null : null;
+    const shared = {
+      tree: mapTree(tree),
+      branches: branches.map(mapPlotBranch),
+      branch_scope: (scope === 'all' ? 'main' : scope) as PlotBranchScope,
+      mount_node: mountNode
+        ? { id: mountNode.id, title: mountNode.title, branch_id: mountNode.branch_id }
+        : null
+    };
+
     if (includeArchivedOwner) {
       return {
-        tree: mapTree(tree),
-        nodes: nodes.map(mapNode),
-        links: links.map(mapLink),
+        ...shared,
+        nodes: scopedNodes.map(mapNode),
+        links: scopedLinks.map(mapLink),
         groups: groups.map(mapGroup),
         owners,
         archived_owner_nodes: []
       };
     }
 
-    const hiddenNodeIds = new Set(nodes.filter((n) => ownerMap.get(n.id)?.hidden === true).map((n) => n.id));
-    const visibleNodes = nodes.filter((n) => !hiddenNodeIds.has(n.id));
-    const visibleLinks = links.filter(
+    const hiddenNodeIds = new Set(scopedNodes.filter((n) => ownerMap.get(n.id)?.hidden === true).map((n) => n.id));
+    const visibleNodes = scopedNodes.filter((n) => !hiddenNodeIds.has(n.id));
+    const visibleLinks = scopedLinks.filter(
       (link) => !hiddenNodeIds.has(link.source_id) && !hiddenNodeIds.has(link.target_id)
     );
 
     // 隐藏节点上的专属且全部非 active 的角色 id
     const ownerCharacterIds = Array.from(
       new Set(
-        nodes
+        scopedNodes
           .filter((n) => hiddenNodeIds.has(n.id))
           .flatMap((n) => (ownerMap.get(n.id)?.owners ?? []).map((o) => o.character_id))
       )
@@ -360,7 +407,7 @@ export class PlotTreeService {
       ? await this.dataSource.getRepository(CharacterEntity).find({ where: { id: In(ownerCharacterIds) } })
       : [];
     const statusById = new Map(characters.map((c) => [c.id, c.status]));
-    const archived_owner_nodes = nodes
+    const archived_owner_nodes = scopedNodes
       .filter((n) => hiddenNodeIds.has(n.id))
       .map((n) => ({
         node_id: n.id,
@@ -372,7 +419,7 @@ export class PlotTreeService {
       .filter((item) => item.character_ids.length > 0);
 
     return {
-      tree: mapTree(tree),
+      ...shared,
       nodes: visibleNodes.map(mapNode),
       links: visibleLinks.map(mapLink),
       groups: groups.map(mapGroup),
@@ -413,9 +460,21 @@ export class PlotTreeService {
   async createNode(authorId: string, workId: string, input: CreateNodeInput): Promise<{ node: PlotNode; version: number }> {
     const result = await this.withLockedTree(authorId, workId, input.expected_version, async (manager, tree) => {
       let parentId = input.parent_id ?? null;
+      let parentBranchId: string | null = null;
       if (parentId) {
         const parent = await manager.getRepository(PlotNodeEntity).findOneBy({ id: parentId, tree_id: tree.id });
         if (!parent) throw new NotFoundException('父节点不存在');
+        parentBranchId = parent.branch_id;
+      }
+      const branchId = input.branch_id ?? null;
+      if (branchId) {
+        const branch = await manager.getRepository(PlotBranchEntity).findOneBy({ id: branchId, tree_id: tree.id });
+        if (!branch) throw new NotFoundException('分支不存在');
+      }
+      // 分支隔离：节点只能与同作用域的父节点建立父子关系，避免出现跨分支的孤儿节点；
+      // 分支根节点允许 parent_id 为空（其挂载点在分支外，由分支表维护）
+      if (parentId && parentBranchId !== branchId) {
+        throw new UnprocessableEntityException({ code: 'PLOT_BRANCH_MOUNT_MISMATCH' });
       }
       if (input.group_id) {
         const group = await manager.getRepository(PlotGroupEntity).findOneBy({ id: input.group_id, tree_id: tree.id });
@@ -428,6 +487,7 @@ export class PlotTreeService {
         id: randomUUID(),
         tree_id: tree.id,
         parent_id: parentId,
+        branch_id: branchId,
         sibling_order: siblingOrder,
         title: input.title,
         summary: input.summary ?? null,
@@ -483,6 +543,10 @@ export class PlotTreeService {
       if (parentId) {
         const parent = await manager.getRepository(PlotNodeEntity).findOneBy({ id: parentId, tree_id: tree.id });
         if (!parent) throw new NotFoundException('父节点不存在');
+        // 分支隔离：不支持跨分支移动（§5.2 明确不做）
+        if (parent.branch_id !== node.branch_id) {
+          throw new UnprocessableEntityException({ code: 'PLOT_BRANCH_MOUNT_MISMATCH' });
+        }
         const all = await manager.getRepository(PlotNodeEntity).find({ where: { tree_id: tree.id } });
         try {
           assertParentAcyclic(all, nodeId, parentId);
@@ -700,7 +764,8 @@ export class PlotTreeService {
 
   /** 导出整棵树（含分组与关联），供备份或跨作品复用 */
   async exportTree(authorId: string, workId: string): Promise<ExportPlotTree> {
-    const snapshot = await this.getTree(authorId, workId);
+    // 导出取全部作用域（含分支节点），格式升级在 M3c-4 T06 处理
+    const snapshot = await this.getTree(authorId, workId, { branch: 'all' });
     if (!snapshot.tree) throw new NotFoundException('剧情树不存在');
     return {
       schema_version: 1,

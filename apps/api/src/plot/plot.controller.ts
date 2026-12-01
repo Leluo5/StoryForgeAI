@@ -17,6 +17,7 @@ import {
   UseGuards
 } from '@nestjs/common';
 import { z } from 'zod';
+import type { PlotBranchScope } from '@storyforge/contracts';
 import {
   assignPlotNodeGroupRequestSchema,
   confirmDerivationCandidateRequestSchema,
@@ -80,12 +81,16 @@ export class PlotController {
   async getTree(
     @Req() request: AuthenticatedRequest,
     @Param('workId') workId: string,
-    @Query(new ZodValidationPipe(plotTreeQuerySchema)) query: { includeArchivedOwner: boolean }
+    @Query(new ZodValidationPipe(plotTreeQuerySchema)) query: {
+      includeArchivedOwner: boolean;
+      branch: PlotBranchScope;
+    }
   ) {
     return ok(
       request,
       await this.plotTree.getTree(request.author.id, workId, {
-        includeArchivedOwner: query.includeArchivedOwner
+        includeArchivedOwner: query.includeArchivedOwner,
+        branch: query.branch
       })
     );
   }
