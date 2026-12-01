@@ -205,6 +205,12 @@ export interface MenuSearchState {
   query: string;
 }
 
+/**
+ * 菜单关闭原因（§3.4 关闭矩阵）。
+ * 宿主据此决定是否归还焦点：仅 `esc` / 执行动作归还；点击外、blur、滚动、Tab 不归还。
+ */
+export type MenuCloseReason = 'esc' | 'tab' | 'outside' | 'blur' | 'scroll' | 'resize';
+
 /** 纯常量：五组菜单顺序（细则 §3.8 AI 组位于注释与知识之间） */
 export const MENU_GROUP_ORDER: readonly MenuGroupId[] = ['annotate', 'ai', 'knowledge', 'edit', 'export'];
 

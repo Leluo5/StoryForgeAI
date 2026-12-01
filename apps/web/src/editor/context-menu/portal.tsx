@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { MenuGroupModel, MenuItemModel, SelectionSnapshot } from '../types';
+import type { MenuCloseReason, MenuGroupModel, MenuItemModel, SelectionSnapshot } from '../types';
 import { placeMenu, placeSubmenu, type AnchorRect } from '../lib/place-menu';
 import { MenuSurface } from './menu-surface';
 
@@ -9,9 +9,11 @@ import { MenuSurface } from './menu-surface';
 // 职责：
 //  - React portal 挂 document.body，避免 overflow 裁剪（§2.1）
 //  - 定位翻转 + 视口 clamp（§3.2，复用 T04 placeMenu/placeSubmenu）
-//  - 关闭矩阵（§3.4）：菜单外点击 / blur / Esc / Tab / resize / scroll
-//  - 焦点归还（§3.4）：关闭时恢复到快照 to
-//  - DOM 不残留：open=false 不渲染（DoD D07）
+//  - 关闭矩阵（§3.4）：菜单外点击 / blur / Esc / Tab / resize / scroll（带关闭原因）
+//  - 焦点归还（§3.4）：仅 Esc 与执行动作归还；点击外 / blur / scroll / resize / Tab 不归还
+//  - 子菜单：鼠标悬停 300ms 延迟展开（C-07/C-08）；键盘立即展开并聚焦首项（C-09）；
+//    ← / Esc 只收起二级并回到父项（C-10/C-11）
+//  - DOM 不残留：open=false 不渲染菜单（DoD D07）；动作结果经 aria-live 播报（A-05）
 
 export interface PortalAnchor {
   /** 选区末端坐标（无选区取光标） */
@@ -31,8 +33,8 @@ export interface EditorContextMenuPortalProps {
   snapshot: SelectionSnapshot | null;
   /** 构建后的命令树（五组） */
   groups: readonly MenuGroupModel[];
-  /** 关闭（统一入口） */
-  onClose: () => void;
+  /** 关闭（统一入口）；reason 供宿主判断是否归还焦点（§3.4） */
+  onClose: (reason?: MenuCloseReason) => void;
   /** 执行一项 */
   onInvoke: (item: MenuItemModel) => void;
   /** 焦点归还目标（关闭时 focus 到快照 to；缺省由 onClose 自行处理） */
@@ -40,6 +42,9 @@ export interface EditorContextMenuPortalProps {
   /** 是否已有展开的子菜单（决定 ← 消费） */
   hasSubmenuOpen?: boolean;
 }
+
+/** 子菜单悬停展开延迟（C-07：299ms 不出现，300ms 出现） */
+export const SUBMENU_HOVER_DELAY_MS = 300;
 
 /** 可打印字符判定（D27 进入搜索态） */
 function isPrintableKey(key: string): boolean {
@@ -54,23 +59,38 @@ export function EditorContextMenuPortal({
   onClose,
   onInvoke,
   onRestoreFocus,
-  hasSubmenuOpen = false,
 }: EditorContextMenuPortalProps) {
   const [searchActive, setSearchActive] = useState(false);
   const [query, setQuery] = useState('');
   const [activeSubmenuId, setActiveSubmenuId] = useState<string | null>(null);
+  // 子菜单是否由键盘打开（决定是否抢焦点，C-08/C-09）
+  const [submenuFocus, setSubmenuFocus] = useState(false);
+  // 动作结果播报（A-05）：菜单关闭后仍保留，供读屏播报
+  const [announcement, setAnnouncement] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef(onRestoreFocus);
   restoreRef.current = onRestoreFocus;
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 打开时重置搜索态与子菜单（§4.1 命令树按快照构建，打开即重置）
+  const clearHoverTimer = useCallback(() => {
+    if (hoverTimer.current !== null) {
+      clearTimeout(hoverTimer.current);
+      hoverTimer.current = null;
+    }
+  }, []);
+
+  // 打开时重置搜索态、子菜单与播报（§4.1 命令树按快照构建，打开即重置）
   useEffect(() => {
     if (open) {
       setSearchActive(false);
       setQuery('');
       setActiveSubmenuId(null);
+      setSubmenuFocus(false);
+      setAnnouncement('');
     }
-  }, [open]);
+    clearHoverTimer();
+    return clearHoverTimer;
+  }, [open, clearHoverTimer]);
 
   // 菜单定位（§3.2）：placeMenu 翻转 + clamp
   const position = useMemo(() => {
@@ -81,19 +101,19 @@ export function EditorContextMenuPortal({
   // 子菜单定位（§3.2 第 6 条）：默认右展，空间不足左展
   const submenuPosition = useMemo(() => {
     if (!open || !anchor || !activeSubmenuId) return null;
-    // 以父菜单项矩形为锚（此处用整体锚点 rect 近似；T07 只保证翻转规则正确）
     return placeSubmenu(anchor.rect, anchor.size, anchor.viewport);
   }, [open, anchor, activeSubmenuId]);
 
   // 关闭矩阵（§3.4）：resize / scroll 不重定位直接关闭
   useEffect(() => {
     if (!open) return;
-    const close = () => onClose();
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
+    const onResize = () => onClose('resize');
+    const onScroll = () => onClose('scroll');
+    window.addEventListener('resize', onResize);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [open, onClose]);
 
@@ -102,7 +122,7 @@ export function EditorContextMenuPortal({
     if (!open) return;
     const onPointerDown = (event: MouseEvent) => {
       const el = menuRef.current;
-      if (el && !el.contains(event.target as Node)) onClose();
+      if (el && !el.contains(event.target as Node)) onClose('outside');
     };
     document.addEventListener('mousedown', onPointerDown);
     return () => document.removeEventListener('mousedown', onPointerDown);
@@ -111,77 +131,134 @@ export function EditorContextMenuPortal({
   // 窗口失焦 blur 关闭（§3.4）
   useEffect(() => {
     if (!open) return;
-    const onBlur = () => onClose();
+    const onBlur = () => onClose('blur');
     window.addEventListener('blur', onBlur);
     return () => window.removeEventListener('blur', onBlur);
   }, [open, onClose]);
 
-  const handleClose = useCallback(() => {
-    restoreRef.current?.();
-    onClose();
-  }, [onClose]);
+  // 关闭并归还焦点：仅 Esc 与执行动作归还（§3.4 关闭矩阵）
+  const handleClose = useCallback(
+    (reason: MenuCloseReason = 'esc') => {
+      if (reason === 'esc') restoreRef.current?.();
+      onClose(reason);
+    },
+    [onClose]
+  );
+
+  // 键盘展开子菜单（→ / Enter）：立即出现并聚焦首项（C-09）
+  const openSubmenuNow = useCallback(
+    (item: MenuItemModel) => {
+      if (!item.children?.length) return;
+      clearHoverTimer();
+      setSubmenuFocus(true);
+      setActiveSubmenuId(item.id);
+    },
+    [clearHoverTimer]
+  );
+
+  // 鼠标悬停展开子菜单：300ms 延迟，且不抢焦点（C-07/C-08）
+  const scheduleSubmenu = useCallback(
+    (item: MenuItemModel) => {
+      if (!item.children?.length) return;
+      clearHoverTimer();
+      hoverTimer.current = setTimeout(() => {
+        hoverTimer.current = null;
+        setSubmenuFocus(false);
+        setActiveSubmenuId(item.id);
+      }, SUBMENU_HOVER_DELAY_MS);
+    },
+    [clearHoverTimer]
+  );
+
+  // 收起二级菜单并把焦点还给父项（C-10/C-11）
+  const closeSubmenu = useCallback(() => {
+    const parentId = activeSubmenuId;
+    setActiveSubmenuId(null);
+    if (!parentId) return;
+    const parentEl = menuRef.current?.querySelector<HTMLElement>(`[data-menu-item="${parentId}"]`);
+    parentEl?.focus();
+  }, [activeSubmenuId]);
 
   const handleInvoke = useCallback(
     (item: MenuItemModel) => {
       restoreRef.current?.();
+      // A-05：动作结果经 aria-live 播报（失败提示由命令层 Toast 承担）
+      setAnnouncement(`已执行：${item.label}`);
       onInvoke(item);
       onClose();
     },
     [onInvoke, onClose]
   );
 
-  if (!open || !snapshot || !anchor) return null; // DoD D07 DOM 不残留
+  const submenu = useMemo(() => {
+    if (!activeSubmenuId) return null;
+    const parentGroup = groups.find((g) => g.items.some((i) => i.id === activeSubmenuId));
+    const parent = parentGroup?.items.find((i) => i.id === activeSubmenuId);
+    if (!parentGroup || !parent?.children?.length) return null;
+    return { label: parent.label, items: parent.children };
+  }, [activeSubmenuId, groups]);
 
-  const openSubmenu = (item: MenuItemModel) => {
-    if (item.children?.length) setActiveSubmenuId(item.id);
-  };
+  if (!open || !snapshot || !anchor) {
+    // DoD D07：菜单不残留；播报节点独立保留（A-05），供读屏收到已关闭动作结果
+    return (
+      <p role="status" aria-live="polite" className="sr-only" data-menu-announcement>
+        {announcement}
+      </p>
+    );
+  }
 
-  return createPortal(
-    <div
-      ref={menuRef}
-      className="editor-context-menu-portal"
-      role="presentation"
-      style={position ? { top: position.top, left: position.left } : undefined}
-      data-placement={position?.placement}
-    >
-      <MenuSurface
-        groups={groups}
-        searchActive={searchActive}
-        query={query}
-        onQueryChange={(q) => {
-          setQuery(q);
-          if (!searchActive) setSearchActive(true);
-        }}
-        onClose={handleClose}
-        onInvoke={handleInvoke}
-        onOpenSubmenu={openSubmenu}
-        onCloseSubmenu={() => setActiveSubmenuId(null)}
-        hasSubmenuOpen={activeSubmenuId !== null}
-      />
-      {activeSubmenuId && (() => {
-        const parentGroup = groups.find((g) => g.items.some((i) => i.id === activeSubmenuId));
-        const parent = parentGroup?.items.find((i) => i.id === activeSubmenuId);
-        if (!parentGroup || !parent?.children?.length) return null;
-        return (
-          <div
-            className="editor-submenu-portal"
-            style={submenuPosition ? { top: submenuPosition.top, left: submenuPosition.left } : undefined}
-            data-placement={submenuPosition?.placement}
-          >
-            <MenuSurface
-              groups={[{ id: parentGroup.id, label: parent.label, items: parent.children }]}
-              searchActive={false}
-              query=""
-              onQueryChange={() => {}}
-              onClose={handleClose}
-              onInvoke={handleInvoke}
-              hasSubmenuOpen={false}
-            />
-          </div>
-        );
-      })()}
-    </div>,
-    document.body
+  return (
+    <>
+      <p role="status" aria-live="polite" className="sr-only" data-menu-announcement>
+        {announcement}
+      </p>
+      {createPortal(
+        <div
+          ref={menuRef}
+          className="editor-context-menu-portal"
+          role="presentation"
+          style={position ? { top: position.top, left: position.left } : undefined}
+          data-placement={position?.placement}
+        >
+          <MenuSurface
+            groups={groups}
+            searchActive={searchActive}
+            query={query}
+            onQueryChange={(q) => {
+              setQuery(q);
+              if (!searchActive) setSearchActive(true);
+            }}
+            onClose={handleClose}
+            onInvoke={handleInvoke}
+            onOpenSubmenu={openSubmenuNow}
+            onHoverSubmenu={scheduleSubmenu}
+            onCloseSubmenu={closeSubmenu}
+            hasSubmenuOpen={activeSubmenuId !== null}
+            expandedItemId={activeSubmenuId}
+          />
+          {submenu && (
+            <div
+              className="editor-submenu-portal"
+              style={submenuPosition ? { top: submenuPosition.top, left: submenuPosition.left } : undefined}
+              data-placement={submenuPosition?.placement}
+            >
+              <MenuSurface
+                groups={[{ id: 'edit', label: submenu.label, items: submenu.items }]}
+                searchActive={false}
+                query=""
+                onQueryChange={() => {}}
+                onClose={handleClose}
+                onEscape={closeSubmenu}
+                onBack={closeSubmenu}
+                onInvoke={handleInvoke}
+                autoFocus={submenuFocus}
+              />
+            </div>
+          )}
+        </div>,
+        document.body
+      )}
+    </>
   );
 }
 

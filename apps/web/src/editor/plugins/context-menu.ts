@@ -73,8 +73,13 @@ export function createContextMenuPlugin(options: ContextMenuPluginOptions): Pros
     props: {
       handleDOMEvents: {
         contextmenu(view: EditorView, event: Event): boolean {
+          const mouse = event as MouseEvent & { isComposing?: boolean };
+          // IME 组合期间不打开菜单，也不让浏览器默认菜单打断组合（I-05）
+          if (view.composing || mouse.isComposing) {
+            event.preventDefault();
+            return true;
+          }
           // 统一 preventDefault，禁用浏览器默认菜单（§5.1）。
-          const mouse = event as MouseEvent;
           event.preventDefault();
           requestAt(view, coordsFromEvent(mouse.clientX, mouse.clientY), 'contextmenu');
           return true;
@@ -82,6 +87,7 @@ export function createContextMenuPlugin(options: ContextMenuPluginOptions): Pros
       },
       // 键盘触发：Shift+F10 打开菜单（等同右键）
       handleKeyDown(view: EditorView, event: KeyboardEvent): boolean {
+        if (view.composing) return false;
         if (event.key === 'F10' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
           event.preventDefault();
           requestAt(view, captureCoords(view), 'keyboard');
