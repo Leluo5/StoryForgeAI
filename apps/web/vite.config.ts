@@ -16,6 +16,9 @@ export default defineConfig({
     }
   },
   optimizeDeps: {
+    // E2E 每次重新预打包：契约包更新后旧 .vite 缓存会继续提供缺字段的旧模块，
+    // 表现为运行时 “Cannot read properties of undefined (reading 'parse')”。仅验收环境强制刷新。
+    force: process.env.E2E_WEB_PORT !== undefined,
     // 工作区契约包是 CommonJS 产物且经 pnpm 链接解析到 node_modules 之外，
     // 必须显式预构建，否则浏览器会按 ESM 直接加载 dist 而丢失具名导出。
     include: ['@storyforge/contracts']
