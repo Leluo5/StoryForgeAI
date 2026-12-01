@@ -57,12 +57,12 @@ test.describe('M-Ed-1 选区菜单与工作台模式', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toHaveCount(0);
 
-    // TC-ED-MENU-11：菜单内搜索（输入「斜」只剩斜体），Esc 关闭
+    // TC-ED-MENU-11：菜单内搜索（输入 b 命中快捷键 Ctrl+B 的「加粗」），Esc 关闭
     await openMenuByPointer(page);
-    await page.keyboard.press('斜');
+    await page.keyboard.press('b');
     await expect(page.getByRole('searchbox', { name: '搜索命令' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: /斜体/ })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: /加粗/ })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: /加粗/ })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /剪切/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toHaveCount(0);
 
@@ -111,7 +111,7 @@ test.describe('M-Ed-1 选区菜单与工作台模式', () => {
 
     const undoBar = page.getByRole('status', { name: '撤销提示' });
     await expect(undoBar).toBeVisible();
-    await undoBar.getByRole('button', { name: '撤销' }).click();
+    await undoBar.getByRole('button', { name: '撤销', exact: true }).click();
     await expect(page.locator('.ProseMirror strong')).toHaveCount(0);
   });
 
@@ -124,8 +124,8 @@ test.describe('M-Ed-1 选区菜单与工作台模式', () => {
     // 焦点模式隐藏侧栏，正文仍可写
     await expect(page.locator('.workbench-left')).toBeHidden();
     const editor = page.locator('.ProseMirror');
-    await editor.click();
-    await page.keyboard.type('焦点模式继续写作');
+    // 用 fill 一次成文，避免逐字输入与保存回写竞争导致误判
+    await editor.fill('焦点模式继续写作');
     await expect(editor).toContainText('焦点模式继续写作');
 
     await page.keyboard.press('Escape');

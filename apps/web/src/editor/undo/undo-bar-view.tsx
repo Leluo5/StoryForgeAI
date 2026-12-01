@@ -53,9 +53,11 @@ export function UndoBar({ view }: UndoBarProps): React.ReactElement | null {
     }
     const tr = view.state.tr;
     for (const step of steps) tr.step(step);
-    // 反向后光标落到 before 文档内的合理位置
-    const target = Math.min(token.before.content.size, Math.max(0, view.state.selection.from));
-    tr.setSelection(Selection.near(token.before.resolve(target)));
+    // 反向后光标落到还原文档内的合理位置。
+    // 注意：选区必须解析自事务后的 tr.doc；用 token.before.resolve 会指向旧文档，
+    // dispatch 时 ProseMirror 抛 RangeError（Selection must point at the current document）。
+    const target = Math.min(tr.doc.content.size, Math.max(0, view.state.selection.from));
+    tr.setSelection(Selection.near(tr.doc.resolve(target)));
     view.dispatch(tr);
     dismissUndoBar();
   }, [snapshot.token, view]);

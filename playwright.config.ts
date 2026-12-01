@@ -2,6 +2,10 @@ import { defineConfig } from '@playwright/test';
 import { e2eEnvironment } from './tests/e2e/e2e-env';
 
 const e2e = e2eEnvironment();
+// 浏览器验收端口：默认 5173；若本机该端口落在 Windows 动态端口排除段（无法 bind），
+// 可在 .env 用 E2E_WEB_PORT 覆盖（CI 不设置，保持默认）。
+const webPort = Number(process.env.E2E_WEB_PORT ?? 5173);
+const webOrigin = `http://127.0.0.1:${webPort}`;
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -17,7 +21,7 @@ export default defineConfig({
     ['html', { outputFolder: 'playwright-report', open: 'never' }]
   ],
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL: webOrigin,
     headless: true,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure'
@@ -35,15 +39,17 @@ export default defineConfig({
         DATABASE_URL: e2e.databaseUrl,
         REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6380',
         PORT: '3002',
-        WEB_ORIGIN: 'http://127.0.0.1:5173',
+        WEB_ORIGIN: webOrigin,
         SESSION_TTL_SECONDS: '604800'
       }
     },
     {
       command: 'pnpm --filter @storyforge/web dev',
-      url: 'http://127.0.0.1:5173',
+      url: webOrigin,
       reuseExistingServer: false,
-      timeout: 120_000
+      timeout: 120_000,
+      // 端口经环境变量传给 vite.config（--port 参数在 PowerShell 下经 pnpm 转发不可靠）
+      env: { E2E_WEB_PORT: String(webPort) }
     }
   ]
 });

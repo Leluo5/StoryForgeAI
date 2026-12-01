@@ -1,11 +1,14 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
+// 开发/验收端口：默认 5173；Windows 动态端口排除段占用 5173 时，E2E 通过 E2E_WEB_PORT 覆盖
+const devPort = Number(process.env.E2E_WEB_PORT ?? 5173);
+
 export default defineConfig({
   plugins: [react()],
   server: {
     host: '127.0.0.1',
-    port: 5173,
+    port: devPort,
     strictPort: true,
     proxy: {
       // FastGPT 占用 127.0.0.1:3001，API 服务改到 3002
