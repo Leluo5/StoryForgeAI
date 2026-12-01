@@ -1,17 +1,32 @@
-import type { ProseMirrorNode } from '@storyforge/contracts';
+import type { Candidate, ProseMirrorNode } from '@storyforge/contracts';
 import { canonicalizeContent, parseDocument } from '@storyforge/editor-schema';
 import { baseKeymap } from 'prosemirror-commands';
 import { history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { EditorState, Selection, type Plugin } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
-import { useEffect, useImperativeHandle, useRef, useState, forwardRef, type ForwardedRef } from 'react';
+import { DecorationSet, EditorView } from 'prosemirror-view';
+import { PreviewDecorationSource, type PreviewActions } from './ai/inline-preview';
+import './ai/inline-preview.css';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, forwardRef, type ForwardedRef } from 'react';
 import 'prosemirror-view/style/prosemirror.css';
 import { EditorContextMenuHost, type EditorMenuHostDeps } from './context-menu/context-menu-host';
 import { createContextMenuPlugin, type ContextMenuRequest, type ContextMenuTrigger } from './plugins/context-menu';
 import { createTypewriterPlugin } from './plugins/typewriter';
 import { RoleDecorationSource, marksSignature, type ChapterRoleMarkNotice, type RoleMark } from './role-marks';
 import { UndoBar } from './undo/undo-bar-view';
+
+/** AI 候选预览视图（T25）：装饰层渲染，不接受时正文零写入（D13/D22） */
+export interface AiPreviewView {
+  /** 发起任务时的选区快照坐标（装饰定位用，不用于请求） */
+  anchor: { from: number; to: number } | null;
+  candidates: readonly Candidate[];
+  activeIndex: number;
+  onAccept(candidateId: string): void;
+  onReject(candidateId: string): void;
+  onRegenerate(): void;
+  /** 下一条（候选数 > 1 时操作条展示） */
+  onNext?: (() => void) | undefined;
+}
 
 export interface ProseMirrorEditorProps {
   initialDocument: ProseMirrorNode;
@@ -26,6 +41,8 @@ export interface ProseMirrorEditorProps {
   contextMenuEnabled?: boolean | undefined;
   /** 打字机模式（T12：当前行稳定在 35%–50% 带内） */
   typewriter?: boolean | undefined;
+  /** AI 候选内联预览（T25）；缺省不渲染任何装饰 */
+  aiPreview?: AiPreviewView | undefined;
 }
 
 /** 编辑器句柄（T09）：暴露 EditorView 给命令层做锚点采集 / 坐标定位 / 选区恢复 */
@@ -38,7 +55,7 @@ export interface ProseMirrorEditorHandle {
 
 export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirrorEditorProps>(
   function ProseMirrorEditor(
-    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter },
+    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview },
     ref: ForwardedRef<ProseMirrorEditorHandle>
   ) {
   const host = useRef<HTMLDivElement>(null);
@@ -74,6 +91,27 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   // 装饰源常驻；React 重渲染不会重建 EditorState，也不会产生 transaction。
   const decorationSource = useRef<RoleDecorationSource | undefined>(undefined);
   if (!decorationSource.current) decorationSource.current = new RoleDecorationSource();
+  // AI 预览装饰源（T25）：动作回调经 ref 读取最新 props，source 只创建一次
+  const aiPreviewRef = useRef(aiPreview);
+  aiPreviewRef.current = aiPreview;
+  const previewActions = useRef<PreviewActions>({
+    accept: (candidateId) => aiPreviewRef.current?.onAccept(candidateId),
+    reject: (candidateId) => aiPreviewRef.current?.onReject(candidateId),
+    regenerate: () => aiPreviewRef.current?.onRegenerate(),
+    next: () => aiPreviewRef.current?.onNext?.(),
+  }).current;
+  const previewSource = useRef<PreviewDecorationSource | undefined>(undefined);
+  if (!previewSource.current) previewSource.current = new PreviewDecorationSource(previewActions);
+  // 角色标记与 AI 预览共用同一 decorations 入口；两者都按 doc 缓存，互不触发 transaction
+  const combinedDecorations = useMemo(
+    () => (state: EditorState) => {
+      const role = decorationSource.current?.decorations(state) ?? DecorationSet.empty;
+      const preview = previewSource.current?.decorations(state) ?? DecorationSet.empty;
+      // DecorationSet.add(doc, decorations[])：把预览装饰并入角色标记集合
+      return preview === DecorationSet.empty ? role : role.add(state.doc, preview.find());
+    },
+    []
+  );
   const marksRef = useRef(roleMarks);
   marksRef.current = roleMarks;
   const signature = marksSignature(roleMarks);
@@ -106,7 +144,7 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
     const editor = new EditorView(host.current, {
       state,
       editable: () => !readOnly,
-      decorations: source.decorations,
+      decorations: combinedDecorations,
       dispatchTransaction(transaction) {
         const next = editor.state.apply(transaction);
         editor.updateState(next);
@@ -130,8 +168,21 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
     const source = decorationSource.current;
     if (!source) return;
     if (!source.setMarks(roleMarks)) return;
-    view.current?.setProps({ decorations: source.decorations });
-  }, [signature]);
+    view.current?.setProps({ decorations: combinedDecorations });
+  }, [signature, combinedDecorations]);
+
+  // AI 预览变化：重建当前激活候选的装饰（候选到达 / 切换下一条 / 任务清空）
+  useEffect(() => {
+    const source = previewSource.current;
+    if (!source) return;
+    const active = aiPreview ? aiPreview.candidates[aiPreview.activeIndex] : undefined;
+    const anchor = active && aiPreview?.anchor
+      ? { candidate: active, position: aiPreview.anchor }
+      : null;
+    const changed = source.setAnchor(anchor, aiPreview?.activeIndex ?? 0, aiPreview?.candidates.length ?? 0);
+    if (!changed) return;
+    view.current?.setProps({ decorations: combinedDecorations });
+  });
 
   useEffect(() => { view.current?.setProps({ editable: () => !readOnly }); }, [readOnly]);
   useEffect(() => {

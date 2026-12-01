@@ -29,11 +29,13 @@ export interface ResolvedRange {
   to: number;
 }
 
-/** 操作条需要回调的动作（由 T26 的 actions 提供） */
+/** 操作条需要回调的动作（T26 actions + T25 多候选切换） */
 export interface PreviewActions {
   accept(candidateId: string): void;
   reject(candidateId: string): void;
   regenerate(): void;
+  /** 下一条候选（候选数 > 1 时展示；耗尽后循环由调用方决定） */
+  next?: () => void;
 }
 
 // ───────────────────────────── 定位 ─────────────────────────────
@@ -52,12 +54,22 @@ export function resolveCandidateRange(doc: Node, anchor: CandidateAnchor): Resol
 
 // ───────────────────────────── 装饰构建 ─────────────────────────────
 
-/** 渲染单个候选预览块（操作条点击回调由 actions 注入） */
-export function createPreviewElement(anchor: CandidateAnchor, actions: PreviewActions, index: number): HTMLElement {
+/**
+ * 渲染单个候选预览块（操作条点击回调由 actions 注入）。
+ * total > 1 且提供 next 时展示「下一条」（D16：候选切换不自动轮询、不发新请求）。
+ */
+export function createPreviewElement(
+  anchor: CandidateAnchor,
+  actions: PreviewActions,
+  index: number,
+  total = 1
+): HTMLElement {
   const { candidate } = anchor;
   const wrap = document.createElement('div');
   wrap.className = PREVIEW_CLASS;
   wrap.dataset.candidateId = candidate.candidate_id;
+  // 预览块不可编辑：避免点击操作条时被 contenteditable 当成光标移动
+  wrap.setAttribute('contenteditable', 'false');
 
   const label = document.createElement('span');
   label.className = 'ai-candidate-label';
@@ -76,6 +88,15 @@ export function createPreviewElement(anchor: CandidateAnchor, actions: PreviewAc
   const buttons = [
     { text: '接受', label: `接受候选 ${index + 1}`, onClick: () => actions.accept(candidate.candidate_id) },
     { text: '拒绝', label: `拒绝候选 ${index + 1}`, onClick: () => actions.reject(candidate.candidate_id) },
+    ...(total > 1 && actions.next
+      ? [{
+          text: '下一条',
+          label: `切换到下一条候选（共 ${total} 条）`,
+          onClick: actions.next,
+          // D16：已在最后一条时禁用，不循环、不发新请求
+          disabled: index >= total - 1
+        }]
+      : []),
     { text: '再生成', label: '重新生成候选', onClick: actions.regenerate }
   ];
   for (const button of buttons) {
@@ -83,6 +104,7 @@ export function createPreviewElement(anchor: CandidateAnchor, actions: PreviewAc
     element.type = 'button';
     element.textContent = button.text;
     element.setAttribute('aria-label', button.label);
+    if ('disabled' in button && button.disabled) element.disabled = true;
     element.addEventListener('click', button.onClick);
     bar.appendChild(element);
   }
@@ -96,7 +118,8 @@ export function buildPreviewDecorations(
   doc: Node,
   anchor: CandidateAnchor | null,
   actions: PreviewActions,
-  activeIndex: number
+  activeIndex: number,
+  total = 1
 ): DecorationSet {
   if (!anchor) return DecorationSet.empty;
   const range = resolveCandidateRange(doc, anchor);
@@ -114,8 +137,8 @@ export function buildPreviewDecorations(
   decorations.push(
     Decoration.widget(
       range.from,
-      () => createPreviewElement(anchor, actions, activeIndex),
-      { key: `ai-preview:${anchor.candidate.candidate_id}:${activeIndex}`, side: -1 }
+      () => createPreviewElement(anchor, actions, activeIndex, total),
+      { key: `ai-preview:${anchor.candidate.candidate_id}:${activeIndex}:${total}`, side: -1 }
     )
   );
 
@@ -124,11 +147,11 @@ export function buildPreviewDecorations(
 
 // ───────────────────────────── 装饰源 ─────────────────────────────
 
-function anchorSignature(anchor: CandidateAnchor | null, activeIndex: number): string {
+function anchorSignature(anchor: CandidateAnchor | null, activeIndex: number, total: number): string {
   if (!anchor) return 'empty';
   const { candidate } = anchor;
   return JSON.stringify([
-    candidate.candidate_id, candidate.index, candidate.kind, candidate.text, candidate.from, candidate.to, activeIndex
+    candidate.candidate_id, candidate.index, candidate.kind, candidate.text, candidate.from, candidate.to, activeIndex, total
   ]);
 }
 
@@ -136,8 +159,9 @@ function anchorSignature(anchor: CandidateAnchor | null, activeIndex: number): s
 export class PreviewDecorationSource {
   private anchor: CandidateAnchor | null = null;
   private activeIndex = 0;
+  private total = 1;
   private actions: PreviewActions;
-  private signature = anchorSignature(null, 0);
+  private signature = anchorSignature(null, 0, 1);
   private doc: Node | null = null;
   private cached: DecorationSet = DecorationSet.empty;
 
@@ -146,12 +170,13 @@ export class PreviewDecorationSource {
   }
 
   /** 返回是否真的发生了变化；未变化时调用方无需 setProps */
-  setAnchor(anchor: CandidateAnchor | null, activeIndex: number): boolean {
-    const signature = anchorSignature(anchor, activeIndex);
+  setAnchor(anchor: CandidateAnchor | null, activeIndex: number, total = 1): boolean {
+    const signature = anchorSignature(anchor, activeIndex, total);
     if (signature === this.signature) return false;
     this.signature = signature;
     this.anchor = anchor;
     this.activeIndex = activeIndex;
+    this.total = total;
     this.doc = null;
     return true;
   }
@@ -165,7 +190,7 @@ export class PreviewDecorationSource {
   readonly decorations = (state: EditorState): DecorationSet => {
     if (this.doc === state.doc) return this.cached;
     this.doc = state.doc;
-    this.cached = buildPreviewDecorations(state.doc, this.anchor, this.actions, this.activeIndex);
+    this.cached = buildPreviewDecorations(state.doc, this.anchor, this.actions, this.activeIndex, this.total);
     return this.cached;
   };
 }

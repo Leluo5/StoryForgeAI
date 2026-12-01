@@ -1,0 +1,63 @@
+/* AI 候选内联预览（T25）：装饰层 DOM，不参与 doc；操作条三键 + 下一条 */
+.ai-candidate-preview {
+  margin: var(--sp-2) 0;
+  padding: var(--sp-3);
+  border: 1px solid var(--border-color);
+  border-left: 3px solid var(--accent-500);
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+  box-shadow: var(--shadow-sm, 0 1px 2px rgb(15 23 42 / 8%));
+  user-select: none;
+}
+
+.ai-candidate-label {
+  display: block;
+  margin-bottom: var(--sp-1);
+  color: var(--text-tertiary);
+  font-size: var(--fs-caption);
+}
+
+.ai-candidate-text {
+  margin: 0 0 var(--sp-2);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 替换型候选：原文弱化提示（不删除，未接受前正文不变） */
+.ai-candidate-target {
+  color: var(--text-tertiary);
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+.ai-candidate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.ai-candidate-actions button {
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ai-candidate-actions button:first-child {
+  border-color: var(--accent-500);
+  background: var(--accent-500);
+  color: #fff;
+}
+
+.ai-candidate-actions button:hover {
+  filter: brightness(0.97);
+}
+
+.ai-candidate-actions button:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: 2px;
+}

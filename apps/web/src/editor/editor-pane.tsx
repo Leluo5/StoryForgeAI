@@ -9,10 +9,11 @@ import {
 } from '@storyforge/editor-schema';
 import { Button } from '@storyforge/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSelectionTask, type StartSelectionTaskInput } from './ai/use-selection-task';
 import { buildCommandContext } from './commands/context';
 import { createEditCommands } from './commands/edit';
 import { createCommandRegistry } from './commands/registry';
-import type { CommandId } from './types';
+import type { AiSelectionTaskInput, CommandId } from './types';
 import {
   createEditorCommandHost,
   DEFAULT_CAPABILITIES,
@@ -20,7 +21,7 @@ import {
 } from './context-menu/context-menu-host';
 import { useEditorModeSlot } from './editor-mode-slot';
 import { MarkdownEditor } from './markdown-editor';
-import { ProseMirrorEditor, type ProseMirrorEditorHandle } from './prosemirror-editor';
+import { ProseMirrorEditor, type AiPreviewView, type ProseMirrorEditorHandle } from './prosemirror-editor';
 import type { ChapterRoleMarkNotice, RoleMark } from './role-marks';
 import { EditorStatusBar } from './status-bar/editor-status-bar';
 import { useCharacterCount } from './status-bar/use-character-count';
@@ -47,11 +48,13 @@ export interface EditorPaneProps {
   isFocus?: boolean | undefined;
   /** 打字机模式（当前行行位跟随） */
   typewriter?: boolean | undefined;
+  /** 接受 AI 候选后刷新权威正文（T25 接线；详细门禁由 T26 收口） */
+  onAiAccepted?: ((chapterVersion: number) => Promise<void> | void) | undefined;
 }
 
 export function EditorPane({
   initialDocument, readOnly, onDocument, onMarkdownDraft, roleMarks, chapterMarks, onDismissMark,
-  menu, contextMenuEnabled = true, chapterId, isFocus = false, typewriter = false
+  menu, contextMenuEnabled = true, chapterId, isFocus = false, typewriter = false, onAiAccepted
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
   const [document, setDocument] = useState(initialDocument);
@@ -65,6 +68,121 @@ export function EditorPane({
   const docNode = useMemo(() => parseDocument(document), [document]);
   const count = useCharacterCount(docNode, chapterId ?? '');
   useEffect(() => setDocument(initialDocument), [initialDocument]);
+
+  // ───────────────────────── AI 选区任务与内联预览（T25 接线） ─────────────────────────
+  // useSelectionTask 负责发起/SSE/候选；预览只走 Decoration，不改 doc（D13/D22）。
+  const aiTask = useSelectionTask({}, { readonly: readOnly });
+  const [aiAnchor, setAiAnchor] = useState<{ from: number; to: number } | null>(null);
+  const lastAiInput = useRef<StartSelectionTaskInput | null>(null);
+
+  // 命令层快照 → 契约请求；成功后记录装饰定位坐标（失败由下方 effect 统一提示并清理）
+  const startAiTask = useCallback(async (input: AiSelectionTaskInput): Promise<boolean> => {
+    if (!menu) return false;
+    const request: StartSelectionTaskInput = {
+      work_id: menu.workId,
+      chapter_id: menu.chapterId,
+      mode: input.mode,
+      from: input.from,
+      to: input.to,
+      selection_text: input.selectionText,
+      base_version: input.baseVersion,
+      ...(input.windowBefore !== undefined && { window_before: input.windowBefore }),
+      ...(input.windowAfter !== undefined && { window_after: input.windowAfter }),
+      ...(input.tone !== undefined && { tone: input.tone }),
+      ...(input.ratio !== undefined && { ratio: input.ratio }),
+      candidates: input.candidates,
+      client_request_id: input.clientRequestId
+    };
+    lastAiInput.current = request;
+    setAiAnchor({ from: input.from, to: input.to });
+    return (await aiTask.start(request)) !== null;
+  }, [menu, aiTask.start]);
+
+  // 菜单宿主使用包装后的 startAiTask（工具栏与右键共用）
+  const editorMenu = useMemo(
+    () => (menu ? { ...menu, startAiTask } : undefined),
+    [menu, startAiTask]
+  );
+
+  const acceptAi = useCallback(async (candidateId: string) => {
+    const outcome = await aiTask.actions.accept(candidateId);
+    if (!outcome.ok) {
+      menu?.showToast(outcome.message, { durationMs: 0 });
+      return;
+    }
+    aiTask.reset();
+    setAiAnchor(null);
+    menu?.showToast('已接受 AI 修改');
+    try {
+      await onAiAccepted?.(outcome.chapterVersion ?? 0);
+    } catch {
+      menu?.showToast('正文刷新失败，请手动刷新', { durationMs: 0 });
+    }
+  }, [aiTask.actions, aiTask.reset, menu, onAiAccepted]);
+
+  const rejectAi = useCallback(async (candidateId: string) => {
+    const outcome = await aiTask.actions.reject(candidateId);
+    if (!outcome.ok) {
+      menu?.showToast(outcome.message, { durationMs: 0 });
+      return;
+    }
+    // 拒绝零写入：预览销毁即可（D15）
+    aiTask.reset();
+    setAiAnchor(null);
+  }, [aiTask.actions, aiTask.reset, menu]);
+
+  const aiPreview = useMemo<AiPreviewView | undefined>(() => {
+    if (!menu || !aiAnchor) return undefined;
+    const loading = aiTask.phase === 'loading';
+    if (aiTask.candidates.length === 0 && !loading) return undefined;
+    return {
+      anchor: aiAnchor,
+      candidates: aiTask.candidates,
+      activeIndex: aiTask.activeIndex,
+      onAccept: (candidateId) => { void acceptAi(candidateId); },
+      onReject: (candidateId) => { void rejectAi(candidateId); },
+      onRegenerate: () => {
+        const input = lastAiInput.current;
+        if (input) void aiTask.regenerate(input);
+      },
+      onNext: () => {
+        // D16：只向前推进；最后一条不再循环（操作条同时置灰）
+        if (aiTask.activeIndex < aiTask.candidates.length - 1) {
+          aiTask.setActiveCandidate(aiTask.activeIndex + 1);
+        }
+      }
+    };
+  }, [
+    menu, aiAnchor, aiTask.phase, aiTask.candidates, aiTask.activeIndex,
+    aiTask.setActiveCandidate, aiTask.regenerate, acceptAi, rejectAi
+  ]);
+
+  // 任务失败：提示并清理预览（不把错误留在装饰层）
+  useEffect(() => {
+    if (!aiAnchor || aiTask.phase !== 'failed') return;
+    if (aiTask.error) menu?.showToast(aiTask.error.message, { durationMs: 0 });
+    aiTask.reset();
+    setAiAnchor(null);
+  }, [aiAnchor, aiTask.error, aiTask.phase, aiTask.reset, menu]);
+
+  // §3.6 Esc 链：预览打开时 Esc 优先取消预览，不得连带退出焦点模式
+  const previewActive = aiPreview !== undefined;
+  useEffect(() => {
+    if (!previewActive) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      // §3.6 Esc 链：菜单/浮层在上层时先交给它们，预览不抢
+      // 注意：组件内的 document 是正文状态变量，这里必须取全局 window.document
+      if (window.document.querySelector('[role="menu"], [role="dialog"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void aiTask.cancel();
+      aiTask.reset();
+      setAiAnchor(null);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [previewActive, aiTask.cancel, aiTask.reset]);
 
   const commit = useCallback((next: ProseMirrorNode) => {
     // Markdown 往返会重建 pid，内容比较忽略 pid，避免无文字变化也产生替换操作
@@ -143,8 +261,8 @@ export function EditorPane({
     )}
     {mode === 'rich'
       ? <ProseMirrorEditor ref={editorRef} initialDocument={document} readOnly={readOnly} roleMarks={roleMarks}
-          chapterMarks={chapterMarks} onDismissMark={onDismissMark} menu={menu}
-          contextMenuEnabled={contextMenuEnabled} typewriter={typewriter}
+          chapterMarks={chapterMarks} onDismissMark={onDismissMark} menu={editorMenu}
+          contextMenuEnabled={contextMenuEnabled} typewriter={typewriter} aiPreview={aiPreview}
           onDocument={(operations, next) => {
           setDocument(next); onDocument(operations, next);
         }} />
