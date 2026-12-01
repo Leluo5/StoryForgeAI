@@ -104,10 +104,10 @@ export function EditorPane({
     return (await aiTask.start(request)) !== null;
   }, [menu, aiTask.start]);
 
-  // 菜单宿主使用包装后的 startAiTask（工具栏与右键共用）
+  // 菜单宿主使用包装后的 startAiTask，并把生成中状态回灌给禁用矩阵（TC-ED-AI-04）
   const editorMenu = useMemo(
-    () => (menu ? { ...menu, startAiTask } : undefined),
-    [menu, startAiTask]
+    () => (menu ? { ...menu, startAiTask, aiTaskRunning: aiTask.phase === 'loading' } : undefined),
+    [menu, startAiTask, aiTask.phase]
   );
 
   const acceptAi = useCallback(async (candidateId: string) => {

@@ -41,7 +41,9 @@ export function createSelectionBarPlugin({ onSelectionChange }: SelectionBarPlug
           return;
         }
         try {
-          const at = editorView.coordsAtPos(selection.to);
+          // AllSelection 的 to 可能落在文档末尾边界（doc.content.size），钳到最后一个可写位置再取坐标
+          const probe = Math.min(selection.to, Math.max(0, editorView.state.doc.content.size - 1));
+          const at = editorView.coordsAtPos(probe);
           const signature = `${selection.from}:${selection.to}:${at.top}:${at.left}`;
           if (signature === lastSignature) return;
           lastSignature = signature;
