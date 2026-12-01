@@ -115,7 +115,8 @@ describe('WorkbenchRoute', () => {
     const slot = view.container.querySelector('.workbench-editor-mode') as HTMLDivElement;
     expect(slot).not.toBeNull();
     expect(within(slot).getByRole('group', { name: '编辑模式' })).toBeVisible();
-    expect(view.container.querySelector('section[aria-label="正文编辑器"] > [role="group"]')).toBeNull();
+    // 模式切换按钮只出现在页头插槽；正文区不再内联渲染该控件（底栏状态栏是另一处 group，不参与此断言）
+    expect(view.container.querySelector('section[aria-label="正文编辑器"] > .editor-mode-controls')).toBeNull();
     // 正文文本框填满中央区
     expect(view.container.querySelector('.ProseMirror')).toBeVisible();
   });

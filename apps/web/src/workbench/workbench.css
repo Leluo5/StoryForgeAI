@@ -214,3 +214,37 @@
      改为 center + right 两列，让中央区占满剩余宽度（窄屏单列覆盖见上方 max-width:1023px）。 */
   .workbench-grid:has(.workbench-left.is-hidden) { grid-template-columns: minmax(0, 1fr) var(--right-width); }
 }
+
+/* ───────────── 焦点模式 / 打字机模式（T11/T12，§3.9 + D08/D09） ─────────────
+   class 由 useWorkbenchMode 挂在根节点；侧栏让路只改布局，不动面板宽度与 DOM。 */
+.workbench.is-focus .workbench-left,
+.workbench.is-focus .workbench-right {
+  display: none;
+}
+
+.workbench.is-focus .workbench-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workbench.is-focus .workbench-center {
+  padding: var(--sp-6) var(--sp-4);
+}
+
+/* 正文限宽居中：焦点模式 720px，打字机再收窄到 640px（当前行集中在中带） */
+.workbench.is-focus .workbench-center > div > section[aria-label='正文编辑器'] {
+  width: min(100%, 720px);
+  margin: 0 auto;
+}
+
+.workbench.is-typewriter .workbench-center > div > section[aria-label='正文编辑器'] {
+  width: min(100%, 640px);
+}
+
+/* 焦点模式顶栏精简：隐藏次要动作行，只保留作品名与保存状态（§3.9 顶栏精简） */
+.workbench.is-focus .workbench-header-actions {
+  display: none;
+}
+
+.workbench.is-focus .workbench-editor-mode {
+  display: none;
+}

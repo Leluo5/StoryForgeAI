@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type JSX } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button, Tabs } from '@storyforge/ui';
 import type { SaveChangeRequest, TreeResponse } from '@storyforge/contracts';
@@ -6,6 +6,14 @@ import { ConflictDialog } from '../editor/conflict-dialog';
 import { EditorPane } from '../editor/editor-pane';
 import { SaveStatusView } from '../editor/save-status';
 import { useChapterWriter } from '../editor/use-chapter-writer';
+import type { EditorMenuHostDeps } from '../editor/context-menu/context-menu-host';
+import { readFeatureFlag } from '../editor/feature-flags';
+import { showToast } from '../editor/lib/toast';
+import { ToastHost } from '../editor/lib/toast-host';
+import { showUndoBar } from '../editor/undo/undo-bar';
+import type { CommentComposerPayload, SaveState } from '../editor/types';
+import { CommentComposer } from '../revision/comment-composer';
+import { useWorkbenchMode } from './mode/use-workbench-mode';
 import {
   createChapter, createVolume, getChapter, getTree, renameChapter, renameVolume,
   reorderChapters, reorderVolumes, saveChange
@@ -47,6 +55,9 @@ export interface WorkbenchClient {
   /** 剧情页签客户端（测试可注入） */
   plot?: PlotClient;
 }
+
+// Esc 链当前无其它浮层（菜单/子菜单各自的 Esc 在组件内消费），保持稳定引用
+const EMPTY_ESC_STACK = [] as const;
 
 const defaultClient: WorkbenchClient = {
   getTree, createVolume, renameVolume, reorderVolumes, createChapter, renameChapter,
@@ -143,6 +154,48 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     }
   }, [workId, chapterId]);
   useEffect(() => { void loadRoleMarks(); }, [loadRoleMarks]);
+
+  // 焦点/打字机模式（T11/T12）：根节点挂 class，Ctrl+\ / Ctrl+Shift+\ 切换，Esc 链退出
+  const mode = useWorkbenchMode({
+    saveState: writer.status,
+    leftExpanded: !panels.leftCollapsed,
+    rightExpanded: !panels.rightCollapsed,
+    escStack: EMPTY_ESC_STACK
+  });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== '\\' || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+      event.preventDefault();
+      if (event.shiftKey) mode.toggleTypewriter();
+      else mode.toggleFocus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mode.toggleFocus, mode.toggleTypewriter]);
+
+  // 右键菜单依赖（T08/T09/T10）：打开瞬间读取版本号作为快照 baseVersion（C8）
+  const versionRef = useRef(0);
+  versionRef.current = writer.chapter?.version ?? 0;
+  const [composer, setComposer] = useState<CommentComposerPayload | null>(null);
+  const contextMenuEnabled = readFeatureFlag('editor.contextMenu');
+  // 仅冲突/恢复中映射到禁用态；本地保存中视作已保存快照（禁用矩阵只看冲突）
+  const menuSaveState: SaveState = writer.status === 'conflict' ? 'conflict'
+    : writer.status === 'recovering' ? 'recovering'
+      : writer.status === 'local_saving' || writer.status === 'syncing' ? 'saving'
+        : 'saved';
+  // 依赖始终提供（工具栏与菜单共用）；是否装右键插件由 editor.contextMenu 开关决定
+  const menuDeps = useMemo<EditorMenuHostDeps>(() => ({
+    workId,
+    chapterId,
+    readonly: writer.readOnly,
+    saveState: menuSaveState,
+    aiTaskRunning: false,
+    capabilities: { knowledge: false, recommend: false, roleMarks: roleMarks.length > 0, aiMenu: false },
+    getBaseVersion: () => versionRef.current,
+    openCommentComposer: (payload) => setComposer(payload),
+    showToast,
+    showUndoBar
+  }), [workId, chapterId, writer.readOnly, menuSaveState, roleMarks.length]);
 
   // 合法右侧面板：chapter（章节信息）/ revision（修订）/ version（版本）/ comment（评论）/ todo（待办）/ ai（AI 创作）/ agent（Agent 管理）/ plot（剧情）/ role（角色版图）
   const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'role'];
@@ -380,7 +433,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   return <EditorModeSlotContext.Provider value={modeSlotEl}>
   <PlotStoreProvider workId={workId} enabled={currentTab === 'plot' || currentPanel === 'plot'}
     client={client.plot ?? plotClient}>
-    <div className="workbench">
+    <div className={`workbench${mode.isFocus ? ' is-focus' : ''}${mode.isTypewriter ? ' is-typewriter' : ''}`}>
     <header className="workbench-header">
       {/* 第一行：最左作品名称 + 保存状态（小字淡灰，紧跟），占满整宽 */}
       <div className="workbench-header-row">
@@ -410,6 +463,9 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             <Button variant="primary" size="sm" onClick={() => switchTab('roles')}>角色版图</Button>
             <Button variant="primary" size="sm" onClick={() => switchTab('plot')}>剧情树</Button>
             <Button variant="primary" size="sm" onClick={() => switchTab('tools')}>创作工具</Button>
+            {/* 焦点/打字机模式（D08/D09）：Ctrl+\ 与 Ctrl+Shift+\ 同效 */}
+            <Button variant="ghost" size="sm" aria-pressed={mode.isFocus} onClick={mode.toggleFocus}>焦点模式</Button>
+            <Button variant="ghost" size="sm" aria-pressed={mode.isTypewriter} onClick={mode.toggleTypewriter}>打字机</Button>
           </div>
           <Button variant="ghost" size="sm" className="btn-accent" onClick={() => navigate('/works')}>返回作品库</Button>
         </div>
@@ -437,6 +493,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             <span className="chapter-info-bar__words">本章 {currentChapter?.word_count ?? 0} 字</span>
           </div>
           <EditorPane initialDocument={writer.document} readOnly={writer.readOnly}
+            chapterId={chapterId} menu={menuDeps} contextMenuEnabled={contextMenuEnabled}
+            isFocus={mode.isFocus} typewriter={mode.isTypewriter}
             roleMarks={roleMarks} chapterMarks={chapterMarks}
             onDismissMark={(mark) => {
               if (!mark.anchorId) return;
@@ -491,6 +549,13 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       }} />
     <ConflictDialog conflict={writer.conflict} onResolve={writer.resolveConflict}
       onRestore={writer.restoreFromServer} onExport={writer.exportRecovery} />
+    {/* 评论输入浮层（T09 §3.7）：菜单「添加评论」锚定快照后弹出 */}
+    {composer ? (
+      <CommentComposer workId={workId} chapterId={chapterId} payload={composer}
+        onClose={() => setComposer(null)} />
+    ) : null}
+    {/* 全局 Toast 宿主（T09）：命令层与状态栏共用 */}
+    <ToastHost />
   </div>
   </PlotStoreProvider>
   </EditorModeSlotContext.Provider>;

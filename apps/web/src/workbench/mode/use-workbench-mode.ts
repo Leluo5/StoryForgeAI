@@ -153,6 +153,9 @@ export function useWorkbenchMode(options: WorkbenchModeOptions): WorkbenchMode {
     if (!isFocus) return undefined;
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
+      // §3.6 Esc 优先级链：菜单/浮层打开时 Esc 先归浮层（其 keydown 会冒泡到 window），
+      // 焦点模式是最后一道，不能在浮层还在时抢先退出。
+      if (typeof document !== 'undefined' && document.querySelector('[role="menu"], [role="dialog"]')) return;
       const resolution = resolveEscTarget(escStack ?? [], isFocus);
       if (resolution.exitFocusMode) {
         event.preventDefault();
