@@ -6,6 +6,7 @@ import { createAnnotateCommands } from '../commands/annotate';
 import { buildCommandContext } from '../commands/context';
 import { createEditCommands } from '../commands/edit';
 import { createExportCommands } from '../commands/export';
+import { createPlotCommands } from '../commands/plot';
 import { applyParamChoice } from '../commands/params';
 import { createCommandRegistry } from '../commands/registry';
 import { buildCommandTree } from '../commands/tree';
@@ -18,6 +19,8 @@ import type {
   EditorCommandContext,
   EditorCommandHost,
   MenuItemModel,
+  PlotAnchorSelectionPayload,
+  PlotNodeRefsSelectionPayload,
   SaveState,
   ToastOptions,
 } from '../types';
@@ -58,6 +61,12 @@ export interface EditorMenuHostDeps {
   showUndoBar?: ((token: UndoToken) => void) | undefined;
   /** 发起选区 AI 任务（T23）；未接线时命令提示「AI 生成暂未就绪」 */
   startAiTask?: ((input: AiSelectionTaskInput) => boolean | Promise<boolean>) | undefined;
+  /** 剧情树可用（T15）：无树时剧情命令不渲染 */
+  plotAnchorAvailable?: boolean | undefined;
+  /** 关联到剧情节点：打开节点选择浮层 */
+  openPlotAnchorComposer?: ((payload: PlotAnchorSelectionPayload) => void) | undefined;
+  /** 查看所属剧情节点：打开段落反查浮层 */
+  openPlotNodeRefs?: ((payload: PlotNodeRefsSelectionPayload) => void) | undefined;
 }
 
 /** 浏览器原生剪贴板适配（不可用时写抛错、读返回空串，由命令层提示） */
@@ -88,6 +97,9 @@ export function createEditorCommandHost(deps: EditorMenuHostDeps, view: EditorVi
     ...(deps.onPasteProgress !== undefined && { onPasteProgress: deps.onPasteProgress }),
     ...(deps.showUndoBar !== undefined && { showUndoBar: deps.showUndoBar }),
     ...(deps.startAiTask !== undefined && { startAiTask: deps.startAiTask }),
+    ...(deps.plotAnchorAvailable !== undefined && { plotAnchorAvailable: deps.plotAnchorAvailable }),
+    ...(deps.openPlotAnchorComposer !== undefined && { openPlotAnchorComposer: deps.openPlotAnchorComposer }),
+    ...(deps.openPlotNodeRefs !== undefined && { openPlotNodeRefs: deps.openPlotNodeRefs }),
   };
 }
 
@@ -117,6 +129,7 @@ export function EditorContextMenuHost({ view, request, deps, onClose }: EditorCo
       ...createAiCommands(),
       ...createEditCommands(),
       ...createExportCommands(),
+      ...createPlotCommands(),
     ]),
     []
   );

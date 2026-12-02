@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type JSX } from 'react';
 import type { PlotGroup, PlotLink, PlotNode } from '@storyforge/contracts';
 import { characterClient } from '../character/character-client';
 import { LINK_TYPE_LABEL, nextSiblingOrder, plotErrorMessage, subtreeIds, usePlotStore } from './plot-state';
+import { PlotAnchorList } from './plot-anchor-list';
 import {
   MAX_NODE_OWNERS,
   ownersFromServer,
@@ -23,6 +24,10 @@ interface PlotInspectorProps {
   characterSource?: OwnerCharacterSource;
   /** 归属保存，默认复用 characterClient.setPlotNodeOwners；测试可注入 */
   saveOwners?: OwnerSave;
+  /** 章节列表（关联段落分章标题；缺省由列表自行读取章节树） */
+  chapters?: ReadonlyArray<{ id: string; title: string }> | undefined;
+  /** 点击关联段落：跳转正文并高亮该段 */
+  onOpenChapter?: ((chapterId: string, paragraphPid: string) => void) | undefined;
 }
 
 const defaultCharacterSource: OwnerCharacterSource = async (workId) => {
@@ -49,6 +54,12 @@ export function PlotInspector(props: PlotInspectorProps = {}): JSX.Element {
             node={node}
             characterSource={characterSource}
             saveOwners={saveOwners}
+          />
+          <PlotAnchorList
+            key={`anchors-${node.id}`}
+            nodeId={node.id}
+            chapters={props.chapters}
+            onOpenChapter={props.onOpenChapter}
           />
         </>
       ) : (

@@ -47,6 +47,9 @@ export type CommandId =
   | 'knowledge.recommend'
   | 'character.insert'
   | 'character.mark'
+  // 剧情锚点组（T15，M3c-4：无剧情树时整组命令不渲染）
+  | 'plot.anchor'
+  | 'plot.refs'
   // 编辑组（T10）
   | 'edit.cut'
   | 'edit.copy'
@@ -169,6 +172,28 @@ export interface EditorCommandHost {
    * 未接线时命令提示「AI 生成暂未就绪」，不静默降级。候选消费与预览由 T24/T25 接管。
    */
   startAiTask?: ((input: AiSelectionTaskInput) => boolean | Promise<boolean>) | undefined;
+  /**
+   * 剧情树可用（M3c-4 T15）：无剧情树时「关联到剧情节点」「查看所属剧情节点」不渲染（D22）。
+   * 由宿主在打开菜单前探测并注入；未注入按不可用处理。
+   */
+  plotAnchorAvailable?: boolean | undefined;
+  /** 关联到剧情节点：打开剧情节点选择浮层（T15） */
+  openPlotAnchorComposer?: ((payload: PlotAnchorSelectionPayload) => void) | undefined;
+  /** 查看所属剧情节点：打开段落反查浮层（T15 / D21） */
+  openPlotNodeRefs?: ((payload: PlotNodeRefsSelectionPayload) => void) | undefined;
+}
+
+/** 剧情锚点命令负载：选区所在章节与段落 pid（T15） */
+export interface PlotAnchorSelectionPayload {
+  chapterId: string;
+  paragraphPid: string;
+  excerpt: string;
+}
+
+/** 段落反查命令负载（T15） */
+export interface PlotNodeRefsSelectionPayload {
+  chapterId: string;
+  paragraphPid: string;
 }
 
 /** 评论输入浮层负载（§3.7 添加评论：锚定快照与 baseVersion） */

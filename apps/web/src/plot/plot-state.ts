@@ -16,7 +16,7 @@ import type {
   PlotVersionDiff
 } from '@storyforge/contracts';
 import { ApiError } from '../api/client';
-import type { PlotRollbackOutcome } from './plot-client';
+import type { PlotClient, PlotRollbackOutcome } from './plot-client';
 import type { PositionUpdate } from './plot-layout';
 
 // 整树前端状态与纯查询函数（02-技术方案 §6.2）
@@ -63,6 +63,8 @@ export interface PlotBranchDraft {
 
 export interface PlotStore {
   workId: string;
+  /** 剧情客户端（锚点等子组件复用，避免默认直连网络） */
+  client: PlotClient;
   data: PlotData;
   loading: boolean;
   error: string;
@@ -86,6 +88,10 @@ export interface PlotStore {
   /** 剧情版本列表（按版本号倒序，不含快照） */
   versions: PlotVersion[];
   versionsLoading: boolean;
+  /** 正文锚点变更计数：命令面板建立关联后驱动节点详情列表刷新 */
+  anchorRevision: number;
+  /** 通知锚点已变更（列表按计数重新拉取） */
+  notifyAnchorsChanged(): void;
   lastLayoutSnapshot: PositionUpdate[] | null;
   setError(message: string): void;
   setNotice(message: string): void;

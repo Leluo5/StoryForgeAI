@@ -11,7 +11,7 @@ import { readFeatureFlag } from '../editor/feature-flags';
 import { showToast } from '../editor/lib/toast';
 import { ToastHost } from '../editor/lib/toast-host';
 import { showUndoBar } from '../editor/undo/undo-bar';
-import type { CommentComposerPayload, SaveState } from '../editor/types';
+import type { CommentComposerPayload, PlotAnchorSelectionPayload, PlotNodeRefsSelectionPayload, SaveState } from '../editor/types';
 import { CommentComposer } from '../revision/comment-composer';
 import { useWorkbenchMode } from './mode/use-workbench-mode';
 import {
@@ -32,6 +32,8 @@ import { AiTaskPanel } from '../ai/ai-task-panel';
 import { AgentPanel } from '../agent/agent-panel';
 import { PlotWorkspace, PlotStoreProvider } from '../plot/plot-workspace';
 import { PlotInspector } from '../plot/plot-inspector';
+import { PlotAnchorComposer } from '../plot/plot-anchor-composer';
+import { PlotNodeRefs } from '../plot/plot-node-refs';
 import { PlotDerivationPanel } from '../plot/plot-derivation-panel';
 import { PlotVersionPanel } from '../plot/plot-version-panel';
 import { plotClient, type PlotClient } from '../plot/plot-client';
@@ -178,6 +180,11 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const versionRef = useRef(0);
   versionRef.current = writer.chapter?.version ?? 0;
   const [composer, setComposer] = useState<CommentComposerPayload | null>(null);
+  // 剧情锚点（T15）：无剧情树时命令不渲染；命令触发后由浮层完成关联 / 反查
+  const [plotTreeExists, setPlotTreeExists] = useState(false);
+  const [anchorComposer, setAnchorComposer] = useState<PlotAnchorSelectionPayload | null>(null);
+  const [nodeRefs, setNodeRefs] = useState<PlotNodeRefsSelectionPayload | null>(null);
+  const plotApi = client.plot ?? plotClient;
   const contextMenuEnabled = readFeatureFlag('editor.contextMenu');
   // AI 组开关（T23）：默认关（M-Ed-1 整组不渲染），打开后菜单出现 AI 四项
   const aiMenuEnabled = readFeatureFlag('editor.aiMenu');
@@ -199,9 +206,32 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     getBaseVersion: () => versionRef.current,
     openCommentComposer: (payload) => setComposer(payload),
     showToast,
-    showUndoBar
+    showUndoBar,
+    // 剧情锚点命令（T15）：无树时 hidden（D22）
+    plotAnchorAvailable: plotTreeExists,
+    openPlotAnchorComposer: (payload) => setAnchorComposer(payload),
+    openPlotNodeRefs: (payload) => setNodeRefs(payload)
     // startAiTask 由 EditorPane 用 useSelectionTask 包装（T24/T25），此处不直接发任务
-  }), [workId, chapterId, writer.readOnly, menuSaveState, roleMarks.length, aiMenuEnabled]);
+  }), [workId, chapterId, writer.readOnly, menuSaveState, roleMarks.length, aiMenuEnabled, plotTreeExists]);
+
+  // 探测是否存在剧情树：决定锚点命令是否渲染；失败按无树处理（不渲染）
+  useEffect(() => {
+    if (!workId) {
+      setPlotTreeExists(false);
+      return;
+    }
+    let cancelled = false;
+    plotApi.fetchTree(workId)
+      .then((response) => {
+        if (!cancelled) setPlotTreeExists(Boolean(response.tree));
+      })
+      .catch(() => {
+        if (!cancelled) setPlotTreeExists(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [plotApi, workId]);
 
   // 合法右侧面板：chapter（章节信息）/ revision（修订）/ version（版本）/ comment（评论）/ todo（待办）/
   // ai（AI 创作）/ agent（Agent 管理）/ plot（剧情）/ plot-version（剧情版本）/ role（角色版图）
@@ -357,6 +387,14 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     next.delete('characterId');
     setSearchParams(next);
   }
+  // 反查定位（T15 / D21）：切到剧情页签并打开剧情面板，plotNode 交给 PlotWorkspace 选中居中
+  function openPlotNode(nodeId: string): void {
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', 'plot');
+    next.set('panel', 'plot');
+    next.set('plotNode', nodeId);
+    setSearchParams(next);
+  }
   function context(idSuffix: string) {
     const widthId = `right-width-${idSuffix}`;
     const tabs = <Tabs
@@ -395,7 +433,12 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       </section>;
     } else if (currentPanel === 'plot') {
       body = <section role="tabpanel" aria-label="剧情" className="plot-side">
-        <PlotInspector />
+        <PlotInspector
+          chapters={characterChapters}
+          onOpenChapter={(chapterId, paragraphPid) => {
+            navigate(`/works/${workId}/write/${chapterId}?pid=${paragraphPid}`);
+          }}
+        />
         <PlotDerivationPanel workId={workId} client={client.plot ?? plotClient} />
       </section>;
     } else if (currentPanel === 'plot-version') {
@@ -444,7 +487,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
 
   return <EditorModeSlotContext.Provider value={modeSlotEl}>
   <PlotStoreProvider workId={workId}
-    enabled={currentTab === 'plot' || currentPanel === 'plot' || currentPanel === 'plot-version'}
+    enabled={currentTab === 'plot' || currentPanel === 'plot' || currentPanel === 'plot-version'
+      || anchorComposer !== null || nodeRefs !== null}
     client={client.plot ?? plotClient}>
     <div className={`workbench${mode.isFocus ? ' is-focus' : ''}${mode.isTypewriter ? ' is-typewriter' : ''}`}>
     <header className="workbench-header">
@@ -508,6 +552,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           <EditorPane initialDocument={writer.document} readOnly={writer.readOnly}
             chapterId={chapterId} menu={menuDeps} contextMenuEnabled={contextMenuEnabled}
             isFocus={mode.isFocus} typewriter={mode.isTypewriter} selectionBar={selectionBarEnabled}
+            highlightPid={searchParams.get('pid') ?? undefined}
             documentVersion={writer.chapter?.version ?? 0}
             hasPendingWrites={
               writer.status === 'local_saving' || writer.status === 'syncing'
@@ -525,7 +570,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             onMarkdownDraft={writer.saveMarkdownDraft} />
         </div>
         <div hidden={currentTab !== 'plot'}>
-          <PlotWorkspace />
+          <PlotWorkspace focusNodeId={searchParams.get('plotNode')} />
         </div>
         <div className="roles-tab-panel" hidden={currentTab !== 'roles'}>
           <CharacterWorkspace
@@ -575,6 +620,13 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     ) : null}
     {/* 全局 Toast 宿主（T09）：命令层与状态栏共用 */}
     <ToastHost />
+    {/* 剧情锚点浮层（T15）：命令触发，Provider 内渲染以复用整树与提示 */}
+    {anchorComposer ? (
+      <PlotAnchorComposer payload={anchorComposer} onClose={() => setAnchorComposer(null)} />
+    ) : null}
+    {nodeRefs ? (
+      <PlotNodeRefs payload={nodeRefs} onLocate={openPlotNode} onClose={() => setNodeRefs(null)} />
+    ) : null}
   </div>
   </PlotStoreProvider>
   </EditorModeSlotContext.Provider>;

@@ -61,7 +61,13 @@ function makeClient(overrides: Record<string, unknown> = {}): PlotClient {
     updateStep: vi.fn(),
     createCandidate: vi.fn(),
     confirmCandidate: vi.fn(),
-    rejectCandidate: vi.fn()
+    rejectCandidate: vi.fn(),
+    // T15：节点详情「关联段落」随检查器挂载，需返回空列表避免真实网络
+    listAnchors: vi.fn(async () => ({ anchors: [] })),
+    createAnchor: vi.fn(),
+    validateAnchors: vi.fn(async () => ({ anchors: [] })),
+    deleteAnchor: vi.fn(),
+    listChapterRefs: vi.fn()
   };
   return { ...base, ...overrides } as unknown as PlotClient;
 }

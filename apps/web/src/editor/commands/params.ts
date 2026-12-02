@@ -26,6 +26,8 @@ export const NEUTRAL_LABEL: Record<CommandId, string> = {
   'knowledge.recommend': '相关推荐',
   'character.insert': '插入角色名',
   'character.mark': '标记角色出场',
+  'plot.anchor': '关联到剧情节点',
+  'plot.refs': '查看所属剧情节点',
   'edit.cut': '剪切',
   'edit.copy': '复制',
   'edit.paste': '粘贴',

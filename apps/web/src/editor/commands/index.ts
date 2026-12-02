@@ -30,3 +30,6 @@ export {
 } from './edit';
 // T10 导出组命令（复制 Markdown）
 export { createExportCommands, exportCommands, exportAvailability, selectionToMarkdown } from './export';
+// T15 剧情锚点命令（关联到剧情节点 / 查看所属剧情节点）
+export { createPlotCommands, plotCommands, blockAtSelection } from './plot';
+export type { PlotSelectionBlock } from './plot';

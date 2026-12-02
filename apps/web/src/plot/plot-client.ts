@@ -12,6 +12,7 @@ import {
   createPlotGroupRequestSchema,
   createPlotLinkRequestSchema,
   createPlotNodeRequestSchema,
+  createPlotTextAnchorRequestSchema,
   createPlotTreeRequestSchema,
   createPlotVersionRequestSchema,
   derivationCandidateSchema,
@@ -20,11 +21,13 @@ import {
   exportPlotTreeSchema,
   importPlotTreeRequestSchema,
   movePlotNodeRequestSchema,
+  plotAnchorStatusSchema,
   plotBranchSchema,
   plotGenerationDraftSchema,
   plotGroupSchema,
   plotLinkSchema,
   plotNodeSchema,
+  plotTextAnchorSchema,
   plotTreeResponseSchema,
   plotTreeSchema,
   plotVersionDiffSchema,
@@ -45,6 +48,7 @@ import {
   type PlotGroup,
   type PlotLink,
   type PlotNode,
+  type PlotTextAnchor,
   type PlotTree,
   type PlotTreeDraftPayload,
   type PlotTreeResponse,
@@ -103,6 +107,20 @@ const rosterSuggestionSchema = z.object({
   source: z.literal('roster')
 });
 const rosterSuggestionListSchema = z.object({ characters: z.array(rosterSuggestionSchema) });
+// 正文锚点（T15）：列表/建立/校验/解除 + 章节反查
+const anchorListResultSchema = z.object({ anchors: z.array(plotTextAnchorSchema) });
+const anchorCreateResultSchema = z.object({ anchor: plotTextAnchorSchema, created: z.boolean() });
+const anchorDeleteResultSchema = z.object({ deleted: z.boolean() });
+const chapterPlotNodeRefSchema = z.object({
+  paragraph_pid: z.string(),
+  excerpt: z.string(),
+  status: plotAnchorStatusSchema,
+  nodes: z.array(z.object({ node_id: z.string().uuid(), title: z.string() }))
+});
+const chapterPlotNodeRefsSchema = z.object({
+  chapter_id: z.string().uuid(),
+  refs: z.array(chapterPlotNodeRefSchema)
+});
 
 export interface CommitGenerationInput {
   mode: 'replace' | 'append';
@@ -114,6 +132,8 @@ export type PlotNodeResult = { node: PlotNode; version: number };
 export type PlotBranchListResult = { branches: PlotBranch[]; version: number; createdId?: string | undefined };
 export type PlotRollbackOutcome = z.output<typeof rollbackResultSchema>;
 export type PlotRosterSuggestion = z.output<typeof rosterSuggestionSchema>;
+export type PlotChapterPlotNodeRef = z.output<typeof chapterPlotNodeRefSchema>;
+export type PlotChapterPlotNodeRefs = z.output<typeof chapterPlotNodeRefsSchema>;
 export type PlotSessionDetail = {
   session: z.output<typeof derivationSessionSchema>;
   steps: Array<z.output<typeof derivationStepSchema>>;
@@ -195,6 +215,20 @@ export interface PlotClient {
     nodeId: string,
     limit?: number
   ): Promise<{ characters: PlotRosterSuggestion[] }>;
+  /** 列出节点关联段落（服务端触发惰性校验） */
+  listAnchors(workId: string, nodeId: string): Promise<{ anchors: PlotTextAnchor[] }>;
+  /** 建立关联（重复关联幂等） */
+  createAnchor(
+    workId: string,
+    nodeId: string,
+    input: z.input<typeof createPlotTextAnchorRequestSchema>
+  ): Promise<{ anchor: PlotTextAnchor; created: boolean }>;
+  /** 手动重新校验关联（清缓存后重新判定） */
+  validateAnchors(workId: string, nodeId: string): Promise<{ anchors: PlotTextAnchor[] }>;
+  /** 解除关联（只删锚点，不动正文与节点） */
+  deleteAnchor(workId: string, nodeId: string, anchorId: string): Promise<{ deleted: boolean }>;
+  /** 章节反查：该章各段落被哪些剧情节点引用 */
+  listChapterRefs(workId: string, chapterId: string): Promise<PlotChapterPlotNodeRefs>;
   createDerivation(
     workId: string,
     input: z.input<typeof createDerivationSessionRequestSchema>
@@ -369,6 +403,36 @@ export const plotClient: PlotClient = {
     return apiRequest(
       `${root(workId)}/nodes/${part(nodeId)}/derivation-characters${search}`,
       rosterSuggestionListSchema
+    );
+  },
+  listAnchors(workId, nodeId) {
+    return apiRequest(`${root(workId)}/nodes/${part(nodeId)}/text-anchors`, anchorListResultSchema);
+  },
+  createAnchor(workId, nodeId, input) {
+    return apiRequest(
+      `${root(workId)}/nodes/${part(nodeId)}/text-anchors`,
+      anchorCreateResultSchema,
+      json('POST', createPlotTextAnchorRequestSchema.parse(input))
+    );
+  },
+  validateAnchors(workId, nodeId) {
+    return apiRequest(
+      `${root(workId)}/nodes/${part(nodeId)}/text-anchors/validate`,
+      anchorListResultSchema,
+      { method: 'POST' }
+    );
+  },
+  deleteAnchor(workId, nodeId, anchorId) {
+    return apiRequest(
+      `${root(workId)}/nodes/${part(nodeId)}/text-anchors/${part(anchorId)}`,
+      anchorDeleteResultSchema,
+      { method: 'DELETE' }
+    );
+  },
+  listChapterRefs(workId, chapterId) {
+    return apiRequest(
+      `/api/v1/works/${part(workId)}/chapters/${part(chapterId)}/plot-node-refs`,
+      chapterPlotNodeRefsSchema
     );
   },
   createDerivation(workId, input) {

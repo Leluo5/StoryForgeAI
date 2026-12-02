@@ -56,12 +56,14 @@ export interface EditorPaneProps {
   hasPendingWrites?: boolean | undefined;
   /** 划词浮条（T27，editor.selectionBar；默认关） */
   selectionBar?: boolean | undefined;
+  /** 正文锚点定位高亮（T15）：从关联段落跳回正文时高亮该段 */
+  highlightPid?: string | undefined;
 }
 
 export function EditorPane({
   initialDocument, readOnly, onDocument, onMarkdownDraft, roleMarks, chapterMarks, onDismissMark,
   menu, contextMenuEnabled = true, chapterId, isFocus = false, typewriter = false, onAiAccepted,
-  documentVersion, hasPendingWrites = false, selectionBar = false
+  documentVersion, hasPendingWrites = false, selectionBar = false, highlightPid
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
   const [document, setDocument] = useState(initialDocument);
@@ -278,6 +280,7 @@ export function EditorPane({
           chapterMarks={chapterMarks} onDismissMark={onDismissMark} menu={editorMenu}
           contextMenuEnabled={contextMenuEnabled} typewriter={typewriter} aiPreview={aiPreview}
           selectionBar={selectionBar}
+          highlightPid={highlightPid}
           onDocument={(operations, next) => {
           setDocument(next); onDocument(operations, next);
         }} />

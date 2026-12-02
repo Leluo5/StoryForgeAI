@@ -15,6 +15,7 @@ import { createSelectionBarPlugin, type SelectionBarInfo } from './plugins/selec
 import { createTypewriterPlugin } from './plugins/typewriter';
 import { SelectionBar } from './selection-bar';
 import { RoleDecorationSource, marksSignature, type ChapterRoleMarkNotice, type RoleMark } from './role-marks';
+import { buildPidHighlight } from './lib/pid-highlight';
 import { UndoBar } from './undo/undo-bar-view';
 
 /** AI 候选预览视图（T25）：装饰层渲染，不接受时正文零写入（D13/D22） */
@@ -47,6 +48,8 @@ export interface ProseMirrorEditorProps {
   aiPreview?: AiPreviewView | undefined;
   /** 划词浮条（T27，editor.selectionBar；默认关） */
   selectionBar?: boolean | undefined;
+  /** 正文锚点定位高亮（T15）：按段落 pid 高亮对应块 */
+  highlightPid?: string | undefined;
 }
 
 /** 编辑器句柄（T09）：暴露 EditorView 给命令层做锚点采集 / 坐标定位 / 选区恢复 */
@@ -59,7 +62,7 @@ export interface ProseMirrorEditorHandle {
 
 export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirrorEditorProps>(
   function ProseMirrorEditor(
-    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false },
+    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid },
     ref: ForwardedRef<ProseMirrorEditorHandle>
   ) {
   const host = useRef<HTMLDivElement>(null);
@@ -110,13 +113,19 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   }).current;
   const previewSource = useRef<PreviewDecorationSource | undefined>(undefined);
   if (!previewSource.current) previewSource.current = new PreviewDecorationSource(previewActions);
-  // 角色标记与 AI 预览共用同一 decorations 入口；两者都按 doc 缓存，互不触发 transaction
+  // 锚点定位高亮（T15）：经 ref 读取最新 pid，重算装饰不重建 EditorState
+  const highlightPidRef = useRef(highlightPid);
+  highlightPidRef.current = highlightPid;
+  // 角色标记 / AI 预览 / 段落高亮共用同一 decorations 入口；均不触发 transaction
   const combinedDecorations = useMemo(
     () => (state: EditorState) => {
       const role = decorationSource.current?.decorations(state) ?? DecorationSet.empty;
       const preview = previewSource.current?.decorations(state) ?? DecorationSet.empty;
-      // DecorationSet.add(doc, decorations[])：把预览装饰并入角色标记集合
-      return preview === DecorationSet.empty ? role : role.add(state.doc, preview.find());
+      const highlight = buildPidHighlight(state.doc, highlightPidRef.current);
+      // DecorationSet.add(doc, decorations[])：把预览与高亮装饰并入角色标记集合
+      let merged = preview === DecorationSet.empty ? role : role.add(state.doc, preview.find());
+      if (highlight !== DecorationSet.empty) merged = merged.add(state.doc, highlight.find());
+      return merged;
     },
     []
   );
@@ -182,6 +191,11 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
     if (!source.setMarks(roleMarks)) return;
     view.current?.setProps({ decorations: combinedDecorations });
   }, [signature, combinedDecorations]);
+
+  // 锚点定位高亮变化：只刷新装饰，不修改文档
+  useEffect(() => {
+    view.current?.setProps({ decorations: combinedDecorations });
+  }, [highlightPid, combinedDecorations]);
 
   // AI 预览变化：重建当前激活候选的装饰（候选到达 / 切换下一条 / 任务清空）
   useEffect(() => {

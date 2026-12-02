@@ -60,6 +60,7 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
   const [mountNode, setMountNode] = useState<PlotMountNode | null>(null);
   const [versions, setVersions] = useState<PlotVersion[]>([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
+  const [anchorRevision, setAnchorRevision] = useState(0);
   const dataRef = useRef(data);
   dataRef.current = data;
   const includeArchivedOwnerRef = useRef(includeArchivedOwner);
@@ -440,6 +441,7 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
 
   const store: PlotStore = {
     workId,
+    client,
     data,
     loading,
     error,
@@ -456,6 +458,8 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     archivedOwnerNodes,
     versions,
     versionsLoading,
+    anchorRevision,
+    notifyAnchorsChanged: () => setAnchorRevision((current) => current + 1),
     lastLayoutSnapshot,
     setError,
     setNotice,
@@ -500,7 +504,12 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
 }
 
 /** 工作台中央「剧情」页签内容 */
-export function PlotWorkspace(): JSX.Element {
+export interface PlotWorkspaceProps {
+  /** 外部定位目标：反查段落点击节点后，切到剧情页签并定位该节点 */
+  focusNodeId?: string | null | undefined;
+}
+
+export function PlotWorkspace({ focusNodeId }: PlotWorkspaceProps = {}): JSX.Element {
   const store = usePlotStore();
   const [search, setSearch] = useState('');
   const [originFilter, setOriginFilter] = useState<PlotNodeOrigin | 'all'>('all');
@@ -551,6 +560,15 @@ export function PlotWorkspace(): JSX.Element {
       y: height / 2 - (node.position.y + NODE_HEIGHT / 2) * zoom
     });
   }
+
+  // 外部定位（T15 反查落点）：等树加载到含目标节点后再选中并居中
+  useEffect(() => {
+    if (!focusNodeId) return;
+    if (!store.data.nodes.some((node) => node.id === focusNodeId)) return;
+    focusNode(focusNodeId);
+    // focusNode 依赖当前 zoom；目标或树数据变化才重新定位，避免每次渲染都重置视口
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusNodeId, store.data.nodes]);
 
   function fitView() {
     if (store.data.nodes.length === 0) return;
