@@ -17,6 +17,7 @@ import {
   UseGuards
 } from '@nestjs/common';
 import { z } from 'zod';
+import type { PlotBranchScope } from '@storyforge/contracts';
 import {
   assignPlotNodeGroupRequestSchema,
   confirmDerivationCandidateRequestSchema,
@@ -80,13 +81,32 @@ export class PlotController {
   async getTree(
     @Req() request: AuthenticatedRequest,
     @Param('workId') workId: string,
-    @Query(new ZodValidationPipe(plotTreeQuerySchema)) query: { includeArchivedOwner: boolean }
+    @Query(new ZodValidationPipe(plotTreeQuerySchema)) query: {
+      includeArchivedOwner: boolean;
+      branch: PlotBranchScope;
+    }
   ) {
     return ok(
       request,
       await this.plotTree.getTree(request.author.id, workId, {
-        includeArchivedOwner: query.includeArchivedOwner
+        includeArchivedOwner: query.includeArchivedOwner,
+        branch: query.branch
       })
+    );
+  }
+
+  @Get('works/:workId/plot-tree/nodes/:nodeId/derivation-characters')
+  async suggestDerivationCharacters(
+    @Req() request: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Param('nodeId') nodeId: string,
+    @Query('limit') limit?: string
+  ) {
+    const parsed = Number(limit ?? 6);
+    const take = Number.isInteger(parsed) ? Math.min(Math.max(parsed, 1), 6) : 6;
+    return ok(
+      request,
+      await this.derivations.suggestCharacters(request.author.id, workId, nodeId, take)
     );
   }
 

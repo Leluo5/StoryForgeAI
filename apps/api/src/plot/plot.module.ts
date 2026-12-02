@@ -2,8 +2,11 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { PlotTreeEntity } from '../database/plot-tree.entity';
 import { PlotNodeEntity } from '../database/plot-node.entity';
+import { PlotBranchEntity } from '../database/plot-branch.entity';
+import { PlotVersionEntity } from '../database/plot-version.entity';
 import { PlotLinkEntity } from '../database/plot-link.entity';
 import { PlotGroupEntity } from '../database/plot-group.entity';
+import { PlotNodeTextAnchorEntity } from '../database/plot-node-text-anchor.entity';
 import { PlotNodeCharacterOwnerEntity } from '../database/plot-node-character-owner.entity';
 import { DerivationSessionEntity } from '../database/derivation-session.entity';
 import { DerivationStepEntity } from '../database/derivation-step.entity';
@@ -22,12 +25,18 @@ import { AiTaskModule } from '../ai/ai-task.module';
 import { ChatRoomModule } from '../chat-room/chat-room.module';
 import { PlotController } from './plot.controller';
 import { PlotTreeService } from './plot-tree.service';
+import { PlotBranchService } from './plot-branch.service';
+import { PlotVersionService } from './plot-version.service';
+import { PlotAnchorService } from './plot-anchor.service';
 import { PlotDerivationService } from './plot-derivation.service';
 import { PlotRoomSyncService } from './plot-room-sync.service';
 import { PlotOwnerService } from './plot-owner.service';
 import { PlotGenerationController } from './plot-generation.controller';
 import { PlotGenerationService } from './plot-generation.service';
 import { PlotOwnerController } from './plot-owner.controller';
+import { PlotBranchController } from './plot-branch.controller';
+import { PlotVersionController } from './plot-version.controller';
+import { PlotAnchorController } from './plot-anchor.controller';
 
 // M3c-1/M3c-2 剧情模块：剧情树 + 归属 + 推衍 + 自动建树草稿
 @Module({
@@ -35,8 +44,11 @@ import { PlotOwnerController } from './plot-owner.controller';
     TypeOrmModule.forFeature([
       PlotTreeEntity,
       PlotNodeEntity,
+      PlotBranchEntity,
+      PlotVersionEntity,
       PlotLinkEntity,
       PlotGroupEntity,
+      PlotNodeTextAnchorEntity,
       PlotNodeCharacterOwnerEntity,
       DerivationSessionEntity,
       DerivationStepEntity,
@@ -56,13 +68,23 @@ import { PlotOwnerController } from './plot-owner.controller';
   ],
   providers: [
     PlotTreeService,
+    PlotBranchService,
+    PlotVersionService,
+    PlotAnchorService,
     PlotDerivationService,
     PlotRoomSyncService,
     PlotOwnerService,
     PlotGenerationService,
     AuditService
   ],
-  controllers: [PlotController, PlotGenerationController, PlotOwnerController],
-  exports: [PlotTreeService, PlotDerivationService, PlotOwnerService, PlotGenerationService]
+  controllers: [
+    PlotController,
+    PlotGenerationController,
+    PlotOwnerController,
+    PlotBranchController,
+    PlotVersionController,
+    PlotAnchorController
+  ],
+  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService]
 })
 export class PlotModule {}

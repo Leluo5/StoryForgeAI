@@ -11,6 +11,7 @@ import { AI_TASK_QUEUE_NAME } from './ai-task.queue';
 import { AiModelError, type AiModelProvider, type AiModelContext, AI_MODEL_PROVIDER } from './ai-model.provider';
 import { AiTaskEventBus, AI_TASK_EVENT_BUS } from './ai-task.sse';
 import { DerivationSessionEntity } from '../database/derivation-session.entity';
+import { buildCharacterRefContext } from '../plot/plot-character-roster';
 import { PlotGenerationDraftEntity } from '../database/plot-generation-draft.entity';
 import { PlotNodeEntity } from '../database/plot-node.entity';
 import {
@@ -531,6 +532,7 @@ export class AiTaskProcessor {
         premiseNodes: await loadNodes(session.premise_node_ids),
         relatedNodes: await loadNodes(session.related_node_ids),
         characters: session.characters,
+        characterRefs: await buildCharacterRefContext(manager, session),
         randomEnabled: session.random_enabled,
         randomCharacterEnabled: session.random_character_enabled,
         history

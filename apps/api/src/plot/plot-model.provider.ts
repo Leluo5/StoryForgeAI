@@ -18,6 +18,16 @@ export interface PlotStepContext {
   premiseNodes: PlotContextNode[];
   relatedNodes: PlotContextNode[];
   characters: Array<{ name: string; description: string }>;
+  // M3c-4：角色版图引用，只带一句话与关系称谓，不含完整档案
+  characterRefs: Array<{
+    character_id: string;
+    name: string;
+    one_line: string;
+    status: string;
+    relation_label: string | null;
+    is_exclusive: boolean;
+    source: 'roster';
+  }>;
   randomEnabled: boolean;
   randomCharacterEnabled: boolean;
   history: string[];

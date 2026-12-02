@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   UnprocessableEntityException
 } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
@@ -11,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   CandidateStatus,
   DerivationCandidate,
+  DerivationCharacterRef,
   DerivationSession,
   DerivationStatus,
   DerivationStep,
@@ -29,6 +31,13 @@ import { AuditService } from '../revision/audit.service';
 import { AgentService } from '../agent/agent.service';
 import { AI_TASK_QUEUE, type AiTaskQueuePort } from '../ai/ai-task.service';
 import { AiTaskEventBus, AI_TASK_EVENT_BUS } from '../ai/ai-task.sse';
+import { PlotVersionService } from './plot-version.service';
+import {
+  PLOT_ROSTER_LIMIT,
+  resolveCharacterRefs,
+  resolveRosterSuggestions,
+  type RosterSuggestion
+} from './plot-character-roster';
 
 export const PLOT_DERIVATION_TOOL = 'plot_derivation';
 
@@ -40,6 +49,8 @@ export interface CreateDerivationSessionInput {
   premise_node_ids?: string[] | undefined;
   related_node_ids?: string[] | undefined;
   characters: Array<{ name: string; description: string }>;
+  // M3c-4：角色版图引用（≤6，去重），与文本录入合计 ≤20
+  character_refs?: DerivationCharacterRef[] | undefined;
   random_enabled?: boolean | undefined;
   random_character_enabled?: boolean | undefined;
 }
@@ -126,6 +137,16 @@ function mapSession(session: DerivationSessionEntity): DerivationSession {
     premise_node_ids: session.premise_node_ids,
     related_node_ids: session.related_node_ids,
     characters: session.characters,
+    // M3c-4：引用列表按 source 快照回填名称；旧会话缺列时为空数组
+    character_refs: (session.character_refs ?? []).map((characterId) => {
+      const source = (session.character_sources ?? []).find((item) => item.character_id === characterId);
+      return {
+        character_id: characterId,
+        name: typeof source?.name === 'string' ? source.name : '',
+        source: 'roster' as const
+      };
+    }),
+    character_sources: (session.character_sources ?? []) as DerivationSession['character_sources'],
     random_enabled: session.random_enabled,
     random_character_enabled: session.random_character_enabled,
     status: session.status as DerivationStatus,
@@ -198,7 +219,8 @@ export class PlotDerivationService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(AgentService) private readonly agents: AgentService,
     @Inject(AI_TASK_QUEUE) private readonly queue: AiTaskQueuePort,
-    @Inject(AI_TASK_EVENT_BUS) private readonly eventBus: AiTaskEventBus
+    @Inject(AI_TASK_EVENT_BUS) private readonly eventBus: AiTaskEventBus,
+    @Optional() @Inject(PlotVersionService) private readonly versions?: PlotVersionService
   ) {}
 
   async createSession(
@@ -225,6 +247,14 @@ export class PlotDerivationService {
         }
       }
 
+      // M3c-4：角色引用校验（作品归属 / 非 merged）并合并文本来源
+      const resolvedRefs = await resolveCharacterRefs(
+        manager,
+        workId,
+        input.character_refs ?? [],
+        input.characters
+      );
+
       const repository = manager.getRepository(DerivationSessionEntity);
       const session = await repository.save(
         repository.create({
@@ -238,6 +268,8 @@ export class PlotDerivationService {
           premise_node_ids: input.premise_node_ids ?? [],
           related_node_ids: input.related_node_ids ?? [],
           characters: input.characters,
+          character_refs: resolvedRefs.character_refs,
+          character_sources: resolvedRefs.character_sources,
           random_enabled: input.random_enabled ?? true,
           random_character_enabled: input.random_character_enabled ?? true,
           status: 'idle',
@@ -296,6 +328,21 @@ export class PlotDerivationService {
       await manager.getRepository(DerivationSessionEntity).save(session);
       return { session: mapSession(session) };
     });
+  }
+
+  /** M3c-4 建议参与角色：节点归属 + 一跳关系（active，上限 6） */
+  async suggestCharacters(
+    authorId: string,
+    workId: string,
+    nodeId: string,
+    limit = PLOT_ROSTER_LIMIT
+  ): Promise<{ characters: RosterSuggestion[] }> {
+    const manager = this.dataSource.manager;
+    await this.assertOwnedWork(manager, authorId, workId);
+    const tree = await this.assertOwnedTree(manager, authorId, workId);
+    const node = await manager.getRepository(PlotNodeEntity).findOneBy({ id: nodeId, tree_id: tree.id });
+    if (!node) throw new NotFoundException('剧情节点不存在');
+    return { characters: await resolveRosterSuggestions(manager, workId, node.id, limit) };
   }
 
   /** 发起下一步推衍：创建 scope='plot' 的 AI 任务并入队，状态置 running */
@@ -571,6 +618,14 @@ export class PlotDerivationService {
 
       tree.version += 1;
       await treeRepository.update({ id: tree.id }, { version: tree.version, updated_at: new Date() });
+
+      // M3c-4 T04：回写确认自动存版（同事务，树行锁已持有）
+      if (this.versions) {
+        await this.versions.recordVersion(manager, tree, authorId, {
+          change_type: 'auto',
+          note: '回写确认'
+        });
+      }
 
       await this.audit.record(authorId, 'plot_candidate_confirm', 'plot_candidate', candidate.id, {
         session_id: session.id,

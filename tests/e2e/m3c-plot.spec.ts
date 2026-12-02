@@ -135,7 +135,7 @@ test('exports and imports the plot tree JSON', async ({ page }) => {
     tree: { title: string };
     nodes: Array<{ title: string }>;
   };
-  expect(exported.schema_version).toBe(1);
+  expect(exported.schema_version).toBe(2);
   expect(exported.nodes).toHaveLength(2);
   expect(exported.nodes.map((node) => node.title)).toContain('开端');
 

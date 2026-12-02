@@ -188,7 +188,9 @@ export const plotMountNodeSchema = z.object({
 });
 
 export const plotTreeQuerySchema = z.object({
-  includeArchivedOwner: queryBoolean(false)
+  includeArchivedOwner: queryBoolean(false),
+  // 读取作用域：main 为默认主线；uuid 为指定分支（属于其他树时服务层 404）
+  branch: plotBranchScopeSchema.optional().default('main')
 });
 
 // 整树读取响应：无树时 tree 为 null，其余为空数组
@@ -335,6 +337,8 @@ export const plotNodeInputSchema = z.object({
   parent_id: id.nullable().optional(),
   sibling_order: z.number().int().nonnegative().optional(),
   group_id: id.nullable().optional(),
+  // M3c-4：创建时确定分支归属；为空即主线节点
+  branch_id: id.nullable().optional(),
   origin: plotNodeOriginSchema.default('manual')
 });
 
@@ -413,7 +417,7 @@ export const updatePlotGroupRequestSchema = z.object({
 
 // ───────────────────────────── 导入 / 导出 ─────────────────────────────
 
-export const IMPORT_SCHEMA_VERSION = 1;
+export const IMPORT_SCHEMA_VERSION = 2;
 
 const importNodeSchema = z.object({
   id: id.optional(),
@@ -425,7 +429,17 @@ const importNodeSchema = z.object({
   attributes: plotNodeAttributesSchema.default({}),
   position: plotPositionSchema.default({ x: 0, y: 0 }),
   group_id: id.nullable().optional(),
+  // M3c-4：所属分支；为空即主线节点
+  branch_id: id.nullable().optional(),
   origin: plotNodeOriginSchema.default('import')
+});
+
+const importBranchSchema = z.object({
+  id: id.optional(),
+  parent_branch_id: id.nullable().optional(),
+  parent_node_id: id,
+  name: z.string().trim().min(1).max(80),
+  sort_order: z.number().int().nonnegative().default(0)
 });
 
 const importLinkSchema = z
@@ -445,13 +459,15 @@ const importGroupSchema = z.object({
   order_index: z.number().int().nonnegative().default(0)
 });
 
+// 导入接受 v1（仅主线）与 v2（含分支）；v1 视为无分支
 export const importPlotTreeRequestSchema = z.object({
-  schema_version: z.literal(IMPORT_SCHEMA_VERSION),
+  schema_version: z.union([z.literal(1), z.literal(2)]),
   exported_at: timestamp.optional(),
   tree: z.object({ title }),
   nodes: z.array(importNodeSchema).min(1).max(2000),
   links: z.array(importLinkSchema).max(4000).default([]),
-  groups: z.array(importGroupSchema).max(200).default([])
+  groups: z.array(importGroupSchema).max(200).default([]),
+  branches: z.array(importBranchSchema).max(200).default([])
 });
 
 export const exportPlotTreeSchema = z.object({
@@ -460,7 +476,8 @@ export const exportPlotTreeSchema = z.object({
   tree: z.object({ title }),
   nodes: z.array(importNodeSchema),
   links: z.array(importLinkSchema),
-  groups: z.array(importGroupSchema)
+  groups: z.array(importGroupSchema),
+  branches: z.array(importBranchSchema)
 });
 
 // ───────────────────────────── 推衍 ─────────────────────────────

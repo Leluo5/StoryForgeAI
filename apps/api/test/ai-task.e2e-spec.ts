@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { get as httpGet } from 'node:http';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { clearAuthTables, destroyTestDatabase, resetTestDatabase, testDatabaseUrl } from './test-database';
+import { clearAuthTables, destroyTestDatabase, testDatabaseUrl } from './test-database';
 
 const databaseUrl = testDatabaseUrl();
 process.env.NODE_ENV = 'test';
@@ -43,7 +43,9 @@ describe('ai task endpoints (real PostgreSQL)', () => {
       import('../src/database/data-source')
     ]);
     migrationDataSource = createDataSource(databaseUrl);
-    await resetTestDatabase(migrationDataSource);
+    if (!migrationDataSource.isInitialized) await migrationDataSource.initialize();
+    await migrationDataSource.runMigrations();
+    await clearAuthTables(migrationDataSource);
 
     const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = module.createNestApplication();
