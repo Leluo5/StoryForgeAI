@@ -1,0 +1,250 @@
+import { randomUUID } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { clearAuthTables, destroyTestDatabase, resetTestDatabase, testDatabaseUrl } from './test-database';
+
+const databaseUrl = testDatabaseUrl();
+process.env.NODE_ENV = 'test';
+process.env.DATABASE_URL = databaseUrl;
+
+describe('plot enhance endpoints (real PostgreSQL)', () => {
+  let app: INestApplication;
+  let dataSource: DataSource;
+  let migrationDataSource: DataSource;
+  let session: { cookie: string; csrf: string; token: string };
+  let authorId: string;
+  let workId: string;
+  let chapterId: string;
+
+  beforeAll(async () => {
+    const [{ AppModule }, { configureApp }, { createDataSource }] = await Promise.all([
+      import('../src/app.module'),
+      import('../src/app.setup'),
+      import('../src/database/data-source')
+    ]);
+    migrationDataSource = createDataSource(databaseUrl);
+    await resetTestDatabase(migrationDataSource);
+
+    const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = module.createNestApplication();
+    configureApp(app);
+    await app.init();
+    dataSource = module.get(DataSource);
+  });
+
+  beforeEach(async () => {
+    await clearAuthTables(dataSource);
+    await bootstrap();
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await destroyTestDatabase(migrationDataSource);
+  });
+
+  async function bootstrap(): Promise<void> {
+    const [{ AuthorEntity }, { PasswordService }, { WorkService }] = await Promise.all([
+      import('../src/database/author.entity'),
+      import('../src/auth/password.service'),
+      import('../src/writing/work.service')
+    ]);
+    const passwordHash = await new PasswordService().hash('correct horse');
+    const author = await dataSource.getRepository(AuthorEntity).save({
+      email: `plot-enhance-${randomUUID()}@example.com`,
+      display_name: 'Enhance Author',
+      password_hash: passwordHash
+    });
+    authorId = author.id;
+
+    const login = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: author.email, password: 'correct horse' })
+      .expect(200);
+    const cookies = (login.headers['set-cookie'] as unknown as string[]) ?? [];
+    session = {
+      cookie: cookies.find((c) => c.startsWith('storyforge_session='))!.split(';')[0]!,
+      csrf: cookies.find((c) => c.startsWith('storyforge_csrf='))!.split(';')[0]!,
+      token: login.body.data.csrf_token as string
+    };
+
+    const created = await new WorkService(dataSource).create(authorId, {
+      title: '剧情增强作品',
+      description: ''
+    });
+    workId = created.work.id;
+    chapterId = created.first_chapter_id;
+  }
+
+  const get = (url: string) =>
+    request(app.getHttpServer()).get(url).set('Cookie', [session.cookie, session.csrf]);
+  const post = (url: string, body: unknown = {}) =>
+    request(app.getHttpServer())
+      .post(url)
+      .set('Cookie', [session.cookie, session.csrf])
+      .set('x-csrf-token', session.token)
+      .send(body as object);
+  const patch = (url: string, body: unknown = {}) =>
+    request(app.getHttpServer())
+      .patch(url)
+      .set('Cookie', [session.cookie, session.csrf])
+      .set('x-csrf-token', session.token)
+      .send(body as object);
+  const put = (url: string, body: unknown = {}) =>
+    request(app.getHttpServer())
+      .put(url)
+      .set('Cookie', [session.cookie, session.csrf])
+      .set('x-csrf-token', session.token)
+      .send(body as object);
+  const del = (url: string) =>
+    request(app.getHttpServer())
+      .delete(url)
+      .set('Cookie', [session.cookie, session.csrf])
+      .set('x-csrf-token', session.token);
+
+  const treeUrl = () => `/api/v1/works/${workId}/plot-tree`;
+
+  async function createTreeWithNode(): Promise<{ nodeId: string }> {
+    await post(treeUrl(), { title: '主线' }).expect(201);
+    const created = await post(`${treeUrl()}/nodes`, {
+      title: '开端',
+      parent_id: null,
+      position: { x: 0, y: 0 }
+    }).expect(201);
+    return { nodeId: created.body.data.node.id as string };
+  }
+
+  it('分支：创建、作用域读取、改名、排序与删除', async () => {
+    const { nodeId } = await createTreeWithNode();
+    const created = await post(`${treeUrl()}/branches`, {
+      parent_node_id: nodeId,
+      name: '支线A'
+    }).expect(201);
+    const branch = created.body.data.branches[0];
+    expect(branch).toMatchObject({ name: '支线A', parent_node_id: nodeId, parent_branch_id: null });
+
+    const scoped = await get(`${treeUrl()}?branch=${branch.id}`).expect(200);
+    expect(scoped.body.data.branch_scope).toBe(branch.id);
+    expect(scoped.body.data.mount_node).toMatchObject({ id: nodeId, title: '开端' });
+
+    await patch(`${treeUrl()}/branches/${branch.id}`, { name: '支线B' }).expect(200);
+    await put(`${treeUrl()}/branches/order`, {
+      branches: [{ branch_id: branch.id, sort_order: 3 }]
+    }).expect(200);
+
+    const branchNode = await post(`${treeUrl()}/nodes`, {
+      title: '分支节点',
+      branch_id: branch.id,
+      position: { x: 100, y: 0 }
+    }).expect(201);
+    await del(`${treeUrl()}/branches/${branch.id}`).expect(409);
+    await del(`${treeUrl()}/nodes/${branchNode.body.data.node.id}`).expect(200);
+    const deleted = await del(`${treeUrl()}/branches/${branch.id}`).expect(200);
+    expect(deleted.body.data.branches).toHaveLength(0);
+  });
+
+  it('版本：建版、列表、对比与回滚', async () => {
+    const { nodeId } = await createTreeWithNode();
+    const first = await post(`${treeUrl()}/versions`, { note: 'v1' }).expect(201);
+    expect(first.body.data.version).toMatchObject({ version_no: 1, change_type: 'manual' });
+
+    await post(`${treeUrl()}/nodes`, { title: '新增', position: { x: 10, y: 10 } }).expect(201);
+    const listed = await get(`${treeUrl()}/versions?limit=10`).expect(200);
+    expect(listed.body.data.versions).toHaveLength(1);
+
+    const diff = await get(`${treeUrl()}/versions/1/diff?against=current`).expect(200);
+    expect(diff.body.data.added_nodes).toHaveLength(1);
+
+    const rollback = await post(`${treeUrl()}/versions/1/rollback`, { confirm: true }).expect(200);
+    expect(rollback.body.data).toMatchObject({
+      changed: true,
+      restored_to: 1,
+      removed_nodes: 1,
+      added_nodes: 0
+    });
+    const after = await get(treeUrl()).expect(200);
+    expect(after.body.data.nodes.map((node: { id: string }) => node.id)).toEqual([nodeId]);
+  });
+
+  it('锚点：建立、列表、校验、反查与解除', async () => {
+    const { nodeId } = await createTreeWithNode();
+    const { ChapterEntity } = await import('../src/database/chapter.entity');
+    await dataSource.getRepository(ChapterEntity).update(
+      { id: chapterId },
+      {
+        document: {
+          type: 'doc',
+          content: [
+            { type: 'paragraph', attrs: { pid: 'p1' }, content: [{ type: 'text', text: '雨夜' }] }
+          ]
+        } as never
+      }
+    );
+
+    const created = await post(`${treeUrl()}/nodes/${nodeId}/text-anchors`, {
+      chapter_id: chapterId,
+      paragraph_pid: 'p1',
+      excerpt: '雨夜'
+    }).expect(201);
+    expect(created.body.data.created).toBe(true);
+    const anchorId = created.body.data.anchor.id as string;
+
+    const listed = await get(`${treeUrl()}/nodes/${nodeId}/text-anchors`).expect(200);
+    expect(listed.body.data.anchors[0]).toMatchObject({ paragraph_pid: 'p1', status: 'active' });
+
+    const validated = await post(`${treeUrl()}/nodes/${nodeId}/text-anchors/validate`).expect(200);
+    expect(validated.body.data.anchors).toHaveLength(1);
+
+    const refs = await get(`/api/v1/works/${workId}/chapters/${chapterId}/plot-node-refs`).expect(200);
+    expect(refs.body.data.refs[0]).toMatchObject({ paragraph_pid: 'p1' });
+    expect(refs.body.data.refs[0].nodes[0].node_id).toBe(nodeId);
+
+    await del(`${treeUrl()}/nodes/${nodeId}/text-anchors/${anchorId}`).expect(200);
+    const empty = await get(`${treeUrl()}/nodes/${nodeId}/text-anchors`).expect(200);
+    expect(empty.body.data.anchors).toEqual([]);
+  });
+
+  it('角色建议：归属角色按专属优先返回', async () => {
+    const { nodeId } = await createTreeWithNode();
+    const [{ CharacterEntity }, { PlotNodeCharacterOwnerEntity }] = await Promise.all([
+      import('../src/database/character.entity'),
+      import('../src/database/plot-node-character-owner.entity')
+    ]);
+    const character = await dataSource.getRepository(CharacterEntity).save(
+      dataSource.getRepository(CharacterEntity).create({
+        id: randomUUID(),
+        work_id: workId,
+        name: '主角',
+        name_key: '主角',
+        identity: '侠客'
+      })
+    );
+    await dataSource.getRepository(PlotNodeCharacterOwnerEntity).save(
+      dataSource.getRepository(PlotNodeCharacterOwnerEntity).create({
+        id: randomUUID(),
+        work_id: workId,
+        node_id: nodeId,
+        character_id: character.id,
+        is_exclusive: true
+      })
+    );
+
+    const suggested = await get(`${treeUrl()}/nodes/${nodeId}/derivation-characters`).expect(200);
+    expect(suggested.body.data.characters[0]).toMatchObject({
+      character_id: character.id,
+      name: '主角',
+      one_line: '侠客',
+      is_exclusive: true
+    });
+  });
+
+  it('未登录读取 401，写入缺 CSRF 403', async () => {
+    await request(app.getHttpServer()).get(`${treeUrl()}/versions`).expect(401);
+    await request(app.getHttpServer())
+      .post(`${treeUrl()}/versions`)
+      .set('Cookie', [session.cookie, session.csrf])
+      .send({ note: 'x' })
+      .expect(403);
+  });
+});

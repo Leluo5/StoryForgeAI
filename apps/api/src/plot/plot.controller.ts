@@ -95,6 +95,21 @@ export class PlotController {
     );
   }
 
+  @Get('works/:workId/plot-tree/nodes/:nodeId/derivation-characters')
+  async suggestDerivationCharacters(
+    @Req() request: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Param('nodeId') nodeId: string,
+    @Query('limit') limit?: string
+  ) {
+    const parsed = Number(limit ?? 6);
+    const take = Number.isInteger(parsed) ? Math.min(Math.max(parsed, 1), 6) : 6;
+    return ok(
+      request,
+      await this.derivations.suggestCharacters(request.author.id, workId, nodeId, take)
+    );
+  }
+
   @Post('works/:workId/plot-tree')
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(CsrfGuard)

@@ -34,6 +34,9 @@ import { PlotOwnerService } from './plot-owner.service';
 import { PlotGenerationController } from './plot-generation.controller';
 import { PlotGenerationService } from './plot-generation.service';
 import { PlotOwnerController } from './plot-owner.controller';
+import { PlotBranchController } from './plot-branch.controller';
+import { PlotVersionController } from './plot-version.controller';
+import { PlotAnchorController } from './plot-anchor.controller';
 
 // M3c-1/M3c-2 剧情模块：剧情树 + 归属 + 推衍 + 自动建树草稿
 @Module({
@@ -74,7 +77,14 @@ import { PlotOwnerController } from './plot-owner.controller';
     PlotGenerationService,
     AuditService
   ],
-  controllers: [PlotController, PlotGenerationController, PlotOwnerController],
+  controllers: [
+    PlotController,
+    PlotGenerationController,
+    PlotOwnerController,
+    PlotBranchController,
+    PlotVersionController,
+    PlotAnchorController
+  ],
   exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService]
 })
 export class PlotModule {}
