@@ -33,6 +33,7 @@ import { AgentPanel } from '../agent/agent-panel';
 import { PlotWorkspace, PlotStoreProvider } from '../plot/plot-workspace';
 import { PlotInspector } from '../plot/plot-inspector';
 import { PlotDerivationPanel } from '../plot/plot-derivation-panel';
+import { PlotVersionPanel } from '../plot/plot-version-panel';
 import { plotClient, type PlotClient } from '../plot/plot-client';
 import { CharacterWorkspace } from '../character/character-workspace';
 import { CharacterRolePanel } from '../character/character-role-panel';
@@ -202,8 +203,9 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     // startAiTask 由 EditorPane 用 useSelectionTask 包装（T24/T25），此处不直接发任务
   }), [workId, chapterId, writer.readOnly, menuSaveState, roleMarks.length, aiMenuEnabled]);
 
-  // 合法右侧面板：chapter（章节信息）/ revision（修订）/ version（版本）/ comment（评论）/ todo（待办）/ ai（AI 创作）/ agent（Agent 管理）/ plot（剧情）/ role（角色版图）
-  const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'role'];
+  // 合法右侧面板：chapter（章节信息）/ revision（修订）/ version（版本）/ comment（评论）/ todo（待办）/
+  // ai（AI 创作）/ agent（Agent 管理）/ plot（剧情）/ plot-version（剧情版本）/ role（角色版图）
+  const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role'];
   const currentPanel = PANELS.includes(searchParams.get('panel') ?? '') ? (searchParams.get('panel') as string) : 'chapter';
   // 中央页签：写作 / 剧情 / 角色版图 / 创作工具；非法深链参数就地归一化
   const currentTab = searchParams.get('tab') === 'plot' ? 'plot'
@@ -368,6 +370,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         { key: 'ai', label: 'AI 创作' },
         { key: 'agent', label: 'Agent 管理' },
         { key: 'plot', label: '剧情' },
+        { key: 'plot-version', label: '剧情版本' },
         { key: 'role', label: '角色' },
       ]}
       activeKey={currentPanel}
@@ -394,6 +397,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       body = <section role="tabpanel" aria-label="剧情" className="plot-side">
         <PlotInspector />
         <PlotDerivationPanel workId={workId} client={client.plot ?? plotClient} />
+      </section>;
+    } else if (currentPanel === 'plot-version') {
+      body = <section role="tabpanel" aria-label="剧情版本" className="plot-side">
+        <PlotVersionPanel />
       </section>;
     } else if (currentPanel === 'role') {
       body = (
@@ -436,7 +443,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   } as CSSProperties;
 
   return <EditorModeSlotContext.Provider value={modeSlotEl}>
-  <PlotStoreProvider workId={workId} enabled={currentTab === 'plot' || currentPanel === 'plot'}
+  <PlotStoreProvider workId={workId}
+    enabled={currentTab === 'plot' || currentPanel === 'plot' || currentPanel === 'plot-version'}
     client={client.plot ?? plotClient}>
     <div className={`workbench${mode.isFocus ? ' is-focus' : ''}${mode.isTypewriter ? ' is-typewriter' : ''}`}>
     <header className="workbench-header">
@@ -458,7 +466,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         <Button variant="primary" size="sm" disabled={exporting} onClick={() => void downloadRecovery()}>{exporting ? '导出中' : '导出恢复数据'}</Button>
         <Button variant="ghost" size="sm" className="panel-trigger left-trigger" onClick={() => openDialog(leftDialog.current)}>打开章节导航</Button>
         <Button variant="ghost" size="sm" className="panel-trigger knowledge-trigger" onClick={() => knowledgeDrawer.current?.open()}>知识库</Button>
-        <Button variant="primary" size="sm" className="panel-trigger right-trigger" onClick={() => openDialog(rightDialog.current)}>打开{currentPanel === 'revision' ? '修订' : currentPanel === 'version' ? '版本' : currentPanel === 'comment' ? '评论' : currentPanel === 'todo' ? '待办' : currentPanel === 'ai' ? 'AI 创作' : currentPanel === 'agent' ? 'Agent 管理' : currentPanel === 'plot' ? '剧情' : '章节信息'}</Button>
+        <Button variant="primary" size="sm" className="panel-trigger right-trigger" onClick={() => openDialog(rightDialog.current)}>打开{currentPanel === 'revision' ? '修订' : currentPanel === 'version' ? '版本' : currentPanel === 'comment' ? '评论' : currentPanel === 'todo' ? '待办' : currentPanel === 'ai' ? 'AI 创作' : currentPanel === 'agent' ? 'Agent 管理' : currentPanel === 'plot' ? '剧情' : currentPanel === 'plot-version' ? '剧情版本' : '章节信息'}</Button>
         {/* 右侧功能区：入口组（写作/角色版图/剧情树/创作工具）+ 返回作品库。
             整体作为单一 flex item，margin-left:auto 推到最右；容器宽度不足换行时整组仍强制右对齐（需求2），
             避免返回按钮单独换行后出现左对齐/居中异常。 */}
@@ -547,7 +555,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       {navigation}
     </dialog>
     <dialog ref={rightDialog} className="workbench-dialog right-dialog" aria-labelledby="right-dialog-title" onClose={restoreDialogFocus}>
-      <h2 id="right-dialog-title">{currentPanel === 'revision' ? '修订' : currentPanel === 'version' ? '版本历史' : currentPanel === 'comment' ? '评论' : currentPanel === 'todo' ? '待办' : currentPanel === 'agent' ? 'Agent 管理' : currentPanel === 'plot' ? '剧情' : currentPanel === 'role' ? '角色版图' : '章节信息'}</h2>
+      <h2 id="right-dialog-title">{currentPanel === 'revision' ? '修订' : currentPanel === 'version' ? '版本历史' : currentPanel === 'comment' ? '评论' : currentPanel === 'todo' ? '待办' : currentPanel === 'agent' ? 'Agent 管理' : currentPanel === 'plot' ? '剧情' : currentPanel === 'plot-version' ? '剧情版本' : currentPanel === 'role' ? '角色版图' : '章节信息'}</h2>
       <Button variant="ghost" size="sm" block onClick={() => rightDialog.current?.close()}>关闭右侧面板</Button>
       {context('dialog')}
     </dialog>

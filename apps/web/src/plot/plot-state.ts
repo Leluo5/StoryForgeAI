@@ -11,9 +11,12 @@ import type {
   PlotNodeOrigin,
   PlotNodeOwner,
   PlotTree,
-  PlotTreeResponse
+  PlotTreeResponse,
+  PlotVersion,
+  PlotVersionDiff
 } from '@storyforge/contracts';
 import { ApiError } from '../api/client';
+import type { PlotRollbackOutcome } from './plot-client';
 import type { PositionUpdate } from './plot-layout';
 
 // 整树前端状态与纯查询函数（02-技术方案 §6.2）
@@ -80,6 +83,9 @@ export interface PlotStore {
   owners: PlotNodeOwner[];
   /** M3c-2：因专属归属者全部归档而隐藏的节点，仅用于单端连线 stub */
   archivedOwnerNodes: ArchivedOwnerNode[];
+  /** 剧情版本列表（按版本号倒序，不含快照） */
+  versions: PlotVersion[];
+  versionsLoading: boolean;
   lastLayoutSnapshot: PositionUpdate[] | null;
   setError(message: string): void;
   setNotice(message: string): void;
@@ -94,6 +100,14 @@ export interface PlotStore {
   renameBranch(branchId: string, name: string): Promise<boolean>;
   /** 同父级分支上下移动（批量写 sort_order） */
   moveBranch(branchId: string, direction: -1 | 1): Promise<boolean>;
+  /** 读取版本列表 */
+  loadVersions(): Promise<void>;
+  /** 手动保存版本（只填备注） */
+  saveVersion(note?: string): Promise<boolean>;
+  /** 与当前结构对比指定版本 */
+  diffVersion(versionNo: number): Promise<PlotVersionDiff | undefined>;
+  /** 回滚到指定版本；成功后刷新整树与版本列表 */
+  rollbackVersion(versionNo: number): Promise<PlotRollbackOutcome | undefined>;
   reload(): Promise<void>;
   createTree(title?: string): Promise<boolean>;
   addNode(input: PlotNodeDraft): Promise<PlotNode | undefined>;
@@ -244,6 +258,7 @@ const ERROR_LABEL: Record<string, string> = {
   PLOT_BRANCH_MOUNT_MISSING: '挂载节点已不存在，请刷新后重试',
   PLOT_BRANCH_MOUNT_MISMATCH: '挂载节点不属于当前分支，请刷新后重试',
   PLOT_BRANCH_NOT_EMPTY: '分支内仍有节点或子分支，不能删除',
+  PLOT_ROLLBACK_CONFIRM_REQUIRED: '回滚需要二次确认',
   PLOT_NO_STEPS: '尚无推衍步骤',
   AI_TOOL_DISABLED: '剧情推衍工具已停用，请在 Agent 管理中开启'
 };
@@ -273,4 +288,10 @@ export const ORIGIN_LABEL: Record<PlotNodeOrigin, string> = {
 export const LINK_TYPE_LABEL: Record<PlotLink['type'], string> = {
   linear: '线性关联（必须先发生）',
   non_linear: '非线性关联（呼应）'
+};
+
+export const VERSION_CHANGE_LABEL: Record<PlotVersion['change_type'], string> = {
+  manual: '手动',
+  auto: '自动',
+  rollback: '回滚'
 };

@@ -15,6 +15,19 @@ interface Captured {
 
 const calls: Captured[] = [];
 
+const versionItem = {
+  id: '66666666-6666-4666-8666-666666666666',
+  tree_id: '33333333-3333-4333-8333-333333333333',
+  version_no: 2,
+  parent_version_no: 1,
+  restored_from_version_no: null,
+  change_type: 'manual',
+  note: '确认第三幕',
+  diff_summary: {},
+  created_by: '77777777-7777-4777-8777-777777777777',
+  created_at: new Date().toISOString()
+};
+
 function respond(data: unknown, status = 200): Promise<Response> {
   return Promise.resolve(new Response(JSON.stringify({ data, request_id: 'req-1' }), {
     status,
@@ -35,6 +48,24 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {})
       groups: [],
       branches: []
     });
+  }
+  if (url.includes('/rollback')) {
+    return respond({
+      changed: true, restored_to: 2, new_version_no: 4,
+      removed_nodes: 1, added_nodes: 0, removed_anchors: 2
+    });
+  }
+  if (url.includes('/diff')) {
+    return respond({
+      base_version_no: 2, target_version_no: 3,
+      added_nodes: [], removed_nodes: [], modified_nodes: [],
+      added_links: [], removed_links: [], added_branches: [], removed_branches: []
+    });
+  }
+  if (url.includes('/versions')) {
+    return (init.method ?? 'GET') === 'POST'
+      ? respond({ version: versionItem })
+      : respond({ versions: [versionItem] });
   }
   if (url.endsWith('/positions')) return respond({ updated: 2 });
   if (url.endsWith('/import')) return respond({ tree: null, nodes: [], links: [], groups: [] });
@@ -113,6 +144,33 @@ describe('plot-client', () => {
       url: `/api/v1/works/${workId}/plot-tree/derivations/${sessionId}/candidates/${candidateId}/confirm`
     });
     expect(calls[0]!.body).toEqual({ expected_version: 7 });
+  });
+
+  it('lists and creates plot versions', async () => {
+    const listed = await plotClient.listVersions(workId, 20);
+    expect(listed.versions[0]?.version_no).toBe(2);
+    expect(calls[0]).toMatchObject({
+      method: 'GET',
+      url: `/api/v1/works/${workId}/plot-tree/versions?limit=20`
+    });
+
+    const created = await plotClient.createVersion(workId, '  确认第三幕  ');
+    expect(created.version.version_no).toBe(2);
+    expect(calls[1]!.method).toBe('POST');
+    expect(calls[1]!.url).toBe(`/api/v1/works/${workId}/plot-tree/versions`);
+    expect(calls[1]!.body).toEqual({ note: '确认第三幕' });
+  });
+
+  it('compares against current and rolls back with confirm=true', async () => {
+    const diff = await plotClient.diffVersion(workId, 2);
+    expect(diff.base_version_no).toBe(2);
+    expect(calls[0]!.url).toBe(`/api/v1/works/${workId}/plot-tree/versions/2/diff?against=current`);
+
+    const result = await plotClient.rollbackVersion(workId, 2, 5);
+    expect(result.changed).toBe(true);
+    expect(calls[1]!.method).toBe('POST');
+    expect(calls[1]!.url).toBe(`/api/v1/works/${workId}/plot-tree/versions/2/rollback`);
+    expect(calls[1]!.body).toEqual({ confirm: true, expected_version: 5 });
   });
 
   it('surfaces API errors as ApiError with code', async () => {

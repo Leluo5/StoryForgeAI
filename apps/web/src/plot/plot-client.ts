@@ -12,6 +12,7 @@ import {
   createPlotLinkRequestSchema,
   createPlotNodeRequestSchema,
   createPlotTreeRequestSchema,
+  createPlotVersionRequestSchema,
   derivationCandidateSchema,
   derivationSessionSchema,
   derivationStepSchema,
@@ -25,7 +26,10 @@ import {
   plotNodeSchema,
   plotTreeResponseSchema,
   plotTreeSchema,
+  plotVersionDiffSchema,
+  plotVersionSchema,
   reorderPlotBranchesRequestSchema,
+  rollbackPlotVersionRequestSchema,
   updateDerivationSessionRequestSchema,
   updateDerivationStepRequestSchema,
   updatePlotBranchRequestSchema,
@@ -42,7 +46,9 @@ import {
   type PlotNode,
   type PlotTree,
   type PlotTreeDraftPayload,
-  type PlotTreeResponse
+  type PlotTreeResponse,
+  type PlotVersion,
+  type PlotVersionDiff
 } from '@storyforge/contracts';
 import { apiRequest } from '../api/client';
 
@@ -75,6 +81,16 @@ const candidateResultSchema = z.object({ candidate: derivationCandidateSchema })
 const confirmResultSchema = z.object({ nodes: z.array(plotNodeSchema), version: z.number().int() });
 const generationDraftResultSchema = z.object({ draft: plotGenerationDraftSchema });
 const generationCommitResultSchema = z.object({ draft: plotGenerationDraftSchema, version: z.number().int() });
+const versionListResultSchema = z.object({ versions: z.array(plotVersionSchema) });
+const versionCreateResultSchema = z.object({ version: plotVersionSchema });
+const rollbackResultSchema = z.object({
+  changed: z.boolean(),
+  restored_to: z.number().int().positive(),
+  new_version_no: z.number().int().positive().nullable(),
+  removed_nodes: z.number().int().nonnegative(),
+  added_nodes: z.number().int().nonnegative(),
+  removed_anchors: z.number().int().nonnegative()
+});
 
 export interface CommitGenerationInput {
   mode: 'replace' | 'append';
@@ -84,6 +100,7 @@ export interface CommitGenerationInput {
 
 export type PlotNodeResult = { node: PlotNode; version: number };
 export type PlotBranchListResult = { branches: PlotBranch[]; version: number; createdId?: string | undefined };
+export type PlotRollbackOutcome = z.output<typeof rollbackResultSchema>;
 export type PlotSessionDetail = {
   session: z.output<typeof derivationSessionSchema>;
   steps: Array<z.output<typeof derivationStepSchema>>;
@@ -151,6 +168,14 @@ export interface PlotClient {
     workId: string,
     branches: Array<{ branch_id: string; sort_order: number }>
   ): Promise<PlotBranchListResult>;
+  /** 版本列表：按版本号倒序，不含快照 */
+  listVersions(workId: string, limit?: number): Promise<{ versions: PlotVersion[] }>;
+  /** 手动保存版本：只填备注，快照由服务端生成 */
+  createVersion(workId: string, note?: string): Promise<{ version: PlotVersion }>;
+  /** 与当前结构（默认）或指定版本对比 */
+  diffVersion(workId: string, versionNo: number, against?: 'current' | number): Promise<PlotVersionDiff>;
+  /** 回滚到指定版本：内部强制 confirm=true */
+  rollbackVersion(workId: string, versionNo: number, expectedVersion?: number): Promise<PlotRollbackOutcome>;
   createDerivation(
     workId: string,
     input: z.input<typeof createDerivationSessionRequestSchema>
@@ -293,6 +318,31 @@ export const plotClient: PlotClient = {
       `${root(workId)}/branches/order`,
       branchListResultSchema,
       json('PUT', reorderPlotBranchesRequestSchema.parse({ branches }))
+    );
+  },
+  listVersions(workId, limit) {
+    const search = limit === undefined ? '' : `?limit=${limit}`;
+    return apiRequest(`${root(workId)}/versions${search}`, versionListResultSchema);
+  },
+  createVersion(workId, note) {
+    return apiRequest(
+      `${root(workId)}/versions`,
+      versionCreateResultSchema,
+      json('POST', createPlotVersionRequestSchema.parse({ note: note?.trim() || undefined }))
+    );
+  },
+  diffVersion(workId, versionNo, against) {
+    const value = against === undefined ? 'current' : String(against);
+    return apiRequest(
+      `${root(workId)}/versions/${versionNo}/diff?against=${part(value)}`,
+      plotVersionDiffSchema
+    );
+  },
+  rollbackVersion(workId, versionNo, expectedVersion) {
+    return apiRequest(
+      `${root(workId)}/versions/${versionNo}/rollback`,
+      rollbackResultSchema,
+      json('POST', rollbackPlotVersionRequestSchema.parse({ confirm: true, expected_version: expectedVersion }))
     );
   },
   createDerivation(workId, input) {

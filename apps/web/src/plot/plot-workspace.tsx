@@ -7,7 +7,8 @@ import type {
   PlotMountNode,
   PlotNodeOrigin,
   PlotNodeOwner,
-  PlotTreeResponse
+  PlotTreeResponse,
+  PlotVersion
 } from '@storyforge/contracts';
 import { plotClient, type PlotBranchListResult, type PlotClient } from './plot-client';
 import { autoLayout, diffPositions, positionSnapshot, NODE_HEIGHT, NODE_WIDTH, ROW_GAP, type PositionUpdate } from './plot-layout';
@@ -57,6 +58,8 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
   const [branches, setBranches] = useState<PlotBranch[]>([]);
   const [branchScope, setBranchScopeState] = useState<PlotBranchScope>('main');
   const [mountNode, setMountNode] = useState<PlotMountNode | null>(null);
+  const [versions, setVersions] = useState<PlotVersion[]>([]);
+  const [versionsLoading, setVersionsLoading] = useState(false);
   const dataRef = useRef(data);
   dataRef.current = data;
   const includeArchivedOwnerRef = useRef(includeArchivedOwner);
@@ -114,6 +117,7 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     setBranchScopeState('main');
     setBranches([]);
     setMountNode(null);
+    setVersions([]);
     setSelectedNodeId(null);
     setSelectedLinkId(null);
     loadedRef.current = false;
@@ -390,6 +394,50 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     return true;
   }, [applyBranchResult, client, run, workId]);
 
+  const loadVersions = useCallback(async () => {
+    setVersionsLoading(true);
+    setError('');
+    try {
+      const result = await client.listVersions(workId, 50);
+      setVersions(result.versions);
+    } catch (cause) {
+      setError(plotErrorMessage(cause));
+    } finally {
+      setVersionsLoading(false);
+    }
+  }, [client, workId]);
+
+  const saveVersion = useCallback(async (note?: string) => {
+    const result = await run(() => client.createVersion(workId, note));
+    if (!result) return false;
+    setVersions((prev) =>
+      [result.version, ...prev.filter((item) => item.id !== result.version.id)]
+        .sort((a, b) => b.version_no - a.version_no)
+    );
+    setNotice(`版本 V${result.version.version_no} 已保存`);
+    return true;
+  }, [client, run, workId]);
+
+  const diffVersion = useCallback(async (versionNo: number) => {
+    return run(() => client.diffVersion(workId, versionNo, 'current'));
+  }, [client, run, workId]);
+
+  const rollbackVersion = useCallback(async (versionNo: number) => {
+    const result = await run(() => client.rollbackVersion(workId, versionNo, dataRef.current.version));
+    if (!result) return undefined;
+    if (!result.changed) {
+      setNotice(`当前结构已与版本 V${result.restored_to} 一致，未做改动`);
+      return result;
+    }
+    // 回滚会重建整棵树：刷新当前作用域视图与版本列表，避免节点 id 残留旧数据
+    await reload();
+    await loadVersions();
+    setNotice(
+      `已回滚到版本 V${result.restored_to}：删除 ${result.removed_nodes} 个节点及其关联锚点 ${result.removed_anchors} 条，恢复 ${result.added_nodes} 个节点`
+    );
+    return result;
+  }, [client, loadVersions, reload, run, workId]);
+
   const store: PlotStore = {
     workId,
     data,
@@ -406,6 +454,8 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     includeArchivedOwner,
     owners,
     archivedOwnerNodes,
+    versions,
+    versionsLoading,
     lastLayoutSnapshot,
     setError,
     setNotice,
@@ -423,6 +473,10 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     createBranch,
     renameBranch,
     moveBranch,
+    loadVersions,
+    saveVersion,
+    diffVersion,
+    rollbackVersion,
     reload,
     createTree,
     addNode,
