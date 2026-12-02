@@ -5,7 +5,7 @@ import { AuthorEntity } from '../src/database/author.entity';
 import { seedCharacterRelationTypes } from '../src/database/character-relation-type.seed';
 import { destroyTestDatabase, resetTestDatabase, testDatabaseUrl } from './test-database';
 
-// M3c-2 数据层断言：14 张表、关键 CHECK / 唯一键 / 部分唯一索引与 23 类关系类型种子
+// M3c-2 数据层断言：14 张表 + RA-1 人设压缩卡 1 张，共 15 张；关键 CHECK / 唯一键 / 部分唯一索引与 23 类关系类型种子
 const CHARACTER_TABLES = [
   'characters',
   'character_aliases',
@@ -20,7 +20,8 @@ const CHARACTER_TABLES = [
   'character_portability_jobs',
   'character_text_anchors',
   'character_archive_scans',
-  'plot_node_character_owners'
+  'plot_node_character_owners',
+  'character_profile_cards'
 ];
 
 function first<T>(rows: T[]): T {
@@ -82,7 +83,7 @@ describe('character schema migrations', () => {
     );
   }
 
-  it('creates the 14 character tables explicitly without synchronize', async () => {
+  it('creates the 15 character tables explicitly without synchronize', async () => {
     const rows: Array<{ table_name: string }> = await dataSource.query(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ANY($1)",
       [CHARACTER_TABLES]

@@ -30,6 +30,8 @@ function assertTestDataSource(dataSource: DataSource): void {
 export async function dropWritingAndAuthTables(dataSource: DataSource): Promise<void> {
   assertTestDataSource(dataSource);
   // M3c-2 角色版图表（先删引用表，按 FK 依赖倒序）
+  // RA-1 人设压缩卡引用 works / characters，必须在两者之前删除
+  await dataSource.query('DROP TABLE IF EXISTS character_profile_cards CASCADE');
   await dataSource.query('DROP TABLE IF EXISTS character_text_anchors CASCADE');
   await dataSource.query('DROP TABLE IF EXISTS character_archive_scans CASCADE');
   await dataSource.query('DROP TABLE IF EXISTS plot_node_character_owners CASCADE');

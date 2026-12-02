@@ -18,6 +18,7 @@ import { AuditService } from '../revision/audit.service';
 import { RevisionService } from '../revision/revision.service';
 import { AI_TASK_QUEUE, AiTaskQueuePort } from '../ai/ai-task.service';
 import { AiTaskSseService } from '../ai/ai-task.sse';
+import { readSelectionFromDocument } from './selection-document';
 
 /** 限流 Redis 客户端注入 token：由 SelectionTaskModule 提供（不可达时降级放行） */
 export const SELECTION_RATE_LIMITER = 'SELECTION_RATE_LIMITER';
@@ -38,6 +39,7 @@ export const SELECTION_ERROR = {
   CANDIDATE_ALREADY_CONSUMED: 'CANDIDATE_ALREADY_CONSUMED',
   CHAPTER_READONLY: 'CHAPTER_READONLY',
   SELECTION_TOO_LONG: 'SELECTION_TOO_LONG',
+  SELECTION_TEXT_MISMATCH: 'SELECTION_TEXT_MISMATCH',
   MODE_SELECTION_MISMATCH: 'MODE_SELECTION_MISMATCH',
   INVALID_RANGE: 'INVALID_RANGE',
   RATE_LIMITED: 'RATE_LIMITED',
@@ -171,10 +173,18 @@ export function validateSelection(
       from: input.from, to: input.to, max: chars, reason: 'out_of_range'
     });
   }
-  const length = Math.max(0, input.to - input.from);
+  // T18：选区长度以权威正文的 [from, to) 文本为准（PM 位置差含块边界，不能直接当字符数）
+  const { selectionText } = readSelectionFromDocument(document, input.from, input.to);
+  const length = selectionText.length;
   if (length > SELECTION_MAX_CHARS || input.selection_text.length > SELECTION_MAX_CHARS) {
     throw businessError(422, SELECTION_ERROR.SELECTION_TOO_LONG, {
       length, max: SELECTION_MAX_CHARS
+    });
+  }
+  // selection_text 只作请求副本，必须与权威正文逐字一致
+  if (input.selection_text !== selectionText) {
+    throw businessError(422, SELECTION_ERROR.SELECTION_TEXT_MISMATCH, {
+      reason: 'selection_text_mismatch'
     });
   }
   return { selectionHash: computeSelectionHash(input.selection_text), length };

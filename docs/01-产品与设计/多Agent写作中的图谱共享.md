@@ -1,6 +1,7 @@
 # 多 Agent 写作中的图谱共享
 
-> 版本：v1.0 · 状态：设计探讨（2026-11-25）  
+> 版本：v1.1 · 状态：生效（RA-5 设计基线，2026-12-02）  
+> 变更：v1.1（2026-12-02）评审修正：补 RA-0 后 L0 为 `characters + character_relations`、知识库为人设；明确首版 RA-5 只做 2 人角色 Agent，无导演 Agent；补 §十四 评审记录。v1.0 初版。
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件  
 > 类型：多 Agent 架构 / 世界状态共享  
 > 关联：  
@@ -64,6 +65,8 @@
 | L2 | 每次调用 | 单 Agent 单次调用 | 无（纯派生） |
 
 **原则：Agent 之间不直接传「私有关系记忆」，只共享 L1 快照派生出的 L2。**
+
+> 【注意】RA-0 后 L0 的工作图谱是 `characters + character_relations`，知识库 `character` 条目提供人设与回退；本文原写「character 条目 + relationships」是 v0 口径。首版 RA-5 只做 2 人角色 Agent「对峙」，没有导演 Agent；§1.1 的导演/推衍/一致性 Agent 是长期形态。
 
 ---
 
@@ -333,7 +336,20 @@ A、B 同时生成时：
 | 版本 | 日期 | 变更说明 |
 |------|------|----------|
 | v1.0 | 2026-11-25 | 初版：三层状态、共享模式、读写路径、编排与落地阶段 |
+| v1.1 | 2026-12-02 | 补 RA-0 主数据口径与首版 RA-5 范围；补评审记录 |
 
 ---
 
 *下一步可输出：SessionGraphContext 的 TypeScript 类型与 AgentRuntime 注入示意，或「双角色并行生成」的时序图（实现级）。*
+
+---
+
+## 十四、评审记录
+
+> 评审日期：2026-12-02｜评审人：代理评审（AI 助手）｜维护人确认：2026-12-02｜结论：通过（有条件）
+
+- 三层模型（L0 权威 / L1 会话冻结 / L2 每 Agent 切片）与 RA-5「同一 graphVersion、独立记忆与卡片」一致。
+- **修正一**：L0 原写「character 条目 + relationships」；RA-0 后工作图谱为 `characters + character_relations`，知识库 `character` 提供人设与回退，不能双写。
+- **修正二**：首版 RA-5 只做 2 人角色 Agent 对峙，没有导演/推衍/一致性 Agent；§1.1 是长期形态。
+- 条件：`SessionGraphContext` 目前是设计接口，代码中不存在；RA-5 落地时先补 `graphVersion` 与 `duet_groups.graph_version` 的映射。
+- 条件：L2 只读，不得把 Agent 生成内容直接写 L0；临时事实走黑板，永久关系走作者确认。
