@@ -219,7 +219,7 @@ describe('plot tree endpoints (real PostgreSQL)', () => {
 
     const exported = await get(`${treeUrl()}/export`).expect(200);
     expect(exported.headers['content-disposition']).toContain('attachment');
-    expect(exported.body.data.schema_version).toBe(1);
+    expect(exported.body.data.schema_version).toBe(2);
     expect(exported.body.data.nodes).toHaveLength(2);
 
     const duplicated = {

@@ -83,7 +83,7 @@ describe('plot contracts', () => {
     ).toBe(false);
   });
 
-  it('requires schema_version=1 on import and validates node count cap', () => {
+  it('accepts schema_version 1 and 2 on import and validates node count cap', () => {
     const payload = {
       schema_version: 1,
       exported_at: now,
@@ -93,7 +93,14 @@ describe('plot contracts', () => {
       groups: []
     };
     expect(importPlotTreeRequestSchema.safeParse(payload).success).toBe(true);
-    expect(importPlotTreeRequestSchema.safeParse({ ...payload, schema_version: 2 }).success).toBe(false);
+    const v2 = {
+      ...payload,
+      schema_version: 2,
+      nodes: [{ ...node(), branch_id: uuid() }],
+      branches: [{ id: uuid(), parent_branch_id: null, parent_node_id: uuid(), name: '支线', sort_order: 0 }]
+    };
+    expect(importPlotTreeRequestSchema.safeParse(v2).success).toBe(true);
+    expect(importPlotTreeRequestSchema.safeParse({ ...payload, schema_version: 3 }).success).toBe(false);
     expect(
       importPlotTreeRequestSchema.safeParse({
         ...payload,

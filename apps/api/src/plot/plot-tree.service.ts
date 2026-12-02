@@ -100,7 +100,7 @@ export interface UpdateGroupInput {
   expected_version?: number | undefined;
 }
 
-// 导入导出结构（schema_version=1）。导入时 id 全部重建，只用于表达引用关系
+// 导入导出结构。导入时 id 全部重建，只用于表达引用关系
 export interface ExportPlotNode {
   id?: string | undefined;
   parent_id?: string | null | undefined;
@@ -111,6 +111,8 @@ export interface ExportPlotNode {
   attributes: PlotNodeAttributes;
   position: { x: number; y: number };
   group_id?: string | null | undefined;
+  // M3c-4：所属分支；v1 文件缺省即主线
+  branch_id?: string | null | undefined;
   origin: PlotNode['origin'];
 }
 
@@ -128,13 +130,23 @@ export interface ExportPlotGroup {
   order_index?: number | undefined;
 }
 
+export interface ExportPlotBranch {
+  id?: string | undefined;
+  parent_branch_id?: string | null | undefined;
+  parent_node_id: string;
+  name: string;
+  sort_order?: number | undefined;
+}
+
 export interface ExportPlotTree {
-  schema_version: 1;
+  // 导出固定 2；导入接受 1（仅主线）与 2（含分支）
+  schema_version: 1 | 2;
   exported_at?: string | undefined;
   tree: { title: string };
   nodes: ExportPlotNode[];
   links: ExportPlotLink[];
   groups: ExportPlotGroup[];
+  branches?: ExportPlotBranch[] | undefined;
 }
 
 function mapTree(entity: PlotTreeEntity): PlotTree {
@@ -764,13 +776,12 @@ export class PlotTreeService {
     return result;
   }
 
-  /** 导出整棵树（含分组与关联），供备份或跨作品复用 */
+  /** 导出整棵树（含分支、分组与关联），供备份或跨作品复用 */
   async exportTree(authorId: string, workId: string): Promise<ExportPlotTree> {
-    // 导出取全部作用域（含分支节点），格式升级在 M3c-4 T06 处理
     const snapshot = await this.getTree(authorId, workId, { branch: 'all' });
     if (!snapshot.tree) throw new NotFoundException('剧情树不存在');
     return {
-      schema_version: 1,
+      schema_version: 2,
       exported_at: new Date().toISOString(),
       tree: { title: snapshot.tree.title },
       nodes: snapshot.nodes.map((node) => ({
@@ -783,6 +794,7 @@ export class PlotTreeService {
         attributes: node.attributes,
         position: node.position,
         group_id: node.group_id,
+        branch_id: node.branch_id ?? null,
         origin: node.origin
       })),
       links: snapshot.links.map((link) => ({
@@ -796,6 +808,13 @@ export class PlotTreeService {
         name: group.name,
         kind: group.kind,
         order_index: group.order_index
+      })),
+      branches: (snapshot.branches ?? []).map((branch) => ({
+        id: branch.id,
+        parent_branch_id: branch.parent_branch_id,
+        parent_node_id: branch.parent_node_id,
+        name: branch.name,
+        sort_order: branch.sort_order
       }))
     };
   }
@@ -831,7 +850,7 @@ export class PlotTreeService {
             work_id: workId,
             title,
             source: 'import',
-            schema_version: 1,
+            schema_version: 2,
             version: 1
           })
         );
@@ -844,13 +863,14 @@ export class PlotTreeService {
           {
             title,
             source: 'import',
-            schema_version: 1,
+            schema_version: 2,
             version: tree.version + 1,
             updated_at: new Date()
           }
         );
         tree.title = title;
         tree.source = 'import';
+        tree.schema_version = 2;
         tree.version += 1;
       }
 
@@ -893,11 +913,35 @@ export class PlotTreeService {
           })
         );
       }
+
+      // 分支两遍重建：先一级再子级，挂载节点此时已存在
+      const branchIds = new Map<string, string>();
+      const branchRepository = manager.getRepository(PlotBranchEntity);
+      const topBranches = plan.branches.filter((branch) => branch.parentBranchKey === null);
+      const childBranches = plan.branches.filter((branch) => branch.parentBranchKey !== null);
+      for (const branch of [...topBranches, ...childBranches]) {
+        const id = randomUUID();
+        branchIds.set(branch.key, id);
+        await branchRepository.save(
+          branchRepository.create({
+            id,
+            tree_id: tree.id,
+            parent_branch_id: branch.parentBranchKey ? branchIds.get(branch.parentBranchKey)! : null,
+            parent_node_id: nodeIds.get(branch.mountKey)!,
+            name: branch.input.name,
+            sort_order: branch.input.sort_order ?? 0
+          })
+        );
+      }
+
+      // 父子关系与分支归属第二遍回填，避免依赖插入顺序
       for (const node of plan.nodes) {
-        if (!node.parentKey) continue;
         await nodeRepository.update(
           { id: nodeIds.get(node.key)!, tree_id: tree.id },
-          { parent_id: nodeIds.get(node.parentKey)! }
+          {
+            parent_id: node.parentKey ? nodeIds.get(node.parentKey)! : null,
+            branch_id: node.input.branch_id ? branchIds.get(node.input.branch_id)! : null
+          }
         );
       }
 
@@ -930,7 +974,7 @@ export class PlotTreeService {
       'plot_tree_import',
       'plot_tree',
       treeId,
-      { nodes: plan.nodes.length, links: plan.links.length, groups: plan.groups.length },
+      { nodes: plan.nodes.length, links: plan.links.length, groups: plan.groups.length, branches: plan.branches.length },
       workId
     );
     return this.getTree(authorId, workId);

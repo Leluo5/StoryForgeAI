@@ -1,4 +1,10 @@
-import type { ExportPlotGroup, ExportPlotLink, ExportPlotNode, ExportPlotTree } from './plot-tree.service';
+import type {
+  ExportPlotBranch,
+  ExportPlotGroup,
+  ExportPlotLink,
+  ExportPlotNode,
+  ExportPlotTree
+} from './plot-tree.service';
 
 // 导入校验：全量校验通过后才允许写库，任一项失败即整批拒绝（不触碰现有树）
 
@@ -27,10 +33,18 @@ export interface ImportGroupEntry {
   input: ExportPlotGroup;
 }
 
+export interface ImportBranchEntry {
+  key: string;
+  parentBranchKey: string | null;
+  mountKey: string;
+  input: ExportPlotBranch;
+}
+
 export interface ImportPlan {
   nodes: ImportNodeEntry[];
   links: ImportLinkEntry[];
   groups: ImportGroupEntry[];
+  branches: ImportBranchEntry[];
 }
 
 /**
@@ -61,6 +75,43 @@ export function validateImportPayload(payload: ExportPlotTree): ImportPlan {
     if (node.groupKey !== null && !groupKeys.has(node.groupKey)) throw new PlotImportError('invalid_group');
   }
 
+  // 分支：id 唯一、挂载节点存在、父分支存在且最多一层、节点归属与挂载作用域一致
+  const branches: ImportBranchEntry[] = [];
+  const branchKeys = new Set<string>();
+  for (const [index, branch] of (payload.branches ?? []).entries()) {
+    const key = branch.id ?? `__branch_${index}`;
+    if (branchKeys.has(key)) throw new PlotImportError('duplicate_id');
+    branchKeys.add(key);
+    branches.push({
+      key,
+      parentBranchKey: branch.parent_branch_id ?? null,
+      mountKey: branch.parent_node_id,
+      input: branch
+    });
+  }
+  const nodeByKey = new Map(nodes.map((node) => [node.key, node.input]));
+  const branchByKey = new Map(branches.map((branch) => [branch.key, branch]));
+  for (const branch of branches) {
+    const mount = nodeByKey.get(branch.mountKey);
+    if (!mount) throw new PlotImportError('branch_mount_missing');
+    const mountBranchId = mount.branch_id ?? null;
+    if (branch.parentBranchKey === null) {
+      // 一级分支只能挂主线节点
+      if (mountBranchId !== null) throw new PlotImportError('branch_scope_mismatch');
+      continue;
+    }
+    const parent = branchByKey.get(branch.parentBranchKey);
+    if (!parent) throw new PlotImportError('invalid_branch_parent');
+    if (parent.parentBranchKey !== null) throw new PlotImportError('branch_depth');
+    // 子分支的挂载节点必须属于父分支
+    if (mountBranchId !== branch.parentBranchKey) throw new PlotImportError('branch_scope_mismatch');
+  }
+  for (const node of nodes) {
+    if (node.input.branch_id && !branchKeys.has(node.input.branch_id)) {
+      throw new PlotImportError('invalid_branch_ref');
+    }
+  }
+
   const links: ImportLinkEntry[] = [];
   const linkKeys = new Set<string>();
   for (const link of payload.links) {
@@ -80,7 +131,7 @@ export function validateImportPayload(payload: ExportPlotTree): ImportPlan {
   assertParentKeysAcyclic(nodes);
   assertLinkKeysAcyclic(nodes, links);
 
-  return { nodes, links, groups };
+  return { nodes, links, groups, branches };
 }
 
 function assertParentKeysAcyclic(nodes: ImportNodeEntry[]): void {

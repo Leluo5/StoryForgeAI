@@ -5,6 +5,7 @@ import {
   PlotTreeService
 } from './plot-tree.service';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
+import { PlotBranchEntity } from '../database/plot-branch.entity';
 
 let fixture: WritingFixture;
 let service: PlotTreeService;
@@ -99,7 +100,7 @@ describe('PlotTreeService · 导入导出', () => {
     await service.createLink(fixture.authorId, fixture.workId, { source_id: a.id, target_id: b.id, type: 'linear' });
 
     const exported: ExportPlotTree = await service.exportTree(fixture.authorId, fixture.workId);
-    expect(exported.schema_version).toBe(1);
+    expect(exported.schema_version).toBe(2);
     expect(exported.nodes).toHaveLength(2);
     expect(exported.links).toHaveLength(1);
     expect(exported.groups).toHaveLength(1);
@@ -115,6 +116,140 @@ describe('PlotTreeService · 导入导出', () => {
     expect(child.parent_id).toBe(root.id);
     expect(child.group_id).toBe(imported.groups[0]!.id);
     expect(imported.links[0]!.source_id).toBe(root.id);
+  });
+
+  it('v2 导出含分支，往返导入保留分支归属且重建 id', async () => {
+    const root = await node('主线根');
+    const treeId = (await service.getTree(fixture.authorId, fixture.workId)).tree!.id;
+    const branches = fixture.dataSource.getRepository(PlotBranchEntity);
+    const branch = await branches.save(
+      branches.create({
+        id: crypto.randomUUID(),
+        tree_id: treeId,
+        parent_branch_id: null,
+        parent_node_id: root.id,
+        name: '支线A',
+        sort_order: 0
+      })
+    );
+    const branchNode = await service.createNode(fixture.authorId, fixture.workId, {
+      title: '分支节点',
+      branch_id: branch.id,
+      position: { x: 120, y: 0 }
+    });
+
+    const exported = await service.exportTree(fixture.authorId, fixture.workId);
+    expect(exported.schema_version).toBe(2);
+    expect(exported.branches).toHaveLength(1);
+    expect(exported.nodes.find((item) => item.id === branchNode.node.id)!.branch_id).toBe(branch.id);
+
+    const imported = await service.importTree(fixture.authorId, fixture.workId, exported);
+    expect(imported.branches).toHaveLength(1);
+    const importedBranch = imported.branches![0]!;
+    expect(importedBranch.id).not.toBe(branch.id);
+    const allNodes = (await service.getTree(fixture.authorId, fixture.workId, { branch: 'all' })).nodes;
+    const importedBranchNode = allNodes.find((item) => item.title === '分支节点')!;
+    expect(importedBranchNode.branch_id).toBe(importedBranch.id);
+    expect(importedBranch.parent_node_id).toBe(allNodes.find((item) => item.title === '主线根')!.id);
+  });
+
+  it('v1 文件按主线导入且不造空分支', async () => {
+    const imported = await service.importTree(fixture.authorId, fixture.workId, {
+      schema_version: 1,
+      exported_at: new Date().toISOString(),
+      tree: { title: '旧版树' },
+      nodes: [
+        {
+          id: crypto.randomUUID(),
+          parent_id: null,
+          sibling_order: 0,
+          title: '旧节点',
+          summary: null,
+          content: '',
+          attributes: {},
+          position: { x: 0, y: 0 },
+          group_id: null,
+          origin: 'import'
+        }
+      ],
+      links: [],
+      groups: []
+    });
+    expect(imported.branches).toEqual([]);
+    expect(imported.nodes[0]!.branch_id).toBeNull();
+  });
+
+  it('拒绝缺失挂载、超一层与作用域不一致的分支', async () => {
+    const importedNode = (id: string, branchId: string | null = null) => ({
+      id,
+      parent_id: null,
+      sibling_order: 0,
+      title: '节点',
+      summary: null,
+      content: '',
+      attributes: {},
+      position: { x: 0, y: 0 },
+      group_id: null,
+      branch_id: branchId,
+      origin: 'import' as const
+    });
+    const base = {
+      schema_version: 2 as const,
+      exported_at: new Date().toISOString(),
+      tree: { title: '坏分支' },
+      links: [],
+      groups: []
+    };
+
+    await expect(
+      service.importTree(fixture.authorId, fixture.workId, {
+        ...base,
+        nodes: [importedNode(crypto.randomUUID())],
+        branches: [
+          {
+            id: crypto.randomUUID(),
+            parent_branch_id: null,
+            parent_node_id: crypto.randomUUID(),
+            name: '挂载缺失',
+            sort_order: 0
+          }
+        ]
+      })
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    const mainNodeId = crypto.randomUUID();
+    const firstBranchId = crypto.randomUUID();
+    const secondBranchId = crypto.randomUUID();
+    const firstBranchNodeId = crypto.randomUUID();
+    await expect(
+      service.importTree(fixture.authorId, fixture.workId, {
+        ...base,
+        nodes: [importedNode(mainNodeId), importedNode(firstBranchNodeId, firstBranchId)],
+        branches: [
+          {
+            id: firstBranchId,
+            parent_branch_id: null,
+            parent_node_id: mainNodeId,
+            name: '一级',
+            sort_order: 0
+          },
+          {
+            id: secondBranchId,
+            parent_branch_id: firstBranchId,
+            parent_node_id: firstBranchNodeId,
+            name: '二级',
+            sort_order: 0
+          },
+          {
+            id: crypto.randomUUID(),
+            parent_branch_id: secondBranchId,
+            parent_node_id: firstBranchNodeId,
+            name: '三级',
+            sort_order: 0
+          }
+        ]
+      })
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
   });
 
   it('creates a tree on import when none exists', async () => {
