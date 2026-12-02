@@ -1,7 +1,7 @@
 # 角色强化设计（RA-3 双层来源、RA-4 提升与关系时序、RA-5 同场编排）
 
-> 版本：v0.1 · 状态：已评审（2026-12-02）
-> 变更：v0.1（2026-12-02）首版：补 RA-3/RA-4/RA-5 三块设计，承接角色方向 §2.3–§2.6。
+> 版本：v0.2 · 状态：已评审（2026-12-02）
+> 变更：v0.2（2026-12-02）评审修正：RA-4 流程 A 的 `linked_character_id` 指向知识库 `character` 条目，提升接口改回 `/knowledge/novels/:novelId/characters/promote`；补 `novelCharacterSchema` 必须加可选字段，否则 `.strict()` 拒绝回写。v0.1（2026-12-02）首版：补 RA-3/RA-4/RA-5 三块设计，承接角色方向 §2.3–§2.6。
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 类型：技术方案 / 角色上下文
 > 适用范围：研发（RA-3/RA-4/RA-5 评审与实施）
@@ -80,6 +80,8 @@
 
 约束：姓名 + 别名查重；合并可逆；提升前展示将创建的字段；流程 B 不做语义识别。
 
+> 【注意】流程 A 的 `linked_character_id` 指向 `knowledge_entries.id`（`entry_type='character'`），不是作品 `characters` 表 id。`novelCharacterSchema` 当前 `.strict()` 只允许 `name` / `description` / `relationships`，必须同批加可选 `linked_character_id` / `promoted_at`，否则回写 JSON 被拒绝。
+
 ### 3.2 关系时序
 
 在既有 `character_relations`（`source_id` / `target_id` / `type_id` / `pair_key`）上增加：
@@ -114,8 +116,8 @@
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
-| POST | `/works/:workId/characters/promote` | 快照提升（流程 A） |
-| POST | `/works/:workId/characters/appearances` | 出场建档 / 标记（流程 B） |
+| POST | `/knowledge/novels/:novelId/characters/promote` | 快照提升（流程 A，建知识库 `character` 条目） |
+| POST | `/works/:workId/characters/appearances` | 出场建档 / 标记（流程 B，建作品 `characters` 行） |
 | GET | `/works/:workId/chapters/:chapterId/cast` | 章节出场投影 |
 | GET | `/works/:workId/characters/:characterId/relations?chapterId=` | 当前章节生效关系 |
 | POST | `/works/:workId/characters/:characterId/relations` | 新增关系区间 |
@@ -127,6 +129,7 @@
 - 当前章节视图只显示生效边，全书视图显示全部。
 - 出场来源可追溯；删除章节时 appearances 标记失效，不静默丢失。
 - 提升流程 A/B 各自可回滚，不互相写字段。
+- 流程 A 回写后 `novelCharacterSchema` 仍可解析；`linked_character_id` 指向 `knowledge_entries.id`，删除档案后清空。
 
 ## 四、RA-5 同场编排
 
