@@ -82,16 +82,20 @@
 
 ### 3.2 关系时序
 
-`character_relations` 增加：
+在既有 `character_relations`（`source_id` / `target_id` / `type_id` / `pair_key`）上增加：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `valid_from_chapter_id` | uuid | 生效起始章节，可空表示开篇 |
 | `valid_to_chapter_id` | uuid | 生效结束章节，可空表示当前 |
-| `valid_range` | int4range | 生成列，用于排他约束 |
+| `valid_from_position` | integer | 起始章节的 `chapters.position`，用于生成范围 |
+| `valid_to_position` | integer | 结束章节的 `chapters.position`，可空表示当前 |
+| `valid_range` | int4range | 由 `valid_from_position` / `valid_to_position` 生成的列 |
 | `change_reason` | text | 变更原因，≤100 字 |
 
-同一对角色同一关系类型的 `valid_range` 不重叠：`EXCLUDE USING gist (work_id, from_character_id, to_character_id, relation_type WITH &&)`。默认继承上一章，只有变更才新增记录；冲突拒绝写入并提示。
+迁移必须先删除既有 `uq_character_relations_pair_type (work_id, pair_key, type_id)`，再建排他约束：`EXCLUDE USING gist (work_id, pair_key, type_id, valid_range WITH &&)`。同一对角色同一关系类型的 `valid_range` 不重叠；默认继承上一章，只有变更才新增记录；冲突拒绝写入并提示。
+
+> 【注意】`chapters.position` 在章节重排时会变化，时序区间需随重排重建；首版可限制「存在时序关系时禁止跨卷重排」，或在重排事务内重建全部 `valid_range`。
 
 ### 3.3 出场表与 `cast`
 
@@ -205,3 +209,4 @@
 - RA-3 先于 RA-4；RA-5 依赖 RA-2 与 RA-4。
 - 关系区间用排他约束，冲突 409；出场表来源三选一，不新增手工入口。
 - 同场首版只做 2 人对峙；三个开关独立回滚。
+- 2026-12-02 复核修正：关系时序字段名改为既有 `source_id` / `target_id` / `type_id` / `pair_key`；排他约束前必须先删既有唯一键 `uq_character_relations_pair_type`；补 `valid_from_position` / `valid_to_position` 与章节重排风险。
