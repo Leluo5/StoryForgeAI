@@ -128,10 +128,18 @@ describe('mode 与选区匹配校验（422）', () => {
   });
 
   it('跨段全选（PM 末尾位置 13）合法，超出 1 位才拒绝（T29 回归）', async () => {
-    expect(() => validateSelection(makeInput({ from: 1, to: 13 }), document)).not.toThrow();
+    const crossText = '春天来了。\n太阳升起。';
+    expect(() => validateSelection(makeInput({ from: 1, to: 13, selection_text: crossText }), document)).not.toThrow();
     await expectSelectionCode(
-      () => validateSelection(makeInput({ from: 1, to: 14 }), document),
+      () => validateSelection(makeInput({ from: 1, to: 14, selection_text: crossText }), document),
       SELECTION_ERROR.INVALID_RANGE
+    );
+  });
+
+  it('selection_text 与权威正文不一致 → SELECTION_TEXT_MISMATCH（T18）', async () => {
+    await expectSelectionCode(
+      () => validateSelection(makeInput({ selection_text: '伪造的选区' }), document),
+      SELECTION_ERROR.SELECTION_TEXT_MISMATCH
     );
   });
 

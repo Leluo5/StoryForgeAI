@@ -46,6 +46,7 @@ import {
   type SelectionRewriteInput,
   type SelectionRewriteProvider
 } from './selection-rewrite.provider';
+import { readSelectionFromDocument } from '../editor/selection-document';
 
 // ───────────────────────────── 结果映射端口（A6 实现，避免 A5↔A6 循环依赖） ─────────────────────────────
 
@@ -817,7 +818,7 @@ export class AiTaskProcessor {
     }
 
     // 从权威正文取选区原文与上下文窗口（选区文本不入库，一律以 document 为准）
-    const { selectionText, selectionLength, windowBefore, windowAfter } = this.readSelectionFromDocument(
+    const { selectionText, selectionLength, windowBefore, windowAfter } = readSelectionFromDocument(
       chapter.document as ProseMirrorNode,
       from,
       to
@@ -855,61 +856,6 @@ export class AiTaskProcessor {
       tone,
       ratio,
       candidates
-    };
-  }
-
-  /**
-   * 从 ProseMirror 正文取选区文本与上下文窗口。
-   * 实现：逐节点累计 doc 位置与文本，定位 from/to 所在节点并切出片段；
-   * 窗口按段落（doc.content 顶层 block）切分，供 buildSelectionWindow 再取前后 N 段。
-   */
-  private readSelectionFromDocument(
-    document: ProseMirrorNode,
-    from: number,
-    to: number
-  ): { selectionText: string; selectionLength: number; windowBefore: string; windowAfter: string } {
-    let cursor = 0;
-    let selectionText = '';
-    let beforeText = '';
-    let afterText = '';
-
-    // 收集单个节点内的全部文本（深度优先）
-    const collectText = (node: ProseMirrorNode): string => {
-      let text = '';
-      for (const child of node.content ?? []) {
-        if (child.type === 'text' && typeof child.text === 'string') text += child.text;
-        else if (child.content) text += collectText(child);
-      }
-      return text;
-    };
-
-    for (const block of document.content ?? []) {
-      const blockText = block.type === 'text' && typeof block.text === 'string' ? block.text : collectText(block);
-      const start = cursor;
-      const end = cursor + blockText.length;
-      cursor = end;
-
-      if (end <= from) {
-        beforeText += blockText;
-        continue;
-      }
-      if (start >= to) {
-        afterText += blockText;
-        continue;
-      }
-      // 本块跨越选区边界：切出 [from, to) 片段，块内其余部分归入前/后窗口
-      const localFrom = Math.max(0, from - start);
-      const localTo = Math.min(blockText.length, to - start);
-      if (localTo > localFrom) selectionText += blockText.slice(localFrom, localTo);
-      if (localFrom > 0) beforeText += blockText.slice(0, localFrom);
-      if (localTo < blockText.length) afterText += blockText.slice(localTo);
-    }
-
-    return {
-      selectionText: selectionText.slice(0, to - from),
-      selectionLength: selectionText.length,
-      windowBefore: beforeText,
-      windowAfter: afterText
     };
   }
 

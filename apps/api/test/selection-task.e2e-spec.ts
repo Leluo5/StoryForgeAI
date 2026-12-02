@@ -36,8 +36,8 @@ process.env.DATABASE_URL = databaseUrl;
 
 /** 章节正文文本（bootstrap 阶段由 M1 变更保存接口写入；新章节默认为空文档） */
 const CHAPTER_TEXT = '夜色渐深';
-/** 选区：正文中第 1 字到第 3 字；文档可写长度 = 4 字 + 1 段落边界 = 5 */
-const SELECTION = { from: 1, to: 3, selection_text: '色渐' };
+/** 选区：ProseMirror 位置 2..4，对应正文第 2–3 字「色渐」；doc.content.size = 4 字 + 2 段落边界 = 6 */
+const SELECTION = { from: 2, to: 4, selection_text: '色渐' };
 /** 候选改写文本：接受后正文必须包含它 */
 const CANDIDATE_TEXT = '夜色愈发深沉了';
 /** 测试作者口令（哈希只算一次，见 authorPasswordHash） */
