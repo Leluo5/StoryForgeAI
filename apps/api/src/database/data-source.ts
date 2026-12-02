@@ -44,6 +44,7 @@ import { CharacterAiCandidateItemEntity } from './character-ai-candidate-item.en
 import { CharacterPortabilityJobEntity } from './character-portability-job.entity';
 import { CharacterTextAnchorEntity } from './character-text-anchor.entity';
 import { CharacterArchiveScanEntity } from './character-archive-scan.entity';
+import { CharacterProfileCardEntity } from './character-profile-card.entity';
 import { PlotNodeCharacterOwnerEntity } from './plot-node-character-owner.entity';
 import { CollabSettingEntity } from './collab-setting.entity';
 import { RoleProfileWritebackEntity } from './role-profile-writeback.entity';
@@ -101,6 +102,7 @@ import { PlotBranchVersion1761800000000 } from './migrations/1761800000000-plot-
 import { DerivationCharacterRefs1761800001000 } from './migrations/1761800001000-derivation-character-refs';
 import { PlotNodeTextAnchors1761800002000 } from './migrations/1761800002000-plot-node-text-anchors';
 import { AiTaskEditorScope1761900000000 } from './migrations/1761900000000-ai-task-editor-scope';
+import { CharacterProfileCards1762000000000 } from './migrations/1762000000000-character-profile-cards';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -150,6 +152,7 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       CharacterPortabilityJobEntity,
       CharacterTextAnchorEntity,
       CharacterArchiveScanEntity,
+      CharacterProfileCardEntity,
       PlotNodeCharacterOwnerEntity,
       CollabSettingEntity,
       RoleProfileWritebackEntity,
@@ -208,7 +211,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       PlotBranchVersion1761800000000,
       DerivationCharacterRefs1761800001000,
       PlotNodeTextAnchors1761800002000,
-      AiTaskEditorScope1761900000000
+      AiTaskEditorScope1761900000000,
+      CharacterProfileCards1762000000000
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

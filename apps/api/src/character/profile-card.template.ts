@@ -21,6 +21,8 @@ export interface ProfileCardInput {
   identity: string | null;
   personality: string;
   currentState?: string | null;
+  /** 当前状态的来源标识（成长事件 / 剧情锚点），参与版本哈希 */
+  currentStateSource?: string | null;
   relations?: ProfileCardRelation[];
   speechStyle?: string | null;
   arcStage?: string | null;
@@ -86,6 +88,7 @@ function profileHashPayload(input: ProfileCardInput): string {
     identity: normalizeText(input.identity),
     personality: normalizeText(input.personality),
     currentState: normalizeText(input.currentState),
+    currentStateSource: normalizeText(input.currentStateSource),
     speechStyle: normalizeText(input.speechStyle),
     arcStage: normalizeText(input.arcStage)
   });
@@ -115,30 +118,40 @@ export function buildProfileCard(
   input: ProfileCardInput,
   variant: ProfileCardVariant = 'normal'
 ): ProfileCardResult {
-  const name = normalizeText(input.name);
-  if (!name) throw new Error('profile card requires name');
+  const rawName = normalizeText(input.name);
+  if (!rawName) throw new Error('profile card requires name');
 
-  const identityText =
-    normalizeText(input.identity) || truncateText(normalizeText(input.personality), 40);
-  const currentState = normalizeText(input.currentState);
+  const truncated: string[] = [];
+  const name = truncateText(rawName, 60);
+  if (name !== rawName) truncated.push('name');
+
+  const rawIdentity = normalizeText(input.identity);
+  const identityText = rawIdentity
+    ? truncateText(rawIdentity, 80)
+    : truncateText(normalizeText(input.personality), 40);
+  if (rawIdentity && identityText !== rawIdentity) truncated.push('identity');
+
+  const rawState = normalizeText(input.currentState);
+  const currentState = truncateText(rawState, 40);
+  if (currentState !== rawState) truncated.push('current_state');
+
   const relations = selectRelations(input.relations, variant);
-  const speechStyle = variant === 'focus' ? normalizeText(input.speechStyle) : '';
-  const arcStage = variant === 'focus' ? normalizeText(input.arcStage) : '';
+  const speechStyle = variant === 'focus' ? truncateText(normalizeText(input.speechStyle), 30) : '';
+  const arcStage = variant === 'focus' ? truncateText(normalizeText(input.arcStage), 30) : '';
 
   const optional: Segment[] = [];
   if (identityText) optional.push({ field: 'identity', text: identityText });
   if (currentState) optional.push({ field: 'current_state', text: `状态：${currentState}` });
   if (relations.length > 0) {
-    optional.push({
-      field: 'relations',
-      text: `关系：${relations.map((relation) => `${relation.label}→${relation.targetName}`).join('、')}`
-    });
+    const relationText = relations.map((relation) => `${relation.label}→${relation.targetName}`).join('、');
+    const clampedRelationText = truncateText(relationText, 60);
+    if (clampedRelationText !== relationText) truncated.push('relations');
+    optional.push({ field: 'relations', text: `关系：${clampedRelationText}` });
   }
   if (speechStyle) optional.push({ field: 'speech_style', text: `语气：${speechStyle}` });
   if (arcStage) optional.push({ field: 'arc_stage', text: `弧光：${arcStage}` });
 
   const maxChars = variant === 'focus' ? FOCUS_CARD_MAX_CHARS : NORMAL_CARD_MAX_CHARS;
-  const truncated: string[] = [];
   // 保持优先级：名称 > 设定 > 状态 > 关系 > 语气 > 弧光
   const kept: Segment[] = [{ field: 'name', text: name }, ...optional];
   const removalOrder = ['arc_stage', 'speech_style', 'relations', 'current_state', 'identity'];
@@ -149,7 +162,7 @@ export function buildProfileCard(
     const index = kept.findIndex((segment) => segment.field === field);
     if (index < 0) continue;
     kept.splice(index, 1);
-    truncated.push(field);
+    if (!truncated.includes(field)) truncated.push(field);
     content = kept.map((segment) => segment.text).join('｜');
   }
 
