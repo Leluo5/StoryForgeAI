@@ -117,7 +117,7 @@
 
 ## 七、与命令面板的约束（待重建）
 
-> 【注意】当前新栈没有命令面板：P5-T5b 的 `static/js/tool_panel.js` 已随 M4 旧代码清理退场，`apps/web` 内无 `CommandPalette`。本期只保证右键/浮条/工具栏共用同一 registry；命令面板重建后按 D12 接同一 id，不在本期新建面板。
+> 【注意】当前新栈没有命令面板：P5-T5b 的 `static/js/tool_panel.js` 已随 M4 旧代码清理退场，`apps/web` 内无 `CommandPalette`。本期只保证右键/浮条/工具栏共用同一 registry；命令面板重建后按 D12 接同一 id，不在本期新建面板。重建方案见[命令面板重建设计](./命令面板重建设计.md)（待评审，W26）。
 
 | 项 | 要求 |
 | --- | --- |
