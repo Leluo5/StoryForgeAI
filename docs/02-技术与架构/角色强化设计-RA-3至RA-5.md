@@ -1,7 +1,7 @@
 # 角色强化设计（RA-3 双层来源、RA-4 提升与关系时序、RA-5 同场编排）
 
-> 版本：v0.2 · 状态：已评审（2026-12-02）
-> 变更：v0.2（2026-12-02）评审修正：RA-4 流程 A 的 `linked_character_id` 指向知识库 `character` 条目，提升接口改回 `/knowledge/novels/:novelId/characters/promote`；补 `novelCharacterSchema` 必须加可选字段，否则 `.strict()` 拒绝回写。v0.1（2026-12-02）首版：补 RA-3/RA-4/RA-5 三块设计，承接角色方向 §2.3–§2.6。
+> 版本：v0.3 · 状态：已评审（2026-12-02）
+> 变更：v0.3（2026-12-02）评审修正：`ai_tasks` 无 `context` 列，`duetGroupId` / `characterId` 写 `input_summary`；`version_lock` 改为 `graph_version`，与双角色运行时的 `graphVersion` 对齐。v0.2（2026-12-02）评审修正：RA-4 流程 A 的 `linked_character_id` 指向知识库 `character` 条目，提升接口改回 `/knowledge/novels/:novelId/characters/promote`；补 `novelCharacterSchema` 必须加可选字段，否则 `.strict()` 拒绝回写。v0.1（2026-12-02）首版：补 RA-3/RA-4/RA-5 三块设计，承接角色方向 §2.3–§2.6。
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 类型：技术方案 / 角色上下文
 > 适用范围：研发（RA-3/RA-4/RA-5 评审与实施）
@@ -147,10 +147,12 @@
 | `work_id` / `chapter_id` | uuid | 作品与章节 |
 | `character_ids` | uuid[] | 首版固定 2 个 |
 | `status` | enum | `running` / `partial` / `merged` / `failed` |
-| `version_lock` | int | 作品版本锁 |
+| `graph_version` | varchar(64) | 创建时的图谱快照版本，对应运行时 `graphVersion` |
 | `created_at` | timestamptz | 时间 |
 
-每角色一条 `ai_tasks`，`context.duetGroupId` 关联；两条任务并行执行，各自注入自己的记忆、卡片与关系。失败按角色隔离：一方失败，另一方结果保留为 `partial`，不自动合并。
+每角色一条 `ai_tasks`，用 `input_summary.duetGroupId` / `input_summary.characterId` / `input_summary.graphVersion` 关联；两条任务并行执行，各自注入自己的记忆、卡片与关系。`ai_tasks` 没有 `context` 列，禁止写 `context.duetGroupId`。失败按角色隔离：一方失败，另一方结果保留为 `partial`，不自动合并。
+
+> 【注意】`input_summary` 是 JSONB；按 `duetGroupId` 反查任务需 GIN 索引或生成列，不能全表扫。
 
 ### 4.3 合并
 
@@ -172,6 +174,7 @@
 - 一方失败不拖垮另一方；`partial` 可重试失败方。
 - 合并前必须作者确认；合并写回走作品锁。
 - 同场上限 2 人；第三人请求返回 400。
+- `duet_groups.graph_version` 与两条任务的 `input_summary.graphVersion` 一致；不存在 `context` 字段。
 
 ## 五、任务与估时
 
@@ -213,3 +216,4 @@
 - 关系区间用排他约束，冲突 409；出场表来源三选一，不新增手工入口。
 - 同场首版只做 2 人对峙；三个开关独立回滚。
 - 2026-12-02 复核修正：关系时序字段名改为既有 `source_id` / `target_id` / `type_id` / `pair_key`；排他约束前必须先删既有唯一键 `uq_character_relations_pair_type`；补 `valid_from_position` / `valid_to_position` 与章节重排风险。
+- 2026-12-02 复核修正：`ai_tasks` 无 `context` 列，`duetGroupId` / `characterId` 写 `input_summary`；`version_lock` 改为 `graph_version`；每角色任务与 `duet_groups` 用 `input_summary` 关联；JSONB 反查需 GIN 索引或生成列。
