@@ -1,6 +1,6 @@
 import type { DataSource } from 'typeorm';
 import type { PasswordService } from '../src/auth/password.service';
-import { assertTestDatabaseUrl, destroyTestDatabase, resetTestDatabase, testDatabaseUrl } from './test-database';
+import { assertTestDatabaseUrl, clearAuthTables, destroyTestDatabase, testDatabaseUrl } from './test-database';
 
 const BOOTSTRAP_EMAIL = 'bootstrap-author@example.com';
 const BOOTSTRAP_PASSWORD = 'bootstrap-password';
@@ -37,7 +37,9 @@ describe('bootstrap author command', () => {
     passwordService = new passwordModule.PasswordService();
 
     dataSource = createDataSource(testDatabaseUrl());
-    await resetTestDatabase(dataSource);
+    if (!dataSource.isInitialized) await dataSource.initialize();
+    await dataSource.runMigrations();
+    await clearAuthTables(dataSource);
   });
 
   afterAll(async () => {

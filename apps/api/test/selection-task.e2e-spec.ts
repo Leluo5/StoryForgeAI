@@ -26,7 +26,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { Response as SuperTestResponse } from 'superagent';
 import { DataSource } from 'typeorm';
-import { clearAuthTables, destroyTestDatabase, resetTestDatabase, testDatabaseUrl } from './test-database';
+import { clearAuthTables, destroyTestDatabase, testDatabaseUrl } from './test-database';
 
 const databaseUrl = testDatabaseUrl();
 process.env.NODE_ENV = 'test';
@@ -102,7 +102,9 @@ describe('editor selection AI task flow (real PostgreSQL)', () => {
       import('../src/database/data-source')
     ]);
     migrationDataSource = createDataSource(databaseUrl);
-    await resetTestDatabase(migrationDataSource);
+    if (!migrationDataSource.isInitialized) await migrationDataSource.initialize();
+    await migrationDataSource.runMigrations();
+    await clearAuthTables(migrationDataSource);
     const { PasswordService } = await import('../src/auth/password.service');
     authorPasswordHash = await new PasswordService().hash(AUTHOR_PASSWORD);
 

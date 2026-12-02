@@ -3,7 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { clearAuthTables, destroyTestDatabase, resetTestDatabase, testDatabaseUrl } from './test-database';
+import { clearAuthTables, destroyTestDatabase, testDatabaseUrl } from './test-database';
 
 const databaseUrl = testDatabaseUrl();
 process.env.NODE_ENV = 'test';
@@ -24,7 +24,9 @@ describe('plot tree endpoints (real PostgreSQL)', () => {
       import('../src/database/data-source')
     ]);
     migrationDataSource = createDataSource(databaseUrl);
-    await resetTestDatabase(migrationDataSource);
+    if (!migrationDataSource.isInitialized) await migrationDataSource.initialize();
+    await migrationDataSource.runMigrations();
+    await clearAuthTables(migrationDataSource);
 
     const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = module.createNestApplication();
