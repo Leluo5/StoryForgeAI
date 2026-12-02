@@ -29,7 +29,7 @@ const requestedStages = (process.env.M1_STAGES ?? '')
   .split(',')
   .map((value) => value.trim())
   .filter(Boolean);
-const databaseStageIds = new Set(['docker', 'migration-fresh', 'migration-second', 'knowledge-migration', 'browser', 'database-failure']);
+const databaseStageIds = new Set(['docker', 'api-e2e', 'migration-fresh', 'migration-second', 'knowledge-migration', 'browser', 'database-failure']);
 
 mkdirSync(evidenceDirectory, { recursive: true });
 if (!reportOnly) mkdirSync(dirname(reportPath), { recursive: true });
@@ -64,7 +64,8 @@ function cell(value) {
 const allChecks = [
   { id: 'docker', label: 'PostgreSQL 16 测试服务', command: 'docker', args: ['compose', '-f', 'infra/docker-compose.yml', 'up', '-d', 'postgres', '--wait'] },
   { id: 'quality', label: '静态质量门禁（lint / typecheck / build）', command: pnpm, args: ['run', 'quality'] },
-  { id: 'unit-test', label: '单元与 API E2E 测试', command: pnpm, args: ['run', 'test'] },
+  { id: 'unit-test', label: 'Web 与共享包单元测试（vitest，无数据库）', command: pnpm, args: ['run', 'test:unit'] },
+  { id: 'api-e2e', label: 'API 测试（vitest + 真实 PostgreSQL）', command: pnpm, args: ['run', 'test:api'] },
   { id: 'migration-fresh', label: '测试库清表与完整显式迁移', command: pnpm, args: ['--filter', '@storyforge/api', 'test:prepare'], env: undefined },
   { id: 'migration-second', label: '显式迁移幂等重跑', command: pnpm, args: ['--filter', '@storyforge/api', 'migration:run'], env: undefined },
   { id: 'knowledge-migration', label: 'M3c-3 知识库迁移双跑（空库 + 存量库 up/down + 结构断言）', command: pnpm, args: ['--filter', '@storyforge/api', 'exec', 'tsx', 'src/database/verify-knowledge-migrations.ts'], env: undefined },

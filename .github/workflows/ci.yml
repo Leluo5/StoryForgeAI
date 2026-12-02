@@ -128,7 +128,41 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # 单元与 API E2E 门禁 + 迁移幂等 + 数据库故障验收（共享同一套 PG/Redis，避免重复拉起容器）
+  # 纯单元测试：只跑 @storyforge/web 与 packages/*（不依赖 PostgreSQL / Redis，不启动容器）
+  # API 的 src/**/*.test.ts 绝大多数通过 writing-fixture 直连真实 PG，留在 test 作业串行执行
+  unit:
+    name: 单元测试（vitest，无数据库）
+    needs: changes
+    if: needs.changes.outputs.docs_only == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NODE_ENV: test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          node-version: "22.16.0"
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      # test:unit 通过 --project=!@storyforge/api 排除依赖真实数据库的 API 项目，可与 test 作业并行
+      - name: Run unit gates
+        run: pnpm verify:m1
+        env:
+          M1_STAGES: unit-test
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m1-evidence-unit
+          path: test-results/m1-evidence/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # API 全量 vitest（含 writing-fixture 直连 PG 的服务测试）+ 迁移幂等 + 数据库故障验收（共享同一套 PG/Redis）
+  # 纯 Web / 共享包单测已拆到独立的 unit 作业（不启动数据库，与这里并行）
   test:
     name: 单元与 API E2E 测试（vitest）
     needs: changes
@@ -165,7 +199,7 @@ jobs:
       - name: Run database-backed gates
         run: pnpm verify:m1
         env:
-          M1_STAGES: docker,migration-fresh,migration-second,knowledge-migration,unit-test,database-failure
+          M1_STAGES: docker,api-e2e,migration-fresh,migration-second,knowledge-migration,database-failure
           M1_ALLOW_DATABASE_RESTART: "1"
       - name: Upload acceptance evidence
         if: always()
@@ -270,7 +304,7 @@ jobs:
   # 触发规则：只在主干合并（push）或手动触发时生成；PR 阶段不运行 m1，避免精简模式下出现 skipped 的必需检查
   m1:
     name: M0–M3c 全链路验收（含浏览器 E2E）
-    needs: [changes, quality, test, e2e]
+    needs: [changes, quality, unit, test, e2e]
     if: always() && github.event_name != 'pull_request' && needs.changes.outputs.full == 'true' && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 15

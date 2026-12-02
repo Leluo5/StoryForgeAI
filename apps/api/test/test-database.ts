@@ -121,10 +121,11 @@ export async function resetTestDatabase(dataSource: DataSource): Promise<void> {
 
 export async function clearAuthTables(dataSource: DataSource): Promise<void> {
   assertTestDataSource(dataSource);
-  // ai_tools / ai_agents 显式列入 TRUNCATE，避免「TRUNCATE authors CASCADE」沿 FK 链
-  // （authors→ai_agents→ai_tools）递归清空全局工具种子。所有表一次性显式列出，CASCADE 不再波及额外表。
+  // 显式列出全部可变表并一次性 TRUNCATE，避免「TRUNCATE authors/works CASCADE」沿 FK 链
+  // 隐式清空漏网表；character_relation_types 是迁移种子数据，不随用例清空。
+  // ai_tools / ai_agents 显式列入，避免 CASCADE（authors→ai_agents→ai_tools）递归清空全局工具种子。
   await dataSource.query(
-    'TRUNCATE TABLE ai_tools, ai_agents, ai_workflows, ai_models, site_config, ai_task_events, ai_tasks, audit_logs, notifications, todos, comment_threads, version_snapshots, revision_sets, chapter_changes, chapters, volumes, works, sessions, authors, agent_archive_outbox, agent_task_citations, role_profile_writeback_fields, role_profile_writebacks, collab_settings, role_agent_bindings, agent_group_overrides, flow_progress, knowledge_job_events, knowledge_jobs, knowledge_entry_embeddings, knowledge_entry_links, knowledge_entry_tags, knowledge_tags, knowledge_work_refs, knowledge_entries, plot_node_text_anchors, plot_versions, plot_branches RESTART IDENTITY CASCADE'
+    'TRUNCATE TABLE ai_tools, ai_agents, agent_version, ai_workflows, ai_models, site_config, ai_task_events, ai_tasks, audit_logs, notifications, todos, comment_threads, version_snapshots, revision_sets, chapter_changes, chapters, volumes, works, sessions, authors, legacy_id_map, agent_archive_outbox, agent_task_citations, role_profile_writeback_fields, role_profile_writebacks, collab_settings, role_agent_bindings, agent_group_overrides, flow_progress, knowledge_job_events, knowledge_jobs, knowledge_entry_embeddings, knowledge_entry_links, knowledge_entry_tags, knowledge_tags, knowledge_work_refs, knowledge_entries, chat_room_events, chat_rooms, plot_generation_drafts, derivation_candidates, derivation_steps, derivation_sessions, plot_node_text_anchors, plot_versions, plot_branches, plot_links, plot_nodes, plot_groups, plot_trees, plot_node_character_owners, character_text_anchors, character_archive_scans, character_portability_jobs, character_ai_candidate_items, character_ai_drafts, character_avatar_assets, character_growth_events, character_view_nodes, character_views, character_relations, characters, character_aliases RESTART IDENTITY CASCADE'
   );
   // 重新预置全局权威工具（与迁移种子一致，幂等），保证每个用例工具清单可用。
   await dataSource.query(`
