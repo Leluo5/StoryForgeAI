@@ -106,9 +106,9 @@ export function placeMenu(anchor: AnchorRect, size: Size, viewport: Viewport): M
     const position = candidatePlacement(anchor, size, viewport, placement);
     if (position) return position;
   }
-  // 全部方向越界：以默认方向 clamp 到视口（§3.2 第 4 条）
-  const fallback = candidatePlacement(anchor, size, viewport, 'bottom-start');
-  return clampToViewport(fallback ?? { top: VIEWPORT_MARGIN, left: VIEWPORT_MARGIN, placement: 'bottom-start' }, size, viewport);
+  // 全部方向越界：以默认方向（锚点右下）clamp 到视口，避免跳回左上角（§3.2 第 4 条）
+  const fallback: MenuPosition = { top: anchor.bottom, left: anchor.left, placement: 'bottom-start' };
+  return clampToViewport(fallback, size, viewport);
 }
 
 /**

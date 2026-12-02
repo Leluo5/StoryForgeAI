@@ -43,6 +43,14 @@ describe('placeMenu', () => {
     expect(pos.left).toBe(VIEWPORT_MARGIN);
   });
 
+  it('clamps around the anchor when every direction overflows but the menu itself fits', () => {
+    const anchor: AnchorRect = { top: 760, bottom: 790, left: 1270, right: 1280 };
+    const pos = placeMenu(anchor, size, viewport);
+    expect(pos.placement).toBe('bottom-start');
+    expect(pos.top).toBe(viewport.height - size.height - VIEWPORT_MARGIN);
+    expect(pos.left).toBe(viewport.width - size.width - VIEWPORT_MARGIN);
+  });
+
   it('tries the documented order (bottom-start → top-start → bottom-end → top-end)', () => {
     expect(PLACEMENT_ORDER).toEqual(['bottom-start', 'top-start', 'bottom-end', 'top-end']);
   });

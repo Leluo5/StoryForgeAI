@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { MenuCloseReason, MenuGroupModel, MenuItemModel, SelectionSnapshot } from '../types';
 import { placeMenu, placeSubmenu, type AnchorRect, type Size } from '../lib/place-menu';
@@ -101,8 +101,9 @@ export function EditorContextMenuPortal({
     return placeMenu(anchor.rect, anchor.size, anchor.viewport);
   }, [open, anchor]);
 
-  // 渲染后回报实测尺寸：宿主用真实宽高重算翻转/夹取（jsdom 无布局时值为 0，回退初始估算）
-  useEffect(() => {
+  // 渲染后回报实测尺寸：宿主用真实宽高重算翻转/夹取（jsdom 无布局时值为 0，回退初始估算）。
+  // 必须用 layout effect：在绘制前完成测量与重定位，避免首帧按估算高度渲染后溢出视口。
+  useLayoutEffect(() => {
     const element = menuRef.current;
     if (!open || !element || !onMeasure) return undefined;
     const report = (): void => {

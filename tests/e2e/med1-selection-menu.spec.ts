@@ -72,6 +72,22 @@ test.describe('M-Ed-1 选区菜单与工作台模式', () => {
       const box = await page.locator('.ProseMirror').boundingBox();
       expect(box).not.toBeNull();
       await openMenuByPointer(page, { x: Math.max(4, box!.width - 6), y: Math.max(4, box!.height - 6) });
+      // 菜单先用估算尺寸渲染、实测后重定位；等待其稳定到视口内再断言
+      await expect
+        .poll(
+          async () => {
+            const current = await page.getByRole('menu').first().boundingBox();
+            return Boolean(
+              current &&
+                current.x >= 0 &&
+                current.y >= 0 &&
+                current.x + current.width <= size.width &&
+                current.y + current.height <= size.height
+            );
+          },
+          { timeout: 2_000 }
+        )
+        .toBe(true);
       const menuBox = await page.getByRole('menu').first().boundingBox();
       expect(menuBox).not.toBeNull();
       expect(menuBox!.x).toBeGreaterThanOrEqual(0);
