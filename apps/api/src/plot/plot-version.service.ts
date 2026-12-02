@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException
+} from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
-import { DataSource } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import type {
   PlotChangeType,
   PlotGroup,
@@ -14,6 +20,7 @@ import { PlotBranchEntity } from '../database/plot-branch.entity';
 import { PlotGroupEntity } from '../database/plot-group.entity';
 import { PlotLinkEntity } from '../database/plot-link.entity';
 import { PlotNodeEntity } from '../database/plot-node.entity';
+import { PlotNodeTextAnchorEntity } from '../database/plot-node-text-anchor.entity';
 import { PlotTreeEntity } from '../database/plot-tree.entity';
 import { PlotVersionEntity } from '../database/plot-version.entity';
 import { WorkEntity } from '../database/work.entity';
@@ -35,6 +42,20 @@ export interface RecordVersionOptions {
   restored_from_version_no?: number | null | undefined;
   // 回滚时直接写入目标快照，避免在重建后重新采样
   snapshot?: PlotSnapshot | undefined;
+}
+
+export interface RollbackVersionInput {
+  confirm: boolean;
+  expected_version?: number | undefined;
+}
+
+export interface PlotRollbackResult {
+  changed: boolean;
+  restored_to: number;
+  new_version_no: number | null;
+  removed_nodes: number;
+  added_nodes: number;
+  removed_anchors: number;
 }
 
 function mapVersion(entity: PlotVersionEntity): PlotVersion {
@@ -256,6 +277,230 @@ export class PlotVersionService {
       base.version_no,
       targetNo
     );
+  }
+
+  /**
+   * 回滚到指定版本（§5.4）：锁树 → 与当前结构比较 → 回滚前自动存版 → 按快照带原 id 重建 →
+   * 写回滚版本（父为自动版本）。结构完全一致时返回 changed:false，不建版本。
+   */
+  async rollbackVersion(
+    authorId: string,
+    workId: string,
+    versionNo: number,
+    input: RollbackVersionInput
+  ): Promise<PlotRollbackResult> {
+    if (input.confirm !== true) {
+      throw new UnprocessableEntityException({ code: 'PLOT_ROLLBACK_CONFIRM_REQUIRED' });
+    }
+    return this.dataSource.transaction(async (manager) => {
+      const tree = await this.lockTree(manager, authorId, workId);
+      if (input.expected_version !== undefined && input.expected_version !== tree.version) {
+        throw new ConflictException({ code: 'PLOT_VERSION_CONFLICT', current_version: tree.version });
+      }
+      const target = await manager
+        .getRepository(PlotVersionEntity)
+        .findOneBy({ tree_id: tree.id, version_no: versionNo });
+      if (!target) throw new NotFoundException('版本不存在');
+
+      const snapshot = target.snapshot as unknown as PlotSnapshot;
+      const current = await this.captureSnapshot(manager, tree);
+      const diff = diffSnapshots(current, snapshot);
+      const changeCount =
+        diff.added_nodes.length +
+        diff.removed_nodes.length +
+        diff.modified_nodes.length +
+        diff.added_links.length +
+        diff.removed_links.length +
+        diff.added_branches.length +
+        diff.removed_branches.length;
+      if (current.tree.title === snapshot.tree.title && changeCount === 0) {
+        return {
+          changed: false,
+          restored_to: versionNo,
+          new_version_no: null,
+          removed_nodes: 0,
+          added_nodes: 0,
+          removed_anchors: 0
+        };
+      }
+
+      // 被删除节点的锚点会随节点级联删除，先计数供前端提示
+      const targetNodeIds = new Set(snapshot.nodes.map((node) => node.id));
+      const removedNodeIds = current.nodes.filter((node) => !targetNodeIds.has(node.id)).map((node) => node.id);
+      const removedAnchors = removedNodeIds.length
+        ? await manager
+            .getRepository(PlotNodeTextAnchorEntity)
+            .count({ where: { tree_id: tree.id, node_id: In(removedNodeIds) } })
+        : 0;
+
+      const auto = await this.recordVersion(manager, tree, authorId, {
+        change_type: 'auto',
+        note: '回滚前自动保存',
+        snapshot: current
+      });
+      await this.applySnapshot(manager, tree, snapshot);
+      const rollback = await this.recordVersion(manager, tree, authorId, {
+        change_type: 'rollback',
+        note: `回滚到版本 ${versionNo}`,
+        parent_version_no: auto.version_no,
+        restored_from_version_no: versionNo,
+        snapshot
+      });
+      await this.audit.record(
+        authorId,
+        'plot_version_rollback',
+        'plot_version',
+        rollback.id,
+        {
+          restored_from: versionNo,
+          parent_version_no: auto.version_no,
+          removed_nodes: diff.removed_nodes.length,
+          added_nodes: diff.added_nodes.length,
+          removed_anchors: removedAnchors,
+          version: tree.version
+        },
+        workId,
+        manager
+      );
+      return {
+        changed: true,
+        restored_to: versionNo,
+        new_version_no: rollback.version_no,
+        removed_nodes: diff.removed_nodes.length,
+        added_nodes: diff.added_nodes.length,
+        removed_anchors: removedAnchors
+      };
+    });
+  }
+
+  /**
+   * 按快照重建结构（带原 id）：
+   * 先清空节点外键引用，再删多余节点，整体重建分组/分支/连线，最后回填父子与分支归属。
+   * 节点保留原 id，锚点与推衍会话引用不失效；仅被删除节点上的锚点随外键级联。
+   */
+  private async applySnapshot(
+    manager: EntityManager,
+    tree: PlotTreeEntity,
+    snapshot: PlotSnapshot
+  ): Promise<void> {
+    const nodeRepository = manager.getRepository(PlotNodeEntity);
+    const groupRepository = manager.getRepository(PlotGroupEntity);
+    const branchRepository = manager.getRepository(PlotBranchEntity);
+    const linkRepository = manager.getRepository(PlotLinkEntity);
+
+    const currentNodes = await nodeRepository.find({ where: { tree_id: tree.id } });
+    const currentById = new Map(currentNodes.map((node) => [node.id, node]));
+    const targetNodeIds = new Set(snapshot.nodes.map((node) => node.id));
+
+    // 1. 解除节点外键，避免删分组/分支/父节点时级联误删存活节点
+    await nodeRepository
+      .createQueryBuilder()
+      .update()
+      .set({ parent_id: null, branch_id: null, group_id: null })
+      .where('tree_id = :treeId', { treeId: tree.id })
+      .execute();
+
+    const removedNodeIds = currentNodes.filter((node) => !targetNodeIds.has(node.id)).map((node) => node.id);
+    if (removedNodeIds.length) await nodeRepository.delete(removedNodeIds);
+
+    // 2. 连线/分组/分支整体重建（均无外部强引用，节点外键已解除）
+    await linkRepository.delete({ tree_id: tree.id });
+    await groupRepository.delete({ tree_id: tree.id });
+    await branchRepository.delete({ tree_id: tree.id });
+
+    for (const group of snapshot.groups) {
+      await groupRepository.save(
+        groupRepository.create({
+          id: group.id,
+          tree_id: tree.id,
+          name: group.name,
+          kind: group.kind,
+          order_index: group.order_index,
+          created_at: new Date(group.created_at),
+          updated_at: new Date(group.updated_at)
+        })
+      );
+    }
+
+    // 3. 节点按 id 复用，缺失的补建（父子/分支稍后回填）
+    for (const node of snapshot.nodes) {
+      const fields = {
+        sibling_order: node.sibling_order,
+        title: node.title,
+        summary: node.summary,
+        content: node.content,
+        attributes: node.attributes as unknown as Record<string, unknown>,
+        position_x: node.position.x,
+        position_y: node.position.y,
+        group_id: node.group_id,
+        origin: node.origin
+      };
+      if (currentById.has(node.id)) {
+        // jsonb 字段的 QueryDeepPartialEntity 推断过窄，此处按实体列写入
+        await nodeRepository.update({ id: node.id, tree_id: tree.id }, fields as never);
+      } else {
+        await nodeRepository.save(
+          nodeRepository.create({
+            id: node.id,
+            tree_id: tree.id,
+            parent_id: null,
+            branch_id: null,
+            ...fields,
+            created_at: new Date(node.created_at),
+            updated_at: new Date(node.updated_at)
+          } as never)
+        );
+      }
+    }
+
+    // 4. 分支先建一级再建子级，保证 parent_branch_id 外键可解析
+    const topBranches = snapshot.branches.filter((branch) => branch.parent_branch_id === null);
+    const childBranches = snapshot.branches.filter((branch) => branch.parent_branch_id !== null);
+    for (const branch of [...topBranches, ...childBranches]) {
+      await branchRepository.save(
+        branchRepository.create({
+          id: branch.id,
+          tree_id: tree.id,
+          parent_branch_id: branch.parent_branch_id,
+          parent_node_id: branch.parent_node_id,
+          name: branch.name,
+          sort_order: branch.sort_order,
+          created_at: new Date(branch.created_at),
+          updated_at: new Date(branch.updated_at)
+        })
+      );
+    }
+
+    // 5. 回填节点父子与分支归属
+    for (const node of snapshot.nodes) {
+      await nodeRepository.update(
+        { id: node.id, tree_id: tree.id },
+        { parent_id: node.parent_id, branch_id: node.branch_id ?? null }
+      );
+    }
+
+    // 6. 连线按原 id 重建
+    for (const link of snapshot.links) {
+      await linkRepository.save(
+        linkRepository.create({
+          id: link.id,
+          tree_id: tree.id,
+          source_id: link.source_id,
+          target_id: link.target_id,
+          type: link.type,
+          label: link.label,
+          created_at: new Date(link.created_at)
+        })
+      );
+    }
+
+    // 7. 标题随快照恢复并推进结构版本
+    await manager.getRepository(PlotTreeEntity).update(
+      { id: tree.id },
+      { title: snapshot.tree.title, version: tree.version + 1, updated_at: new Date() }
+    );
+    tree.title = snapshot.tree.title;
+    tree.version += 1;
   }
 
   private async assertOwnedWork(manager: EntityManager, authorId: string, workId: string): Promise<void> {
