@@ -3,6 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
+import { AuditLogEntity } from '../src/database/audit-log.entity';
 import { clearAuthTables, destroyTestDatabase, testDatabaseUrl } from './test-database';
 
 const databaseUrl = testDatabaseUrl();
@@ -239,6 +240,170 @@ describe('plot enhance endpoints (real PostgreSQL)', () => {
       one_line: '侠客',
       is_exclusive: true
     });
+  });
+
+  it('全链路：建树→分支隔离→版本→diff→回滚→导入 v1/v2→角色→锚点→审计', async () => {
+    const sorted = (values: string[]) => [...values].sort();
+
+    // 1) 建树：主线 A 与子节点 B
+    await post(treeUrl(), { title: '全链路主线' }).expect(201);
+    const nodeA = (
+      await post(`${treeUrl()}/nodes`, { title: 'A', parent_id: null, position: { x: 0, y: 0 } }).expect(201)
+    ).body.data.node.id as string;
+    const nodeB = (
+      await post(`${treeUrl()}/nodes`, { title: 'B', parent_id: nodeA, position: { x: 10, y: 0 } }).expect(201)
+    ).body.data.node.id as string;
+
+    // 2) 分支：挂 A 建一级分支，分支内建节点 C
+    const branchId = (
+      await post(`${treeUrl()}/branches`, { parent_node_id: nodeA, name: '全链路支线' }).expect(201)
+    ).body.data.branches[0].id as string;
+    const nodeC = (
+      await post(`${treeUrl()}/nodes`, { title: 'C', branch_id: branchId, position: { x: 20, y: 0 } }).expect(201)
+    ).body.data.node.id as string;
+
+    // 3) 隔离：主线不含分支节点；分支视图只含 C 且挂载点为 A；导出可见全量
+    const mainScope = await get(treeUrl()).expect(200);
+    expect(sorted(mainScope.body.data.nodes.map((node: { id: string }) => node.id))).toEqual(
+      sorted([nodeA, nodeB])
+    );
+    const branchScope = await get(`${treeUrl()}?branch=${branchId}`).expect(200);
+    expect(branchScope.body.data.nodes.map((node: { id: string }) => node.id)).toEqual([nodeC]);
+    expect(branchScope.body.data.mount_node).toMatchObject({ id: nodeA, title: 'A' });
+    const fullExport = await get(`${treeUrl()}/export`).expect(200);
+    expect(fullExport.body.data.nodes).toHaveLength(3);
+    expect(fullExport.body.data.branches).toHaveLength(1);
+
+    // 4) 版本：v1 打点 → 新增主线节点 D → diff → 回滚（节点 id 保持不变）
+    await post(`${treeUrl()}/versions`, { note: 'v1' }).expect(201);
+    const nodeD = (
+      await post(`${treeUrl()}/nodes`, { title: 'D', parent_id: null, position: { x: 0, y: 90 } }).expect(201)
+    ).body.data.node.id as string;
+
+    const diff = await get(`${treeUrl()}/versions/1/diff?against=current`).expect(200);
+    expect(diff.body.data.added_nodes.map((node: { id: string }) => node.id)).toEqual([nodeD]);
+
+    const rollback = await post(`${treeUrl()}/versions/1/rollback`, { confirm: true }).expect(200);
+    expect(rollback.body.data).toMatchObject({
+      changed: true,
+      restored_to: 1,
+      removed_nodes: 1,
+      added_nodes: 0
+    });
+    const restored = await get(treeUrl()).expect(200);
+    expect(sorted(restored.body.data.nodes.map((node: { id: string }) => node.id))).toEqual(
+      sorted([nodeA, nodeB])
+    );
+    const restoredBranch = await get(`${treeUrl()}?branch=${branchId}`).expect(200);
+    expect(restoredBranch.body.data.nodes.map((node: { id: string }) => node.id)).toEqual([nodeC]);
+
+    // 5) 导入 v1（仅主线，无分支）：整棵替换、id 重建、树版本升 v2 口径
+    const v1RootId = randomUUID();
+    const importedV1 = await post(`${treeUrl()}/import`, {
+      schema_version: 1,
+      tree: { title: '导入 v1' },
+      nodes: [
+        { id: v1RootId, title: '导入主线根', sibling_order: 0 },
+        { id: randomUUID(), parent_id: v1RootId, title: '导入主线子', sibling_order: 0 }
+      ],
+      links: [],
+      groups: []
+    }).expect(200);
+    expect(importedV1.body.data.tree).toMatchObject({
+      title: '导入 v1',
+      source: 'import',
+      schema_version: 2
+    });
+    expect(importedV1.body.data.nodes).toHaveLength(2);
+    expect(importedV1.body.data.branches).toEqual([]);
+
+    // 6) 导出恒为 v2；再导入 v2（含分支），分支视图可用
+    const exported = await get(`${treeUrl()}/export`).expect(200);
+    expect(exported.body.data.schema_version).toBe(2);
+    expect(exported.body.data.branches).toEqual([]);
+
+    const v2MainKey = randomUUID();
+    const v2BranchKey = randomUUID();
+    const importedV2 = await post(`${treeUrl()}/import`, {
+      schema_version: 2,
+      tree: { title: '导入 v2' },
+      nodes: [
+        { id: v2MainKey, title: 'v2 主线', sibling_order: 0 },
+        { id: randomUUID(), title: 'v2 分支节点', branch_id: v2BranchKey, sibling_order: 0 }
+      ],
+      links: [],
+      groups: [],
+      branches: [{ id: v2BranchKey, parent_node_id: v2MainKey, name: 'v2 分支', sort_order: 0 }]
+    }).expect(200);
+    expect(importedV2.body.data.branches).toHaveLength(1);
+    const v2BranchId = importedV2.body.data.branches[0].id as string;
+    const v2MainNodeId = (
+      importedV2.body.data.nodes.find((node: { title: string }) => node.title === 'v2 主线') as { id: string }
+    ).id;
+    const v2BranchScope = await get(`${treeUrl()}?branch=${v2BranchId}`).expect(200);
+    expect(v2BranchScope.body.data.nodes).toHaveLength(1);
+
+    // 7) 角色：设置节点归属后，推衍角色建议按专属优先返回
+    const { CharacterEntity } = await import('../src/database/character.entity');
+    const character = await dataSource.getRepository(CharacterEntity).save(
+      dataSource.getRepository(CharacterEntity).create({
+        id: randomUUID(),
+        work_id: workId,
+        name: '全链路主角',
+        name_key: '全链路主角',
+        identity: '剑客'
+      })
+    );
+    await put(`${treeUrl()}/nodes/${v2MainNodeId}/owners`, {
+      owners: [{ character_id: character.id, is_exclusive: true }]
+    }).expect(200);
+    const suggested = await get(`${treeUrl()}/nodes/${v2MainNodeId}/derivation-characters`).expect(200);
+    expect(suggested.body.data.characters[0]).toMatchObject({
+      character_id: character.id,
+      name: '全链路主角',
+      is_exclusive: true
+    });
+
+    // 8) 锚点：正文段落建立锚点、列表校验与章节反查
+    const { ChapterEntity } = await import('../src/database/chapter.entity');
+    await dataSource.getRepository(ChapterEntity).update(
+      { id: chapterId },
+      {
+        document: {
+          type: 'doc',
+          content: [
+            { type: 'paragraph', attrs: { pid: 'p1' }, content: [{ type: 'text', text: '雨夜' }] }
+          ]
+        } as never
+      }
+    );
+    const anchor = await post(`${treeUrl()}/nodes/${v2MainNodeId}/text-anchors`, {
+      chapter_id: chapterId,
+      paragraph_pid: 'p1',
+      excerpt: '雨夜'
+    }).expect(201);
+    expect(anchor.body.data.created).toBe(true);
+    const validated = await post(`${treeUrl()}/nodes/${v2MainNodeId}/text-anchors/validate`).expect(200);
+    expect(validated.body.data.anchors).toHaveLength(1);
+    const refs = await get(`/api/v1/works/${workId}/chapters/${chapterId}/plot-node-refs`).expect(200);
+    expect(refs.body.data.refs[0].nodes[0].node_id).toBe(v2MainNodeId);
+
+    // 9) 审计：分支、版本、回滚、导入、归属、锚点关键动作均落库
+    const logs = await dataSource.getRepository(AuditLogEntity).find();
+    const actions = new Set(
+      logs.filter((log) => log.detail?.work_id === workId).map((log) => log.action)
+    );
+    expect([...actions]).toEqual(
+      expect.arrayContaining([
+        'plot_tree_create',
+        'plot_branch_create',
+        'plot_version_create',
+        'plot_version_rollback',
+        'plot_tree_import',
+        'plot_node_owners_set',
+        'plot_anchor_create'
+      ])
+    );
   });
 
   it('未登录读取 401，写入缺 CSRF 403', async () => {
