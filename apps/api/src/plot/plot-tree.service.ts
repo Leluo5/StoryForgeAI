@@ -30,6 +30,7 @@ import { assertLinearAcyclic, assertParentAcyclic } from './plot-cycle';
 import { PlotImportError, validateImportPayload } from './plot-import';
 import { PlotOwnerService } from './plot-owner.service';
 import { mapPlotBranch } from './plot-branch.mapper';
+import { PlotVersionService } from './plot-version.service';
 
 export interface CreateTreeInput {
   title?: string | undefined;
@@ -201,7 +202,8 @@ export class PlotTreeService {
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(AuditService) private readonly audit: AuditService,
-    @Optional() @Inject(PlotOwnerService) private readonly owners?: PlotOwnerService
+    @Optional() @Inject(PlotOwnerService) private readonly owners?: PlotOwnerService,
+    @Optional() @Inject(PlotVersionService) private readonly versions?: PlotVersionService
   ) {}
 
   /** 校验作品归属；不存在或不属于当前作者一律 404，避免泄露存在性 */
@@ -911,6 +913,14 @@ export class PlotTreeService {
             label: link.input.label ?? null
           })
         );
+      }
+
+      // M3c-4 T04：导入提交后自动存版（同事务，树行锁已持有）
+      if (this.versions) {
+        await this.versions.recordVersion(manager, tree, authorId, {
+          change_type: 'auto',
+          note: '导入'
+        });
       }
       return tree.id;
     });

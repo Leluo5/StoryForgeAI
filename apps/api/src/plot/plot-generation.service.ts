@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { documentToMarkdown } from '@storyforge/editor-schema';
@@ -20,6 +20,7 @@ import { PlotNodeEntity } from '../database/plot-node.entity';
 import { PlotTreeEntity } from '../database/plot-tree.entity';
 import { WorkEntity } from '../database/work.entity';
 import { AuditService } from '../revision/audit.service';
+import { PlotVersionService } from './plot-version.service';
 
 export const PLOT_GENERATION_TOOL = 'plot_generate';
 
@@ -56,7 +57,8 @@ export class PlotGenerationService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(AgentService) private readonly agents: AgentService,
     @Inject(AI_TASK_QUEUE) private readonly queue: AiTaskQueuePort,
-    @Inject(AI_TASK_EVENT_BUS) private readonly eventBus: AiTaskEventBus
+    @Inject(AI_TASK_EVENT_BUS) private readonly eventBus: AiTaskEventBus,
+    @Optional() @Inject(PlotVersionService) private readonly versions?: PlotVersionService
   ) {}
 
   async create(
@@ -250,6 +252,14 @@ export class PlotGenerationService {
       await treeRepository.save(tree);
       draft.status = 'committed';
       await draftRepository.save(draft);
+
+      // M3c-4 T04：建树提交自动存版（同事务，树行锁已持有）
+      if (this.versions) {
+        await this.versions.recordVersion(manager, tree, authorId, {
+          change_type: 'auto',
+          note: '建树提交'
+        });
+      }
       await this.audit.record(authorId, 'plot_generation_commit', 'plot_generation', draft.id, {
         mode: input.mode,
         node_ids: created.map((node) => node.id),

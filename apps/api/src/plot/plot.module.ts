@@ -6,6 +6,7 @@ import { PlotBranchEntity } from '../database/plot-branch.entity';
 import { PlotVersionEntity } from '../database/plot-version.entity';
 import { PlotLinkEntity } from '../database/plot-link.entity';
 import { PlotGroupEntity } from '../database/plot-group.entity';
+import { PlotNodeTextAnchorEntity } from '../database/plot-node-text-anchor.entity';
 import { PlotNodeCharacterOwnerEntity } from '../database/plot-node-character-owner.entity';
 import { DerivationSessionEntity } from '../database/derivation-session.entity';
 import { DerivationStepEntity } from '../database/derivation-step.entity';
@@ -25,6 +26,8 @@ import { ChatRoomModule } from '../chat-room/chat-room.module';
 import { PlotController } from './plot.controller';
 import { PlotTreeService } from './plot-tree.service';
 import { PlotBranchService } from './plot-branch.service';
+import { PlotVersionService } from './plot-version.service';
+import { PlotAnchorService } from './plot-anchor.service';
 import { PlotDerivationService } from './plot-derivation.service';
 import { PlotRoomSyncService } from './plot-room-sync.service';
 import { PlotOwnerService } from './plot-owner.service';
@@ -42,6 +45,7 @@ import { PlotOwnerController } from './plot-owner.controller';
       PlotVersionEntity,
       PlotLinkEntity,
       PlotGroupEntity,
+      PlotNodeTextAnchorEntity,
       PlotNodeCharacterOwnerEntity,
       DerivationSessionEntity,
       DerivationStepEntity,
@@ -62,6 +66,8 @@ import { PlotOwnerController } from './plot-owner.controller';
   providers: [
     PlotTreeService,
     PlotBranchService,
+    PlotVersionService,
+    PlotAnchorService,
     PlotDerivationService,
     PlotRoomSyncService,
     PlotOwnerService,
@@ -69,6 +75,6 @@ import { PlotOwnerController } from './plot-owner.controller';
     AuditService
   ],
   controllers: [PlotController, PlotGenerationController, PlotOwnerController],
-  exports: [PlotTreeService, PlotBranchService, PlotDerivationService, PlotOwnerService, PlotGenerationService]
+  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService]
 })
 export class PlotModule {}

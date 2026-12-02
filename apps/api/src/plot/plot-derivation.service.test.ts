@@ -10,6 +10,9 @@ import { AiTaskEntity } from '../database/ai-task.entity';
 import { AiTaskEventEntity } from '../database/ai-task-event.entity';
 import { DerivationStepEntity } from '../database/derivation-step.entity';
 import { DerivationCandidateEntity } from '../database/derivation-candidate.entity';
+import { PlotVersionEntity } from '../database/plot-version.entity';
+import { CharacterEntity } from '../database/character.entity';
+import { PlotVersionService } from './plot-version.service';
 
 let fixture: WritingFixture;
 let plotTree: PlotTreeService;
@@ -27,7 +30,14 @@ function buildService(): PlotDerivationService {
     }),
     remove: vi.fn(async () => undefined)
   };
-  return new PlotDerivationService(fixture.dataSource, audit as never, agentService, queue, new AiTaskEventBus());
+  return new PlotDerivationService(
+    fixture.dataSource,
+    audit as never,
+    agentService,
+    queue,
+    new AiTaskEventBus(),
+    new PlotVersionService(fixture.dataSource, audit as never)
+  );
 }
 
 beforeEach(async () => {
@@ -232,6 +242,82 @@ describe('PlotDerivationService', () => {
 
     const tree = await plotTree.getTree(fixture.authorId, fixture.workId);
     expect(tree.nodes).toHaveLength(before.nodes.length + 1);
+  });
+
+  it('persists roster character refs and merges text sources', async () => {
+    const characters = fixture.dataSource.getRepository(CharacterEntity);
+    const character = await characters.save(
+      characters.create({
+        id: randomUUID(),
+        work_id: fixture.workId,
+        name: '主角',
+        name_key: '主角',
+        identity: '侠客'
+      })
+    );
+
+    const { session } = await service.createSession(fixture.authorId, fixture.workId, {
+      start_node_id: startNodeId,
+      place: '临江城',
+      background: '雨季追查',
+      characters: [{ name: '路人', description: '' }],
+      character_refs: [{ character_id: character.id, name: '主角', source: 'roster' }]
+    });
+
+    expect(session.character_refs).toEqual([{ character_id: character.id, name: '主角', source: 'roster' }]);
+    expect(session.character_sources).toEqual([
+      { character_id: character.id, name: '主角', source: 'roster' },
+      { name: '路人', source: 'text' }
+    ]);
+  });
+
+  it('rejects a merged character in character_refs', async () => {
+    const characters = fixture.dataSource.getRepository(CharacterEntity);
+    const target = await characters.save(
+      characters.create({
+        id: randomUUID(),
+        work_id: fixture.workId,
+        name: '合并目标',
+        name_key: '合并目标'
+      })
+    );
+    const merged = await characters.save(
+      characters.create({
+        id: randomUUID(),
+        work_id: fixture.workId,
+        name: '已合并',
+        name_key: '已合并',
+        status: 'merged',
+        merged_into_id: target.id
+      })
+    );
+    await expect(
+      service.createSession(fixture.authorId, fixture.workId, {
+        start_node_id: startNodeId,
+        place: '临江城',
+        background: '雨季追查',
+        characters: [{ name: '路人', description: '' }],
+        character_refs: [{ character_id: merged.id, name: '已合并', source: 'roster' }]
+      })
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it('records an auto version when a candidate is confirmed', async () => {
+    const { session } = await createSession();
+    await seedSteps(session.id, 1);
+    const { candidate } = await service.createCandidate(fixture.authorId, fixture.workId, session.id, {
+      placement: 'child'
+    });
+    await service.confirmCandidate(fixture.authorId, fixture.workId, session.id, candidate.id, {});
+
+    const versions = await fixture.dataSource
+      .getRepository(PlotVersionEntity)
+      .find({ where: { tree_id: treeId } });
+    expect(versions).toHaveLength(1);
+    expect(versions[0]!.change_type).toBe('auto');
+    expect(versions[0]!.note).toBe('回写确认');
+    const snapshot = versions[0]!.snapshot as { nodes: unknown[] };
+    expect(snapshot.nodes).toHaveLength(3);
   });
 
   it('refuses confirmation when the start node has been deleted', async () => {
