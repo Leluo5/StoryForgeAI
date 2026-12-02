@@ -6,6 +6,7 @@ import {
   confirmDerivationCandidateRequestSchema,
   createDerivationCandidateRequestSchema,
   createDerivationSessionRequestSchema,
+  createPlotBranchRequestSchema,
   createPlotGenerationRequestSchema,
   createPlotGroupRequestSchema,
   createPlotLinkRequestSchema,
@@ -17,19 +18,24 @@ import {
   exportPlotTreeSchema,
   importPlotTreeRequestSchema,
   movePlotNodeRequestSchema,
+  plotBranchSchema,
   plotGenerationDraftSchema,
   plotGroupSchema,
   plotLinkSchema,
   plotNodeSchema,
   plotTreeResponseSchema,
   plotTreeSchema,
+  reorderPlotBranchesRequestSchema,
   updateDerivationSessionRequestSchema,
   updateDerivationStepRequestSchema,
+  updatePlotBranchRequestSchema,
   updatePlotGenerationDraftRequestSchema,
   updatePlotGroupRequestSchema,
   updatePlotNodeRequestSchema,
   updatePlotPositionsRequestSchema,
   updatePlotTreeRequestSchema,
+  type PlotBranch,
+  type PlotBranchScope,
   type PlotGenerationDraft,
   type PlotGroup,
   type PlotLink,
@@ -52,6 +58,11 @@ const positionsResultSchema = z.object({ updated: z.number().int().nonnegative()
 const linkResultSchema = z.object({ link: plotLinkSchema, version: z.number().int() });
 const groupResultSchema = z.object({ group: plotGroupSchema, version: z.number().int() });
 const versionResultSchema = z.object({ version: z.number().int() });
+const branchListResultSchema = z.object({
+  branches: z.array(plotBranchSchema),
+  version: z.number().int(),
+  createdId: z.string().uuid().optional()
+});
 const sessionResultSchema = z.object({ session: derivationSessionSchema });
 const derivationDetailSchema = z.object({
   session: derivationSessionSchema,
@@ -72,6 +83,7 @@ export interface CommitGenerationInput {
 }
 
 export type PlotNodeResult = { node: PlotNode; version: number };
+export type PlotBranchListResult = { branches: PlotBranch[]; version: number; createdId?: string | undefined };
 export type PlotSessionDetail = {
   session: z.output<typeof derivationSessionSchema>;
   steps: Array<z.output<typeof derivationStepSchema>>;
@@ -79,7 +91,8 @@ export type PlotSessionDetail = {
 };
 
 export interface PlotClient {
-  fetchTree(workId: string, includeArchivedOwner?: boolean): Promise<PlotTreeResponse>;
+  /** 读取整树；includeArchivedOwner 沿用旧签名，branch 省略即主线作用域 */
+  fetchTree(workId: string, includeArchivedOwner?: boolean, branch?: PlotBranchScope): Promise<PlotTreeResponse>;
   createTree(workId: string, title?: string): Promise<PlotTreeResponse>;
   updateTree(workId: string, title: string, expectedVersion?: number): Promise<PlotTree>;
   createNode(workId: string, input: z.input<typeof createPlotNodeRequestSchema>): Promise<PlotNodeResult>;
@@ -124,6 +137,20 @@ export interface PlotClient {
   deleteGroup(workId: string, groupId: string): Promise<{ version: number }>;
   exportTree(workId: string): Promise<z.output<typeof exportPlotTreeSchema>>;
   importTree(workId: string, input: z.input<typeof importPlotTreeRequestSchema>): Promise<PlotTreeResponse>;
+  createBranch(
+    workId: string,
+    input: z.input<typeof createPlotBranchRequestSchema>
+  ): Promise<PlotBranchListResult>;
+  updateBranch(
+    workId: string,
+    branchId: string,
+    patch: z.input<typeof updatePlotBranchRequestSchema>
+  ): Promise<PlotBranchListResult>;
+  deleteBranch(workId: string, branchId: string): Promise<PlotBranchListResult>;
+  reorderBranches(
+    workId: string,
+    branches: Array<{ branch_id: string; sort_order: number }>
+  ): Promise<PlotBranchListResult>;
   createDerivation(
     workId: string,
     input: z.input<typeof createDerivationSessionRequestSchema>
@@ -179,10 +206,15 @@ export interface PlotClient {
 }
 
 export const plotClient: PlotClient = {
-  fetchTree(workId, includeArchivedOwner) {
+  fetchTree(workId, includeArchivedOwner, branch) {
     // 默认不带查询参数，保持 M3c-1 响应与既有调用完全一致
-    const query = includeArchivedOwner === undefined ? '' : `?includeArchivedOwner=${includeArchivedOwner ? 'true' : 'false'}`;
-    return apiRequest(`${root(workId)}${query}`, plotTreeResponseSchema);
+    const query = new URLSearchParams();
+    if (includeArchivedOwner !== undefined) {
+      query.set('includeArchivedOwner', includeArchivedOwner ? 'true' : 'false');
+    }
+    if (branch !== undefined && branch !== 'main') query.set('branch', branch);
+    const search = query.size > 0 ? `?${query.toString()}` : '';
+    return apiRequest(`${root(workId)}${search}`, plotTreeResponseSchema);
   },
   createTree(workId, title) {
     return apiRequest(root(workId), plotTreeResponseSchema, json('POST', createPlotTreeRequestSchema.parse({ title })));
@@ -242,6 +274,26 @@ export const plotClient: PlotClient = {
   },
   importTree(workId, input) {
     return apiRequest(`${root(workId)}/import`, plotTreeResponseSchema, json('POST', importPlotTreeRequestSchema.parse(input)));
+  },
+  createBranch(workId, input) {
+    return apiRequest(`${root(workId)}/branches`, branchListResultSchema, json('POST', createPlotBranchRequestSchema.parse(input)));
+  },
+  updateBranch(workId, branchId, patch) {
+    return apiRequest(
+      `${root(workId)}/branches/${part(branchId)}`,
+      branchListResultSchema,
+      json('PATCH', updatePlotBranchRequestSchema.parse(patch))
+    );
+  },
+  deleteBranch(workId, branchId) {
+    return apiRequest(`${root(workId)}/branches/${part(branchId)}`, branchListResultSchema, { method: 'DELETE' });
+  },
+  reorderBranches(workId, branches) {
+    return apiRequest(
+      `${root(workId)}/branches/order`,
+      branchListResultSchema,
+      json('PUT', reorderPlotBranchesRequestSchema.parse({ branches }))
+    );
   },
   createDerivation(workId, input) {
     return apiRequest(`${root(workId)}/derivations`, sessionResultSchema, json('POST', createDerivationSessionRequestSchema.parse(input)));

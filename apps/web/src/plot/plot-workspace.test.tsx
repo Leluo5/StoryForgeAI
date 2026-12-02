@@ -50,6 +50,10 @@ function makeClient(overrides: Record<string, unknown> = {}): PlotClient {
     deleteGroup: vi.fn(),
     exportTree: vi.fn(),
     importTree: vi.fn(),
+    createBranch: vi.fn(),
+    updateBranch: vi.fn(),
+    deleteBranch: vi.fn(),
+    reorderBranches: vi.fn(),
     createDerivation: vi.fn(),
     getDerivation: vi.fn(),
     updateDerivation: vi.fn(),
@@ -250,6 +254,77 @@ describe('PlotWorkspace 归档角色剧情（T40）', () => {
     expect(await screen.findByRole('switch', { name: '隐藏归档角色剧情' })).toBeChecked();
     await waitFor(() => expect(client.fetchTree).toHaveBeenCalledWith(workId, true));
     expect(window.localStorage.getItem(storageKey)).toBe('1');
+  });
+
+  it('分支切换按作用域重新拉取，保留搜索与缩放', async () => {
+    const branchId = '33333333-3333-4333-8333-333333333333';
+    const branch = {
+      id: branchId,
+      tree_id: treeId,
+      parent_branch_id: null,
+      parent_node_id: 'a',
+      name: '支线A',
+      sort_order: 0,
+      created_at: now,
+      updated_at: now
+    };
+    const mainNode = node({ id: 'a', title: '开端' });
+    const branchNode = node({ id: 'b', title: '分支节点' });
+    const fetchTree = vi.fn(async (_workId: string, _include?: boolean, scope?: string) =>
+      scope === branchId
+        ? {
+            tree,
+            nodes: [branchNode],
+            links: [],
+            groups: [],
+            branches: [branch],
+            branch_scope: branchId,
+            mount_node: { id: 'a', title: '开端' }
+          }
+        : { tree, nodes: [mainNode], links: [], groups: [], branches: [branch], branch_scope: 'main', mount_node: null }
+    );
+    const client = makeClient({ fetchTree });
+    renderWorkspace(client, false);
+
+    await screen.findByRole('application', { name: /剧情画布/ });
+    fireEvent.change(screen.getByLabelText('搜索'), { target: { value: '开端' } });
+    await userEvent.click(screen.getByRole('button', { name: '放大画布' }));
+    expect(screen.getByLabelText('当前缩放')).toHaveTextContent('110%');
+
+    await userEvent.selectOptions(screen.getByLabelText('分支'), branchId);
+
+    await waitFor(() => expect(fetchTree).toHaveBeenLastCalledWith(workId, undefined, branchId));
+    expect(await screen.findByText('挂载点：开端（只读）')).toBeVisible();
+    expect(screen.getByText('分支节点')).toBeVisible();
+    // 切换作用域不清空搜索与缩放
+    expect(screen.getByLabelText('搜索')).toHaveValue('开端');
+    expect(screen.getByLabelText('当前缩放')).toHaveTextContent('110%');
+  });
+
+  it('新建分支沿用挂载节点；409 有明确提示且保留表单', async () => {
+    const mainNode = node({ id: 'a', title: '开端' });
+    const createBranch = vi.fn(async () => {
+      throw new ApiError(409, 'PLOT_VERSION_CONFLICT', 'conflict', {}, 'r1');
+    });
+    const client = makeClient({
+      fetchTree: vi.fn(async () => ({ tree, nodes: [mainNode], links: [], groups: [] })),
+      createBranch
+    });
+    renderWorkspace(client, false);
+
+    await screen.findByRole('application', { name: /剧情画布/ });
+    fireEvent.click(await screen.findByRole('button', { name: /开端/ }));
+    await userEvent.click(screen.getByRole('button', { name: '新建分支' }));
+    await userEvent.type(screen.getByLabelText('分支名称'), '支线A');
+    await userEvent.click(screen.getByRole('button', { name: '确定' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('刷新');
+    expect(createBranch).toHaveBeenCalledWith(
+      workId,
+      expect.objectContaining({ parent_node_id: 'a', name: '支线A', parent_branch_id: null })
+    );
+    // 失败不静默也不丢输入，便于重试
+    expect(screen.getByLabelText('分支名称')).toHaveValue('支线A');
   });
 
   it('隐藏父节点下的子节点退化为顶层并带文字提示', async () => {

@@ -1,8 +1,11 @@
 import { createContext, useContext } from 'react';
 import type {
   ArchivedOwnerNode,
+  PlotBranch,
+  PlotBranchScope,
   PlotGroup,
   PlotLink,
+  PlotMountNode,
   PlotNode,
   PlotNodeAttributes,
   PlotNodeOrigin,
@@ -48,6 +51,13 @@ export interface PlotNodePatch {
   attributes?: PlotNodeAttributes;
 }
 
+export interface PlotBranchDraft {
+  parent_node_id: string;
+  name: string;
+  /** 作为子分支：仅当当前作用域是一级分支时可用 */
+  as_child: boolean;
+}
+
 export interface PlotStore {
   workId: string;
   data: PlotData;
@@ -58,6 +68,12 @@ export interface PlotStore {
   selectedNodeId: string | null;
   selectedLinkId: string | null;
   view: 'canvas' | 'list';
+  /** 分支列表（随整树读取返回；无分支为空数组） */
+  branches: PlotBranch[];
+  /** 当前读取作用域：main 或分支 uuid */
+  branchScope: PlotBranchScope;
+  /** 分支视图下的挂载点快照（只读）；主线为 null */
+  mountNode: PlotMountNode | null;
   /** 「显示归档角色剧情」：URL > localStorage > 默认 false（按作品） */
   includeArchivedOwner: boolean;
   /** M3c-2：节点归属（随树读取返回，不额外请求） */
@@ -72,6 +88,12 @@ export interface PlotStore {
   setView(view: 'canvas' | 'list'): void;
   /** 切换归档剧情开关：写本地偏好并按新参数重新拉取整树 */
   setIncludeArchivedOwner(next: boolean): Promise<void>;
+  /** 切换分支作用域：main 或分支 id，按新作用域重新拉取整树 */
+  setBranchScope(scope: PlotBranchScope): Promise<void>;
+  createBranch(input: PlotBranchDraft): Promise<boolean>;
+  renameBranch(branchId: string, name: string): Promise<boolean>;
+  /** 同父级分支上下移动（批量写 sort_order） */
+  moveBranch(branchId: string, direction: -1 | 1): Promise<boolean>;
   reload(): Promise<void>;
   createTree(title?: string): Promise<boolean>;
   addNode(input: PlotNodeDraft): Promise<PlotNode | undefined>;
@@ -217,6 +239,11 @@ const ERROR_LABEL: Record<string, string> = {
   PLOT_CANDIDATE_CONFIRMED: '该候选已完成回写',
   PLOT_CANDIDATE_REJECTED: '该候选已被拒绝',
   PLOT_BRANCH_UNKNOWN: '所选分支不存在',
+  PLOT_BRANCH_LIMIT: '分支数量已达上限',
+  PLOT_BRANCH_DEPTH_EXCEEDED: '分支最多两层，不能继续建子分支',
+  PLOT_BRANCH_MOUNT_MISSING: '挂载节点已不存在，请刷新后重试',
+  PLOT_BRANCH_MOUNT_MISMATCH: '挂载节点不属于当前分支，请刷新后重试',
+  PLOT_BRANCH_NOT_EMPTY: '分支内仍有节点或子分支，不能删除',
   PLOT_NO_STEPS: '尚无推衍步骤',
   AI_TOOL_DISABLED: '剧情推衍工具已停用，请在 Agent 管理中开启'
 };

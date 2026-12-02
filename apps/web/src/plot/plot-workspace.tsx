@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type JSX, type ReactNode } from 'react';
-import type { ArchivedOwnerNode, PlotLink, PlotNodeOrigin, PlotNodeOwner, PlotTreeResponse } from '@storyforge/contracts';
-import { plotClient, type PlotClient } from './plot-client';
+import type {
+  ArchivedOwnerNode,
+  PlotBranch,
+  PlotBranchScope,
+  PlotLink,
+  PlotMountNode,
+  PlotNodeOrigin,
+  PlotNodeOwner,
+  PlotTreeResponse
+} from '@storyforge/contracts';
+import { plotClient, type PlotBranchListResult, type PlotClient } from './plot-client';
 import { autoLayout, diffPositions, positionSnapshot, NODE_HEIGHT, NODE_WIDTH, ROW_GAP, type PositionUpdate } from './plot-layout';
 import { PlotCanvas } from './plot-canvas';
 import { readIncludeArchivedOwner, writeIncludeArchivedOwner } from './plot-archived';
 import { PlotNodeList } from './plot-node-list';
 import { PlotToolbar } from './plot-toolbar';
+import { PlotBranchSwitcher } from './plot-branch-switcher';
 import { PlotGenerationPreview } from './plot-generation-preview';
 import {
   PlotStoreContext,
@@ -15,6 +25,7 @@ import {
   subtreeIds,
   toPlotData,
   usePlotStore,
+  type PlotBranchDraft,
   type PlotData,
   type PlotNodeDraft,
   type PlotNodePatch,
@@ -43,10 +54,16 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
   const [owners, setOwners] = useState<PlotNodeOwner[]>([]);
   const [archivedOwnerNodes, setArchivedOwnerNodes] = useState<ArchivedOwnerNode[]>([]);
   const [lastLayoutSnapshot, setLastLayoutSnapshot] = useState<PositionUpdate[] | null>(null);
+  const [branches, setBranches] = useState<PlotBranch[]>([]);
+  const [branchScope, setBranchScopeState] = useState<PlotBranchScope>('main');
+  const [mountNode, setMountNode] = useState<PlotMountNode | null>(null);
   const dataRef = useRef(data);
   dataRef.current = data;
   const includeArchivedOwnerRef = useRef(includeArchivedOwner);
   includeArchivedOwnerRef.current = includeArchivedOwner;
+  const branchScopeRef = useRef<PlotBranchScope>('main');
+  const branchesRef = useRef<PlotBranch[]>(branches);
+  branchesRef.current = branches;
   const loadedRef = useRef(false);
 
   const reload = useCallback(async () => {
@@ -54,12 +71,32 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     setError('');
     try {
       // 关闭态按原签名调用，保持 M3c-1 调用形态与既有断言不变
-      const response = includeArchivedOwnerRef.current
-        ? await client.fetchTree(workId, true)
-        : await client.fetchTree(workId);
+      const withArchived = includeArchivedOwnerRef.current;
+      const scope = branchScopeRef.current;
+      // 非主线作用域才追加第三个参数，避免改变主线默认请求
+      const response =
+        scope === 'main'
+          ? withArchived
+            ? await client.fetchTree(workId, true)
+            : await client.fetchTree(workId)
+          : withArchived
+            ? await client.fetchTree(workId, true, scope)
+            : await client.fetchTree(workId, undefined, scope);
       setData(toPlotData(response));
       setOwners(response.owners ?? []);
       setArchivedOwnerNodes(response.archived_owner_nodes ?? []);
+      setBranches(response.branches ?? []);
+      setMountNode(response.mount_node ?? null);
+      const nextScope = response.branch_scope ?? scope;
+      branchScopeRef.current = nextScope;
+      setBranchScopeState(nextScope);
+      // 作用域切换后，选中项若不在当前视图内则清空，避免详情面板指向不可见节点
+      setSelectedNodeId((current) =>
+        current && response.nodes.some((node) => node.id === current) ? current : null
+      );
+      setSelectedLinkId((current) =>
+        current && response.links.some((link) => link.id === current) ? current : null
+      );
     } catch (cause) {
       setError(plotErrorMessage(cause));
     } finally {
@@ -72,6 +109,13 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     const next = readIncludeArchivedOwner(workId);
     includeArchivedOwnerRef.current = next;
     setIncludeArchivedOwnerState(next);
+    // 作品切换回到主线作用域，避免沿用上一作品的 branch id
+    branchScopeRef.current = 'main';
+    setBranchScopeState('main');
+    setBranches([]);
+    setMountNode(null);
+    setSelectedNodeId(null);
+    setSelectedLinkId(null);
     loadedRef.current = false;
   }, [workId]);
 
@@ -280,6 +324,72 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     return true;
   }, [client, run, workId]);
 
+  const applyBranchResult = useCallback((result: PlotBranchListResult) => {
+    setBranches(result.branches);
+    setData((prev) => ({ ...prev, version: result.version }));
+  }, []);
+
+  const setBranchScope = useCallback(async (scope: PlotBranchScope) => {
+    if (scope === branchScopeRef.current) return;
+    branchScopeRef.current = scope;
+    setBranchScopeState(scope);
+    setSelectedNodeId(null);
+    setSelectedLinkId(null);
+    await reload();
+  }, [reload]);
+
+  const createBranch = useCallback(async (input: PlotBranchDraft) => {
+    const name = input.name.trim();
+    if (!name) return false;
+    const parentBranchId =
+      input.as_child && branchScopeRef.current !== 'main' ? branchScopeRef.current : null;
+    const result = await run(() => client.createBranch(workId, {
+      parent_node_id: input.parent_node_id,
+      parent_branch_id: parentBranchId,
+      name,
+      expected_version: dataRef.current.version
+    }));
+    if (!result) return false;
+    applyBranchResult(result);
+    setNotice(`分支「${name}」已创建`);
+    return true;
+  }, [applyBranchResult, client, run, workId]);
+
+  const renameBranch = useCallback(async (branchId: string, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return false;
+    const result = await run(() => client.updateBranch(workId, branchId, {
+      name: trimmed,
+      expected_version: dataRef.current.version
+    }));
+    if (!result) return false;
+    applyBranchResult(result);
+    setNotice('分支已重命名');
+    return true;
+  }, [applyBranchResult, client, run, workId]);
+
+  const moveBranch = useCallback(async (branchId: string, direction: -1 | 1) => {
+    const current = branchesRef.current.find((branch) => branch.id === branchId);
+    if (!current) return false;
+    const siblings = branchesRef.current
+      .filter((branch) => branch.parent_branch_id === current.parent_branch_id)
+      .sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at));
+    const index = siblings.findIndex((branch) => branch.id === branchId);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= siblings.length) return false;
+    const ordered = [...siblings];
+    const moved = ordered[index]!;
+    ordered[index] = ordered[target]!;
+    ordered[target] = moved;
+    const result = await run(() => client.reorderBranches(workId, ordered.map((branch, order) => ({
+      branch_id: branch.id,
+      sort_order: order
+    }))));
+    if (!result) return false;
+    applyBranchResult(result);
+    return true;
+  }, [applyBranchResult, client, run, workId]);
+
   const store: PlotStore = {
     workId,
     data,
@@ -290,6 +400,9 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     selectedNodeId,
     selectedLinkId,
     view,
+    branches,
+    branchScope,
+    mountNode,
     includeArchivedOwner,
     owners,
     archivedOwnerNodes,
@@ -306,6 +419,10 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     },
     setView,
     setIncludeArchivedOwner: toggleIncludeArchivedOwner,
+    setBranchScope,
+    createBranch,
+    renameBranch,
+    moveBranch,
     reload,
     createTree,
     addNode,
@@ -348,6 +465,7 @@ export function PlotWorkspace(): JSX.Element {
   const filtered = filterPlotNodes(store.data.nodes, search, { origin: originFilter, groupId: groupFilter });
   const highlightIds = new Set(search.trim() ? filtered.map((node) => node.id) : []);
   const linkSource = store.data.nodes.find((node) => node.id === linkSourceId) ?? null;
+  const selectedNode = store.data.nodes.find((node) => node.id === store.selectedNodeId) ?? null;
 
   function handleSelect(nodeId: string) {
     if (linking) {
@@ -491,6 +609,17 @@ export function PlotWorkspace(): JSX.Element {
         includeArchivedOwner={store.includeArchivedOwner}
         onIncludeArchivedOwner={(next) => void store.setIncludeArchivedOwner(next)}
         busy={store.busy}
+      />
+      <PlotBranchSwitcher
+        branches={store.branches}
+        scope={store.branchScope}
+        mountNode={store.mountNode}
+        selectedNode={selectedNode}
+        busy={store.busy}
+        onSwitch={(scope) => void store.setBranchScope(scope)}
+        onCreate={store.createBranch}
+        onRename={store.renameBranch}
+        onMove={store.moveBranch}
       />
       <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={handleImportFile} />
 

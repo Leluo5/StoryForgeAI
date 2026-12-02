@@ -94,6 +94,40 @@
 }
 [data-theme='dark'] .plot-link-bar { background: var(--bg-tertiary); border: 1px solid var(--brand-500); }
 
+/* ── 分支切换栏（M3c-4 T12） ── */
+.plot-branch-bar {
+  display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center;
+  padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--border-color);
+  color: var(--text-primary); font-size: var(--fs-caption);
+}
+.plot-branch-scope { display: inline-flex; gap: var(--sp-1); align-items: center; }
+.plot-branch-scope select {
+  padding: 2px var(--sp-1); border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm); background: var(--bg-primary); color: var(--text-primary);
+}
+.plot-mount-card {
+  padding: 2px var(--sp-2); border: 1px dashed var(--border-color);
+  border-radius: var(--radius-sm); color: var(--text-secondary);
+}
+.plot-branch-actions { display: inline-flex; gap: var(--sp-1); }
+.plot-branch-bar button {
+  padding: 2px var(--sp-2); border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm); background: var(--bg-primary); color: var(--text-primary);
+  cursor: pointer; font-size: var(--fs-caption);
+}
+.plot-branch-bar button:hover:not(:disabled) { border-color: var(--brand-500); color: var(--brand-600); }
+.plot-branch-bar button:disabled { opacity: 0.5; cursor: not-allowed; }
+.plot-branch-form {
+  display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center;
+  padding: var(--sp-1) var(--sp-2); background: var(--bg-tertiary);
+  border: 1px solid var(--brand-500); border-radius: var(--radius-md);
+}
+.plot-branch-form input:not([type='checkbox']) {
+  padding: 2px var(--sp-1); border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm); background: var(--bg-primary); color: var(--text-primary);
+}
+.plot-branch-child { display: inline-flex; gap: 4px; align-items: center; }
+
 .plot-viewport { position: relative; min-height: 420px; height: calc(100vh - 260px); }
 
 /* ── 画布 ── */

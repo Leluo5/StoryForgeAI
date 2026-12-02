@@ -126,6 +126,9 @@ describe('nextSiblingOrder', () => {
 
 describe('plotErrorMessage', () => {
   it('maps business error codes to actionable Chinese messages', () => {
+    expect(plotErrorMessage(new ApiError(409, 'PLOT_BRANCH_MOUNT_MISSING', 'gone', {}, 'r1'))).toContain('刷新');
+    expect(plotErrorMessage(new ApiError(422, 'PLOT_BRANCH_DEPTH_EXCEEDED', 'depth', {}, 'r1'))).toContain('两层');
+    expect(plotErrorMessage(new ApiError(409, 'PLOT_BRANCH_NOT_EMPTY', 'busy', {}, 'r1'))).toContain('不能删除');
     expect(plotErrorMessage(new ApiError(409, 'PLOT_VERSION_CONFLICT', 'conflict', {}, 'r1'))).toContain('刷新');
     expect(plotErrorMessage(new ApiError(409, 'PLOT_PARENT_CYCLE', 'cycle', {}, 'r1'))).toContain('循环');
     expect(plotErrorMessage(new ApiError(409, 'PLOT_LINK_CYCLE', 'cycle', {}, 'r1'))).toContain('循环');
