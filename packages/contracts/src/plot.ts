@@ -508,7 +508,7 @@ export const createDerivationSessionRequestSchema = z
     time_node: z.string().trim().max(120).optional().nullable(),
     premise_node_ids: z.array(id).max(50).default([]),
     related_node_ids: z.array(id).max(50).default([]),
-    characters: z.array(derivationCharacterSchema).min(1).max(20),
+    characters: z.array(derivationCharacterSchema).max(20).default([]),
     character_refs: z.array(derivationCharacterRefSchema).max(6).default([]),
     random_enabled: z.boolean().default(true),
     random_character_enabled: z.boolean().default(true)
@@ -516,6 +516,10 @@ export const createDerivationSessionRequestSchema = z
   .refine((value) => new Set(value.character_refs.map((ref) => ref.character_id)).size === value.character_refs.length, {
     message: '同一角色不能重复引用',
     path: ['character_refs']
+  })
+  .refine((value) => value.character_refs.length + value.characters.length >= 1, {
+    message: '角色引用与文本录入至少一项非空',
+    path: ['characters']
   })
   .refine((value) => value.character_refs.length + value.characters.length <= 20, {
     message: '角色引用与文本录入合计不超过 20',

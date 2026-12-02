@@ -292,6 +292,30 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
   padding: var(--sp-1); background: var(--bg-tertiary); border-radius: var(--radius-sm);
 }
 .plot-owner-row .plot-check { flex: 0 1 auto; }
+/* ── 角色选择器（M3c-4 T14） ── */
+.plot-character-picker { display: flex; flex-direction: column; gap: var(--sp-1); }
+.plot-character-chips, .plot-character-results {
+  margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--sp-1);
+}
+.plot-character-chip {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  padding: 2px var(--sp-2); background: var(--bg-tertiary);
+  border: 1px solid var(--border-color); border-radius: 999px; font-size: var(--fs-caption);
+}
+.plot-character-chip-name { font-weight: var(--fw-medium); }
+.plot-character-source { color: var(--text-secondary); font-size: 11px; }
+.plot-character-chip button, .plot-character-results button {
+  min-height: 24px; padding: 0 var(--sp-1); font-size: 11px;
+}
+.plot-character-search { display: flex; gap: var(--sp-1); align-items: center; }
+.plot-character-search input { flex: 1 1 auto; }
+.plot-character-results { flex-direction: column; }
+.plot-character-results li {
+  display: flex; align-items: center; gap: var(--sp-1);
+  padding: 2px var(--sp-1); background: var(--bg-tertiary); border-radius: var(--radius-sm);
+}
+.plot-character-results li span:first-child { flex: 1 1 auto; }
+
 .plot-step { padding: var(--sp-2); background: var(--bg-tertiary); border-radius: var(--radius-sm); }
 .plot-step h4 { margin: 0 0 var(--sp-1); }
 .plot-step-event { margin: 0 0 var(--sp-1); color: var(--brand-600); font-size: var(--fs-caption); }

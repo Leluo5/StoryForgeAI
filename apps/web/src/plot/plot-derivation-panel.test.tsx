@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DerivationCandidate, DerivationSession, DerivationStep, PlotNode, PlotTree } from '@storyforge/contracts';
 import type { SubscribeOptions, TaskEvent } from '../ai/ai-client';
 import { subscribeTaskEvents } from '../ai/ai-client';
-import type { PlotClient, PlotSessionDetail } from './plot-client';
+import type { PlotClient, PlotRosterSuggestion, PlotSessionDetail } from './plot-client';
 import { usePlotStore } from './plot-state';
 import { PlotStoreProvider } from './plot-workspace';
 import { PlotDerivationPanel } from './plot-derivation-panel';
@@ -66,8 +66,9 @@ interface Mocks {
   rejectCandidate: ReturnType<typeof vi.fn>;
 }
 
-function makeMocks(detail: PlotSessionDetail, taskId = ''): Mocks {
+function makeMocks(detail: PlotSessionDetail, taskId = '', suggestions: PlotRosterSuggestion[] = []): Mocks {
   let confirmed: PlotNode | null = null;
+  const suggestDerivationCharacters = vi.fn(async () => ({ characters: suggestions }));
   const fetchTree = vi.fn(async () => ({
     tree,
     nodes: confirmed ? [startNode, otherNode, confirmed] : [startNode, otherNode],
@@ -94,7 +95,7 @@ function makeMocks(detail: PlotSessionDetail, taskId = ''): Mocks {
     updatePositions: vi.fn(async () => ({ updated: 0 })),
     createLink: vi.fn(), deleteLink: vi.fn(), createGroup: vi.fn(), updateGroup: vi.fn(),
     deleteGroup: vi.fn(), exportTree: vi.fn(), importTree: vi.fn(), updateDerivation: vi.fn(),
-    createCandidate: vi.fn()
+    createCandidate: vi.fn(), suggestDerivationCharacters
   };
   return {
     client: base as unknown as PlotClient,
@@ -117,9 +118,9 @@ function SelectStart(): null {
 function renderPanel(
   detail: PlotSessionDetail = { session, steps: [], candidates: [] },
   pollIntervalMs = 1_000_000,
-  extras: { taskId?: string; subscribeEvents?: typeof subscribeTaskEvents } = {}
+  extras: { taskId?: string; subscribeEvents?: typeof subscribeTaskEvents; suggestions?: PlotRosterSuggestion[] } = {}
 ) {
-  const mocks = makeMocks(detail, extras.taskId);
+  const mocks = makeMocks(detail, extras.taskId, extras.suggestions);
   render(
     <PlotStoreProvider workId={workId} client={mocks.client}>
       <SelectStart />
@@ -149,7 +150,7 @@ describe('PlotDerivationPanel', () => {
     await userEvent.type(screen.getByLabelText('场所'), '客栈');
     await userEvent.type(screen.getByLabelText('核心背景'), '主角被追杀');
     await userEvent.click(screen.getByRole('button', { name: '开始推衍' }));
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('至少录入 1 个参与角色'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('至少选择或录入 1 个参与角色'));
     expect(mocks.createDerivation).not.toHaveBeenCalled();
   });
 
@@ -171,6 +172,7 @@ describe('PlotDerivationPanel', () => {
       premise_node_ids: [],
       related_node_ids: [],
       characters: [{ name: '林澈', description: '剑客' }],
+      character_refs: [],
       random_enabled: true,
       random_character_enabled: false
     }));
@@ -314,6 +316,36 @@ describe('PlotDerivationPanel', () => {
 
     expect(await screen.findByRole('heading', { name: '第 1 步' })).toBeVisible();
     expect(screen.getByRole('button', { name: '结束推衍' })).toBeEnabled();
+  });
+
+  it('auto-imports roster characters and submits character_refs', async () => {
+    const suggestion: PlotRosterSuggestion = {
+      character_id: '55555555-5555-4555-8555-555555555555',
+      name: '林澈',
+      one_line: '剑客',
+      status: 'active',
+      relation_label: null,
+      is_exclusive: true,
+      source: 'roster'
+    };
+    const mocks = renderPanel({ session, steps: [], candidates: [] }, 1_000_000, {
+      suggestions: [suggestion]
+    });
+
+    await screen.findByRole('button', { name: '开始推衍' });
+    expect(await screen.findByText('已带入 1 人，上限 6')).toBeVisible();
+    expect(screen.getByText('林澈')).toBeVisible();
+    expect(screen.getByText('来源：角色版图')).toBeVisible();
+
+    await userEvent.type(screen.getByLabelText('场所'), '客栈');
+    await userEvent.type(screen.getByLabelText('核心背景'), '主角被追杀');
+    // 角色版图引用已满足“至少 1 个参与角色”，无需再手录文本
+    await userEvent.click(screen.getByRole('button', { name: '开始推衍' }));
+
+    await waitFor(() => expect(mocks.createDerivation).toHaveBeenCalledWith(workId, expect.objectContaining({
+      characters: [],
+      character_refs: [{ character_id: suggestion.character_id, name: '林澈', source: 'roster' }]
+    })));
   });
 
   it('falls back to polling when the SSE channel errors', async () => {

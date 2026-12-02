@@ -109,13 +109,21 @@ describe('plot contracts', () => {
     ).toBe(false);
   });
 
-  it('requires at least one character and at most 20 in a derivation session', () => {
+  it('requires at least one character source and at most 20 in a derivation session', () => {
     const base = {
       start_node_id: uuid(),
       place: '雾都旅馆',
       background: '侦探调查失踪案'
     };
     expect(createDerivationSessionRequestSchema.safeParse({ ...base, characters: [] }).success).toBe(false);
+    // 仅角色版图引用也合法：角色自动带入后无需再手录文本
+    expect(
+      createDerivationSessionRequestSchema.safeParse({
+        ...base,
+        characters: [],
+        character_refs: [{ character_id: uuid(), name: '林远', source: 'roster' }]
+      }).success
+    ).toBe(true);
     expect(
       createDerivationSessionRequestSchema.safeParse({
         ...base,

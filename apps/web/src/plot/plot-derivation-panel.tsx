@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type JSX } from 'react';
-import type { AiTask, DerivationStep } from '@storyforge/contracts';
+import type { AiTask, DerivationCharacterRef, DerivationStep } from '@storyforge/contracts';
 import { subscribeTaskEvents, type TaskEventStream } from '../ai/ai-client';
 import { plotClient, type PlotClient, type PlotSessionDetail } from './plot-client';
+import { PlotCharacterPicker } from './plot-character-picker';
 import { plotErrorMessage, usePlotStore } from './plot-state';
 
 interface Props {
@@ -39,6 +40,7 @@ export function PlotDerivationPanel({
   const [premiseIds, setPremiseIds] = useState<string[]>([]);
   const [relatedIds, setRelatedIds] = useState<string[]>([]);
   const [characters, setCharacters] = useState<CharacterDraft[]>([{ name: '', description: '' }]);
+  const [characterRefs, setCharacterRefs] = useState<DerivationCharacterRef[]>([]);
   const [randomEnabled, setRandomEnabled] = useState(true);
   const [randomCharacterEnabled, setRandomCharacterEnabled] = useState(true);
   const [splitByStep, setSplitByStep] = useState(false);
@@ -158,8 +160,8 @@ export function PlotDerivationPanel({
       setError('场所与核心背景为必填项');
       return;
     }
-    if (named.length === 0) {
-      setError('至少录入 1 个参与角色');
+    if (named.length === 0 && characterRefs.length === 0) {
+      setError('至少选择或录入 1 个参与角色');
       return;
     }
     setBusy(true);
@@ -173,6 +175,7 @@ export function PlotDerivationPanel({
         premise_node_ids: premiseIds,
         related_node_ids: relatedIds,
         characters: named.map((item) => ({ name: item.name.trim(), description: item.description.trim() })),
+        character_refs: characterRefs,
         random_enabled: randomEnabled,
         random_character_enabled: randomCharacterEnabled
       });
@@ -334,6 +337,15 @@ export function PlotDerivationPanel({
           </fieldset>
           <fieldset>
             <legend>参与角色（至少 1 个）</legend>
+            <PlotCharacterPicker
+              workId={workId}
+              nodeId={node.id}
+              value={characterRefs}
+              onChange={setCharacterRefs}
+              client={client}
+              disabled={busy}
+            />
+            <p className="plot-hint">文本录入（角色版图未覆盖时兜底）</p>
             {characters.map((character, index) => (
               <div key={index} className="plot-character-row">
                 <input aria-label={`角色 ${index + 1} 名称`} value={character.name} maxLength={60} placeholder="角色名"

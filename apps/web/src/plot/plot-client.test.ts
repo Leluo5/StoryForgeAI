@@ -67,6 +67,19 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {})
       ? respond({ version: versionItem })
       : respond({ versions: [versionItem] });
   }
+  if (url.includes('/derivation-characters')) {
+    return respond({
+      characters: [{
+        character_id: '88888888-8888-4888-8888-888888888888',
+        name: '林远',
+        one_line: '侦探',
+        status: 'active',
+        relation_label: null,
+        is_exclusive: true,
+        source: 'roster'
+      }]
+    });
+  }
   if (url.endsWith('/positions')) return respond({ updated: 2 });
   if (url.endsWith('/import')) return respond({ tree: null, nodes: [], links: [], groups: [] });
   if (url.includes('/candidates/')) return respond({ nodes: [], version: 5 });
@@ -159,6 +172,15 @@ describe('plot-client', () => {
     expect(calls[1]!.method).toBe('POST');
     expect(calls[1]!.url).toBe(`/api/v1/works/${workId}/plot-tree/versions`);
     expect(calls[1]!.body).toEqual({ note: '确认第三幕' });
+  });
+
+  it('loads derivation character suggestions for a node', async () => {
+    const result = await plotClient.suggestDerivationCharacters(workId, nodeId, 6);
+    expect(result.characters[0]?.name).toBe('林远');
+    expect(calls[0]).toMatchObject({
+      method: 'GET',
+      url: `/api/v1/works/${workId}/plot-tree/nodes/${nodeId}/derivation-characters?limit=6`
+    });
   });
 
   it('compares against current and rolls back with confirm=true', async () => {

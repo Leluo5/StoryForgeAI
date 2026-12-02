@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   aiTaskSchema,
   assignPlotNodeGroupRequestSchema,
+  characterStatusSchema,
   commitPlotGenerationRequestSchema,
   confirmDerivationCandidateRequestSchema,
   createDerivationCandidateRequestSchema,
@@ -91,6 +92,17 @@ const rollbackResultSchema = z.object({
   added_nodes: z.number().int().nonnegative(),
   removed_anchors: z.number().int().nonnegative()
 });
+// 建议参与角色（T07 端点响应）：归属优先、一跳关系在后，归档角色不自动带入
+const rosterSuggestionSchema = z.object({
+  character_id: z.string().uuid(),
+  name: z.string(),
+  one_line: z.string(),
+  status: characterStatusSchema,
+  relation_label: z.string().nullable(),
+  is_exclusive: z.boolean(),
+  source: z.literal('roster')
+});
+const rosterSuggestionListSchema = z.object({ characters: z.array(rosterSuggestionSchema) });
 
 export interface CommitGenerationInput {
   mode: 'replace' | 'append';
@@ -101,6 +113,7 @@ export interface CommitGenerationInput {
 export type PlotNodeResult = { node: PlotNode; version: number };
 export type PlotBranchListResult = { branches: PlotBranch[]; version: number; createdId?: string | undefined };
 export type PlotRollbackOutcome = z.output<typeof rollbackResultSchema>;
+export type PlotRosterSuggestion = z.output<typeof rosterSuggestionSchema>;
 export type PlotSessionDetail = {
   session: z.output<typeof derivationSessionSchema>;
   steps: Array<z.output<typeof derivationStepSchema>>;
@@ -176,6 +189,12 @@ export interface PlotClient {
   diffVersion(workId: string, versionNo: number, against?: 'current' | number): Promise<PlotVersionDiff>;
   /** 回滚到指定版本：内部强制 confirm=true */
   rollbackVersion(workId: string, versionNo: number, expectedVersion?: number): Promise<PlotRollbackOutcome>;
+  /** 建议参与角色：节点归属 + 一跳关系，上限 6 */
+  suggestDerivationCharacters(
+    workId: string,
+    nodeId: string,
+    limit?: number
+  ): Promise<{ characters: PlotRosterSuggestion[] }>;
   createDerivation(
     workId: string,
     input: z.input<typeof createDerivationSessionRequestSchema>
@@ -343,6 +362,13 @@ export const plotClient: PlotClient = {
       `${root(workId)}/versions/${versionNo}/rollback`,
       rollbackResultSchema,
       json('POST', rollbackPlotVersionRequestSchema.parse({ confirm: true, expected_version: expectedVersion }))
+    );
+  },
+  suggestDerivationCharacters(workId, nodeId, limit) {
+    const search = limit === undefined ? '' : `?limit=${limit}`;
+    return apiRequest(
+      `${root(workId)}/nodes/${part(nodeId)}/derivation-characters${search}`,
+      rosterSuggestionListSchema
     );
   },
   createDerivation(workId, input) {
