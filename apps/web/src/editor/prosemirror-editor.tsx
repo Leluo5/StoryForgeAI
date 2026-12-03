@@ -14,11 +14,19 @@ import { createContextMenuPlugin, type ContextMenuRequest, type ContextMenuTrigg
 import { createSelectionBarPlugin, type SelectionBarInfo } from './plugins/selection-bar';
 import { createTypewriterPlugin } from './plugins/typewriter';
 import { SelectionBar } from './selection-bar';
-import { RoleDecorationSource, marksSignature, type ChapterRoleMarkNotice, type RoleMark } from './role-marks';
+import { RoleDecorationSource, marksSignature, type ChapterRoleMarkNotice, type RoleDecorationContext, type RoleMark } from './role-marks';
 import type { Comment } from '@storyforge/contracts';
-import { COMMENT_ANCHOR_DATA_ATTR, CommentDecorationSource } from './decorations/comment-anchors';
+import { COMMENT_ANCHOR_DATA_ATTR, CommentDecorationSource, type CommentDecorationContext } from './decorations/comment-anchors';
 import './decorations/comment-anchors.css';
 import { buildPidHighlight } from './lib/pid-highlight';
+import {
+  createViewportPlugin,
+  getViewport,
+  resolveScroller,
+  resolveViewportRange,
+  viewportPluginKey
+} from './decorations/viewport';
+import { DECORATION_CONFIG } from './decorations/config';
 import { UndoBar } from './undo/undo-bar-view';
 
 /** AI 候选预览视图（T25）：装饰层渲染，不接受时正文零写入（D13/D22） */
@@ -59,12 +67,24 @@ export interface ProseMirrorEditorProps {
   onOpenComment?: ((commentId: string) => void) | undefined;
 }
 
+/** 跳转目标（T07）：按 pid 强制渲染角色归档 widget，或按 commentId 强制渲染评论锚点 */
+export interface FocusDecorationTarget {
+  /** 目标文档位置（scrollIntoView 与选区恢复用） */
+  pos: number;
+  /** 角色归档跳转目标 pid：不受视口与 widget 上限限制，强制以 widget 呈现 */
+  pid?: string | undefined;
+  /** 评论跳转目标 commentId：即使处于 L3 也渲染该评论锚点 */
+  commentId?: string | undefined;
+}
+
 /** 编辑器句柄（T09）：暴露 EditorView 给命令层做锚点采集 / 坐标定位 / 选区恢复 */
 export interface ProseMirrorEditorHandle {
   /** 当前 EditorView（挂载后可用；卸载后为 undefined） */
   getView(): EditorView | undefined;
   /** 聚焦并恢复到指定位置（§3.4 归还规则） */
   focusAt(pos: number): void;
+  /** 跳转目标装饰强制升级（T07）：先滚动到目标，再更新视口，再强制渲染目标装饰，下一帧清除 */
+  focusDecoration(target: FocusDecorationTarget): void;
 }
 
 export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirrorEditorProps>(
@@ -96,6 +116,8 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   // 评论锚点点击（T05）：经 ref 读取最新回调，避免重建 EditorView
   const openCommentRef = useRef(onOpenComment);
   openCommentRef.current = onOpenComment;
+  // T07：combinedDecorations 在组件主体稍后才定义；focusDecoration 经 ref 读取最新值。
+  const decorationsRef = useRef<((state: EditorState) => DecorationSet) | undefined>(undefined);
 
   useImperativeHandle(ref, () => ({
     getView: () => view.current,
@@ -105,6 +127,49 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       editor.focus();
       const { state } = editor;
       const clamped = Math.max(0, Math.min(pos, state.doc.content.size));
+      editor.dispatch(state.tr.setSelection(Selection.near(state.doc.resolve(clamped))));
+    },
+    // T07：跳转目标强制升级。先滚动目标进视口，再重算视口区间，再设 forced 目标并刷新装饰，
+    // 下一帧清除 forced 使装饰恢复正常视口逻辑。全程只做 DOM 装饰，不写 doc、不产生保存事务。
+    focusDecoration: (target: FocusDecorationTarget) => {
+      const editor = view.current;
+      if (!editor) return;
+      const { state } = editor;
+      const clamped = Math.max(0, Math.min(target.pos, state.doc.content.size));
+      // 1) 滚动目标进视口：直接对 DOM 坐标 scrollIntoView，交由视口插件在下一帧重算区间。
+      const node = state.doc.nodeAt(clamped);
+      const dom = node ? editor.nodeDOM(clamped) : null;
+      if (dom instanceof HTMLElement) {
+        const scroller = resolveScroller(editor.dom);
+        // 优先在工作台滚动容器内滚动；找不到时退化到自身滚动。
+        if (scroller) scroller.scrollTop = dom.offsetTop - scroller.clientHeight / 2;
+        else dom.scrollIntoView({ block: 'center' });
+      }
+      // 2) 立即用当前视口重算区间并写入插件状态，确保 forced 装饰与最新视口一致。
+      //    视口插件本身在滚动后也会重算，这里提前同步避免一帧内视口区间未更新的窗口。
+      const scroller = resolveScroller(editor.dom);
+      if (scroller) {
+        const bounds = resolveViewportRange(editor, DECORATION_CONFIG.bufferPx, scroller);
+        const current = getViewport(editor.state);
+        editor.dispatch(
+          editor.state.tr
+            .setMeta(viewportPluginKey, { ...bounds, version: current.version + 1 })
+            .setMeta('addToHistory', false)
+        );
+      }
+      // 3) 设置 forced 目标并刷新装饰：目标即使处于 L1/L2 也以 widget 呈现。
+      forcedRef.current = { pid: target.pid ?? null, commentId: target.commentId ?? null };
+      const refresh = decorationsRef.current;
+      if (!refresh) return;
+      editor.setProps({ decorations: refresh });
+      // 4) 下一帧清除 forced，恢复正常视口装饰；同时聚焦到目标位置（归还规则）。
+      cancelAnimationFrame(forcedFrame.current);
+      forcedFrame.current = requestAnimationFrame(() => {
+        forcedRef.current = { pid: null, commentId: null };
+        const next = decorationsRef.current;
+        if (next) editor.setProps({ decorations: next });
+      });
+      editor.focus();
       editor.dispatch(state.tr.setSelection(Selection.near(state.doc.resolve(clamped))));
     },
   }), []);
@@ -129,12 +194,26 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   // 锚点定位高亮（T15）：经 ref 读取最新 pid，重算装饰不重建 EditorState
   const highlightPidRef = useRef(highlightPid);
   highlightPidRef.current = highlightPid;
+  // T07 跳转目标：forcedRef 命中后角色归档/评论锚点即使降级也强制渲染；下一帧清除。
+  const forcedRef = useRef<{ pid: string | null; commentId: string | null }>({ pid: null, commentId: null });
+  const forcedFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(forcedFrame.current), []);
   // 角色标记 / AI 预览 / 段落高亮共用同一 decorations 入口；均不触发 transaction
   const combinedDecorations = useMemo(
     () => (state: EditorState) => {
-      const role = decorationSource.current?.decorations(state) ?? DecorationSet.empty;
+      const viewport = getViewport(state);
+      const forced = forcedRef.current;
+      const range = viewport.full ? undefined : { from: viewport.from, to: viewport.to };
+      const roleContext: RoleDecorationContext = range ? { range, forcedPid: forced.pid } : { forcedPid: forced.pid };
+      const role = decorationSource.current?.decorations(state, roleContext) ?? DecorationSet.empty;
       const preview = previewSource.current?.decorations(state) ?? DecorationSet.empty;
-      const comments = commentSource.current?.decorations(state) ?? DecorationSet.empty;
+      // 评论锚点：默认按当前视口与档位渲染；跳转目标 commentId 不受视口/档位限制。
+      const commentContext: CommentDecorationContext = forced.commentId
+        ? { ...(range ? { range } : {}), tier: 'L0', forcedCommentId: forced.commentId }
+        : range
+          ? { range }
+          : {};
+      const comments = commentSource.current?.decorations(state, commentContext) ?? DecorationSet.empty;
       const highlight = buildPidHighlight(state.doc, highlightPidRef.current);
       // DecorationSet.add(doc, decorations[])：把预览、评论锚点与高亮装饰并入角色标记集合
       let merged = preview === DecorationSet.empty ? role : role.add(state.doc, preview.find());
@@ -144,6 +223,8 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
     },
     []
   );
+  // T07：focusDecoration 经 ref 读取最新装饰函数（useImperativeHandle 在其之前声明）。
+  decorationsRef.current = combinedDecorations;
   const marksRef = useRef(roleMarks);
   marksRef.current = roleMarks;
   const signature = marksSignature(roleMarks);
@@ -163,7 +244,9 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo }),
       keymap(baseKeymap),
       // 打字机行位跟随（T12）：默认关闭，由工作台模式驱动；滚动容器为工作台正文区
-      createTypewriterPlugin({ getEnabled: () => typewriterEnabled.current, scrollerSelector: '.workbench-center' })
+      createTypewriterPlugin({ getEnabled: () => typewriterEnabled.current, scrollerSelector: '.workbench-center' }),
+      // 视口追踪（T02）：装饰源只生成视口 ± buffer 内的内容
+      createViewportPlugin()
     ];
     // 划词浮条（T27）：默认关；打开后插件只上报选区坐标
     if (selectionBarEnabled.current) {
@@ -224,9 +307,23 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
     view.current?.setProps({ decorations: combinedDecorations });
   }, [commentAnchors, combinedDecorations]);
 
-  // 锚点定位高亮变化：只刷新装饰，不修改文档
+  // 锚点定位高亮变化（T07/T15）：高亮目标 pid 走 forced 路径，即使处于 L1/L2 也以 widget 呈现，
+  // 下一帧清除 forced 恢复正常视口装饰；只刷新装饰，不修改文档。
   useEffect(() => {
-    view.current?.setProps({ decorations: combinedDecorations });
+    const editor = view.current;
+    if (!editor) return;
+    if (highlightPid) {
+      forcedRef.current = { pid: highlightPid, commentId: null };
+      editor.setProps({ decorations: combinedDecorations });
+      cancelAnimationFrame(forcedFrame.current);
+      forcedFrame.current = requestAnimationFrame(() => {
+        forcedRef.current = { pid: null, commentId: null };
+        editor.setProps({ decorations: combinedDecorations });
+      });
+    } else {
+      // 清空高亮：直接刷新装饰，不设 forced。
+      editor.setProps({ decorations: combinedDecorations });
+    }
   }, [highlightPid, combinedDecorations]);
 
   // AI 预览变化：重建当前激活候选的装饰（候选到达 / 切换下一条 / 任务清空）

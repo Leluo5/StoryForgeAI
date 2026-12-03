@@ -52,8 +52,15 @@ export function resolveViewportRange(
   if (bottom <= top) return { from: 0, to: size, full: true };
 
   const left = Math.max(editorRect.left, scrollRect.left) + 1;
-  const topHit = view.posAtCoords({ left, top });
-  const bottomHit = view.posAtCoords({ left, top: bottom });
+  // posAtCoords 依赖 root.elementFromPoint（jsdom 未实现）与布局测量；测量失败时按全文档处理。
+  let topHit: ReturnType<EditorView['posAtCoords']> = null;
+  let bottomHit: ReturnType<EditorView['posAtCoords']> = null;
+  try {
+    topHit = view.posAtCoords({ left, top });
+    bottomHit = view.posAtCoords({ left, top: bottom });
+  } catch {
+    return { from: 0, to: size, full: true };
+  }
   if (!topHit && !bottomHit) return { from: 0, to: size, full: true };
 
   const from = clamp(topHit ? topHit.pos : 0, 0, size);

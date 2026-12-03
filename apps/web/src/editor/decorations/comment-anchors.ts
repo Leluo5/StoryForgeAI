@@ -48,6 +48,8 @@ export interface BuildCommentDecorationOptions {
   range?: RoleDecorationRange;
   /** 当前降级档位；L3 时不渲染任何内联装饰 */
   tier?: DecorationTier;
+  /** 跳转目标 commentId（T07）：不受视口与 L3 隐藏限制，始终渲染该评论锚点 */
+  forcedCommentId?: string | null;
 }
 
 // 纯函数：只渲染「已挂载 + 未解决 + 与视口相交」的评论为内联装饰。
@@ -58,9 +60,21 @@ export function buildCommentDecorations(
   options: BuildCommentDecorationOptions = {}
 ): DecorationSet {
   if (!comments || comments.length === 0) return DecorationSet.empty;
-  if (options.tier === HIDDEN_TIER) return DecorationSet.empty;
+  if (options.tier === HIDDEN_TIER && !options.forcedCommentId) return DecorationSet.empty;
 
   const size = doc.content.size;
+  const forcedId = options.forcedCommentId ?? null;
+  // forced 目标不受视口与 L3 限制，单独定位并放到最前。
+  const forced = forcedId ? comments.find((comment) => comment.id === forcedId) : undefined;
+  const forcedValid =
+    forced &&
+    forced.anchor_status === 'attached' &&
+    (forced.status === 'open' || forced.status === 'reopened') &&
+    forced.anchor.start < forced.anchor.end &&
+    forced.anchor.start >= 0 &&
+    forced.anchor.start < size
+      ? forced
+      : undefined;
   const { from, to } = normalizeRange(doc, options.range);
   // 只收集有效锚点：已挂载、未解决、选区非空、锚点起点在文档范围内。
   const candidates = comments
@@ -74,11 +88,32 @@ export function buildCommentDecorations(
     )
     .sort((a, b) => a.anchor.start - b.anchor.start || a.anchor.end - b.anchor.end);
 
-  if (candidates.length === 0) return DecorationSet.empty;
+  // forced 目标从常规候选中剔除，避免重复装饰。
+  // L3 时常规候选全部隐藏（仅 forced 目标渲染）；否则按视口区间过滤。
+  const withoutForced =
+    options.tier === HIDDEN_TIER
+      ? []
+      : forcedValid
+        ? candidates.filter((comment) => comment.id !== forcedValid.id)
+        : candidates;
+  if (withoutForced.length === 0 && !forcedValid) return DecorationSet.empty;
 
   const decorations: Decoration[] = [];
-  for (let index = lowerBoundByEnd(candidates, from); index < candidates.length; index += 1) {
-    const comment = candidates[index];
+  // forced 目标始终渲染（T07）：即使处于视口外或 L3。
+  if (forcedValid) {
+    const start = Math.max(0, forcedValid.anchor.start);
+    const end = Math.min(size, forcedValid.anchor.end);
+    if (start < end) {
+      decorations.push(
+        Decoration.inline(start, end, {
+          class: COMMENT_ANCHOR_CLASS,
+          [COMMENT_ANCHOR_DATA_ATTR]: forcedValid.id
+        })
+      );
+    }
+  }
+  for (let index = lowerBoundByEnd(withoutForced, from); index < withoutForced.length; index += 1) {
+    const comment = withoutForced[index];
     // 锚点起点超过视口终点即之后都不相交（已按起点升序）
     if (!comment || comment.anchor.start >= to) break;
     // 终点越界按文档长度截断；起点已在 normalizeRange 中保证 < size。
@@ -100,6 +135,8 @@ export function buildCommentDecorations(
 export interface CommentDecorationContext {
   range?: RoleDecorationRange;
   tier?: DecorationTier;
+  /** 跳转目标 commentId（T07）：不受视口与 L3 隐藏限制，始终渲染 */
+  forcedCommentId?: string | null;
 }
 
 interface CommentDecorationCacheKey {
@@ -108,6 +145,7 @@ interface CommentDecorationCacheKey {
   from: number;
   to: number;
   tier: DecorationTier;
+  forcedCommentId: string | null;
 }
 
 // 装饰源：缓存键包含文档、评论签名、视口区间与降级档位。
@@ -131,6 +169,7 @@ export class CommentDecorationSource {
   readonly decorations = (state: EditorState, context: CommentDecorationContext = {}): DecorationSet => {
     const { from, to } = normalizeRange(state.doc, context.range);
     const tier = context.tier ?? 'L0';
+    const forcedCommentId = context.forcedCommentId ?? null;
     const key = this.key;
 
     if (
@@ -139,16 +178,18 @@ export class CommentDecorationSource {
       key.signature === this.signature &&
       key.from === from &&
       key.to === to &&
-      key.tier === tier
+      key.tier === tier &&
+      key.forcedCommentId === forcedCommentId
     ) {
       return this.cached;
     }
 
     this.cached = buildCommentDecorations(state.doc, this.comments, {
       range: { from, to },
-      tier
+      tier,
+      forcedCommentId
     });
-    this.key = { doc: state.doc, signature: this.signature, from, to, tier };
+    this.key = { doc: state.doc, signature: this.signature, from, to, tier, forcedCommentId };
     return this.cached;
   };
 }

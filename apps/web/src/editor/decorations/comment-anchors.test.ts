@@ -137,6 +137,29 @@ describe('comment anchor decorations', () => {
     expect(buildCommentDecorations(doc, comments, { tier: 'L3' }).find()).toHaveLength(0);
   });
 
+  it('forcedCommentId renders the target even at L3 or outside the viewport（T07）', () => {
+    const doc = parseDocument(threeParagraphDocument());
+    const posB = doc.child(0).nodeSize;
+    const comments = [
+      commentById('c1', 1, 3),
+      commentById('c2', posB + 1, posB + 3)
+    ];
+
+    // L3 下只有 forced 目标渲染，其余全部隐藏。
+    const l3 = buildCommentDecorations(doc, comments, {
+      tier: 'L3',
+      forcedCommentId: 'c2'
+    }).find();
+    expect(anchorIds(l3)).toEqual(['c2']);
+
+    // 视口完全不包含任何常规评论（区间取文档末尾），forced 目标仍单独渲染。
+    const offscreen = buildCommentDecorations(doc, comments, {
+      range: { from: doc.content.size, to: doc.content.size + 10 },
+      forcedCommentId: 'c2'
+    }).find();
+    expect(anchorIds(offscreen)).toEqual(['c2']);
+  });
+
   it('is a pure function: decorations do not mutate the document', () => {
     const doc = parseDocument(threeParagraphDocument());
     const before = doc.toJSON();
