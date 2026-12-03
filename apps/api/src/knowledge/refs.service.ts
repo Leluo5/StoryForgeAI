@@ -25,7 +25,7 @@ import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { KnowledgeTagEntity } from '../database/knowledge-tag.entity';
 import { KnowledgeEntryTagEntity } from '../database/knowledge-entry-tag.entity';
 import { WorkEntity } from '../database/work.entity';
-import { hashContent } from './entries.service';
+import { aggregateReferenceCounts, hashContent } from './entries.service';
 import { normalizeTitleKey } from './knowledge.service';
 
 // 有界结构化摘要（≤16 KB 近似：取 JSON 字符串前 16000 字符）
@@ -62,6 +62,18 @@ function toRefSummary(ref: KnowledgeWorkRefEntity, entry: KnowledgeEntryEntity |
 @Injectable()
 export class KnowledgeRefsService {
   constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
+
+  /**
+   * 批量引用计数（M3c-5 T11）：返回每个 entry_id 被多少个不同作品引用（COUNT(DISTINCT work_id)）。
+   * 单条聚合查询；空输入返回空 Map；只统计当前作者的引用（跨作者不可见）。
+   * 供列表 / 详情摘要复用，后续 T12 引用预检共用同一口径。
+   */
+  async countReferencesByEntryIds(
+    ownerId: string,
+    entryIds: string[]
+  ): Promise<Map<string, number>> {
+    return aggregateReferenceCounts(this.dataSource, ownerId, entryIds);
+  }
 
   // 读取活跃全局条目（供引用/副本校验）；不存在或已软删 → null
   private async findActiveGlobalEntry(

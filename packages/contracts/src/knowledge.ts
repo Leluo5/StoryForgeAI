@@ -428,6 +428,9 @@ export const knowledgeEntrySummarySchema = z
     favorite: z.boolean(),
     pinned: z.boolean(),
     ref_status: knowledgeRefStatusSchema.optional(),
+    // M3c-5 T11 引用计数（02 §3.1 / §5.5）：被多少个不同作品引用。
+    // 可选：0 时不输出该字段；旧调用方不传/不读均兼容。
+    ref_work_count: z.number().int().nonnegative().optional(),
     created_at: timestamp,
     updated_at: timestamp
   })

@@ -456,6 +456,37 @@ describe('knowledge endpoints (real PostgreSQL)', () => {
     await get(`${entriesUrl}/${entryId}`).expect(200);
   });
 
+  // ───────────────────────── M3c-5 T11 引用计数 ─────────────────────────
+
+  it('T11 counts refs per entry: 2 works → 2, zero → field omitted, single batch query', async () => {
+    const referenced = await createEntry('被两个作品引用的条目正文。', { title: '被引用条目' });
+    const plain = await createEntry('没有任何作品引用的条目正文。', { title: '零引用条目' });
+    const secondWorkId = await createWork('引用计数第二作品');
+
+    await post(`/api/v1/works/${workId}/knowledge/refs`, { entry_ids: [referenced] }).expect(201);
+    await post(`/api/v1/works/${secondWorkId}/knowledge/refs`, { entry_ids: [referenced] }).expect(201);
+
+    const { KnowledgeEntriesService } = await import('../src/knowledge/entries.service');
+    const entriesService = app.get(KnowledgeEntriesService);
+    const spy = vi.spyOn(entriesService, 'countReferencesByEntryIds');
+
+    const list = await get(`${entriesUrl}?scope=global`).expect(200);
+    const items = list.body.data.items as Array<Record<string, unknown>>;
+    const referencedItem = items.find((item) => item.id === referenced)!;
+    const plainItem = items.find((item) => item.id === plain)!;
+    expect(referencedItem.ref_work_count).toBe(2);
+    expect(plainItem).not.toHaveProperty('ref_work_count');
+    // 当前页条目数不改变聚合查询次数：一次批量聚合（服务 spy）
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect((spy.mock.calls[0]![1] as string[]).length).toBe(items.length);
+    spy.mockRestore();
+
+    const detail = await get(`${entriesUrl}/${referenced}`).expect(200);
+    expect(detail.body.data.ref_work_count).toBe(2);
+    const plainDetail = await get(`${entriesUrl}/${plain}`).expect(200);
+    expect(plainDetail.body.data).not.toHaveProperty('ref_work_count');
+  });
+
   // ───────────────────────── M3c-5 T09 生成前知识注入 ─────────────────────────
 
   it('resolves knowledge injection for owned entries', async () => {

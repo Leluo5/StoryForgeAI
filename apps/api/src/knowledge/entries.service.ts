@@ -91,7 +91,12 @@ function computeSearchText(
 }
 
 // 条目 → 摘要（列表 / 检索；不含原文）
-function toSummary(entity: KnowledgeEntryEntity, tagNames: string[]): KnowledgeEntrySummary {
+// refWorkCount：M3c-5 T11 引用计数；仅 >0 时输出 `ref_work_count`（0 不显示）。
+function toSummary(
+  entity: KnowledgeEntryEntity,
+  tagNames: string[],
+  refWorkCount?: number
+): KnowledgeEntrySummary {
   return {
     kind: 'entry',
     id: entity.id,
@@ -106,14 +111,19 @@ function toSummary(entity: KnowledgeEntryEntity, tagNames: string[]): KnowledgeE
     ...(entity.outline_status ? { outline_status: entity.outline_status as KnowledgeEntrySummary['outline_status'] } : {}),
     favorite: entity.favorite,
     pinned: entity.pinned,
+    ...(refWorkCount !== undefined && refWorkCount > 0 ? { ref_work_count: refWorkCount } : {}),
     created_at: entity.created_at.toISOString(),
     updated_at: entity.updated_at.toISOString()
   };
 }
 
 // 条目 → 详情（含原文 / 结构化 / 大纲 / 版本）
-function toDetail(entity: KnowledgeEntryEntity, tagNames: string[]): KnowledgeEntryDetail {
-  const base = toSummary(entity, tagNames);
+function toDetail(
+  entity: KnowledgeEntryEntity,
+  tagNames: string[],
+  refWorkCount?: number
+): KnowledgeEntryDetail {
+  const base = toSummary(entity, tagNames, refWorkCount);
   return {
     ...base,
     original_text: entity.original_text,
@@ -123,6 +133,36 @@ function toDetail(entity: KnowledgeEntryEntity, tagNames: string[]): KnowledgeEn
     content_hash: entity.content_hash,
     ...(entity.source_entry_id ? { source_entry_id: entity.source_entry_id } : {})
   };
+}
+
+// ───────────────────────────── 引用计数（M3c-5 T11 / 02 §5.5） ─────────────────────────────
+// 批量引用计数：一次 GROUP BY 返回每个 entry_id 被多少个「不同作品」引用（COUNT(DISTINCT work_id)）。
+// - 空输入直接返回空 Map，不查库；
+// - 无引用的条目不出现在 Map 中（调用方按 0 处理，并按需不输出字段）；
+// - 权限：只统计 owner_id = 当前作者的引用行，跨作者数据不可见（复用现有 owner 过滤）。
+export async function aggregateReferenceCounts(
+  dataSource: DataSource,
+  ownerId: string,
+  entryIds: string[]
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  const ids = [...new Set(entryIds)];
+  if (ids.length === 0) return counts;
+
+  const rows = await dataSource
+    .getRepository(KnowledgeWorkRefEntity)
+    .createQueryBuilder('r')
+    .select('r.entry_id', 'entry_id')
+    .addSelect('COUNT(DISTINCT r.work_id)', 'ref_work_count')
+    .where('r.owner_id = :ownerId', { ownerId })
+    .andWhere('r.entry_id = ANY(:ids)', { ids })
+    .groupBy('r.entry_id')
+    .getRawMany<{ entry_id: string; ref_work_count: string }>();
+
+  for (const row of rows) {
+    counts.set(row.entry_id, Number(row.ref_work_count));
+  }
+  return counts;
 }
 
 // 归属校验（§5.1）：global 校验 owner_id；work 校验 works.author_id 且条目 work_id 一致
@@ -240,6 +280,17 @@ export class KnowledgeEntriesService {
     /** R06 类型判定端口（可选注入：无凭据/测试缺省时走规则兜底 R07） */
     @Optional() @Inject(KNOWLEDGE_TYPE_DETECTION) private readonly typeDetection?: KnowledgeTypeDetectionPort
   ) {}
+
+  /**
+   * 批量引用计数（M3c-5 T11）：给定一批 entry_id，返回每个条目被多少个不同作品引用。
+   * 单条聚合查询（GROUP BY），不随条目数产生 N+1；空数组返回空 Map 且不查库。
+   */
+  async countReferencesByEntryIds(
+    ownerId: string,
+    entryIds: string[]
+  ): Promise<Map<string, number>> {
+    return aggregateReferenceCounts(this.dataSource, ownerId, entryIds);
+  }
 
   // ═══════════════════════════════════════════════════════════════════
   // 创建（粘贴录入；同步建条目 + 标签 + 入队结构化由 T12 处理）
@@ -366,7 +417,9 @@ export class KnowledgeEntriesService {
       const entity = await mustFindOwned(manager, authorId, entryId, opts.scope);
       if (entity.deleted_at) throw new NotFoundException('Knowledge entry not found');
       const tags = await loadTagNames(manager, entity.id);
-      return toDetail(entity, tags);
+      // T11：详情同样返回引用计数（0 时不输出字段）
+      const refCounts = await this.countReferencesByEntryIds(authorId, [entity.id]);
+      return toDetail(entity, tags, refCounts.get(entity.id));
     });
   }
 
@@ -561,10 +614,15 @@ export class KnowledgeEntriesService {
     const hasMore = entities.length > limit;
     const page = hasMore ? entities.slice(0, limit) : entities;
 
+    // T11：当前页一次批量聚合引用计数，避免逐条查询（无 N+1）。
+    const refCounts = page.length > 0
+      ? await this.countReferencesByEntryIds(authorId, page.map((entity) => entity.id))
+      : new Map<string, number>();
+
     const summaries: KnowledgeEntrySummary[] = [];
     for (const entity of page) {
       const tags = await this.loadTagsForEntries(entity.id);
-      summaries.push(toSummary(entity, tags));
+      summaries.push(toSummary(entity, tags, refCounts.get(entity.id)));
     }
 
     const nextCursor = hasMore && page.length > 0
