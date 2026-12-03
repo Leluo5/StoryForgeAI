@@ -1,10 +1,12 @@
 import { parseDocument } from '@storyforge/editor-schema';
 import { EditorState } from 'prosemirror-state';
+import type { Decoration } from 'prosemirror-view';
 import { describe, expect, it } from 'vitest';
 import { RoleDecorationSource, buildRoleDecorations, marksSignature } from './role-marks';
 
 const PID_A = '11111111-1111-4111-8111-111111111111';
 const PID_B = '22222222-2222-4222-8222-222222222222';
+const PID_C = '33333333-3333-4333-8333-333333333333';
 
 function blockDocument() {
   return {
@@ -14,6 +16,21 @@ function blockDocument() {
       { type: 'heading', attrs: { level: 2, pid: PID_B }, content: [{ type: 'text', text: '旁白' }] }
     ]
   };
+}
+
+function threeBlockDocument() {
+  return {
+    type: 'doc',
+    content: [
+      { type: 'paragraph', attrs: { pid: PID_A }, content: [{ type: 'text', text: 'A' }] },
+      { type: 'paragraph', attrs: { pid: PID_B }, content: [{ type: 'text', text: 'B' }] },
+      { type: 'paragraph', attrs: { pid: PID_C }, content: [{ type: 'text', text: 'C' }] }
+    ]
+  };
+}
+
+function widgetCount(found: readonly Decoration[]): number {
+  return found.filter((decoration) => String(decoration.spec?.key ?? '').startsWith('role-mark:')).length;
 }
 
 describe('role marks decorations', () => {
@@ -70,5 +87,114 @@ describe('role marks decorations', () => {
   it('builds a stable signature regardless of array identity', () => {
     expect(marksSignature([{ pid: PID_A, label: 'A' }])).toBe(marksSignature([{ pid: PID_A, label: 'A' }]));
     expect(marksSignature([{ pid: PID_A, label: 'A' }])).not.toBe(marksSignature([{ pid: PID_A, label: 'B' }]));
+  });
+
+  it('only decorates blocks intersecting the viewport range', () => {
+    const doc = parseDocument(threeBlockDocument());
+    const posB = doc.child(0).nodeSize;
+    const posC = posB + doc.child(1).nodeSize;
+    const marks = [
+      { pid: PID_A, label: 'A' },
+      { pid: PID_B, label: 'B' },
+      { pid: PID_C, label: 'C' }
+    ];
+
+    const found = buildRoleDecorations(doc, marks, {
+      range: { from: posB, to: posC - 1 },
+      maxWidgets: 10
+    }).find();
+
+    expect(found).toHaveLength(2);
+    expect(widgetCount(found)).toBe(1);
+    expect(found.every((decoration) => decoration.from >= posB && decoration.from <= posC)).toBe(true);
+  });
+
+  it('treats the block start as inside the range and the next block as outside', () => {
+    const doc = parseDocument(threeBlockDocument());
+    const posB = doc.child(0).nodeSize;
+    const marks = [
+      { pid: PID_A, label: 'A' },
+      { pid: PID_B, label: 'B' }
+    ];
+
+    const found = buildRoleDecorations(doc, marks, {
+      range: { from: 0, to: posB },
+      maxWidgets: 10
+    }).find();
+
+    expect(widgetCount(found)).toBe(1);
+    expect(found.some((decoration) => decoration.from === posB)).toBe(false);
+  });
+
+  it('degrades entries beyond the widget budget to inline shading', () => {
+    const doc = parseDocument(threeBlockDocument());
+    const marks = [
+      { pid: PID_A, label: 'A' },
+      { pid: PID_B, label: 'B' },
+      { pid: PID_C, label: 'C' }
+    ];
+
+    const found = buildRoleDecorations(doc, marks, { maxWidgets: 2 }).find();
+    const inline = found.filter(
+      (decoration) => decoration.from !== decoration.to && decoration.spec?.inlineFallback === true
+    );
+
+    expect(widgetCount(found)).toBe(2);
+    expect(found.filter((decoration) => decoration.from !== decoration.to)).toHaveLength(3);
+    expect(inline).toHaveLength(1);
+  });
+
+  it('always renders the forced pid outside the viewport and budget', () => {
+    const doc = parseDocument(threeBlockDocument());
+    const posB = doc.child(0).nodeSize;
+    const sizeB = doc.child(1).nodeSize;
+    const marks = [
+      { pid: PID_A, label: 'A' },
+      { pid: PID_B, label: 'B' }
+    ];
+
+    const found = buildRoleDecorations(doc, marks, {
+      range: { from: 0, to: posB },
+      maxWidgets: 0,
+      forcedPid: PID_B
+    }).find();
+
+    expect(found.some((decoration) => decoration.from === posB && decoration.to === posB + sizeB)).toBe(true);
+    expect(
+      found.filter((decoration) => String(decoration.spec?.key ?? '') === `role-mark:${PID_B}:B`)
+    ).toHaveLength(1);
+    expect(found.find((decoration) => decoration.from === 0)?.spec?.inlineFallback).toBe(true);
+  });
+
+  it('invalidates the cache when range, budget or forced pid changes', () => {
+    const doc = parseDocument(threeBlockDocument());
+    const posB = doc.child(0).nodeSize;
+    const source = new RoleDecorationSource();
+    const state = EditorState.create({ doc });
+
+    source.setMarks([
+      { pid: PID_A, label: 'A' },
+      { pid: PID_B, label: 'B' },
+      { pid: PID_C, label: 'C' }
+    ]);
+
+    const first = source.decorations(state, { range: { from: 0, to: posB }, maxWidgets: 1 });
+    expect(source.decorations(state, { range: { from: 0, to: posB }, maxWidgets: 1 })).toBe(first);
+
+    const byRange = source.decorations(state, { range: { from: posB, to: posB + 1 }, maxWidgets: 1 });
+    expect(byRange).not.toBe(first);
+
+    const byBudget = source.decorations(state, { range: { from: 0, to: posB }, maxWidgets: 2 });
+    expect(byBudget).not.toBe(first);
+
+    const byForced = source.decorations(state, {
+      range: { from: 0, to: posB },
+      maxWidgets: 1,
+      forcedPid: PID_C
+    });
+    expect(byForced).not.toBe(first);
+
+    source.setMarks([{ pid: PID_A, label: 'A' }]);
+    expect(source.decorations(state, { range: { from: 0, to: posB }, maxWidgets: 1 })).not.toBe(first);
   });
 });
