@@ -14,7 +14,7 @@ import { createContextMenuPlugin, type ContextMenuRequest, type ContextMenuTrigg
 import { createSelectionBarPlugin, type SelectionBarInfo } from './plugins/selection-bar';
 import { createTypewriterPlugin } from './plugins/typewriter';
 import { SelectionBar } from './selection-bar';
-import { RoleDecorationSource, marksSignature, type ChapterRoleMarkNotice, type RoleDecorationContext, type RoleMark } from './role-marks';
+import { RoleDecorationSource, marksSignature, type ChapterRoleMarkNotice, type RoleMark } from './role-marks';
 import type { Comment } from '@storyforge/contracts';
 import { COMMENT_ANCHOR_DATA_ATTR, CommentDecorationSource, type CommentDecorationContext } from './decorations/comment-anchors';
 import './decorations/comment-anchors.css';
@@ -27,6 +27,23 @@ import {
   viewportPluginKey
 } from './decorations/viewport';
 import { DECORATION_CONFIG } from './decorations/config';
+import {
+  initialTierState,
+  planForTier,
+  reduceTier,
+  type DecorationTier,
+  type DecorationTierState
+} from './decorations/tier';
+import {
+  createBuildTimer,
+  createFpsSampler,
+  defaultFrameScheduler,
+  defaultNow,
+  readMetrics,
+  startFpsSampler,
+  type DecorationMetrics,
+  type FpsSampler
+} from './decorations/metrics';
 import { UndoBar } from './undo/undo-bar-view';
 
 /** AI 候选预览视图（T25）：装饰层渲染，不接受时正文零写入（D13/D22） */
@@ -65,6 +82,10 @@ export interface ProseMirrorEditorProps {
   commentAnchors?: Comment[] | undefined;
   /** 点击评论锚点标记（T05）：由工作台打开评论面板 */
   onOpenComment?: ((commentId: string) => void) | undefined;
+  /** 装饰降级档位变化（T08）：状态栏展示与手动控制联动；仅在实际变化时回调 */
+  onDecorationsTierChange?: ((tier: DecorationTier) => void) | undefined;
+  /** 装饰构建指标（T08）：构建耗时 / widget 数 / FPS，驱动自动降级与埋点 */
+  onDecorationMetrics?: ((metrics: DecorationMetrics) => void) | undefined;
 }
 
 /** 跳转目标（T07）：按 pid 强制渲染角色归档 widget，或按 commentId 强制渲染评论锚点 */
@@ -85,11 +106,15 @@ export interface ProseMirrorEditorHandle {
   focusAt(pos: number): void;
   /** 跳转目标装饰强制升级（T07）：先滚动到目标，再更新视口，再强制渲染目标装饰，下一帧清除 */
   focusDecoration(target: FocusDecorationTarget): void;
+  /** 手动设档（T08）：锁定自动判定；供状态栏「性能模式」等手动控制转发 */
+  setTier(tier: DecorationTier): void;
+  /** 手动恢复（T08）：解除锁定并回到 L0；供状态栏「恢复装饰」转发 */
+  restoreTier(): void;
 }
 
 export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirrorEditorProps>(
   function ProseMirrorEditor(
-    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid, commentAnchors, onOpenComment },
+    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid, commentAnchors, onOpenComment, onDecorationsTierChange, onDecorationMetrics },
     ref: ForwardedRef<ProseMirrorEditorHandle>
   ) {
   const host = useRef<HTMLDivElement>(null);
@@ -118,6 +143,31 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   openCommentRef.current = onOpenComment;
   // T07：combinedDecorations 在组件主体稍后才定义；focusDecoration 经 ref 读取最新值。
   const decorationsRef = useRef<((state: EditorState) => DecorationSet) | undefined>(undefined);
+  // T08：装饰降级 FSM 状态（ref 持有，避免重建 EditorState；档位变化时经 applyTier 刷新装饰）。
+  const tierRef = useRef<DecorationTierState>(initialTierState());
+  // T08：档位变化后刷新装饰并上报；经 ref 转发，useImperativeHandle 先于其定义。
+  const applyTierRef = useRef<(next: DecorationTierState) => void>(() => {});
+  // T08：装饰构建中的 FSM 推进（threshold/buildSample）。只更新 tierRef 与上报，异步刷新装饰，
+  // 避免在 setProps 触发的 decorations 回调内再 setProps 造成递归。
+  const advanceTierRef = useRef<(next: DecorationTierState) => void>(() => {});
+  // T08：构建计时器与 FPS 采样器；装饰每次构建前后打点，驱动自动降级与埋点。
+  const buildTimerRef = useRef(createBuildTimer());
+  const fpsSamplerRef = useRef<FpsSampler>(createFpsSampler());
+  const stopFpsRef = useRef<(() => void) | undefined>(undefined);
+  // T08：最近一次构建样本的时间戳（用于 buildSample 的 elapsedMs）；0 表示尚无前次。
+  const lastSampleRef = useRef(0);
+  // T08：tick 定时器句柄（驱动 L2→L3 自动升级）。
+  const tickTimerRef = useRef(0);
+  // T08：单调时钟（performance.now 或 Date.now），与 buildTimer/FPS 采样共用同一基准。
+  const nowRef = useRef(defaultNow);
+  // T08：回调经 ref 读取最新 props，避免重建 EditorView / 装饰源。
+  const onDecorationsTierChangeRef = useRef(onDecorationsTierChange);
+  onDecorationsTierChangeRef.current = onDecorationsTierChange;
+  const onDecorationMetricsRef = useRef(onDecorationMetrics);
+  onDecorationMetricsRef.current = onDecorationMetrics;
+  // T08：评论锚点数据（锚点计数驱动 threshold 判定），经 ref 读取最新值。
+  const commentAnchorsRef = useRef(commentAnchors);
+  commentAnchorsRef.current = commentAnchors;
 
   useImperativeHandle(ref, () => ({
     getView: () => view.current,
@@ -172,6 +222,16 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       editor.focus();
       editor.dispatch(state.tr.setSelection(Selection.near(state.doc.resolve(clamped))));
     },
+    // T08：手动设档 / 恢复。经 tierRef 驱动 FSM（manualSet/restore 不受视口影响），
+    // 刷新装饰并上报档位变化；只做 DOM 装饰，不写 doc、不产生事务。
+    setTier: (tier: DecorationTier) => {
+      const next = reduceTier(tierRef.current, { type: 'manualSet', tier });
+      applyTierRef.current(next);
+    },
+    restoreTier: () => {
+      const next = reduceTier(tierRef.current, { type: 'restore' });
+      applyTierRef.current(next);
+    },
   }), []);
 
   // 装饰源常驻；React 重渲染不会重建 EditorState，也不会产生 transaction。
@@ -198,33 +258,84 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   const forcedRef = useRef<{ pid: string | null; commentId: string | null }>({ pid: null, commentId: null });
   const forcedFrame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(forcedFrame.current), []);
-  // 角色标记 / AI 预览 / 段落高亮共用同一 decorations 入口；均不触发 transaction
+  // 角色标记 / AI 预览 / 段落高亮共用同一 decorations 入口；均不触发 transaction。
+  // T08：每次构建按 planForTier 生成档位计划（widget 预算 / 允许优先级 / 是否全隐藏），
+  // 构建前后调用 buildTimer 与 FPS 采样，并用 buildSample/threshold 事件驱动降级 FSM。
   const combinedDecorations = useMemo(
     () => (state: EditorState) => {
+      buildTimerRef.current.start();
       const viewport = getViewport(state);
       const forced = forcedRef.current;
       const range = viewport.full ? undefined : { from: viewport.from, to: viewport.to };
-      const roleContext: RoleDecorationContext = range ? { range, forcedPid: forced.pid } : { forcedPid: forced.pid };
-      const role = decorationSource.current?.decorations(state, roleContext) ?? DecorationSet.empty;
-      const preview = previewSource.current?.decorations(state) ?? DecorationSet.empty;
-      // 评论锚点：默认按当前视口与档位渲染；跳转目标 commentId 不受视口/档位限制。
+      const plan = planForTier(tierRef.current.tier);
+      const docChars = state.doc.content.size;
+      // 锚点总数 = 评论锚点 + 角色归档标记（两者是正文装饰的主要成本来源）
+      const anchorCount = (commentAnchorsRef.current?.length ?? 0) + (marksRef.current?.length ?? 0);
+      // 阈值事件：仅在 L0 时可能升 L1；FSM 内部对非 L0/锁定状态自处理，重复发送无害。
+      const afterThreshold = reduceTier(tierRef.current, { type: 'threshold', docChars, anchorCount });
+      if (afterThreshold !== tierRef.current) advanceTierRef.current(afterThreshold);
+      // L3 性能模式：关闭全部正文内联装饰（角色底纹、段落高亮、AI 预览均不渲染；评论也隐藏，仅 forced 目标保留）。
+      const role = plan.hideAll
+        ? DecorationSet.empty
+        : (decorationSource.current?.decorations(state, {
+            ...(range ? { range } : {}),
+            maxWidgets: plan.allowedWidgetPriorities.includes('P1') ? plan.widgetBudget : 0,
+            forcedPid: forced.pid
+          }) ?? DecorationSet.empty);
+      // AI 预览为 P3：档位不允许 P3 时不渲染（降级为不显示，预览天然只在可见区）。
+      const preview = plan.allowedWidgetPriorities.includes('P3')
+        ? (previewSource.current?.decorations(state) ?? DecorationSet.empty)
+        : DecorationSet.empty;
+      // 评论锚点：P0 在 L0–L2 正常渲染；L3 隐藏（forced 目标除外）。档位经 commentContext 传递。
+      const commentTier = plan.hideAll ? 'L3' : tierRef.current.tier;
       const commentContext: CommentDecorationContext = forced.commentId
         ? { ...(range ? { range } : {}), tier: 'L0', forcedCommentId: forced.commentId }
-        : range
-          ? { range }
-          : {};
+        : { ...(range ? { range } : {}), tier: commentTier };
       const comments = commentSource.current?.decorations(state, commentContext) ?? DecorationSet.empty;
-      const highlight = buildPidHighlight(state.doc, highlightPidRef.current);
+      const highlight = plan.hideAll
+        ? DecorationSet.empty
+        : buildPidHighlight(state.doc, highlightPidRef.current);
       // DecorationSet.add(doc, decorations[])：把预览、评论锚点与高亮装饰并入角色标记集合
       let merged = preview === DecorationSet.empty ? role : role.add(state.doc, preview.find());
       if (comments !== DecorationSet.empty) merged = merged.add(state.doc, comments.find());
       if (highlight !== DecorationSet.empty) merged = merged.add(state.doc, highlight.find());
+      // T08：构建打点。widget 数 = 装饰总数（node+inline+widget 条目）；FPS 由 rAF 采样循环写入。
+      const widgetCount = merged.find().length;
+      const buildMs = buildTimerRef.current.end();
+      const now = nowRef.current();
+      const elapsedMs = lastSampleRef.current > 0 ? now - lastSampleRef.current : 0;
+      lastSampleRef.current = now;
+      const fps = fpsSamplerRef.current.fps(now);
+      const metrics = readMetrics(buildTimerRef.current, widgetCount, fpsSamplerRef.current, now);
+      // FSM 驱动：buildSample 只在慢帧/FPS 异常时可能升降档；hardFloor 可无视手动锁定。
+      const next = reduceTier(tierRef.current, { type: 'buildSample', buildMs, fps, elapsedMs });
+      if (next !== tierRef.current) advanceTierRef.current(next);
+      // 埋点上报延迟到渲染后（onDecorationMetrics 在 editor-pane 触发 setState，不能在渲染期调用）。
+      queueMicrotask(() => onDecorationMetricsRef.current?.(metrics));
       return merged;
     },
     []
   );
   // T07：focusDecoration 经 ref 读取最新装饰函数（useImperativeHandle 在其之前声明）。
   decorationsRef.current = combinedDecorations;
+  // T08：档位变化落地。更新 tierRef、刷新装饰（setProps，不产生事务）、上报档位变化。
+  // 仅在 tier 实际变化时回调，避免手动 setTier 到当前档位或自动判定抖动造成重复上报。
+  applyTierRef.current = (next: DecorationTierState) => {
+    const prev = tierRef.current.tier;
+    tierRef.current = next;
+    if (next.tier !== prev) onDecorationsTierChangeRef.current?.(next.tier);
+    view.current?.setProps({ decorations: combinedDecorations });
+  };
+  // T08：构建中 FSM 推进（threshold/buildSample）。更新档位并上报，装饰刷新延后到构建完成之后，
+  // 避免 setProps 触发 decorations 回调再 setProps 的递归（ProseMirror 会在渲染循环中警告/死循环）。
+  advanceTierRef.current = (next: DecorationTierState) => {
+    const prev = tierRef.current.tier;
+    tierRef.current = next;
+    if (next.tier !== prev) {
+      onDecorationsTierChangeRef.current?.(next.tier);
+      queueMicrotask(() => view.current?.setProps({ decorations: combinedDecorations }));
+    }
+  };
   const marksRef = useRef(roleMarks);
   marksRef.current = roleMarks;
   const signature = marksSignature(roleMarks);
@@ -288,7 +399,23 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
     });
     view.current = editor;
     setViewReady(editor);
-    return () => { editor.destroy(); view.current = undefined; setViewReady(undefined); };
+    // T08：启动 rAF FPS 采样循环（装饰构建时读取 FPS 驱动自动降级）。
+    stopFpsRef.current = startFpsSampler(fpsSamplerRef.current, defaultFrameScheduler);
+    // T08：每 1s 发 tick 驱动 L2→L3 自动升级（tick 只在 L2 时累计持续时长）。
+    tickTimerRef.current = window.setInterval(() => {
+      const next = reduceTier(tierRef.current, { type: 'tick', elapsedMs: 1000 });
+      if (next !== tierRef.current) applyTierRef.current(next);
+    }, 1000);
+    // T08：首帧上报当前档位（L0），让状态栏在编辑器挂载后立即显示装饰控制区。
+    queueMicrotask(() => onDecorationsTierChangeRef.current?.(tierRef.current.tier));
+    return () => {
+      stopFpsRef.current?.();
+      stopFpsRef.current = undefined;
+      window.clearInterval(tickTimerRef.current);
+      editor.destroy();
+      view.current = undefined;
+      setViewReady(undefined);
+    };
   }, []);
 
   // roleMarks 变化时只刷新装饰（setProps），不触发 dispatch、不重建文档。

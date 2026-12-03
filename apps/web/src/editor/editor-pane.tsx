@@ -23,6 +23,7 @@ import { useEditorModeSlot } from './editor-mode-slot';
 import { MarkdownEditor } from './markdown-editor';
 import { ProseMirrorEditor, type AiPreviewView, type ProseMirrorEditorHandle } from './prosemirror-editor';
 import type { ChapterRoleMarkNotice, RoleMark } from './role-marks';
+import type { DecorationTier } from './decorations/tier';
 import { EditorStatusBar } from './status-bar/editor-status-bar';
 import { useCharacterCount } from './status-bar/use-character-count';
 import { EditorToolbar, type ToolbarAction } from './toolbar/editor-toolbar';
@@ -74,6 +75,9 @@ export function EditorPane({
   const [mode, setMode] = useState<'rich' | 'markdown'>('rich');
   const [source, setSource] = useState('');
   const [error, setError] = useState('');
+  // T08：装饰降级档位。由 ProseMirrorEditor 的 FSM 驱动（onDecorationsTierChange），
+  // 状态栏展示 + 手动控制（性能模式/恢复装饰）经 editorRef 转发回编辑器。
+  const [decorationTier, setDecorationTier] = useState<DecorationTier>('L0');
   const editorRef = useRef<ProseMirrorEditorHandle>(null);
   const toolbar = useToolbarCollapse({ isFocus });
   // 三入口共用注册表（D12）：工具栏只暴露编辑组的格式动作
@@ -222,12 +226,21 @@ export function EditorPane({
 
   function showMarkdown() {
     setSource(documentToMarkdown(document)); setError(''); setMode('markdown');
+    // T08：切到 Markdown 会卸载 ProseMirrorEditor（view 销毁、装饰源重置）。切回富文本时
+    // 新挂载的编辑器 FSM 从 L0 起算，这里同步重置状态栏档位，避免跨模式残留旧档位。
+    setDecorationTier('L0');
   }
   function showRich() {
     if (mode === 'rich') return;
-    try { commit(markdownToDocument(source)); setMode('rich'); }
+    try { commit(markdownToDocument(source)); setMode('rich'); setDecorationTier('L0'); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Markdown 解析失败'); }
   }
+
+  // T08：状态栏手动控制 → 编辑器句柄（经 editorRef 转发；编辑器未挂载时为空操作）。
+  const restoreDecorations = useCallback((): void => { editorRef.current?.restoreTier(); }, []);
+  const togglePerformanceMode = useCallback((): void => {
+    editorRef.current?.setTier(decorationTier === 'L3' ? 'L0' : 'L3');
+  }, [decorationTier]);
   function changeSource(next: string) {
     setSource(next);
     void onMarkdownDraft(next).catch((cause) => setError(cause instanceof Error ? cause.message : 'Markdown 草稿保存失败'));
@@ -287,12 +300,16 @@ export function EditorPane({
           highlightPid={highlightPid}
           commentAnchors={commentAnchors}
           onOpenComment={onOpenComment}
+          onDecorationsTierChange={setDecorationTier}
           onDocument={(operations, next) => {
           setDocument(next); onDocument(operations, next);
         }} />
       : <MarkdownEditor source={source} readOnly={readOnly} error={error} onChange={changeSource}
           roleMarks={roleMarks} chapterMarks={chapterMarks} onDismissMark={onDismissMark} />}
-    {/* 底栏（T13）：本章字数 / 今日新增 / 目标进度（§3.11 + D10） */}
-    <EditorStatusBar chars={count.chars} todayChars={count.todayChars} isFocus={isFocus} />
+    {/* 底栏（T13）：本章字数 / 今日新增 / 目标进度（§3.11 + D10）；T08：装饰档位与手动控制 */}
+    <EditorStatusBar chars={count.chars} todayChars={count.todayChars} isFocus={isFocus}
+      decorationTier={decorationTier}
+      onRestoreDecorations={restoreDecorations}
+      onTogglePerformanceMode={togglePerformanceMode} />
   </section>;
 }

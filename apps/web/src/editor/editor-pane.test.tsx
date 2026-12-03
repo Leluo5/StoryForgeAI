@@ -128,10 +128,11 @@ describe('EditorPane role marks', () => {
       onDocument
     });
     const paragraph = container.querySelector('.ProseMirror > p');
-    expect(screen.getByRole('status')).toHaveTextContent('关联角色已归档（原文已修改）');
+    // T08 新增装饰档位状态栏也带 role="status"，故按文本定位章节提示，避免 role 歧义。
+    expect(screen.getByText('关联角色已归档（原文已修改）')).toBeTruthy();
 
     await userEvent.click(screen.getByRole('button', { name: '关闭提示：关联角色已归档（原文已修改）' }));
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText('关联角色已归档（原文已修改）')).toBeNull();
     expect(container.querySelector('.ProseMirror > p')).toBe(paragraph);
     expect(onDocument).not.toHaveBeenCalled();
   });
