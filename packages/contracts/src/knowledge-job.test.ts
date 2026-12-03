@@ -17,7 +17,7 @@ const uuid = () => crypto.randomUUID();
 const now = new Date().toISOString();
 
 describe('knowledge job enums', () => {
-  it('has seven kinds', () => {
+  it('has eight kinds', () => {
     expect(knowledgeJobKindSchema.options).toEqual([
       'ingest',
       'structure',
@@ -25,7 +25,8 @@ describe('knowledge job enums', () => {
       'export_markdown',
       'export_backup',
       'import_markdown',
-      'restore_backup'
+      'restore_backup',
+      'tag_suggest'
     ]);
   });
 
