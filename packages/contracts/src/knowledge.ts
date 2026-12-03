@@ -879,6 +879,49 @@ export const knowledgeMarkdownRenderResponseSchema = z
   .strict();
 export type KnowledgeMarkdownRenderResponse = z.infer<typeof knowledgeMarkdownRenderResponseSchema>;
 
+// ───────────────────────────── M3c-5 T05 标签建议契约 ─────────────────────────────
+// 依据：docs/04-功能交付档案/M3c-5-知识库增强/02-技术方案.md §2.2、§3.1、§4
+// T05 只交付「入队 + 查询 + 建议表持久化骨架」；decide（采纳/忽略）契约留 T07。
+
+export const tagSuggestionStatusSchema = z.enum(['pending', 'accepted', 'ignored']);
+export type TagSuggestionStatus = z.infer<typeof tagSuggestionStatusSchema>;
+
+export const tagSuggestionSourceSchema = z.enum(['rule', 'llm', 'both']);
+export type TagSuggestionSource = z.infer<typeof tagSuggestionSourceSchema>;
+
+export const knowledgeTagSuggestionSchema = z
+  .object({
+    id,
+    entry_id: id,
+    name: knowledgeTagNameSchema,
+    slug: z.string().min(1).max(KNOWLEDGE_TAG_NAME_MAX),
+    category: tagCategorySchema,
+    confidence: z.number().min(0).max(1),
+    source: tagSuggestionSourceSchema,
+    reason: z.string().max(200).nullable(),
+    status: tagSuggestionStatusSchema,
+    created_at: timestamp,
+    decided_at: timestamp.nullable()
+  })
+  .strict();
+export type KnowledgeTagSuggestion = z.infer<typeof knowledgeTagSuggestionSchema>;
+
+// 待处理建议列表：默认 pending
+export const knowledgeTagSuggestionListQuerySchema = z
+  .object({
+    status: tagSuggestionStatusSchema.optional()
+  })
+  .strict();
+export type KnowledgeTagSuggestionListQuery = z.infer<typeof knowledgeTagSuggestionListQuerySchema>;
+
+// 批量建议作业：一次最多 KNOWLEDGE_BATCH_MAX（200）条
+export const knowledgeTagSuggestBatchRequestSchema = z
+  .object({
+    entry_ids: z.array(id).min(1).max(KNOWLEDGE_BATCH_MAX)
+  })
+  .strict();
+export type KnowledgeTagSuggestBatchRequest = z.infer<typeof knowledgeTagSuggestBatchRequestSchema>;
+
 // ───────────────────────────── 错误码约定（§4.8，T04） ─────────────────────────────
 
 export const knowledgeErrorCode = {

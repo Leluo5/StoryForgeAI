@@ -7,6 +7,7 @@ import { env } from '../config/env';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { KnowledgeWorkRefEntity } from '../database/knowledge-work-ref.entity';
 import { KnowledgeTagEntity } from '../database/knowledge-tag.entity';
+import { KnowledgeTagSuggestionEntity } from '../database/knowledge-tag-suggestion.entity';
 import { KnowledgeEntryTagEntity } from '../database/knowledge-entry-tag.entity';
 import { KnowledgeEntryLinkEntity } from '../database/knowledge-entry-link.entity';
 import { KnowledgeEntryEmbeddingEntity } from '../database/knowledge-entry-embedding.entity';
@@ -20,6 +21,7 @@ import { AuthModule } from '../auth/auth.module';
 // Controller
 import { KnowledgeEntriesController } from './entries.controller';
 import { KnowledgeTagsController } from './tags.controller';
+import { KnowledgeTagSuggestionsController } from './tag-suggestions.controller';
 import { KnowledgeLinksController } from './links.controller';
 import { KnowledgeWorkRefsController } from './work-refs.controller';
 import { KnowledgeUploadsController } from './uploads.controller';
@@ -33,6 +35,7 @@ import { KnowledgeLegacyAliasController } from './legacy-alias.controller';
 // Service
 import { KnowledgeEntriesService } from './entries.service';
 import { KnowledgeTagsService } from './tags.service';
+import { KnowledgeTagSuggestionService } from './tag-suggestion.service';
 import { KnowledgeLinksService } from './links.service';
 import { KnowledgeRefsService } from './refs.service';
 import { KnowledgeTrashService } from './trash.service';
@@ -94,6 +97,7 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
       KnowledgeEntryEntity,
       KnowledgeWorkRefEntity,
       KnowledgeTagEntity,
+      KnowledgeTagSuggestionEntity,
       KnowledgeEntryTagEntity,
       KnowledgeEntryLinkEntity,
       KnowledgeEntryEmbeddingEntity,
@@ -106,6 +110,7 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     // 新知识库控制器（T21-T26）
     KnowledgeEntriesController,
     KnowledgeTagsController,
+    KnowledgeTagSuggestionsController,
     KnowledgeLinksController,
     KnowledgeWorkRefsController,
     KnowledgeUploadsController,
@@ -121,6 +126,7 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     // ── 新 service ──
     KnowledgeEntriesService,
     KnowledgeTagsService,
+    KnowledgeTagSuggestionService,
     KnowledgeLinksService,
     KnowledgeRefsService,
     KnowledgeTrashService,

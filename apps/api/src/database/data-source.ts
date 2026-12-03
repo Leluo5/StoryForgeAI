@@ -56,6 +56,7 @@ import { WorkflowEntity } from './workflow.entity';
 import { ModelEntity } from './model.entity';
 import { KnowledgeWorkRefEntity } from './knowledge-work-ref.entity';
 import { KnowledgeTagEntity } from './knowledge-tag.entity';
+import { KnowledgeTagSuggestionEntity } from './knowledge-tag-suggestion.entity';
 import { KnowledgeEntryTagEntity } from './knowledge-entry-tag.entity';
 import { KnowledgeEntryLinkEntity } from './knowledge-entry-link.entity';
 import { KnowledgeEntryEmbeddingEntity } from './knowledge-entry-embedding.entity';
@@ -104,6 +105,7 @@ import { PlotNodeTextAnchors1761800002000 } from './migrations/1761800002000-plo
 import { AiTaskEditorScope1761900000000 } from './migrations/1761900000000-ai-task-editor-scope';
 import { CharacterProfileCards1762000000000 } from './migrations/1762000000000-character-profile-cards';
 import { KnowledgeTagV2Migration1762100000000 } from './migrations/1762100000000-knowledge-tag-v2';
+import { KnowledgeTagSuggestionMigration1762100001000 } from './migrations/1762100001000-knowledge-tag-suggestion';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -165,6 +167,7 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       ModelEntity,
       KnowledgeWorkRefEntity,
       KnowledgeTagEntity,
+      KnowledgeTagSuggestionEntity,
       KnowledgeEntryTagEntity,
       KnowledgeEntryLinkEntity,
       KnowledgeEntryEmbeddingEntity,
@@ -214,7 +217,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       PlotNodeTextAnchors1761800002000,
       AiTaskEditorScope1761900000000,
       CharacterProfileCards1762000000000,
-      KnowledgeTagV2Migration1762100000000
+      KnowledgeTagV2Migration1762100000000,
+      KnowledgeTagSuggestionMigration1762100001000
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

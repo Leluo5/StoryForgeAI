@@ -9,7 +9,9 @@ import {
 // M3c-3 知识库作业与 SSE 事件契约（F2 §3.1~§3.4、§4.5、§4.6）
 //
 // 作业：ingest | structure | outline | export_markdown | export_backup |
-//       import_markdown | restore_backup
+//       import_markdown | restore_backup | tag_suggest
+// tag_suggest 为 M3c-5 T05 新增：批量标签建议作业，result 记录
+// suggested / written / entry_count（不存原文）。
 // 状态：queued | running | succeeded | failed | cancelled
 // SSE 事件 type：queued | running | progress | succeeded | failed | cancelled
 // 断线重放：`Last-Event-ID` 与 `?after_seq=`
@@ -30,7 +32,8 @@ export const knowledgeJobKindSchema = z.enum([
   'export_markdown',
   'export_backup',
   'import_markdown',
-  'restore_backup'
+  'restore_backup',
+  'tag_suggest'
 ]);
 export type KnowledgeJobKind = z.infer<typeof knowledgeJobKindSchema>;
 

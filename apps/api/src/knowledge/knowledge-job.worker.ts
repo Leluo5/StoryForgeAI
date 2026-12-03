@@ -1,11 +1,12 @@
 // M3c-3 知识库 · 作业 Worker（F2 §1.4、§5.3）
 // 依据：docs/04-功能交付档案/M3c-3-知识库/02-技术方案.md §1.4、§5.3
 //
-// 职责：消费 knowledge-jobs 队列，按 kind 分派 7 类作业：
+// 职责：消费 knowledge-jobs 队列，按 kind 分派作业：
 //   structure / outline → KnowledgeStructureHandler（结构化管线）
 //   export_markdown / import_markdown → 导入导出（T25，由 KnowledgePortabilityService 接入）
 //   export_backup / restore_backup → 备份恢复（T26，由 KnowledgeBackupService 接入）
 //   ingest → 上传编排（由 KnowledgeIngestService 接入）
+//   tag_suggest → 标签建议（T05 骨架：不调 LLM，仅落终态并记录统计占位）
 //
 // 范式对齐 ai-task.processor.createWorker（main.ts 启动；测试可直接调用）。
 // 分派说明（T27 收官）：
@@ -86,6 +87,9 @@ export class KnowledgeJobWorker {
           // 若防御性收到 queued 的此类作业，确认成功即可（不重复执行，避免重复写库）。
           await this.handlePortability(jobId, entity.kind, entity);
           break;
+        case 'tag_suggest':
+          await this.handleTagSuggest(jobId, entity);
+          break;
         default:
           await this.jobService.markFailed(jobId, {
             code: 'KNOWLEDGE_JOB_UNKNOWN_KIND',
@@ -158,6 +162,23 @@ export class KnowledgeJobWorker {
       kind,
       entry_id: input.entry_id ?? entity.entry_id,
       source: input.source ?? 'portability'
+    });
+  }
+
+  // ───────────────────────────── 标签建议（T05 骨架） ─────────────────────────────
+
+  private async handleTagSuggest(
+    jobId: string,
+    entity: { input: Record<string, unknown> }
+  ): Promise<void> {
+    // T05 只交付作业骨架：不调用 LLM、不写建议表（provider 与阈值在 T06/T07）。
+    // 落终态并记录统计占位，避免此类型作业在 worker 中落入"未知类型"失败分支。
+    const input = entity.input as { entry_ids?: unknown };
+    const entryIds = Array.isArray(input.entry_ids) ? input.entry_ids : [];
+    await this.jobService.finishSucceeded(jobId, {
+      suggested: 0,
+      written: 0,
+      entry_count: entryIds.length
     });
   }
 

@@ -9,10 +9,13 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { clearAuthTables, destroyTestDatabase, testDatabaseUrl } from './test-database';
+import { KnowledgeTagSuggestionMigration1762100001000 } from '../src/database/migrations/1762100001000-knowledge-tag-suggestion';
 
 const databaseUrl = testDatabaseUrl();
 process.env.NODE_ENV = 'test';
 process.env.DATABASE_URL = databaseUrl;
+// M3c-5 T05：e2e 覆盖 tag_suggest 作业与建议表端点，显式开启标签治理开关。
+process.env.KNOWLEDGE_TAG_V2 = 'true';
 
 describe('knowledge job endpoints (real PostgreSQL)', () => {
   let app: INestApplication;
@@ -95,6 +98,42 @@ describe('knowledge job endpoints (real PostgreSQL)', () => {
     return req;
   }
 
+  // 读取作业 SSE，直到出现目标事件（终态作业重放完毕后连接关闭）
+  function readSseChunk(jobId: string, needle: string): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
+      let settled = false;
+      let req: ReturnType<typeof httpGet> | undefined;
+      const finish = (data: string) => {
+        if (settled) return;
+        settled = true;
+        resolve(data);
+        req?.destroy();
+      };
+      const guard = (err: Error) => { if (!settled) reject(err); };
+      req = httpGet(
+        {
+          host: '127.0.0.1',
+          port: serverPort,
+          path: `/api/v1/knowledge/jobs/${jobId}/events`,
+          headers: { Cookie: [session.cookie, session.csrf].join('; ') }
+        },
+        (res) => {
+          expect(res.statusCode).toBe(200);
+          expect(res.headers['content-type']).toContain('text/event-stream');
+          res.setEncoding('utf8');
+          let data = '';
+          res.on('data', (d: string) => {
+            data += d;
+            if (data.includes(needle)) finish(data);
+          });
+          res.on('end', () => finish(data));
+          res.on('error', guard);
+        }
+      );
+      req.on('error', guard);
+    });
+  }
+
   async function createEntryWithJob(): Promise<{ entryId: string; jobId: string }> {
     const created = await post('/api/v1/knowledge/entries', {
       scope: 'global',
@@ -173,36 +212,7 @@ describe('knowledge job endpoints (real PostgreSQL)', () => {
     }).expect(202);
     const jobId = exported.body.data.job_id as string;
 
-    const chunk = await new Promise<string>((resolve, reject) => {
-      let settled = false;
-      // 解析完成后，req.destroy() / 连接关闭触发的 ECONNRESET/aborted 均属预期，不再 reject
-      const guard = (err: Error) => { if (!settled) reject(err); };
-      const req = httpGet(
-        {
-          host: '127.0.0.1',
-          port: serverPort,
-          path: `/api/v1/knowledge/jobs/${jobId}/events`,
-          headers: { Cookie: [session.cookie, session.csrf].join('; ') }
-        },
-        (res) => {
-          expect(res.statusCode).toBe(200);
-          expect(res.headers['content-type']).toContain('text/event-stream');
-          res.setEncoding('utf8');
-          let data = '';
-          res.on('data', (d: string) => {
-            data += d;
-            if (data.includes('\n\n') && !settled) {
-              settled = true;
-              resolve(data);
-              req.destroy(); // 收到首帧即主动中止
-            }
-          });
-          res.on('error', guard);
-        }
-      );
-      req.on('error', guard);
-    });
-
+    const chunk = await readSseChunk(jobId, 'succeeded');
     expect(chunk).toContain('succeeded');
   });
 
@@ -235,5 +245,129 @@ describe('knowledge job endpoints (real PostgreSQL)', () => {
       .expect(404);
 
     void authorId;
+  });
+
+  // ───────────────────────────── M3c-5 T05：tag_suggest 作业与建议表 ─────────────────────────────
+
+  it('enqueues tag_suggest job for batch entries and exposes status/SSE', async () => {
+    const first = await createEntryWithJob();
+    const second = (
+      await post('/api/v1/knowledge/entries', {
+        scope: 'global',
+        text: '批量标签建议第二条正文。'
+      }).expect(201)
+    ).body.data.id as string;
+
+    const enqueued = await post('/api/v1/knowledge/entries/batch/tags/suggest', {
+      entry_ids: [first.entryId, second, first.entryId]
+    }).expect(202);
+    expect(enqueued.body.data.status).toBe('queued');
+    const jobId = enqueued.body.data.job_id as string;
+
+    // 作业可按 kind 过滤查询
+    const list = await get('/api/v1/knowledge/jobs?kind=tag_suggest').expect(200);
+    expect(list.body.data.total).toBe(1);
+    expect(list.body.data.items[0].id).toBe(jobId);
+
+    // 作业详情：kind/status/默认进度
+    const detail = await get(`/api/v1/knowledge/jobs/${jobId}`).expect(200);
+    expect(detail.body.data).toMatchObject({
+      id: jobId,
+      kind: 'tag_suggest',
+      status: 'queued',
+      progress: { stage: 'queued', processed: 0, total: 0, percent: 0 }
+    });
+
+    // e2e 不启动 worker：手动推进终态后验证 SSE 重放（复用既有 SSE 模式）
+    const { KnowledgeJobService } = await import('../src/knowledge/jobs.processor');
+    const jobs = app.get(KnowledgeJobService);
+    await jobs.startRunning(jobId);
+    await jobs.finishSucceeded(jobId, { suggested: 0, written: 0, entry_count: 2 });
+    const chunk = await readSseChunk(jobId, 'succeeded');
+    expect(chunk).toContain('succeeded');
+  });
+
+  it('persists and lists tag suggestions; required indexes and constraints exist', async () => {
+    const { entryId } = await createEntryWithJob();
+
+    const { KnowledgeTagSuggestionService } = await import('../src/knowledge/tag-suggestion.service');
+    const suggestions = app.get(KnowledgeTagSuggestionService);
+    await suggestions.persistSuggestions(authorId, entryId, [
+      { name: '玄幻', slug: '玄幻', category: 'theme', confidence: 0.9, source: 'rule' },
+      {
+        name: '伏笔',
+        slug: '伏笔',
+        category: 'craft',
+        confidence: 0.75,
+        source: 'llm',
+        reason: '开篇埋线'
+      }
+    ]);
+
+    const res = await get(`/api/v1/knowledge/entries/${entryId}/tags/suggestions`).expect(200);
+    expect(res.body.data).toHaveLength(2);
+    const xuanhuan = (res.body.data as Array<{ name: string }>).find((item) => item.name === '玄幻');
+    expect(xuanhuan).toMatchObject({
+      category: 'theme',
+      confidence: 0.9,
+      source: 'rule',
+      status: 'pending',
+      reason: null
+    });
+
+    // 索引齐全（02 §2.3）
+    const indexes = await dataSource.query<{ indexname: string }[]>(
+      `SELECT indexname FROM pg_indexes
+        WHERE schemaname = 'public' AND tablename = 'knowledge_entry_tag_suggestions'`
+    );
+    expect(indexes.map((row) => row.indexname)).toEqual(
+      expect.arrayContaining([
+        'idx_knowledge_tag_suggestion_entry',
+        'idx_knowledge_tag_suggestion_owner'
+      ])
+    );
+
+    // 约束齐全（02 §2.2）
+    const constraints = await dataSource.query<{ conname: string }[]>(
+      `SELECT conname FROM pg_constraint
+        WHERE conrelid = 'knowledge_entry_tag_suggestions'::regclass`
+    );
+    expect(constraints.map((row) => row.conname)).toEqual(
+      expect.arrayContaining([
+        'ck_knowledge_tag_suggestion_status',
+        'ck_knowledge_tag_suggestion_source',
+        'fk_knowledge_tag_suggestion_entry'
+      ])
+    );
+  });
+
+  it('tag suggestion migration is reversible (down → up)', async () => {
+    const migration = new KnowledgeTagSuggestionMigration1762100001000();
+    await dataSource.transaction(async (manager) => {
+      const queryRunner = manager.queryRunner;
+      if (!queryRunner) throw new Error('transaction query runner missing');
+      await migration.down(queryRunner);
+      const gone = await manager.query<{ r: string | null }[]>(
+        `SELECT to_regclass('public.knowledge_entry_tag_suggestions')::text AS r`
+      );
+      expect(gone[0]?.r ?? null).toBeNull();
+
+      await migration.up(queryRunner);
+      const back = await manager.query<{ r: string | null }[]>(
+        `SELECT to_regclass('public.knowledge_entry_tag_suggestions')::text AS r`
+      );
+      expect(back[0]?.r).not.toBeNull();
+    });
+
+    const indexes = await dataSource.query<{ indexname: string }[]>(
+      `SELECT indexname FROM pg_indexes
+        WHERE schemaname = 'public' AND tablename = 'knowledge_entry_tag_suggestions'`
+    );
+    expect(indexes.map((row) => row.indexname)).toEqual(
+      expect.arrayContaining([
+        'idx_knowledge_tag_suggestion_entry',
+        'idx_knowledge_tag_suggestion_owner'
+      ])
+    );
   });
 });

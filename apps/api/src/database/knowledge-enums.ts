@@ -17,7 +17,9 @@ export const KNOWLEDGE_JOB_KINDS = [
   'export_markdown',
   'export_backup',
   'import_markdown',
-  'restore_backup'
+  'restore_backup',
+  // M3c-5 T05：批量标签建议作业
+  'tag_suggest'
 ] as const;
 export const KNOWLEDGE_JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'cancelled'] as const;
 export const KNOWLEDGE_JOB_EVENT_TYPES = [
