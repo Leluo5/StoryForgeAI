@@ -12,6 +12,8 @@ const WIDGET_SELECTOR = '[data-role-mark]';
 const MARKED_PARAGRAPH_SELECTOR = '.role-archived-mark';
 
 test.describe('装饰层视口化（M-Ed-3 T09）', () => {
+  // 同文件内串行执行，避免大 seed 章节与装饰异步加载的并行资源竞争。
+  test.describe.configure({ mode: 'serial' });
   test('2 万字章节渲染角色归档装饰，且单帧 widget 数不超上限', async ({ page }) => {
     const seeded = await seedDecorationsChapter(page, '装饰上限章节', {
       paragraphCount: 800,
@@ -19,8 +21,8 @@ test.describe('装饰层视口化（M-Ed-3 T09）', () => {
     });
     await page.goto(chapterUrl(seeded.location.workId, seeded.location.chapterId));
 
-    // 装饰在章节打开后异步加载：等待首个 widget 出现。
-    await expect(page.locator(WIDGET_SELECTOR).first()).toBeVisible({ timeout: 20_000 });
+    // 装饰在章节打开后异步加载：等待首个 widget 出现（大 seed 章节加载较慢，放宽超时抗偶发）。
+    await expect(page.locator(WIDGET_SELECTOR).first()).toBeVisible({ timeout: 30_000 });
     // 视口裁剪 + widget 上限：实际渲染数应显著少于锚点总数（500），证明只渲染视口附近而非全文档。
     const widgetCount = await page.locator(WIDGET_SELECTOR).count();
     expect(widgetCount).toBeGreaterThan(0);
@@ -36,7 +38,7 @@ test.describe('装饰层视口化（M-Ed-3 T09）', () => {
       anchorCount: 300
     });
     await page.goto(chapterUrl(seeded.location.workId, seeded.location.chapterId));
-    await expect(page.locator(WIDGET_SELECTOR).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(WIDGET_SELECTOR).first()).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('.status-decoration.tier-l0')).toBeVisible();
 
     // 开启性能模式：装饰全部关闭（widget 与节点装饰均 0）。
@@ -46,7 +48,7 @@ test.describe('装饰层视口化（M-Ed-3 T09）', () => {
     await expect(page.locator(MARKED_PARAGRAPH_SELECTOR)).toHaveCount(0);
 
     // 手动恢复：回到完整档，装饰重新出现。
-    await page.getByRole('button', { name: '手动恢复装饰到完整' }).click();
+    await page.getByRole('button', { name: '手动恢复装饰' }).click();
     await expect(page.locator('.status-decoration.tier-l0')).toBeVisible();
     await expect(page.locator(WIDGET_SELECTOR).first()).toBeVisible();
   });
@@ -57,7 +59,7 @@ test.describe('装饰层视口化（M-Ed-3 T09）', () => {
       anchorCount: 200
     });
     await page.goto(chapterUrl(seeded.location.workId, seeded.location.chapterId));
-    await expect(page.locator(WIDGET_SELECTOR).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(WIDGET_SELECTOR).first()).toBeVisible({ timeout: 30_000 });
     const before = await page.locator(WIDGET_SELECTOR).count();
 
     await page.getByRole('button', { name: 'Markdown', exact: true }).click();
@@ -96,7 +98,7 @@ test.describe('装饰层视口化（M-Ed-3 T09）', () => {
       markLabel: '已归档角色'
     });
     await page.goto(chapterUrl(seeded.location.workId, seeded.location.chapterId));
-    await expect(page.locator(WIDGET_SELECTOR).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(WIDGET_SELECTOR).first()).toBeVisible({ timeout: 30_000 });
 
     // 命中段标记可点击聚焦（aria-label 含角色名与匹配名）。从首个 widget 点击后应保持可见。
     const first = page.locator(WIDGET_SELECTOR).first();

@@ -1,11 +1,13 @@
 // M-Ed-3 T09：装饰层视口化性能基准。
 // 独立运行：node scripts/bench-editor-decorations.mjs
-// 流程：准备数据库 → 启动 API 与 web（若未运行）→ seed 2 万字章节 + 500 锚点 →
-//       打开工作台采集输入/滚动 FPS 与装饰构建耗时 → 输出 JSON 到 test-results/。
-// 依赖 Playwright 的 chromium；未指定 BENCH_BASE_URL 时自动起服务。
+// 流程：复用已 seed 的 2 万字 / 500 锚点基准章节 → 启动 API 与 web（若未运行）→
+//       打开工作台逐样本滚动采集装饰重建耗时与 FPS → 输出 JSON 到 test-results/。
+// 基准章节由 tests/e2e/med3-decorations.spec.ts 生成，须先用
+// BENCH_CHAPTER_URL 指向其章节；BENCH_PREPARE=1 可全新建库。
+// 依赖 Playwright 的 chromium；未运行服务时自动拉起。
 import { chromium } from 'playwright';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -20,6 +22,14 @@ const SAMPLES = Number(process.env.BENCH_SAMPLES ?? 30);
 
 function log(message) {
   process.stdout.write(`[bench] ${message}\n`);
+  // 同步落盘进度，便于在 stdout 被管道缓冲时定位卡点。
+  try {
+    const progressDir = resolve(root, 'test-results');
+    if (!existsSync(progressDir)) mkdirSync(progressDir, { recursive: true });
+    appendFileSync(resolve(progressDir, 'bench-progress.log'), `${new Date().toISOString()} ${message}\n`);
+  } catch {
+    // 进度日志失败不影响基准采集
+  }
 }
 
 function spawnDetached(command, args, env) {
@@ -49,15 +59,21 @@ function percentile(sorted, p) {
 }
 
 async function main() {
-  // 1) 数据库准备（幂等：建库 + 迁移）
-  log('准备测试数据库…');
-  const prepare = spawnSync('pnpm', ['--filter', '@storyforge/api', 'test:prepare'], {
-    cwd: root,
-    env: process.env,
-    stdio: 'ignore',
-    shell: process.platform === 'win32'
-  });
-  if (prepare.status !== 0) log('test:prepare 非零（可能库已就绪，继续）');
+  // 1) 数据库准备。默认跳过 test:prepare：它会 reset 清空已 seed 的基准章节，
+  //    基准章节须复用（先跑 med3-decorations.spec.ts 生成）。
+  //    需要全新环境时显式设 BENCH_PREPARE=1。
+  if (process.env.BENCH_PREPARE === '1') {
+    log('准备测试数据库…');
+    const prepare = spawnSync('pnpm', ['--filter', '@storyforge/api', 'test:prepare'], {
+      cwd: root,
+      env: process.env,
+      stdio: 'ignore',
+      shell: process.platform === 'win32'
+    });
+    if (prepare.status !== 0) log('test:prepare 非零（可能库已就绪，继续）');
+  } else {
+    log('跳过数据库准备（复用已 seed 的基准章节）');
+  }
 
   // 2) 启动 API + web（若未运行）
   const children = [];
@@ -99,32 +115,89 @@ async function main() {
     await browser.close();
     return;
   }
+  // 登录：基准章节受保护，未登录会重定向到登录页导致 .ProseMirror 不出现。
+  log('登录…');
+  await page.goto('/');
+  const loginButton = page.getByRole('button', { name: '登录', exact: true });
+  const worksHeading = page.getByRole('heading', { name: '作品库', exact: true });
+  await loginButton.or(worksHeading).first().waitFor({ state: 'visible', timeout: 15_000 });
+  if (await loginButton.isVisible()) {
+    await page.getByLabel('邮箱').fill(process.env.AUTHOR_EMAIL ?? 'e2e-author@storyforge.test');
+    await page.getByLabel('密码').fill(process.env.AUTHOR_PASSWORD ?? 'storyforge-e2e-pass');
+    await loginButton.click();
+  }
+  await worksHeading.waitFor({ state: 'visible', timeout: 15_000 });
+
   log(`打开基准章节 ${chapterUrl}…`);
   await page.goto(chapterUrl);
   await page.locator('.ProseMirror').waitFor({ state: 'visible' });
   await page.waitForTimeout(2_000);
 
-  // 5) 采集装饰构建指标（经状态栏档位与 widget 计数）
+  // 5) 采集装饰构建指标。滚动用 Playwright 侧驱动（page.evaluate 单次设 scrollTop），
+  //    等待用 page.waitForTimeout——headless 下页面内 requestAnimationFrame 会被节流/暂停，
+  //    不能在页面 evaluate 内 await rAF（会永久卡住）。
   log('采集性能指标…');
-  const metrics = await page.evaluate(async (samples) => {
-    const result = { buildTimes: [], fpsSamples: [], widgetCounts: [] };
+  // 滚动容器与装饰选择器由页面环境提供。
+  const env = await page.evaluate(() => {
+    const scroller = document.querySelector('.workbench-center');
+    if (!scroller) throw new Error('未找到滚动容器 .workbench-center');
     const editor = document.querySelector('.ProseMirror');
     if (!editor) throw new Error('未找到编辑器');
-    const t0 = performance.now();
-    for (let i = 0; i < samples; i += 1) {
-      const start = performance.now();
-      // 强制滚动触发装饰重建（视口插件在滚动后重算区间）
-      editor.scrollTop = i * 200;
-      editor.dispatchEvent(new Event('scroll', { bubbles: true }));
-      await new Promise((resolveWait) => setTimeout(resolveWait, 16));
-      result.buildTimes.push(performance.now() - start);
-      result.widgetCounts.push(document.querySelectorAll('[data-role-mark]').length);
-      const frame0 = performance.now();
-      await new Promise((resolveWait) => requestAnimationFrame(() => resolveWait()));
-      result.fpsSamples.push(performance.now() - frame0 > 0 ? 1000 / (performance.now() - frame0) : 60);
+    return { maxScroll: Math.max(1, scroller.scrollHeight - scroller.clientHeight) };
+  });
+  const metrics = { buildTimes: [], fpsSamples: [], widgetCounts: [] };
+  // 逐样本滚动采样：设 scrollTop 后轮询直到 widget 计数连续两帧稳定，
+  // 计「滚动事件 → 装饰重建完成」的往返耗时（含视口插件 rAF 合并与 DOM 更新）。
+  const readWidgetCount = () => page.evaluate(() => document.querySelectorAll('[data-role-mark]').length);
+  for (let i = 0; i < SAMPLES; i += 1) {
+    const t0 = Date.now();
+    const target = (i % 4) * Math.floor(env.maxScroll / 4);
+    await page.evaluate((scrollTop) => {
+      const scroller = document.querySelector('.workbench-center');
+      if (!scroller) return;
+      scroller.scrollTop = scrollTop;
+      scroller.dispatchEvent(new Event('scroll', { bubbles: true }));
+    }, target);
+    let previous = -1;
+    let stableFrames = 0;
+    while (stableFrames < 2 && Date.now() - t0 < 2_000) {
+      const current = await readWidgetCount();
+      stableFrames = current === previous ? stableFrames + 1 : 0;
+      previous = current;
+      await page.waitForTimeout(16);
     }
-    return result;
-  }, SAMPLES);
+    const buildMs = Date.now() - t0;
+    if (i === 0 || i === 10 || i === 20 || i === 29) {
+      log(`采样 ${i + 1}/${SAMPLES}，单次 ${buildMs}ms`);
+    }
+    metrics.buildTimes.push(buildMs);
+    metrics.widgetCounts.push(await readWidgetCount());
+  }
+  // 真实 FPS：页面内连续 20 帧的 requestAnimationFrame 间隔取倒数。
+  // 帧数不足（后台页面被节流）时以空结果兜底，避免永久挂起。
+  const frameDeltas = await page.evaluate(
+    () =>
+      new Promise((resolveFrames) => {
+        const deltas = [];
+        let last = performance.now();
+        let settled = false;
+        const finish = () => {
+          if (!settled) {
+            settled = true;
+            resolveFrames(deltas);
+          }
+        };
+        const tick = (now) => {
+          deltas.push(now - last);
+          last = now;
+          if (deltas.length < 20) requestAnimationFrame(tick);
+          else finish();
+        };
+        requestAnimationFrame(tick);
+        setTimeout(finish, 3_000);
+      })
+  );
+  metrics.fpsSamples = frameDeltas.map((delta) => (delta > 0 ? 1000 / delta : 0));
 
   // 6) 汇总输出
   const sortedBuild = [...metrics.buildTimes].sort((a, b) => a - b);
