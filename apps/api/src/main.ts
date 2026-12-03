@@ -10,7 +10,10 @@ import { CollabArchiveProcessor } from './collab/collab-archive.processor';
 import { KnowledgeJobWorker } from './knowledge/knowledge-job.worker';
 
 export async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule);
+  // 关闭 Nest 默认 bodyParser（默认 json 100kb），由 configureApp 显式配置更大的 limit。
+  // 原因：M-Ed-3 T09 性能基准需 seed「2 万字 + 500 锚点」章节，/changes 全量替换 JSON 超过 100kb，
+  // 默认 limit 会抛 PayloadTooLargeError。文件上传走 multer，不受 bodyParser 影响。
+  const app = await NestFactory.create(AppModule, { bodyParser: false });
   configureApp(app);
 
   // M3c-3 知识库 T07：vector 扩展缺失则拒绝启动（向量功能依赖），避免运行时静默降级
