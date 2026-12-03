@@ -196,7 +196,7 @@ export function EditorStatusBar(props: EditorStatusBarProps): React.ReactElement
               type="button"
               className="status-decoration-btn"
               onClick={onRestoreDecorations}
-              aria-label="手动恢复装饰到完整"
+              aria-label="手动恢复装饰"
             >
               恢复装饰
             </button>

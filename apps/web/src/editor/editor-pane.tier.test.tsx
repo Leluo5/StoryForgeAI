@@ -68,7 +68,7 @@ describe('EditorPane 装饰档位联动（T08）', () => {
     await waitFor(() => expect(screen.getByText('性能模式')).toBeTruthy());
 
     // 点「恢复装饰」→ editorRef.restoreTier() → 上报 L0 → 状态栏回「完整」。
-    await user.click(screen.getByRole('button', { name: '手动恢复装饰到完整' }));
+    await user.click(screen.getByRole('button', { name: '手动恢复装饰' }));
     await waitFor(() => expect(screen.getByText('完整')).toBeTruthy());
   });
 

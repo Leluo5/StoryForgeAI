@@ -129,7 +129,7 @@ describe('EditorStatusBar（T06 装饰级别与手动控制）', () => {
   it('恢复装饰按钮触发 onRestoreDecorations', () => {
     const onRestore = vi.fn();
     render(<EditorStatusBar chars={100} todayChars={0} decorationTier="L2" onRestoreDecorations={onRestore} />);
-    fireEvent.click(screen.getByRole('button', { name: '手动恢复装饰到完整' }));
+    fireEvent.click(screen.getByRole('button', { name: '手动恢复装饰' }));
     expect(onRestore).toHaveBeenCalledTimes(1);
   });
 
