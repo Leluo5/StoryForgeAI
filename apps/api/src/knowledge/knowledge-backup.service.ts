@@ -30,6 +30,7 @@ import { KnowledgeEntryTagEntity } from '../database/knowledge-entry-tag.entity'
 import { KnowledgeWorkRefEntity } from '../database/knowledge-work-ref.entity';
 import { KnowledgeJobEntity } from '../database/knowledge-job.entity';
 import { serializeBackupV1, parseBackupV1, classifyBackupRestore } from './portability.backup';
+import { toTagDomainScope } from './tag-domain';
 
 function normalizeTitleKey(raw: string): string {
   return raw
@@ -144,9 +145,9 @@ export class KnowledgeBackupService {
     const tagRepo = this.dataSource.getRepository(KnowledgeTagEntity);
     const tagQb = tagRepo.createQueryBuilder('t').where('t.owner_id = :authorId', { authorId });
     if (scope === 'work') {
-      tagQb.andWhere('t.library_scope = :scope AND t.work_id = :workId', { scope, workId });
+      tagQb.andWhere('t.scope = :scope AND t.work_id = :workId', { scope, workId });
     } else {
-      tagQb.andWhere('t.library_scope = :scope', { scope: 'global' });
+      tagQb.andWhere('t.scope = :scope', { scope: 'author' });
     }
     const tags = await tagQb.orderBy('t.name', 'ASC').getMany();
     const tagNameById = new Map(tags.map((t) => [t.id, t.name]));
@@ -471,15 +472,21 @@ export class KnowledgeBackupService {
     const linkRepo = manager.getRepository(KnowledgeEntryTagEntity);
     for (const name of tagNames.slice(0, 20)) {
       const nameKey = normalizeTitleKey(name).slice(0, 40) || name.trim().slice(0, 40);
-      let tag = await tagRepo.findOneBy({ owner_id: authorId, library_scope: scope, name_key: nameKey, work_id: workId ?? null } as never);
+      const domainScope = toTagDomainScope(scope);
+      let tag = await tagRepo.findOneBy({
+        owner_id: authorId,
+        scope: domainScope,
+        slug: nameKey,
+        work_id: scope === 'work' ? workId ?? null : null
+      } as never);
       if (!tag) {
         tag = await tagRepo.save(tagRepo.create({
           id: randomUUID(),
           owner_id: authorId,
-          library_scope: scope,
+          scope: domainScope,
           work_id: scope === 'work' ? workId : null,
           name: name.trim().slice(0, 40),
-          name_key: nameKey
+          slug: nameKey
         }));
       }
       // 防重复关联

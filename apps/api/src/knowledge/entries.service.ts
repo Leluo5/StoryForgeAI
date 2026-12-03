@@ -31,6 +31,7 @@ import { KnowledgeWorkRefEntity } from '../database/knowledge-work-ref.entity';
 import { WorkEntity } from '../database/work.entity';
 import { classifyEntryType } from './classify';
 import { normalizeTitleKey } from './knowledge.service';
+import { toTagDomainScope } from './tag-domain';
 import { decodeCursor, encodeCursor, KNOWLEDGE_EXCERPT_MAX } from '@storyforge/contracts';
 import {
   KNOWLEDGE_TYPE_DETECTION,
@@ -187,17 +188,17 @@ async function ensureTags(
     if (!name) continue;
     const nameKey = normalizeTitleKey(name);
     const where = scope === 'global'
-      ? { owner_id: authorId, library_scope: scope as 'global', name_key: nameKey }
-      : { work_id: workId ?? '', library_scope: scope as 'work', name_key: nameKey };
+      ? { owner_id: authorId, scope: 'author' as const, slug: nameKey }
+      : { work_id: workId ?? '', scope: 'work' as const, slug: nameKey };
     let tag = await tagRepo.findOneBy(where);
     if (!tag) {
       tag = tagRepo.create({
         id: crypto.randomUUID(),
         owner_id: authorId,
-        library_scope: scope,
+        scope: toTagDomainScope(scope),
         work_id: scope === 'work' ? (workId ?? '') : null,
-        name,
-        name_key: nameKey
+        slug: nameKey,
+        name
       });
       await tagRepo.save(tag).catch((err: { code?: string }) => {
         // 并发同名：唯一索引冲突则重查

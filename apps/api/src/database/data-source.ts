@@ -103,6 +103,7 @@ import { DerivationCharacterRefs1761800001000 } from './migrations/1761800001000
 import { PlotNodeTextAnchors1761800002000 } from './migrations/1761800002000-plot-node-text-anchors';
 import { AiTaskEditorScope1761900000000 } from './migrations/1761900000000-ai-task-editor-scope';
 import { CharacterProfileCards1762000000000 } from './migrations/1762000000000-character-profile-cards';
+import { KnowledgeTagV2Migration1762100000000 } from './migrations/1762100000000-knowledge-tag-v2';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -212,7 +213,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       DerivationCharacterRefs1761800001000,
       PlotNodeTextAnchors1761800002000,
       AiTaskEditorScope1761900000000,
-      CharacterProfileCards1762000000000
+      CharacterProfileCards1762000000000,
+      KnowledgeTagV2Migration1762100000000
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

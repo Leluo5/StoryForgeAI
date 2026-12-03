@@ -237,17 +237,17 @@ export class KnowledgeRefsService {
       for (const srcTag of srcTags) {
         let workTag = await tagRepo.findOneBy({
           work_id: workId,
-          library_scope: 'work',
-          name_key: normalizeTitleKey(srcTag.name)
+          scope: 'work',
+          slug: normalizeTitleKey(srcTag.name)
         });
         if (!workTag) {
           workTag = tagRepo.create({
             id: randomUUID(),
             owner_id: authorId,
-            library_scope: 'work',
+            scope: 'work',
             work_id: workId,
             name: srcTag.name,
-            name_key: normalizeTitleKey(srcTag.name)
+            slug: normalizeTitleKey(srcTag.name)
           });
           await tagRepo.save(workTag);
         }

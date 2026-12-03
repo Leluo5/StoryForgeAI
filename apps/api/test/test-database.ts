@@ -65,6 +65,9 @@ export async function dropWritingAndAuthTables(dataSource: DataSource): Promise<
   await dataSource.query('DROP TABLE IF EXISTS knowledge_entry_links CASCADE');
   await dataSource.query('DROP TABLE IF EXISTS knowledge_entry_tags CASCADE');
   await dataSource.query('DROP TABLE IF EXISTS knowledge_tags CASCADE');
+  // M3c-5 T02 标签重建迁移辅助表（映射与旧关联备份）
+  await dataSource.query('DROP TABLE IF EXISTS knowledge_tag_v2_migration_map CASCADE');
+  await dataSource.query('DROP TABLE IF EXISTS knowledge_tag_v2_entry_tag_backup CASCADE');
   await dataSource.query('DROP TABLE IF EXISTS knowledge_work_refs CASCADE');
   await dataSource.query('DROP TABLE IF EXISTS knowledge_entries CASCADE');
   // 工作流管理表（作者级配置：ai_workflows→authors）

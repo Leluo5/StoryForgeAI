@@ -129,7 +129,7 @@ async function assertUpStructure(ds: DataSource, label: string): Promise<void> {
   // work_refs / tags / entry_tags / links / jobs / events 关键约束与索引
   await assert(await hasIndex(ds, 'uq_knowledge_ref'), '作品引用唯一索引');
   await assert(await hasIndex(ds, 'idx_knowledge_refs_work'), '作品引用列表索引');
-  await assert(await hasIndex(ds, 'uq_knowledge_tag_global'), '全局标签唯一索引');
+  await assert(await hasIndex(ds, 'uq_knowledge_tag_author'), '作者域标签唯一索引');
   await assert(await hasIndex(ds, 'uq_knowledge_tag_work'), '作品标签唯一索引');
   await assert(await hasIndex(ds, 'idx_knowledge_entry_tags_tag'), '条目标签 tag 索引');
   await assert(await hasIndex(ds, 'idx_knowledge_links_source'), '关联 source 索引');

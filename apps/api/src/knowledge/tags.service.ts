@@ -19,6 +19,7 @@ import { KnowledgeEntryTagEntity } from '../database/knowledge-entry-tag.entity'
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { WorkEntity } from '../database/work.entity';
 import { normalizeTitleKey } from './knowledge.service';
+import { toLegacyTagScope, toTagDomainScope, type LegacyTagScope } from './tag-domain';
 
 // search_text 构成（与 entries.service 的 computeSearchText 一致，避免循环依赖）
 const SEARCH_TEXT_ORIGINAL_MAX = 2000;
@@ -72,16 +73,16 @@ async function assertOwnedLibrary(
 export class KnowledgeTagsService {
   constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
 
-  // 标签唯一性查询条件（按库隔离 + 大小写不敏感 name_key）
+  // 标签唯一性查询条件（双域：author=旧 global，work=旧 work；slug 即旧 name_key）
   private tagWhere(
     authorId: string,
-    scope: 'global' | 'work',
+    scope: LegacyTagScope,
     workId: string | null,
-    nameKey: string
-  ): { owner_id?: string; library_scope: 'global' | 'work'; work_id?: string; name_key: string } {
+    slug: string
+  ): { owner_id?: string; scope: 'author' | 'work'; work_id?: string; slug: string } {
     return scope === 'global'
-      ? { owner_id: authorId, library_scope: 'global' as const, name_key: nameKey }
-      : { work_id: workId ?? '', library_scope: 'work' as const, name_key: nameKey };
+      ? { owner_id: authorId, scope: 'author', slug }
+      : { work_id: workId ?? '', scope: 'work', slug };
   }
 
   // ───────────────────────────── 标签列表（含条目数） ─────────────────────────────
@@ -93,8 +94,8 @@ export class KnowledgeTagsService {
   ): Promise<KnowledgeTag[]> {
     const repo = this.dataSource.getRepository(KnowledgeTagEntity);
     const where = scope === 'global'
-      ? { owner_id: authorId, library_scope: scope }
-      : { work_id: workId ?? '', library_scope: scope };
+      ? { owner_id: authorId, scope: 'author' as const }
+      : { work_id: workId ?? '', scope: 'work' as const };
     const tags = await repo.find({ where, order: { name: 'ASC' } });
 
     // 每个标签的条目数（软删不计入？F2 未明说，统一按未删除条目计数）
@@ -136,10 +137,10 @@ export class KnowledgeTagsService {
       const tag = repo.create({
         id: randomUUID(),
         owner_id: authorId,
-        library_scope: input.scope,
+        scope: toTagDomainScope(input.scope),
         work_id: input.scope === 'work' ? (input.work_id ?? '') : null,
-        name,
-        name_key: nameKey
+        slug: nameKey,
+        name
       });
       await repo.save(tag).catch((err: { code?: string }) => {
         // 并发同名：唯一索引冲突则重查并报 409
@@ -170,7 +171,7 @@ export class KnowledgeTagsService {
       const nameKey = normalizeTitleKey(name);
 
       // 同名（不同标签）冲突：排除自身
-      const dupWhere = this.tagWhere(authorId, tag.library_scope as 'global' | 'work', tag.work_id, nameKey);
+      const dupWhere = this.tagWhere(authorId, toLegacyTagScope(tag.scope), tag.work_id, nameKey);
       const dup = await repo.findOne({ where: { ...dupWhere, id: Not(tag.id) } });
       if (dup) {
         throw new ConflictException({
@@ -181,8 +182,8 @@ export class KnowledgeTagsService {
       }
 
       const oldName = tag.name;
+      // 设计 §4.3：slug 不随重命名变化，避免历史引用失效
       tag.name = name;
-      tag.name_key = nameKey;
       await repo.save(tag).catch((err: { code?: string }) => {
         if (err?.code === '23505') {
           throw new ConflictException({
