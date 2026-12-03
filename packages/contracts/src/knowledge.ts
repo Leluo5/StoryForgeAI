@@ -460,11 +460,23 @@ export const knowledgeEntryDetailSchema = knowledgeEntrySummarySchema
 export type KnowledgeEntryDetail = z.infer<typeof knowledgeEntryDetailSchema>;
 
 // 标签
+// M3c-5 T04：新增双域 / 治理字段，全部可选，保证旧调用方（只传 id/name/entry_count）与
+// 旧响应解析不受影响（web 端 `.strict()` 数组解析仍通过）。
 export const knowledgeTagSchema = z
   .object({
     id,
     name: knowledgeTagNameSchema,
-    entry_count: z.number().int().nonnegative()
+    entry_count: z.number().int().nonnegative(),
+    slug: z.string().max(KNOWLEDGE_TAG_NAME_MAX).optional(),
+    scope: z.enum(['author', 'work']).optional(),
+    work_id: id.nullable().optional(),
+    category: z.enum(['theme', 'element', 'craft', 'mood', 'usage', 'entity', 'custom']).optional(),
+    description: z.string().max(200).nullable().optional(),
+    is_system: z.boolean().optional(),
+    is_pinned: z.boolean().optional(),
+    status: z.enum(['active', 'disabled', 'merged']).optional(),
+    merged_into_id: id.nullable().optional(),
+    usage_count: z.number().int().nonnegative().optional()
   })
   .strict();
 export type KnowledgeTag = z.infer<typeof knowledgeTagSchema>;
@@ -585,12 +597,91 @@ export const knowledgeTagListQuerySchema = z
 export type KnowledgeTagListQuery = z.infer<typeof knowledgeTagListQuerySchema>;
 
 // 重命名标签（仅 name；重命名后刷新相关条目 search_text）
+// 保留供旧调用方使用；新端点 PATCH 使用 updateTagBody（兼容仅传 name）。
 export const knowledgeTagRenameRequestSchema = z
   .object({
     name: z.string().trim().min(1).max(KNOWLEDGE_TAG_NAME_MAX)
   })
   .strict();
 export type KnowledgeTagRenameRequest = z.infer<typeof knowledgeTagRenameRequestSchema>;
+
+// ───────────────────────────── M3c-5 T04 双域标签请求 / 响应契约 ─────────────────────────────
+// 依据：docs/04-功能交付档案/M3c-5-知识库增强/02-技术方案.md §3.1、§4
+// 兼容策略：新增字段全部可选；create 的 scope 兼容旧值 'global'（映射为 'author'），
+//           旧调用方 `{ scope: 'global'|'work', name }` 不传新字段依旧通过。
+
+export const tagDomainScopeSchema = z.enum(['author', 'work']);
+export type TagDomainScope = z.infer<typeof tagDomainScopeSchema>;
+
+export const tagCategorySchema = z.enum([
+  'theme',
+  'element',
+  'craft',
+  'mood',
+  'usage',
+  'entity',
+  'custom'
+]);
+export type TagCategory = z.infer<typeof tagCategorySchema>;
+
+export const tagStatusSchema = z.enum(['active', 'disabled', 'merged']);
+export type TagStatus = z.infer<typeof tagStatusSchema>;
+
+// 创建标签：scope 缺省 author；接受旧值 global（等价 author）。
+// 服务端归一为 slug；is_system / status / merged_into_id 由服务端控制，不接受外部写入。
+const createScopeSchema = z
+  .enum(['author', 'work', 'global'])
+  .default('author')
+  .transform((value): TagDomainScope => (value === 'global' ? 'author' : value));
+
+export const createTagBodySchema = z
+  .object({
+    scope: createScopeSchema,
+    work_id: id.nullable().optional(),
+    name: knowledgeTagNameSchema,
+    category: tagCategorySchema.optional(),
+    description: z.string().max(200).nullable().optional()
+  })
+  .strict();
+export type CreateTagBody = z.infer<typeof createTagBodySchema>;
+
+// 更新标签：改名 / 分类 / 说明 / 置顶 / 启用禁用（scope 与 work_id 不可变更）。
+export const updateTagBodySchema = z
+  .object({
+    name: knowledgeTagNameSchema.optional(),
+    category: tagCategorySchema.optional(),
+    description: z.string().max(200).nullable().optional(),
+    is_pinned: z.boolean().optional(),
+    status: z.enum(['active', 'disabled']).optional()
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: '至少提供一个待更新字段'
+  });
+export type UpdateTagBody = z.infer<typeof updateTagBodySchema>;
+
+// 合并标签（02 §3.1）：{ from_id, to_id }，服务端校验同域同库。
+export const mergeTagBodySchema = z
+  .object({
+    from_id: id,
+    to_id: id
+  })
+  .strict();
+export type MergeTagBody = z.infer<typeof mergeTagBodySchema>;
+/** 02 §3.1 约定的契约名，保留别名避免调用方改名 */
+export const knowledgeTagMergeRequestSchema = mergeTagBodySchema;
+export type KnowledgeTagMergeRequest = MergeTagBody;
+
+// 合并响应：迁移 / 去重关联计数。
+export const mergeTagResponseSchema = z
+  .object({
+    from_id: id,
+    to_id: id,
+    moved_links: z.number().int().nonnegative(),
+    dropped_links: z.number().int().nonnegative()
+  })
+  .strict();
+export type MergeTagResponse = z.infer<typeof mergeTagResponseSchema>;
 
 // 收藏 / 置顶
 export const knowledgeFlagsRequestSchema = z

@@ -41,6 +41,16 @@ const envSchema = z.object({
   KNOWLEDGE_OPENAI_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   KNOWLEDGE_OPENAI_EMBED_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   KNOWLEDGE_OPENAI_EMBED_DIM: z.coerce.number().int().positive().max(8192).default(1024),
+  // ── M3c-5 知识库增强开关 ──
+  // KNOWLEDGE_TAG_V2：双域标签新端点（POST 分域 / PATCH 治理 / merge）。
+  // 生产默认关闭（按 02 §7 灰度）；测试环境默认开启以便覆盖新端点，旧端点行为不受开关影响。
+  KNOWLEDGE_TAG_V2: z.preprocess(
+    (value) =>
+      value === undefined || value === ''
+        ? process.env.NODE_ENV === 'test'
+        : value === 'true' || value === true,
+    z.boolean()
+  ),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

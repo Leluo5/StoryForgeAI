@@ -12,6 +12,8 @@ import { clearAuthTables, destroyTestDatabase, testDatabaseUrl } from './test-da
 const databaseUrl = testDatabaseUrl();
 process.env.NODE_ENV = 'test';
 process.env.DATABASE_URL = databaseUrl;
+// M3c-5 T04：e2e 覆盖双域标签新端点，显式开启标签治理开关（生产默认关闭）。
+process.env.KNOWLEDGE_TAG_V2 = 'true';
 
 describe('knowledge endpoints (real PostgreSQL)', () => {
   let app: INestApplication;
@@ -115,6 +117,11 @@ describe('knowledge endpoints (real PostgreSQL)', () => {
   ): Promise<string> {
     const r = await post(entriesUrl, { scope: 'global', text, ...extra }).expect(201);
     return r.body.data.id as string;
+  }
+
+  async function createWork(title: string): Promise<string> {
+    const { WorkService } = await import('../src/writing/work.service');
+    return (await new WorkService(dataSource).create(authorId, { title, description: '' })).work.id;
   }
 
   it('rejects unauthenticated reads (401) and writes without CSRF (403)', async () => {
@@ -272,6 +279,121 @@ describe('knowledge endpoints (real PostgreSQL)', () => {
     await del(`/api/v1/knowledge/tags/${tagId}`).expect(200);
     const afterDelete = await get('/api/v1/knowledge/tags?scope=global').expect(200);
     expect(afterDelete.body.data.some((t: { id: string }) => t.id === tagId)).toBe(false);
+  });
+
+  it('T04 creates author and work domain tags with scope/work_id', async () => {
+    const authorTag = await post('/api/v1/knowledge/tags', {
+      scope: 'author',
+      name: '伏笔'
+    }).expect(201);
+    expect(authorTag.body.data).toMatchObject({
+      scope: 'author',
+      work_id: null,
+      category: 'craft',
+      name: '伏笔'
+    });
+    expect(typeof authorTag.body.data.slug).toBe('string');
+
+    const workTag = await post('/api/v1/knowledge/tags', {
+      scope: 'work',
+      work_id: workId,
+      name: '角色甲',
+      category: 'entity'
+    }).expect(201);
+    expect(workTag.body.data).toMatchObject({
+      scope: 'work',
+      work_id: workId,
+      category: 'entity'
+    });
+  });
+
+  it('T04 rejects invalid scope/work_id combinations', async () => {
+    // author 域不允许 work_id
+    await post('/api/v1/knowledge/tags', {
+      scope: 'author',
+      work_id: workId,
+      name: '非法作者域'
+    }).expect(400);
+    // work 域缺 work_id
+    await post('/api/v1/knowledge/tags', { scope: 'work', name: '缺作品' }).expect(400);
+    // work 域作品不存在 / 非本人 → 404（不泄露存在性）
+    await post('/api/v1/knowledge/tags', {
+      scope: 'work',
+      work_id: randomUUID(),
+      name: '他人作品'
+    }).expect(404);
+  });
+
+  it('T04 PATCH updates mutable fields but keeps slug', async () => {
+    const created = await post('/api/v1/knowledge/tags', {
+      scope: 'author',
+      name: '原名称'
+    }).expect(201);
+    const tagId = created.body.data.id as string;
+    const originalSlug = created.body.data.slug as string;
+
+    const updated = await patch(`/api/v1/knowledge/tags/${tagId}`, {
+      name: '新名称',
+      is_pinned: true,
+      description: '标签说明'
+    }).expect(200);
+    expect(updated.body.data.name).toBe('新名称');
+    expect(updated.body.data.slug).toBe(originalSlug); // 改名不改 slug
+    expect(updated.body.data.is_pinned).toBe(true);
+    expect(updated.body.data.description).toBe('标签说明');
+
+    // 禁用 / 启用
+    const disabled = await patch(`/api/v1/knowledge/tags/${tagId}`, { status: 'disabled' }).expect(200);
+    expect(disabled.body.data.status).toBe('disabled');
+    const enabled = await patch(`/api/v1/knowledge/tags/${tagId}`, { status: 'active' }).expect(200);
+    expect(enabled.body.data.status).toBe('active');
+  });
+
+  it('T04 merges same-domain tags and rejects cross-domain / cross-work', async () => {
+    const from = await post('/api/v1/knowledge/tags', { scope: 'author', name: '合并源' }).expect(201);
+    const to = await post('/api/v1/knowledge/tags', { scope: 'author', name: '合并目标' }).expect(201);
+    const merged = await post('/api/v1/knowledge/tags/merge', {
+      from_id: from.body.data.id,
+      to_id: to.body.data.id
+    }).expect(200);
+    expect(merged.body.data.from_id).toBe(from.body.data.id);
+    expect(merged.body.data.to_id).toBe(to.body.data.id);
+
+    // 跨域：作者域源 → 作品域目标
+    const workTag = await post('/api/v1/knowledge/tags', {
+      scope: 'work',
+      work_id: workId,
+      name: '作品标签'
+    }).expect(201);
+    const authorTag = await post('/api/v1/knowledge/tags', {
+      scope: 'author',
+      name: '作者标签'
+    }).expect(201);
+    await post('/api/v1/knowledge/tags/merge', {
+      from_id: authorTag.body.data.id,
+      to_id: workTag.body.data.id
+    }).expect(400);
+
+    // 跨作品：两个不同作品的作品域标签 → 400
+    const secondWorkId = await createWork('第二作品');
+    const workTagB = await post('/api/v1/knowledge/tags', {
+      scope: 'work',
+      work_id: secondWorkId,
+      name: '作品标签B'
+    }).expect(201);
+    await post('/api/v1/knowledge/tags/merge', {
+      from_id: workTag.body.data.id,
+      to_id: workTagB.body.data.id
+    }).expect(400);
+  });
+
+  it('T04 keeps legacy GET tag list response shape unchanged', async () => {
+    await post('/api/v1/knowledge/tags', { scope: 'global', name: '旧式标签' }).expect(201);
+    const list = await get('/api/v1/knowledge/tags?scope=global').expect(200);
+    expect(Array.isArray(list.body.data)).toBe(true);
+    for (const item of list.body.data as Array<Record<string, unknown>>) {
+      expect(Object.keys(item).sort()).toEqual(['entry_count', 'id', 'name']);
+    }
   });
 
   it('creates bidirectional link between entries and rejects duplicate', async () => {

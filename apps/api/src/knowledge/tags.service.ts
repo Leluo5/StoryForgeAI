@@ -104,6 +104,15 @@ export interface CreateDomainTagInput {
   description?: string | null;
 }
 
+/** 更新双域标签可变字段（T04 PATCH 端点用；scope/work_id 不可变更） */
+export interface UpdateDomainTagInput {
+  name?: string;
+  category?: TagCategory;
+  description?: string | null;
+  is_pinned?: boolean;
+  status?: 'active' | 'disabled';
+}
+
 export interface TagSearchInput {
   q?: string;
   scope?: TagDomainScope;
@@ -613,6 +622,113 @@ export class KnowledgeTagsService {
         tag.status = status;
         await manager.getRepository(KnowledgeTagEntity).save(tag);
       }
+      const usage = await this.countEntriesByTag([tag.id], manager);
+      return toDomainTagView(tag, usage[tag.id] ?? 0);
+    });
+  }
+
+  /**
+   * 更新双域标签可变字段（T04 PATCH 端点用）：改名 / 分类 / 说明 / 置顶 / 启用禁用。
+   * - 不允许改域（scope/work_id 不在入参）；
+   * - 已合并 → 409 STATUS_MERGED；系统标签改名称/分类/说明 → 409 SYSTEM_LOCKED；
+   * - 改名不改 slug（历史引用稳定），仅刷新相关条目 search_text。
+   */
+  async updateDomainTag(
+    authorId: string,
+    tagId: string,
+    input: UpdateDomainTagInput
+  ): Promise<DomainTagView> {
+    if (input.category !== undefined && !isTagCategory(input.category)) {
+      throw new BadRequestException({
+        code: TAG_ERROR.SCOPE_INVALID,
+        message: '非法的标签分类',
+        details: { category: input.category }
+      });
+    }
+    if (input.description != null && input.description.length > 200) {
+      throw new BadRequestException({
+        code: TAG_ERROR.SCOPE_INVALID,
+        message: '标签说明不能超过 200 字'
+      });
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(KnowledgeTagEntity);
+      const tag = await this.mustFindOwnedTag(manager, authorId, tagId);
+
+      if (tag.status === 'merged') {
+        throw new ConflictException({
+          code: TAG_ERROR.STATUS_MERGED,
+          message: '已合并的标签不能修改',
+          details: { tag_id: tag.id, merged_into_id: tag.merged_into_id }
+        });
+      }
+      // 系统标签只能切换状态 / 置顶，名称、分类、说明不可改
+      if (
+        tag.is_system &&
+        (input.name !== undefined || input.category !== undefined || input.description !== undefined)
+      ) {
+        throw new ConflictException({
+          code: TAG_ERROR.SYSTEM_LOCKED,
+          message: '系统标签只能切换状态或置顶',
+          details: { tag_id: tag.id }
+        });
+      }
+
+      let nameChanged = false;
+      if (input.name !== undefined) {
+        const name = input.name.trim();
+        if (!name) {
+          throw new BadRequestException({ code: TAG_ERROR.NAME_INVALID, message: '标签名不能为空' });
+        }
+        if (name.length > 40) {
+          throw new BadRequestException({ code: TAG_ERROR.NAME_INVALID, message: '标签名不能超过 40 字' });
+        }
+        const slug = tagSlug(name);
+        if (!slug) {
+          throw new BadRequestException({ code: TAG_ERROR.NAME_INVALID, message: '标签名不能为空' });
+        }
+        const dupWhere = tag.scope === 'author'
+          ? { owner_id: authorId, scope: 'author' as const, slug }
+          : { work_id: tag.work_id as string, scope: 'work' as const, slug };
+        const dup = await repo.findOne({ where: { ...dupWhere, id: Not(tag.id) } });
+        if (dup) {
+          throw new ConflictException({
+            code: knowledgeErrorCode.KNOWLEDGE_TAG_NAME_EXISTS,
+            message: '同名标签已存在',
+            details: { tag_id: dup.id }
+          });
+        }
+        if (name !== tag.name) {
+          tag.name = name; // 设计 §4.3：slug 不随重命名变化
+          nameChanged = true;
+        }
+      }
+      if (input.category !== undefined) tag.category = input.category;
+      if (input.description !== undefined) tag.description = input.description;
+      if (input.is_pinned !== undefined) tag.is_pinned = input.is_pinned;
+      if (input.status !== undefined) tag.status = input.status;
+
+      await repo.save(tag).catch((err: { code?: string }) => {
+        if (err?.code === '23505') {
+          throw new ConflictException({
+            code: knowledgeErrorCode.KNOWLEDGE_TAG_NAME_EXISTS,
+            message: '同名标签已存在',
+            details: {}
+          });
+        }
+        throw err;
+      });
+
+      if (nameChanged) {
+        const bound = await manager
+          .getRepository(KnowledgeEntryTagEntity)
+          .find({ where: { tag_id: tag.id } });
+        if (bound.length > 0) {
+          await this.refreshSearchTextForEntries(manager, bound.map((b) => b.entry_id));
+        }
+      }
+
       const usage = await this.countEntriesByTag([tag.id], manager);
       return toDomainTagView(tag, usage[tag.id] ?? 0);
     });
