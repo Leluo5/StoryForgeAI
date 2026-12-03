@@ -16,8 +16,12 @@ export interface DecorationConfig {
   l2ConsecutiveFrames: number;
   /** L2 重降级：滚动 FPS 下限 */
   l2Fps: number;
+  /** L2 重降级：无异常持续多久后自动回 L1（ms） */
+  l2RecoverMs: number;
   /** L3 性能模式：L2 持续多久后自动进入（ms） */
   l3AutoMs: number;
+  /** 手动锁 L0 后仍可自动降级的硬 FPS 下限（低于此值无视锁定） */
+  fpsHardFloor: number;
 }
 
 export const DECORATION_CONFIG = Object.freeze({
@@ -28,5 +32,7 @@ export const DECORATION_CONFIG = Object.freeze({
   l2BuildMs: 20,
   l2ConsecutiveFrames: 3,
   l2Fps: 30,
-  l3AutoMs: 180_000
+  l2RecoverMs: 60_000,
+  l3AutoMs: 180_000,
+  fpsHardFloor: 15
 } satisfies DecorationConfig);

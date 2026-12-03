@@ -11,7 +11,9 @@ describe('DECORATION_CONFIG', () => {
       l2BuildMs: 20,
       l2ConsecutiveFrames: 3,
       l2Fps: 30,
-      l3AutoMs: 180_000
+      l2RecoverMs: 60_000,
+      l3AutoMs: 180_000,
+      fpsHardFloor: 15
     });
   });
 
