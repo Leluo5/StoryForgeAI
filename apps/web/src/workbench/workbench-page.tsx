@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type JSX } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button, Tabs } from '@storyforge/ui';
-import type { SaveChangeRequest, TreeResponse } from '@storyforge/contracts';
+import type { Comment, SaveChangeRequest, TreeResponse } from '@storyforge/contracts';
 import { ConflictDialog } from '../editor/conflict-dialog';
 import { EditorPane } from '../editor/editor-pane';
 import { SaveStatusView } from '../editor/save-status';
@@ -27,6 +27,7 @@ import { chapterUrl } from './chapter-url';
 import { RevisionPanel } from '../revision/revision-panel';
 import { VersionPanel } from '../revision/version-panel';
 import { CommentPanel } from '../revision/comment-panel';
+import { listComments } from '../revision/collab-client';
 import { TodoPanel } from '../revision/todo-panel';
 import { AiTaskPanel } from '../ai/ai-task-panel';
 import { AgentPanel } from '../agent/agent-panel';
@@ -157,6 +158,23 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     }
   }, [workId, chapterId]);
   useEffect(() => { void loadRoleMarks(); }, [loadRoleMarks]);
+
+  // 评论锚点内联装饰（T05）：与右侧评论面板共用同一份数据源。
+  // 首次进入工作台即拉取，正文标记与评论面板无需重复请求；失败静默降级为无标记。
+  const [commentAnchors, setCommentAnchors] = useState<Comment[]>([]);
+  const loadComments = useCallback(async () => {
+    if (!workId || !chapterId) {
+      setCommentAnchors([]);
+      return;
+    }
+    try {
+      const result = await listComments(workId, chapterId);
+      setCommentAnchors(result.comments);
+    } catch {
+      setCommentAnchors([]);
+    }
+  }, [workId, chapterId]);
+  useEffect(() => { void loadComments(); }, [loadComments]);
 
   // 焦点/打字机模式（T11/T12）：根节点挂 class，Ctrl+\ / Ctrl+Shift+\ 切换，Esc 链退出
   const mode = useWorkbenchMode({
@@ -420,7 +438,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     } else if (currentPanel === 'version') {
       body = <VersionPanel workId={workId} chapterId={chapterId} />;
     } else if (currentPanel === 'comment') {
-      body = <CommentPanel workId={workId} chapterId={chapterId} />;
+      body = <CommentPanel workId={workId} chapterId={chapterId} onChanged={setCommentAnchors} />;
     } else if (currentPanel === 'todo') {
       body = <TodoPanel workId={workId} />;
     } else if (currentPanel === 'ai') {
@@ -566,6 +584,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
                 .then(() => loadRoleMarks())
                 .catch(() => {});
             }}
+            commentAnchors={commentAnchors}
+            onOpenComment={() => switchPanel('comment')}
             onDocument={(operations, next) => { void writer.append(operations, next); }}
             onMarkdownDraft={writer.saveMarkdownDraft} />
         </div>

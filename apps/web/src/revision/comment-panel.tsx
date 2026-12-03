@@ -5,7 +5,13 @@ import {
 } from './collab-client';
 import './comment-panel.css';
 
-interface Props { workId: string; chapterId: string; onTodoCreated?: (todo: Todo) => void }
+interface Props {
+  workId: string;
+  chapterId: string;
+  onTodoCreated?: (todo: Todo) => void;
+  /** 评论列表变化时上报（T05：正文评论锚点装饰依赖同一份数据源，避免重复拉取） */
+  onChanged?: (comments: Comment[]) => void;
+}
 
 const STATUS_LABEL: Record<CommentStatus, string> = { open: '进行中', resolved: '已解决', reopened: '已重新打开' };
 
@@ -17,7 +23,7 @@ function timeOf(value: string): string {
 // 评论树：按 parent_id 聚合成顶层线程 + 回复列表
 interface Thread { comment: Comment; replies: Comment[] }
 
-export function CommentPanel({ workId, chapterId, onTodoCreated }: Props) {
+export function CommentPanel({ workId, chapterId, onTodoCreated, onChanged }: Props) {
   const [comments, setComments] = useState<Comment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -29,13 +35,14 @@ export function CommentPanel({ workId, chapterId, onTodoCreated }: Props) {
       setLoading(true);
       const result = await listComments(workId, chapterId);
       setComments(result.comments);
+      onChanged?.(result.comments);
       setError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '评论加载失败');
     } finally {
       setLoading(false);
     }
-  }, [workId, chapterId]);
+  }, [workId, chapterId, onChanged]);
 
   useEffect(() => { void load(); }, [load]);
 

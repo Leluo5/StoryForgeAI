@@ -1,0 +1,15 @@
+/* 评论锚点内联标记（M-Ed-3 T05）：底纹 + 悬停高亮，点击打开评论面板 */
+.comment-anchor-mark {
+  background: rgba(255, 196, 0, 0.28);
+  border-bottom: 1px solid rgba(255, 167, 0, 0.7);
+  border-radius: 2px;
+  padding: 0 1px;
+  cursor: pointer;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: background-color 120ms ease;
+}
+
+.comment-anchor-mark:hover {
+  background: rgba(255, 167, 0, 0.45);
+}

@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import type { ProseMirrorNode } from '@storyforge/contracts';
+import type { Comment, ProseMirrorNode } from '@storyforge/contracts';
 import {
   canonicalizeContent,
   documentToMarkdown,
@@ -58,12 +58,16 @@ export interface EditorPaneProps {
   selectionBar?: boolean | undefined;
   /** 正文锚点定位高亮（T15）：从关联段落跳回正文时高亮该段 */
   highlightPid?: string | undefined;
+  /** 评论锚点内联装饰（T05）：与右侧评论面板共用同一份数据源 */
+  commentAnchors?: Comment[] | undefined;
+  /** 点击评论锚点标记（T05）：由工作台打开评论面板 */
+  onOpenComment?: ((commentId: string) => void) | undefined;
 }
 
 export function EditorPane({
   initialDocument, readOnly, onDocument, onMarkdownDraft, roleMarks, chapterMarks, onDismissMark,
   menu, contextMenuEnabled = true, chapterId, isFocus = false, typewriter = false, onAiAccepted,
-  documentVersion, hasPendingWrites = false, selectionBar = false, highlightPid
+  documentVersion, hasPendingWrites = false, selectionBar = false, highlightPid, commentAnchors, onOpenComment
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
   const [document, setDocument] = useState(initialDocument);
@@ -281,6 +285,8 @@ export function EditorPane({
           contextMenuEnabled={contextMenuEnabled} typewriter={typewriter} aiPreview={aiPreview}
           selectionBar={selectionBar}
           highlightPid={highlightPid}
+          commentAnchors={commentAnchors}
+          onOpenComment={onOpenComment}
           onDocument={(operations, next) => {
           setDocument(next); onDocument(operations, next);
         }} />

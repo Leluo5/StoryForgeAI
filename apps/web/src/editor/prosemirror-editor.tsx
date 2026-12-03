@@ -15,6 +15,9 @@ import { createSelectionBarPlugin, type SelectionBarInfo } from './plugins/selec
 import { createTypewriterPlugin } from './plugins/typewriter';
 import { SelectionBar } from './selection-bar';
 import { RoleDecorationSource, marksSignature, type ChapterRoleMarkNotice, type RoleMark } from './role-marks';
+import type { Comment } from '@storyforge/contracts';
+import { COMMENT_ANCHOR_DATA_ATTR, CommentDecorationSource } from './decorations/comment-anchors';
+import './decorations/comment-anchors.css';
 import { buildPidHighlight } from './lib/pid-highlight';
 import { UndoBar } from './undo/undo-bar-view';
 
@@ -50,6 +53,10 @@ export interface ProseMirrorEditorProps {
   selectionBar?: boolean | undefined;
   /** 正文锚点定位高亮（T15）：按段落 pid 高亮对应块 */
   highlightPid?: string | undefined;
+  /** 评论锚点内联装饰（T05）：与右侧评论面板共用同一份数据源 */
+  commentAnchors?: Comment[] | undefined;
+  /** 点击评论锚点标记（T05）：由工作台打开评论面板 */
+  onOpenComment?: ((commentId: string) => void) | undefined;
 }
 
 /** 编辑器句柄（T09）：暴露 EditorView 给命令层做锚点采集 / 坐标定位 / 选区恢复 */
@@ -62,7 +69,7 @@ export interface ProseMirrorEditorHandle {
 
 export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirrorEditorProps>(
   function ProseMirrorEditor(
-    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid },
+    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid, commentAnchors, onOpenComment },
     ref: ForwardedRef<ProseMirrorEditorHandle>
   ) {
   const host = useRef<HTMLDivElement>(null);
@@ -86,6 +93,9 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   const [viewReady, setViewReady] = useState<EditorView | undefined>(undefined);
   const callback = useRef(onDocument);
   callback.current = onDocument;
+  // 评论锚点点击（T05）：经 ref 读取最新回调，避免重建 EditorView
+  const openCommentRef = useRef(onOpenComment);
+  openCommentRef.current = onOpenComment;
 
   useImperativeHandle(ref, () => ({
     getView: () => view.current,
@@ -113,6 +123,9 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   }).current;
   const previewSource = useRef<PreviewDecorationSource | undefined>(undefined);
   if (!previewSource.current) previewSource.current = new PreviewDecorationSource(previewActions);
+  // 评论锚点装饰源（T05）：与右侧评论面板共用同一份数据，点击命中打开评论面板
+  const commentSource = useRef<CommentDecorationSource | undefined>(undefined);
+  if (!commentSource.current) commentSource.current = new CommentDecorationSource();
   // 锚点定位高亮（T15）：经 ref 读取最新 pid，重算装饰不重建 EditorState
   const highlightPidRef = useRef(highlightPid);
   highlightPidRef.current = highlightPid;
@@ -121,9 +134,11 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
     () => (state: EditorState) => {
       const role = decorationSource.current?.decorations(state) ?? DecorationSet.empty;
       const preview = previewSource.current?.decorations(state) ?? DecorationSet.empty;
+      const comments = commentSource.current?.decorations(state) ?? DecorationSet.empty;
       const highlight = buildPidHighlight(state.doc, highlightPidRef.current);
-      // DecorationSet.add(doc, decorations[])：把预览与高亮装饰并入角色标记集合
+      // DecorationSet.add(doc, decorations[])：把预览、评论锚点与高亮装饰并入角色标记集合
       let merged = preview === DecorationSet.empty ? role : role.add(state.doc, preview.find());
+      if (comments !== DecorationSet.empty) merged = merged.add(state.doc, comments.find());
       if (highlight !== DecorationSet.empty) merged = merged.add(state.doc, highlight.find());
       return merged;
     },
@@ -166,6 +181,15 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       state,
       editable: () => !readOnly,
       decorations: combinedDecorations,
+      // 点击评论锚点标记（T05）：命中 data-comment-id 时打开评论面板，不落选区
+      handleClick(view, _pos, event) {
+        const target = event.target as HTMLElement | null;
+        if (!target) return false;
+        const id = target.closest<HTMLElement>(`[${COMMENT_ANCHOR_DATA_ATTR}]`)?.getAttribute(COMMENT_ANCHOR_DATA_ATTR);
+        if (!id) return false;
+        openCommentRef.current?.(id);
+        return true;
+      },
       dispatchTransaction(transaction) {
         const next = editor.state.apply(transaction);
         editor.updateState(next);
@@ -191,6 +215,14 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
     if (!source.setMarks(roleMarks)) return;
     view.current?.setProps({ decorations: combinedDecorations });
   }, [signature, combinedDecorations]);
+
+  // 评论锚点变化：只刷新装饰，不触发 dispatch、不重建文档。
+  useEffect(() => {
+    const source = commentSource.current;
+    if (!source) return;
+    if (!source.setComments(commentAnchors)) return;
+    view.current?.setProps({ decorations: combinedDecorations });
+  }, [commentAnchors, combinedDecorations]);
 
   // 锚点定位高亮变化：只刷新装饰，不修改文档
   useEffect(() => {
