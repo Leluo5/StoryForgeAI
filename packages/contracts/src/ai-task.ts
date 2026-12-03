@@ -4,6 +4,14 @@ import { z } from 'zod';
 const id = z.string().uuid();
 const timestamp = z.string().datetime();
 
+// ───────────────────────────── M3c-5 T09 生成前知识注入 ─────────────────────────────
+// 依据：docs/04-功能交付档案/M3c-5-知识库增强/02-技术方案.md §3.3、§5.4
+// 上限：最多 8 条、正文预算 4000 字；请求允许一次传入更多 id 以便返回 dropped。
+export const KNOWLEDGE_INJECTION_MAX_ENTRIES = 8;
+export const KNOWLEDGE_INJECTION_MAX_CHARS = 4000;
+export const KNOWLEDGE_INJECTION_MAX_DROPPED = 32;
+export const KNOWLEDGE_INJECTION_REQUEST_MAX = 32;
+
 // ───────────────────────────── 枚举 ─────────────────────────────
 
 export const aiTaskStatusSchema = z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']);
@@ -83,6 +91,56 @@ export const listAiTaskEventsQuerySchema = z.object({
 export type CreateAiTaskRequest = z.infer<typeof createAiTaskRequestSchema>;
 export type ListAiTasksQuery = z.infer<typeof listAiTasksQuerySchema>;
 export type ListAiTaskEventsQuery = z.infer<typeof listAiTaskEventsQuerySchema>;
+
+// ── 生成前知识注入（02 §3.3） ──
+// 存放在 ai_tasks.input_summary.knowledge_injection；创建任务时服务端校验并写入，
+// processor 读取前再次校验，失败按空注入处理。
+export const knowledgeInjectionRefSchema = z.object({
+  entry_id: z.string().uuid(),
+  title: z.string().max(200),
+  entry_type: z.string().max(32),
+  excerpt: z.string().max(400),
+  source: z.enum(['manual', 'recommend']),
+  reason: z.string().max(200).optional()
+});
+export type KnowledgeInjectionRef = z.infer<typeof knowledgeInjectionRefSchema>;
+
+export const knowledgeInjectionSchema = z.object({
+  refs: z.array(knowledgeInjectionRefSchema).max(KNOWLEDGE_INJECTION_MAX_ENTRIES),
+  total_chars: z.number().int().nonnegative().max(KNOWLEDGE_INJECTION_MAX_CHARS),
+  dropped_entry_ids: z.array(z.string().uuid()).max(KNOWLEDGE_INJECTION_MAX_DROPPED)
+});
+export type KnowledgeInjection = z.infer<typeof knowledgeInjectionSchema>;
+
+// 服务端解析快照（写入 input_summary.knowledgePack，仅审计/重放）：
+// entry_ids / labels 供生成前确认条与重放使用，不持久化原文。
+export const knowledgePackSchema = z
+  .object({
+    entry_ids: z.array(id).max(KNOWLEDGE_INJECTION_MAX_ENTRIES),
+    labels: z.record(z.string()),
+    total_chars: z.number().int().nonnegative().max(KNOWLEDGE_INJECTION_MAX_CHARS),
+    dropped_entry_ids: z.array(id).max(KNOWLEDGE_INJECTION_MAX_DROPPED)
+  })
+  .strict();
+export type KnowledgePack = z.infer<typeof knowledgePackSchema>;
+
+// GET /works/:workId/knowledge/injection?entry_ids=a,b,c
+// 请求最多 32 个 id（便于展示超限 dropped），服务端解析后仍限制 8 条 / 4000 字。
+export const knowledgeInjectionQuerySchema = z
+  .object({
+    entry_ids: z
+      .string()
+      .min(1)
+      .transform((value) =>
+        value
+          .split(',')
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0)
+      )
+      .pipe(z.array(id).min(1).max(KNOWLEDGE_INJECTION_REQUEST_MAX))
+  })
+  .strict();
+export type KnowledgeInjectionQuery = z.infer<typeof knowledgeInjectionQuerySchema>;
 
 // ───────────────────────────── 响应 Schema ─────────────────────────────
 

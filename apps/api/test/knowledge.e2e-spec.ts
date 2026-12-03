@@ -14,6 +14,8 @@ process.env.NODE_ENV = 'test';
 process.env.DATABASE_URL = databaseUrl;
 // M3c-5 T04：e2e 覆盖双域标签新端点，显式开启标签治理开关（生产默认关闭）。
 process.env.KNOWLEDGE_TAG_V2 = 'true';
+// M3c-5 T09：e2e 覆盖知识注入端点，显式开启注入开关（生产默认关闭）。
+process.env.KNOWLEDGE_INJECTION = 'true';
 
 describe('knowledge endpoints (real PostgreSQL)', () => {
   let app: INestApplication;
@@ -452,5 +454,75 @@ describe('knowledge endpoints (real PostgreSQL)', () => {
 
     // 全局条目仍在
     await get(`${entriesUrl}/${entryId}`).expect(200);
+  });
+
+  // ───────────────────────── M3c-5 T09 生成前知识注入 ─────────────────────────
+
+  it('resolves knowledge injection for owned entries', async () => {
+    const entryId = await createEntry('北境灵气体系：灵气来自北境。', { title: '北境灵气' });
+    const injection = await get(
+      `/api/v1/works/${workId}/knowledge/injection?entry_ids=${entryId}`
+    ).expect(200);
+
+    expect(injection.body.data.refs).toHaveLength(1);
+    expect(injection.body.data.refs[0].entry_id).toBe(entryId);
+    expect(injection.body.data.refs[0].source).toBe('manual');
+    expect(injection.body.data.total_chars).toBeLessThanOrEqual(4000);
+  });
+
+  it('rejects cross-author entries with 404', async () => {
+    const [{ AuthorEntity }, { KnowledgeEntryEntity }] = await Promise.all([
+      import('../src/database/author.entity'),
+      import('../src/database/knowledge-entry.entity')
+    ]);
+    const otherAuthor = await dataSource.getRepository(AuthorEntity).save({
+      email: `other-author-${randomUUID()}@example.com`,
+      display_name: 'Other Author',
+      password_hash: 'x'
+    });
+    const otherEntryId = randomUUID();
+    await dataSource.getRepository(KnowledgeEntryEntity).save(
+      dataSource.getRepository(KnowledgeEntryEntity).create({
+        id: otherEntryId,
+        owner_id: otherAuthor.id,
+        library_scope: 'global',
+        work_id: null,
+        entry_type: 'setting',
+        type_source: 'manual',
+        title: '跨作者条目',
+        title_key: '跨作者条目',
+        original_text: '跨作者内容',
+        content_hash: '0'.repeat(64),
+        search_text: '',
+        structure_status: 'ready',
+        version: 1,
+        origin: 'manual'
+      })
+    );
+
+    await get(`/api/v1/works/${workId}/knowledge/injection?entry_ids=${otherEntryId}`).expect(404);
+  });
+
+  it('degrades injection over budget without failing', async () => {
+    const entryIds: string[] = [];
+    for (let index = 0; index < 8; index += 1) {
+      entryIds.push(
+        await createEntry(`正文${index}`.repeat(200), {
+          title: `长标题${index}`.padEnd(150, '长')
+        })
+      );
+    }
+
+    const injection = await get(
+      `/api/v1/works/${workId}/knowledge/injection?entry_ids=${entryIds.join(',')}`
+    ).expect(200);
+
+    const refs = injection.body.data.refs as Array<{ excerpt: string }>;
+    const dropped = injection.body.data.dropped_entry_ids as string[];
+    expect(refs.length).toBeGreaterThan(0);
+    expect(refs.length).toBeLessThanOrEqual(8);
+    expect(refs.length + dropped.length).toBe(8);
+    expect(injection.body.data.total_chars).toBeLessThanOrEqual(4000);
+    expect(refs.length).toBeLessThan(8); // 正文预算触发降级
   });
 });

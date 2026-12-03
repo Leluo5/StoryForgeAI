@@ -51,6 +51,15 @@ const envSchema = z.object({
         : value === 'true' || value === true,
     z.boolean()
   ),
+  // KNOWLEDGE_INJECTION：生成前知识注入（GET /works/:workId/knowledge/injection）。
+  // 生产默认关闭（按 02 §7 灰度）；测试环境默认开启以便覆盖新端点。
+  KNOWLEDGE_INJECTION: z.preprocess(
+    (value) =>
+      value === undefined || value === ''
+        ? process.env.NODE_ENV === 'test'
+        : value === 'true' || value === true,
+    z.boolean()
+  ),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

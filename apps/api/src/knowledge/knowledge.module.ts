@@ -24,6 +24,7 @@ import { KnowledgeTagsController } from './tags.controller';
 import { KnowledgeTagSuggestionsController } from './tag-suggestions.controller';
 import { KnowledgeLinksController } from './links.controller';
 import { KnowledgeWorkRefsController } from './work-refs.controller';
+import { KnowledgeInjectionController } from './knowledge-injection.controller';
 import { KnowledgeUploadsController } from './uploads.controller';
 import { KnowledgeJobsController } from './jobs.controller';
 import { KnowledgeJobsSseController } from './jobs-sse.controller';
@@ -38,6 +39,7 @@ import { KnowledgeTagsService } from './tags.service';
 import { KnowledgeTagSuggestionService } from './tag-suggestion.service';
 import { KnowledgeLinksService } from './links.service';
 import { KnowledgeRefsService } from './refs.service';
+import { KnowledgeInjectionService } from './knowledge-injection.service';
 import { KnowledgeTrashService } from './trash.service';
 import { KnowledgeSearchService } from './search.service';
 import { KnowledgeIngestService } from './knowledge-ingest.service';
@@ -113,6 +115,7 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgeTagSuggestionsController,
     KnowledgeLinksController,
     KnowledgeWorkRefsController,
+    KnowledgeInjectionController,
     KnowledgeUploadsController,
     KnowledgeJobsController,
     KnowledgeJobsSseController,
@@ -129,6 +132,7 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgeTagSuggestionService,
     KnowledgeLinksService,
     KnowledgeRefsService,
+    KnowledgeInjectionService,
     KnowledgeTrashService,
     KnowledgeSearchService,
     KnowledgeIngestService,
