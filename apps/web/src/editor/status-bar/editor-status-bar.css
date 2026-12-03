@@ -50,6 +50,54 @@
   margin-left: auto;
 }
 
+/* T06 装饰级别徽标与手动控制 */
+.status-decoration {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: var(--fs-small);
+}
+
+.status-decoration-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-500);
+}
+
+.status-decoration.tier-l1 .status-decoration-dot { background: #d97706; }
+.status-decoration.tier-l2 .status-decoration-dot { background: #dc2626; }
+.status-decoration.tier-l3 .status-decoration-dot { background: #7c3aed; }
+
+.status-decoration-hint {
+  color: var(--text-tertiary);
+}
+
+.status-decoration-btn {
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.status-decoration-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.status-decoration-btn:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: 1px;
+}
+
 .status-goal-btn {
   padding: 2px var(--sp-2);
   border: 1px solid var(--border-color);
