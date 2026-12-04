@@ -20,6 +20,7 @@ import {
 } from '../works/writing-client';
 import { ApiError } from '../api/client';
 import { ChapterTree, type TreeAction } from './chapter-tree';
+import { LinkageSelectionCard } from './linkage-selection-card';
 import { PanelCollapseToggle } from './panel-collapse-toggle';
 import { EditorModeSlotContext } from '../editor/editor-mode-slot';
 import { KnowledgeDrawer, type KnowledgeDrawerHandle } from '../knowledge/knowledge-drawer';
@@ -208,6 +209,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const aiMenuEnabled = readFeatureFlag('editor.aiMenu');
   // 划词浮条（T27）：默认关，开启后仅 4 个高频 AI 动作
   const selectionBarEnabled = readFeatureFlag('editor.selectionBar');
+  // 选区联动（T04，M-Ed-4）：默认开；关闭后不装联动插件，行为与当前一致（D12）
+  const linkageEnabled = readFeatureFlag('editor.linkage');
+  // 装饰层开关（M-Ed-3/4 D12）：默认开；关闭后不渲染任何正文装饰，回到装饰层引入前的行为
+  const perfDecorationsEnabled = readFeatureFlag('editor.perfDecorations');
   // 仅冲突/恢复中映射到禁用态；本地保存中视作已保存快照（禁用矩阵只看冲突）
   const menuSaveState: SaveState = writer.status === 'conflict' ? 'conflict'
     : writer.status === 'recovering' ? 'recovering'
@@ -482,6 +487,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     } else {
       body = <section aria-label="章节信息">
         <h2>章节信息</h2>
+        {/* 联动订阅（T04，editor.linkage）：右栏只读展示选区上下文，不抢焦点（D10）；开关关闭时不渲染 */}
+        {linkageEnabled ? <LinkageSelectionCard /> : null}
         <p>章节：{writer.chapter?.title ?? '正在读取'}</p>
         <p>服务端版本：{writer.chapter?.version ?? 0}</p>
         <p>客户端 ID：{clientId}</p>
@@ -570,6 +577,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           <EditorPane initialDocument={writer.document} readOnly={writer.readOnly}
             chapterId={chapterId} menu={menuDeps} contextMenuEnabled={contextMenuEnabled}
             isFocus={mode.isFocus} typewriter={mode.isTypewriter} selectionBar={selectionBarEnabled}
+            linkageEnabled={linkageEnabled} perfDecorationsEnabled={perfDecorationsEnabled}
             highlightPid={searchParams.get('pid') ?? undefined}
             documentVersion={writer.chapter?.version ?? 0}
             hasPendingWrites={

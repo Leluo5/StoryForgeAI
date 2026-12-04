@@ -40,6 +40,8 @@ describe('readFeatureFlag', () => {
     expect(readFeatureFlag('editor.contextMenu', storage({}))).toBe(true);
     expect(readFeatureFlag('editor.aiMenu', storage({}))).toBe(false);
     expect(readFeatureFlag('editor.selectionBar', storage({}))).toBe(false);
+    expect(readFeatureFlag('editor.perfDecorations', storage({}))).toBe(true);
+    expect(readFeatureFlag('editor.linkage', storage({}))).toBe(true);
   });
 
   it('uses defaults when no storage is available', () => {
@@ -49,7 +51,19 @@ describe('readFeatureFlag', () => {
 
 describe('readAllFeatureFlags', () => {
   it('reads every flag in a single snapshot', () => {
-    const all = readAllFeatureFlags(storage({ 'editor.contextMenu': '1', 'editor.aiMenu': 'true', 'editor.selectionBar': '0' }));
-    expect(all).toEqual({ 'editor.contextMenu': true, 'editor.aiMenu': true, 'editor.selectionBar': false });
+    const all = readAllFeatureFlags(storage({
+      'editor.contextMenu': '1',
+      'editor.aiMenu': 'true',
+      'editor.selectionBar': '0',
+      'editor.perfDecorations': '0',
+      'editor.linkage': '0',
+    }));
+    expect(all).toEqual({
+      'editor.contextMenu': true,
+      'editor.aiMenu': true,
+      'editor.selectionBar': false,
+      'editor.perfDecorations': false,
+      'editor.linkage': false,
+    });
   });
 });

@@ -248,3 +248,11 @@
 .workbench.is-focus .workbench-editor-mode {
   display: none;
 }
+/* 联动选区卡片（T04）：右栏只读展示，仅被动订阅联动总线，不抢焦点 */
+.linkage-selection {
+  display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: var(--sp-2);
+  padding: var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+}
+.linkage-selection__kind { font-size: var(--fs-small); color: var(--text-tertiary); }
+.linkage-selection__text { font-size: var(--fs-small); color: var(--text-primary); word-break: break-all; }

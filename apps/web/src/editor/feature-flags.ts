@@ -3,15 +3,24 @@
 //   editor.contextMenu  开   —— 关闭后回退系统菜单（逃生阀）
 //   editor.aiMenu       关   —— M-Ed-2 打开 AI 组（M-Ed-1 整组不渲染）
 //   editor.selectionBar 关   —— 划词浮条（M-Ed-2）
+//   editor.perfDecorations 开 —— 装饰层（M-Ed-3）：关时行为与当前一致（D12）
+//   editor.linkage        开 —— 选区联动（M-Ed-4）：关时行为与当前一致（D12）
 // 本文件为纯函数 + 常量，不依赖 React；storage 可注入以便测试。
 
-export type FeatureFlagKey = 'editor.contextMenu' | 'editor.aiMenu' | 'editor.selectionBar';
+export type FeatureFlagKey =
+  | 'editor.contextMenu'
+  | 'editor.aiMenu'
+  | 'editor.selectionBar'
+  | 'editor.perfDecorations'
+  | 'editor.linkage';
 
-/** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关 */
+/** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'editor.contextMenu': true,
   'editor.aiMenu': false,
   'editor.selectionBar': false,
+  'editor.perfDecorations': true,
+  'editor.linkage': true,
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -41,5 +50,7 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'editor.contextMenu': readFeatureFlag('editor.contextMenu', storage),
     'editor.aiMenu': readFeatureFlag('editor.aiMenu', storage),
     'editor.selectionBar': readFeatureFlag('editor.selectionBar', storage),
+    'editor.perfDecorations': readFeatureFlag('editor.perfDecorations', storage),
+    'editor.linkage': readFeatureFlag('editor.linkage', storage),
   };
 }

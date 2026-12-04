@@ -24,7 +24,11 @@ import { MarkdownEditor } from './markdown-editor';
 import { ProseMirrorEditor, type AiPreviewView, type ProseMirrorEditorHandle } from './prosemirror-editor';
 import type { ChapterRoleMarkNotice, RoleMark } from './role-marks';
 import type { DecorationTier } from './decorations/tier';
+import { getLinkageBus } from './linkage/linkage-bus';
+import type { SelectionContext } from './linkage/types';
 import { EditorStatusBar } from './status-bar/editor-status-bar';
+import { useShortcuts } from './shortcuts/use-shortcuts';
+import { createShortcutPersistence } from './shortcuts/persistence';
 import { useCharacterCount } from './status-bar/use-character-count';
 import { EditorToolbar, type ToolbarAction } from './toolbar/editor-toolbar';
 import { useToolbarCollapse } from './toolbar/use-toolbar-collapse';
@@ -43,7 +47,11 @@ export interface EditorPaneProps {
   menu?: EditorMenuHostDeps | undefined;
   /** editor.contextMenu 开关（关时回退系统菜单） */
   contextMenuEnabled?: boolean | undefined;
-  /** 当前章节 id（底栏字数的会话基线按章节重置） */
+  /** 联动开关（editor.linkage，M-Ed-4 T04）：关时不装联动插件，行为与当前一致（D12） */
+  linkageEnabled?: boolean | undefined;
+  /** 装饰层开关（editor.perfDecorations，M-Ed-3/4 D12）：关时不渲染任何正文装饰 */
+  perfDecorationsEnabled?: boolean | undefined;
+  /** 当前章节 id（底栏字数的会话基线按章节重置；同时注入联动上下文） */
   chapterId?: string | undefined;
   /** 焦点模式（工具栏默认折叠；底栏精简） */
   isFocus?: boolean | undefined;
@@ -67,14 +75,26 @@ export interface EditorPaneProps {
 
 export function EditorPane({
   initialDocument, readOnly, onDocument, onMarkdownDraft, roleMarks, chapterMarks, onDismissMark,
-  menu, contextMenuEnabled = true, chapterId, isFocus = false, typewriter = false, onAiAccepted,
-  documentVersion, hasPendingWrites = false, selectionBar = false, highlightPid, commentAnchors, onOpenComment
+  menu, contextMenuEnabled = true, linkageEnabled = false, chapterId, isFocus = false, typewriter = false, onAiAccepted,
+  documentVersion, hasPendingWrites = false, selectionBar = false, highlightPid, commentAnchors, onOpenComment,
+  perfDecorationsEnabled = true
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
   const [document, setDocument] = useState(initialDocument);
   const [mode, setMode] = useState<'rich' | 'markdown'>('rich');
   const [source, setSource] = useState('');
   const [error, setError] = useState('');
+
+  // ───────────────────────── 联动广播（T04，editor.linkage） ─────────────────────────
+  // 编辑器选区变化 → 总线发布 selection:context / selection:clear（150ms 防抖在总线侧）。
+  // 只广播类型不广播全文；不改变焦点（D10）。关闭开关时不发布，行为与当前一致（D12）。
+  const linkageBusRef = useRef(getLinkageBus());
+  const onLinkageContext = useCallback((context: SelectionContext | null): void => {
+    const bus = linkageBusRef.current;
+    if (context) bus.emitSelectionContext(context);
+    else bus.emitSelectionClear();
+  }, []);
+
   // T08：装饰降级档位。由 ProseMirrorEditor 的 FSM 驱动（onDecorationsTierChange），
   // 状态栏展示 + 手动控制（性能模式/恢复装饰）经 editorRef 转发回编辑器。
   const [decorationTier, setDecorationTier] = useState<DecorationTier>('L0');
@@ -267,7 +287,12 @@ export function EditorPane({
   }, [menu, toolbarRegistry]);
 
   const toolbarDisabled = !menu || menu.readonly || menu.saveState === 'conflict' || menu.saveState === 'recovering';
-  const toolbarCommands: readonly ToolbarAction[] = [
+
+  // M-Ed-4 T05：快捷键挂 window keydown，复用右键菜单同一命令注册表与上下文（D12 三入口一致）
+  const [shortcutOverrides] = useState((): Record<string, readonly string[]> =>
+    typeof localStorage !== 'undefined' ? createShortcutPersistence(localStorage).load() : {}
+  );
+  useShortcuts({ getView: () => editorRef.current?.getView(), deps: menu, overrides: shortcutOverrides });  const toolbarCommands: readonly ToolbarAction[] = [
     { key: 'edit.bold', label: 'B', title: '加粗', onClick: () => runToolbarCommand('edit.bold'), disabled: toolbarDisabled },
     { key: 'edit.italic', label: 'I', title: '斜体', onClick: () => runToolbarCommand('edit.italic'), disabled: toolbarDisabled },
     { key: 'edit.clearFormat', label: '清除格式', title: '清除格式', onClick: () => runToolbarCommand('edit.clearFormat'), disabled: toolbarDisabled }
@@ -297,6 +322,10 @@ export function EditorPane({
           chapterMarks={chapterMarks} onDismissMark={onDismissMark} menu={editorMenu}
           contextMenuEnabled={contextMenuEnabled} typewriter={typewriter} aiPreview={aiPreview}
           selectionBar={selectionBar}
+          perfDecorationsEnabled={perfDecorationsEnabled}
+          linkageEnabled={linkageEnabled}
+          linkageChapterId={chapterId}
+          onLinkageContext={onLinkageContext}
           highlightPid={highlightPid}
           commentAnchors={commentAnchors}
           onOpenComment={onOpenComment}

@@ -13,6 +13,8 @@ import { EditorContextMenuHost, type EditorMenuHostDeps } from './context-menu/c
 import { createContextMenuPlugin, type ContextMenuRequest, type ContextMenuTrigger } from './plugins/context-menu';
 import { createSelectionBarPlugin, type SelectionBarInfo } from './plugins/selection-bar';
 import { createTypewriterPlugin } from './plugins/typewriter';
+import { createLinkageSelectionPlugin } from './linkage/linkage-selection-plugin';
+import type { SelectionContext } from './linkage/types';
 import { SelectionBar } from './selection-bar';
 import { RoleDecorationSource, marksSignature, type ChapterRoleMarkNotice, type RoleMark } from './role-marks';
 import type { Comment } from '@storyforge/contracts';
@@ -86,6 +88,17 @@ export interface ProseMirrorEditorProps {
   onDecorationsTierChange?: ((tier: DecorationTier) => void) | undefined;
   /** 装饰构建指标（T08）：构建耗时 / widget 数 / FPS，驱动自动降级与埋点 */
   onDecorationMetrics?: ((metrics: DecorationMetrics) => void) | undefined;
+  /**
+   * 装饰层开关（editor.perfDecorations，M-Ed-3/4 D12）：
+   * 关闭时不渲染任何正文装饰（角色底纹/归档底纹/评论锚点/AI 预览/段落高亮），行为回到装饰层引入前。
+   */
+  perfDecorationsEnabled?: boolean | undefined;
+  /** 联动开关（editor.linkage，M-Ed-4 T04）：关时不装联动插件，行为与当前一致（D12） */
+  linkageEnabled?: boolean | undefined;
+  /** 当前章节 id（T04：注入联动上下文） */
+  linkageChapterId?: string | undefined;
+  /** 联动选区变化（T04）：context 非空 = 有选区；null = 清空。宿主（EditorPane）发布到总线 */
+  onLinkageContext?: ((context: SelectionContext | null) => void) | undefined;
 }
 
 /** 跳转目标（T07）：按 pid 强制渲染角色归档 widget，或按 commentId 强制渲染评论锚点 */
@@ -114,7 +127,7 @@ export interface ProseMirrorEditorHandle {
 
 export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirrorEditorProps>(
   function ProseMirrorEditor(
-    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid, commentAnchors, onOpenComment, onDecorationsTierChange, onDecorationMetrics },
+    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid, commentAnchors, onOpenComment, onDecorationsTierChange, onDecorationMetrics, perfDecorationsEnabled = true, linkageEnabled = false, linkageChapterId, onLinkageContext },
     ref: ForwardedRef<ProseMirrorEditorHandle>
   ) {
   const host = useRef<HTMLDivElement>(null);
@@ -134,6 +147,16 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   const selectionBarEnabled = useRef(selectionBar);
   selectionBarEnabled.current = selectionBar;
   const [selectionBarInfo, setSelectionBarInfo] = useState<SelectionBarInfo | null>(null);
+  // T04 联动：开关与回调经 ref 读取最新值，避免重建 EditorState / 插件。
+  const linkageEnabledRef = useRef(linkageEnabled);
+  linkageEnabledRef.current = linkageEnabled;
+  const linkageChapterIdRef = useRef(linkageChapterId);
+  linkageChapterIdRef.current = linkageChapterId;
+  const onLinkageContextRef = useRef(onLinkageContext);
+  onLinkageContextRef.current = onLinkageContext;
+  // 装饰层开关（editor.perfDecorations，D12）：关闭时不渲染任何正文装饰，回到装饰层引入前的行为。
+  const perfDecorationsEnabledRef = useRef(perfDecorationsEnabled);
+  perfDecorationsEnabledRef.current = perfDecorationsEnabled;
   // T31：view 就绪后触发重渲染，使 UndoBar 拿到最新 EditorView（ref 变化不触发 React 重渲染）
   const [viewReady, setViewReady] = useState<EditorView | undefined>(undefined);
   const callback = useRef(onDocument);
@@ -263,6 +286,11 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   // 构建前后调用 buildTimer 与 FPS 采样，并用 buildSample/threshold 事件驱动降级 FSM。
   const combinedDecorations = useMemo(
     () => (state: EditorState) => {
+      // 装饰层开关（editor.perfDecorations，D12）：关闭时不渲染任何正文装饰，
+      // 角色底纹 / 归档底纹 / 评论锚点 / AI 预览 / 段落高亮全部不出现，行为回到装饰层引入前。
+      if (!perfDecorationsEnabledRef.current) {
+        return DecorationSet.empty;
+      }
       buildTimerRef.current.start();
       const viewport = getViewport(state);
       const forced = forcedRef.current;
@@ -362,6 +390,14 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
     // 划词浮条（T27）：默认关；打开后插件只上报选区坐标
     if (selectionBarEnabled.current) {
       plugins.push(createSelectionBarPlugin({ onSelectionChange: setSelectionBarInfo }));
+    }
+    // 联动选区（T04，editor.linkage）：开关打开时上报选区上下文；关闭时不装，行为与当前一致（D12）
+    if (linkageEnabledRef.current) {
+      plugins.push(createLinkageSelectionPlugin({
+        chapterId: linkageChapterIdRef.current ?? '',
+        enabled: true,
+        onContext: (context) => onLinkageContextRef.current?.(context)
+      }));
     }
     // 右键菜单（T08）：宿主导入依赖且开关打开时安装，否则保留浏览器系统菜单
     if (menuDeps.current && menuEnabled.current) {
