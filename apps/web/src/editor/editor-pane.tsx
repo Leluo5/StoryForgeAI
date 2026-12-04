@@ -29,6 +29,7 @@ import type { SelectionContext } from './linkage/types';
 import { EditorStatusBar } from './status-bar/editor-status-bar';
 import { useShortcuts } from './shortcuts/use-shortcuts';
 import { createShortcutPersistence } from './shortcuts/persistence';
+import { ShortcutsSettingsModal } from './shortcuts/shortcuts-settings';
 import { useCharacterCount } from './status-bar/use-character-count';
 import { EditorToolbar, type ToolbarAction } from './toolbar/editor-toolbar';
 import { useToolbarCollapse } from './toolbar/use-toolbar-collapse';
@@ -289,9 +290,34 @@ export function EditorPane({
   const toolbarDisabled = !menu || menu.readonly || menu.saveState === 'conflict' || menu.saveState === 'recovering';
 
   // M-Ed-4 T05：快捷键挂 window keydown，复用右键菜单同一命令注册表与上下文（D12 三入口一致）
-  const [shortcutOverrides] = useState((): Record<string, readonly string[]> =>
+  // M-Ed-4 T06：改键需 setter 触发重绑（useShortcuts 的 overrides 变化 → resolveKeys 立即生效 D11）
+  const [shortcutOverrides, setShortcutOverrides] = useState((): Record<string, readonly string[]> =>
     typeof localStorage !== 'undefined' ? createShortcutPersistence(localStorage).load() : {}
   );
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const shortcutPersistence = useMemo(
+    () => (typeof localStorage !== 'undefined' ? createShortcutPersistence(localStorage) : null),
+    []
+  );
+  const handleSaveShortcut = useCallback((commandId: string, keys: readonly string[]) => {
+    setShortcutOverrides((prev) => {
+      const next = { ...prev, [commandId]: keys };
+      shortcutPersistence?.save(commandId, keys);
+      return next;
+    });
+  }, [shortcutPersistence]);
+  const handleResetOneShortcut = useCallback((commandId: string) => {
+    setShortcutOverrides((prev) => {
+      const next = { ...prev };
+      delete next[commandId];
+      shortcutPersistence?.reset(commandId);
+      return next;
+    });
+  }, [shortcutPersistence]);
+  const handleResetAllShortcuts = useCallback(() => {
+    setShortcutOverrides({});
+    shortcutPersistence?.resetAll();
+  }, [shortcutPersistence]);
   useShortcuts({ getView: () => editorRef.current?.getView(), deps: menu, overrides: shortcutOverrides });  const toolbarCommands: readonly ToolbarAction[] = [
     { key: 'edit.bold', label: 'B', title: '加粗', onClick: () => runToolbarCommand('edit.bold'), disabled: toolbarDisabled },
     { key: 'edit.italic', label: 'I', title: '斜体', onClick: () => runToolbarCommand('edit.italic'), disabled: toolbarDisabled },
@@ -339,6 +365,16 @@ export function EditorPane({
     <EditorStatusBar chars={count.chars} todayChars={count.todayChars} isFocus={isFocus}
       decorationTier={decorationTier}
       onRestoreDecorations={restoreDecorations}
-      onTogglePerformanceMode={togglePerformanceMode} />
+      onTogglePerformanceMode={togglePerformanceMode}
+      onOpenShortcuts={() => setShortcutsOpen(true)} />
+    {/* M-Ed-4 T06：键位设置弹窗（改键 / 恢复默认，D11 改键立即生效） */}
+    <ShortcutsSettingsModal
+      open={shortcutsOpen}
+      onClose={() => setShortcutsOpen(false)}
+      overrides={shortcutOverrides}
+      onSave={handleSaveShortcut}
+      onResetOne={handleResetOneShortcut}
+      onResetAll={handleResetAllShortcuts}
+    />
   </section>;
 }

@@ -28,6 +28,8 @@ export interface EditorStatusBarProps {
   onRestoreDecorations?: () => void;
   /** 切换性能模式（T06；L0/L1/L2 ↔ L3） */
   onTogglePerformanceMode?: () => void;
+  /** 打开键位设置面板（M-Ed-4 T06；缺省不渲染按钮） */
+  onOpenShortcuts?: () => void;
 }
 
 interface GoalState {
@@ -86,7 +88,8 @@ export function EditorStatusBar(props: EditorStatusBarProps): React.ReactElement
     isFocus = false,
     decorationTier,
     onRestoreDecorations,
-    onTogglePerformanceMode
+    onTogglePerformanceMode,
+    onOpenShortcuts,
   } = props;
   const [goal, setGoal] = useState<number | null>(readGoal);
   const [goalOpen, setGoalOpen] = useState(false);
@@ -213,6 +216,12 @@ export function EditorStatusBar(props: EditorStatusBarProps): React.ReactElement
         <button type="button" className="status-goal-btn" onClick={openGoalPanel} aria-label="设置目标">
           目标
         </button>
+        {/* M-Ed-4 T06：键位设置入口（改键 / 恢复默认） */}
+        {onOpenShortcuts && (
+          <button type="button" className="status-goal-btn" onClick={onOpenShortcuts} aria-label="键位设置">
+            键位
+          </button>
+        )}
       </div>
 
       {goalOpen && (

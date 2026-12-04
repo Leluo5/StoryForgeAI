@@ -1,0 +1,126 @@
+/* M-Ed-4 T06：键位设置面板样式。
+   颜色/字号/间距一律使用 design-tokens CSS 变量，禁止散落字面量。 */
+
+.shortcut-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 420px;
+}
+
+.shortcut-settings__hint {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text-tertiary);
+}
+
+.shortcut-settings__error {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-small);
+  color: var(--text-primary);
+  background: var(--accent-50);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
+.shortcut-settings__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shortcut-settings__row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.shortcut-settings__row:last-child {
+  border-bottom: none;
+}
+
+.shortcut-settings__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.shortcut-settings__label {
+  font-size: var(--fs-body);
+  color: var(--text-primary);
+}
+
+.shortcut-settings__keys {
+  font-family: var(--fs-mono);
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+}
+
+.shortcut-settings__default {
+  font-size: var(--fs-caption);
+  color: var(--text-tertiary);
+}
+
+.shortcut-settings__badge {
+  padding: 0 var(--sp-1);
+  font-size: var(--fs-caption);
+  color: var(--accent-600);
+  background: var(--accent-50);
+  border-radius: var(--radius-sm);
+}
+
+.shortcut-settings__edit {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.shortcut-settings__input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--sp-1) var(--sp-2);
+  font-family: var(--fs-mono);
+  font-size: var(--fs-small);
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
+.shortcut-settings__input:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: 1px;
+}
+
+.shortcut-settings__save,
+.shortcut-settings__reset,
+.shortcut-settings__reset-all {
+  padding: var(--sp-1) var(--sp-3);
+  font-size: var(--fs-small);
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.shortcut-settings__save:hover,
+.shortcut-settings__reset:hover,
+.shortcut-settings__reset-all:hover {
+  background: var(--bg-hover);
+}
+
+.shortcut-settings__reset {
+  color: var(--text-secondary);
+}
+
+.shortcut-settings__reset-all {
+  color: var(--accent-600);
+}
