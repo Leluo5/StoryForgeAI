@@ -6,7 +6,7 @@
 //   export_markdown / import_markdown → 导入导出（T25，由 KnowledgePortabilityService 接入）
 //   export_backup / restore_backup → 备份恢复（T26，由 KnowledgeBackupService 接入）
 //   ingest → 上传编排（由 KnowledgeIngestService 接入）
-//   tag_suggest → 标签建议（T05 骨架：不调 LLM，仅落终态并记录统计占位）
+//   tag_suggest → 标签建议（T07：provider 产出后写建议表；单条目失败跳过，不中断整批）
 //
 // 范式对齐 ai-task.processor.createWorker（main.ts 启动；测试可直接调用）。
 // 分派说明（T27 收官）：
@@ -25,6 +25,7 @@ import { KnowledgeJobService, type JobError } from './jobs.processor';
 import { KnowledgeStructureHandler } from './knowledge-structure.handler';
 import { KnowledgePortabilityService } from './knowledge-portability.service';
 import { KnowledgeBackupService } from './knowledge-backup.service';
+import { KnowledgeTagSuggestionService } from './tag-suggestion.service';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import type { KnowledgeScope, KnowledgeEntryType } from '@storyforge/contracts';
 
@@ -43,7 +44,10 @@ export class KnowledgeJobWorker {
     @Inject(KnowledgeJobService) private readonly jobService: KnowledgeJobService,
     @Inject(KnowledgeStructureHandler) private readonly structureHandler: KnowledgeStructureHandler,
     @Inject(KnowledgePortabilityService) private readonly portabilityService: KnowledgePortabilityService,
-    @Inject(KnowledgeBackupService) private readonly backupService: KnowledgeBackupService
+    @Inject(KnowledgeBackupService) private readonly backupService: KnowledgeBackupService,
+    /** T07：标签建议生成与落库（provider → 建议表） */
+    @Inject(KnowledgeTagSuggestionService)
+    private readonly suggestionService: KnowledgeTagSuggestionService
   ) {}
 
   /** 创建消费该队列的 BullMQ Worker（main.ts 启动） */
@@ -165,20 +169,34 @@ export class KnowledgeJobWorker {
     });
   }
 
-  // ───────────────────────────── 标签建议（T05 骨架） ─────────────────────────────
+  // ───────────────────────────── 标签建议（T07） ─────────────────────────────
 
   private async handleTagSuggest(
     jobId: string,
-    entity: { input: Record<string, unknown> }
+    entity: { input: Record<string, unknown>; owner_id: string }
   ): Promise<void> {
-    // T05 只交付作业骨架：不调用 LLM、不写建议表（provider 与阈值在 T06/T07）。
-    // 落终态并记录统计占位，避免此类型作业在 worker 中落入"未知类型"失败分支。
     const input = entity.input as { entry_ids?: unknown };
-    const entryIds = Array.isArray(input.entry_ids) ? input.entry_ids : [];
+    const entryIds = Array.isArray(input.entry_ids) ? input.entry_ids.filter((v): v is string => typeof v === 'string') : [];
+
+    // 逐条目生成建议并写建议表；单条目失败跳过，不中断整批（fail-open）
+    let suggested = 0;
+    let written = 0;
+    let failed = 0;
+    for (const entryId of entryIds) {
+      try {
+        const result = await this.suggestionService.runSuggestionForEntry(entity.owner_id, entryId);
+        suggested += result.suggested;
+        written += result.written;
+      } catch {
+        failed += 1;
+      }
+    }
+
     await this.jobService.finishSucceeded(jobId, {
-      suggested: 0,
-      written: 0,
-      entry_count: entryIds.length
+      suggested,
+      written,
+      entry_count: entryIds.length,
+      failed
     });
   }
 

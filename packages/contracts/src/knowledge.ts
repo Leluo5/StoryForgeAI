@@ -925,6 +925,57 @@ export const knowledgeTagSuggestBatchRequestSchema = z
   .strict();
 export type KnowledgeTagSuggestBatchRequest = z.infer<typeof knowledgeTagSuggestBatchRequestSchema>;
 
+// ── T07：手动建议与采纳/忽略契约（02 §3.1、§4、§5.3） ──
+
+// 手动建议请求：默认只返回不写库；apply_prefill=true 时把 ≥0.8 受控词写入条目标签
+export const knowledgeTagSuggestRequestSchema = z
+  .object({
+    apply_prefill: z.boolean().optional()
+  })
+  .strict();
+export type KnowledgeTagSuggestRequest = z.infer<typeof knowledgeTagSuggestRequestSchema>;
+
+// 新标签候选（非持久化视图，来自 provider 输出）
+export const knowledgeTagCandidateSchema = z
+  .object({
+    name: knowledgeTagNameSchema,
+    category: tagCategorySchema,
+    confidence: z.number().min(0).max(1),
+    reason: z.string().max(200)
+  })
+  .strict();
+export type KnowledgeTagCandidate = z.infer<typeof knowledgeTagCandidateSchema>;
+
+// 手动建议响应：items 为持久化建议视图、candidates 为非持久化候选、prefilled 为自动填充项
+export const knowledgeTagSuggestResponseSchema = z
+  .object({
+    items: z.array(knowledgeTagSuggestionSchema),
+    candidates: z.array(knowledgeTagCandidateSchema),
+    llm_dropped: z.boolean(),
+    prefilled: z.array(knowledgeTagSuggestionSchema)
+  })
+  .strict();
+export type KnowledgeTagSuggestResponse = z.infer<typeof knowledgeTagSuggestResponseSchema>;
+
+// 采纳或忽略：action='accept' | 'ignore'；同一 (id, action) 幂等，反向操作 409
+export const knowledgeTagSuggestionDecideRequestSchema = z
+  .object({
+    ids: z.array(id).min(1).max(200),
+    action: z.enum(['accept', 'ignore'])
+  })
+  .strict();
+export type KnowledgeTagSuggestionDecideRequest = z.infer<typeof knowledgeTagSuggestionDecideRequestSchema>;
+
+// 采纳/忽略响应
+export const knowledgeTagSuggestionDecideResponseSchema = z
+  .object({
+    accepted: z.number().int().nonnegative(),
+    ignored: z.number().int().nonnegative(),
+    already_decided: z.array(id)
+  })
+  .strict();
+export type KnowledgeTagSuggestionDecideResponse = z.infer<typeof knowledgeTagSuggestionDecideResponseSchema>;
+
 // ───────────────────────────── 错误码约定（§4.8，T04） ─────────────────────────────
 
 export const knowledgeErrorCode = {

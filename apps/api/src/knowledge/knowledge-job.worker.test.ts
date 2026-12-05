@@ -11,6 +11,7 @@ import { KnowledgeJobService } from './jobs.processor';
 import { KnowledgeStructureHandler } from './knowledge-structure.handler';
 import { KnowledgePortabilityService } from './knowledge-portability.service';
 import { KnowledgeBackupService } from './knowledge-backup.service';
+import { KnowledgeTagSuggestionService } from './tag-suggestion.service';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { KnowledgeJobEntity } from '../database/knowledge-job.entity';
 
@@ -95,7 +96,8 @@ describe('KnowledgeJobWorker', () => {
   function makeWorker(handler: KnowledgeStructureHandler): KnowledgeJobWorker {
     const mockPortability = { exportMarkdown: vi.fn(), previewImport: vi.fn(), commitImport: vi.fn() } as unknown as KnowledgePortabilityService;
     const mockBackup = { createBackup: vi.fn(), restorePreview: vi.fn(), restoreCommit: vi.fn() } as unknown as KnowledgeBackupService;
-    return new KnowledgeJobWorker(dataSource, jobService, handler, mockPortability, mockBackup);
+    const mockSuggestions = { runSuggestionForEntry: vi.fn(async () => ({ suggested: 0, written: 0 })) } as unknown as KnowledgeTagSuggestionService;
+    return new KnowledgeJobWorker(dataSource, jobService, handler, mockPortability, mockBackup, mockSuggestions);
   }
 
   it('structure 作业：分派 handler 并成功', async () => {

@@ -1,12 +1,19 @@
-// M3c-5 T05 标签建议服务单测（真实 PostgreSQL）
-// 依据：docs/04-功能交付档案/M3c-5-知识库增强/02-技术方案.md §2.2、§3.2、§8.1
-// 覆盖：入队参数校验（空 / 超上限 / 越权 404）、作业状态流转、建议表写入与查询。
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+// M3c-5 T05/T07 标签建议服务单测（真实 PostgreSQL）
+// 依据：docs/04-功能交付档案/M3c-5-知识库增强/02-技术方案.md §2.2、§3.2、§4、§8.1
+// 覆盖：入队参数校验（空 / 超上限 / 越权 404）、作业状态流转、建议表写入与查询、
+//       T07 手动建议（不写库 / 预填 / 限流 429）、采纳与忽略（幂等 / 反向 409）。
+import { BadRequestException, HttpException, ConflictException, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
 import { KnowledgeEntriesService } from './entries.service';
 import { KnowledgeJobService } from './jobs.processor';
 import { KnowledgeTagSuggestionService } from './tag-suggestion.service';
+import {
+  type KnowledgeTagSuggestionProvider,
+  type TagSuggestionRequest
+} from './tag-suggestion/tag-suggestion.provider';
+import type { MergedTagSuggestion } from './tag-suggestion/tag-suggestion-parse';
+import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 
 let fixture: WritingFixture;
 let entries: KnowledgeEntriesService;
@@ -168,6 +175,224 @@ describe('KnowledgeTagSuggestionService · 建议表持久化与查询', () => {
       service.persistSuggestions(fixture.otherAuthorId, entryId, [
         { name: '越权', slug: '越权', category: 'custom', confidence: 0.5, source: 'rule' }
       ])
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+// ───────────────────────────── T07：手动建议 / 采纳 / 限流 ─────────────────────────────
+
+/** 用可注入 provider 的建议服务（provider 为受控词表外的假实现） */
+function buildServiceWithProvider(
+  merged: MergedTagSuggestion,
+  entriesService: KnowledgeEntriesService
+): KnowledgeTagSuggestionService {
+  const provider = {
+    suggest: async (_req: TagSuggestionRequest): Promise<MergedTagSuggestion> => merged
+  } as unknown as KnowledgeTagSuggestionProvider;
+  return new KnowledgeTagSuggestionService(fixture.dataSource, jobs, provider, entriesService);
+}
+
+function suggestionFixture(
+  name: string,
+  category: string,
+  confidence: number
+): MergedTagSuggestion {
+  return {
+    suggestions: [
+      {
+        name,
+        slug_hint: name,
+        category: category as never,
+        confidence,
+        reason: '建议',
+        source: 'rule' as const
+      }
+    ],
+    new_tag_candidates: [],
+    llm_dropped: false
+  };
+}
+
+describe('KnowledgeTagSuggestionService · T07 手动建议', () => {
+  it('默认返回建议但不写条目标签（D6：默认不写库）', async () => {
+    const svc = buildServiceWithProvider(suggestionFixture('北境', 'theme', 0.9), entries);
+    const entryId = await createEntry('手动建议条目');
+
+    const outcome = await svc.suggestForEntry(fixture.authorId, entryId);
+
+    expect(outcome.items).toHaveLength(1);
+    expect(outcome.items[0]).toMatchObject({
+      name: '北境',
+      category: 'theme',
+      confidence: 0.9,
+      status: 'pending'
+    });
+    expect(outcome.prefilled).toEqual([]);
+    expect(outcome.llm_dropped).toBe(false);
+    // 未采纳前条目标签保持空
+    const detail = await entries.getEntry(fixture.authorId, entryId, { scope: 'global' });
+    expect(detail.tags).toEqual([]);
+  });
+
+  it('置信度低于 0.6 的建议被剔除', async () => {
+    const svc = buildServiceWithProvider(suggestionFixture('弱建议', 'custom', 0.5), entries);
+    const entryId = await createEntry('弱建议条目');
+
+    const outcome = await svc.suggestForEntry(fixture.authorId, entryId);
+    expect(outcome.items).toEqual([]);
+  });
+
+  it('apply_prefill 只写 ≥0.8 的受控词，且只追加不覆盖', async () => {
+    const merged: MergedTagSuggestion = {
+      suggestions: [
+        {
+          name: '北境',
+          slug_hint: '北境',
+          category: 'theme' as never,
+          confidence: 0.9,
+          reason: '高置信',
+          source: 'rule' as const
+        },
+        {
+          name: '伏笔',
+          slug_hint: '伏笔',
+          category: 'craft' as never,
+          confidence: 0.7,
+          reason: '低于预填阈值',
+          source: 'rule' as const
+        }
+      ],
+      new_tag_candidates: [],
+      llm_dropped: false
+    };
+    const svc = buildServiceWithProvider(merged, entries);
+    const entryId = await createEntry('预填建议条目');
+
+    const outcome = await svc.suggestForEntry(fixture.authorId, entryId, {
+      applyPrefill: true
+    });
+
+    expect(outcome.prefilled.map((item) => item.name)).toEqual(['北境']);
+    const detail = await entries.getEntry(fixture.authorId, entryId, { scope: 'global' });
+    expect(detail.tags).toEqual(['北境']);
+    // 已预填的建议落为 accepted
+    expect(outcome.prefilled[0]?.status).toBe('accepted');
+  });
+
+  it('同一作者每分钟超 10 次 → 429', async () => {
+    const svc = buildServiceWithProvider(suggestionFixture('限流', 'theme', 0.9), entries);
+    const entryId = await createEntry('限流条目');
+
+    for (let i = 0; i < 10; i += 1) {
+      await expect(
+        svc.suggestForEntry(fixture.authorId, entryId)
+      ).resolves.toMatchObject({ items: expect.any(Array) });
+    }
+    let limited: HttpException | undefined;
+    await svc.suggestForEntry(fixture.authorId, entryId).catch(
+      (err: HttpException) => (limited = err)
+    );
+    expect(limited).toBeDefined();
+    expect(limited?.getStatus()).toBe(429);
+    expect(limited?.getResponse()).toMatchObject({
+      code: 'KNOWLEDGE_TAG_SUGGEST_RATE_LIMITED'
+    });
+  });
+
+  it('provider 抛错 → fail-open 空建议（llm_dropped=true）', async () => {
+    const svc = new KnowledgeTagSuggestionService(fixture.dataSource, jobs, {
+      suggest: async (): Promise<never> => {
+        throw new Error('boom');
+      }
+    } as unknown as KnowledgeTagSuggestionProvider);
+    const entryId = await createEntry('provider 失败条目');
+
+    const outcome = await svc.suggestForEntry(fixture.authorId, entryId);
+    expect(outcome).toEqual({ items: [], candidates: [], llm_dropped: true, prefilled: [] });
+  });
+});
+
+describe('KnowledgeTagSuggestionService · T07 采纳与忽略', () => {
+  it('采纳：建标签写关联、刷 search_text；重复采纳幂等；反向操作 409', async () => {
+    const svc = buildServiceWithProvider(suggestionFixture('北境', 'theme', 0.9), entries);
+    const entryId = await createEntry('采纳条目');
+    const { items } = await svc.suggestForEntry(fixture.authorId, entryId);
+    expect(items).toHaveLength(1);
+    const suggestion = items[0] as { id: string };
+
+    const first = await svc.decideSuggestions(fixture.authorId, entryId, {
+      ids: [suggestion.id],
+      action: 'accept'
+    });
+    expect(first).toEqual({ accepted: 1, ignored: 0, already_decided: [] });
+
+    const detail = await entries.getEntry(fixture.authorId, entryId, { scope: 'global' });
+    expect(detail.tags).toEqual(['北境']);
+    // 采纳后 search_text 聚合刷新：标签名进入可检索字段
+    const row = await fixture.dataSource
+      .getRepository(KnowledgeEntryEntity)
+      .findOneBy({ id: entryId });
+    expect(row?.search_text).toContain('北境');
+
+    const again = await svc.decideSuggestions(fixture.authorId, entryId, {
+      ids: [suggestion.id],
+      action: 'accept'
+    });
+    expect(again).toEqual({
+      accepted: 0,
+      ignored: 0,
+      already_decided: [suggestion.id]
+    });
+
+    await expect(
+      svc.decideSuggestions(fixture.authorId, entryId, {
+        ids: [suggestion.id],
+        action: 'ignore'
+      })
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    // 重复采纳不重复建关联
+    const pending = await svc.listSuggestions(fixture.authorId, entryId, 'pending');
+    expect(pending).toEqual([]);
+    const accepted = await svc.listSuggestions(fixture.authorId, entryId, 'accepted');
+    expect(accepted).toHaveLength(1);
+  });
+
+  it('忽略：只改状态，不写标签；忽略后反向采纳 409', async () => {
+    const svc = buildServiceWithProvider(suggestionFixture('北境', 'theme', 0.9), entries);
+    const entryId = await createEntry('忽略条目');
+    const { items } = await svc.suggestForEntry(fixture.authorId, entryId);
+    const suggestion = items[0] as { id: string };
+
+    const res = await svc.decideSuggestions(fixture.authorId, entryId, {
+      ids: [suggestion.id],
+      action: 'ignore'
+    });
+    expect(res).toEqual({ accepted: 0, ignored: 1, already_decided: [] });
+
+    const detail = await entries.getEntry(fixture.authorId, entryId, { scope: 'global' });
+    expect(detail.tags).toEqual([]);
+    expect(await svc.listSuggestions(fixture.authorId, entryId, 'pending')).toEqual([]);
+
+    await expect(
+      svc.decideSuggestions(fixture.authorId, entryId, {
+        ids: [suggestion.id],
+        action: 'accept'
+      })
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('他人条目 / 不存在 id → 404', async () => {
+    const svc = buildServiceWithProvider(suggestionFixture('北境', 'theme', 0.9), entries);
+    const entryId = await createEntry('越权采纳条目');
+    await expect(
+      svc.suggestForEntry(fixture.otherAuthorId, entryId)
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      svc.decideSuggestions(fixture.otherAuthorId, entryId, {
+        ids: [randomUUID()],
+        action: 'accept'
+      })
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

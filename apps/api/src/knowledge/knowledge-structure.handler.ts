@@ -10,15 +10,17 @@
 //  - 失败：structure_status='failed' + structure_error，保留原文；不抛错阻塞调用方（作业已 markFailed）。
 //  - 向量失败不回滚结构化（作业失败可重试）。
 //  - 灵感自动关联：findSimilar 前10候选→score≥0.35→前3→写 kind='inspiration_auto'，先删旧自动关联。
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { createHash } from 'node:crypto';
+import { env } from '../config/env';
 import type { KnowledgeEntryType, KnowledgeEntryStructured } from '@storyforge/contracts';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { KnowledgeEntryEmbeddingEntity } from '../database/knowledge-entry-embedding.entity';
 import { KnowledgeEntryLinkEntity } from '../database/knowledge-entry-link.entity';
 import { KnowledgeJobService } from './jobs.processor';
 import { KnowledgeEntriesService, hashContent } from './entries.service';
+import { KnowledgeTagSuggestionService } from './tag-suggestion.service';
 import { extractOutline } from './outline.extractor';
 import { chunkText, mergeStructured, isStructuredComplete } from './structure.provider';
 import { findSimilar } from './similarity';
@@ -57,7 +59,9 @@ export class KnowledgeStructureHandler {
     private readonly structureProvider: KnowledgeStructureProvider,
     @Inject(KNOWLEDGE_EMBEDDING_PROVIDER)
     private readonly embeddingProvider: KnowledgeEmbeddingProvider,
-    private readonly entriesService: KnowledgeEntriesService
+    private readonly entriesService: KnowledgeEntriesService,
+    /** T07 入库钩子：结构化成功后投递 tag_suggest 作业（可选注入，缺省跳过） */
+    @Optional() private readonly suggestionService?: KnowledgeTagSuggestionService
   ) {}
 
   /**
@@ -171,6 +175,9 @@ export class KnowledgeStructureHandler {
       // 7. 落库（同事务：structured/outline/structure_status/search_text）
       await this.persist(input.entryId, structured, outline, outlineStatus, input.ownerId, inspirationMeta);
 
+      // 7.5 T07 入库钩子：结构化成功后投递 tag_suggest 作业（建议不随入库写库，只入队）
+      await this.enqueueTagSuggest(input);
+
       // 8. 审计：结构化完成（controller/审计在 service 层；此处仅记录耗时供调用方）
       if (jobId) {
         await this.jobService.finishSucceeded(jobId, {
@@ -203,6 +210,19 @@ export class KnowledgeStructureHandler {
       throw new Error('KNOWLEDGE_ENTRY_NOT_FOUND');
     }
     return entry;
+  }
+
+  /**
+   * T07 入库钩子：结构化成功后为条目投递 tag_suggest 作业（单条目一批）。
+   * 建议不随入库直接写库；入队失败不影响结构化结果（fail-open）。
+   */
+  private async enqueueTagSuggest(input: StructureHandlerInput): Promise<void> {
+    if (!env.KNOWLEDGE_TAG_V2 || !this.suggestionService) return;
+    try {
+      await this.suggestionService.enqueueBatchSuggest(input.ownerId, [input.entryId]);
+    } catch {
+      // 入队失败不回滚结构化：建议可后续手动或批量触发
+    }
   }
 
   private async embedAndAutoLink(
