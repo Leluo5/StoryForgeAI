@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Button, Spinner } from '@storyforge/ui';
 import type { KnowledgeEntryDetail } from '@storyforge/contracts';
+import { readFeatureFlag } from '../editor/feature-flags';
 import { EntryViewToggle, type KnowledgeEntryView } from './entry-view-toggle';
 import { StructuredTemplate } from './structured-template';
+import { TagSuggestionPanel } from './tag-suggestion-panel';
 
 interface Props {
   detail: KnowledgeEntryDetail | null;
@@ -30,6 +32,8 @@ export function EntryDetail({ detail, loading, versionConflict, onReload }: Prop
   }
 
   const structuredDisabled = !detail.structured || detail.structure_status !== 'ready';
+  // M3c-5 T08：标签建议区仅在 knowledge-tag-v2 开关打开时渲染（关闭时行为与旧版一致）
+  const tagSuggestionEnabled = readFeatureFlag('knowledge-tag-v2');
 
   return (
     <div className="entry-detail">
@@ -42,6 +46,10 @@ export function EntryDetail({ detail, loading, versionConflict, onReload }: Prop
           {detail.pinned && <span>已置顶</span>}
         </div>
       </header>
+
+      {tagSuggestionEnabled && (
+        <TagSuggestionPanel entryId={detail.id} onTagsChanged={onReload} />
+      )}
 
       {versionConflict && (
         <div className="entry-version-conflict" role="alert">

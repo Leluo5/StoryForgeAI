@@ -25,7 +25,10 @@ vi.mock('./knowledge-client', () => ({
     previewImport: vi.fn(),
     commitImport: vi.fn(),
     previewRestore: vi.fn(),
-    commitRestore: vi.fn()
+    commitRestore: vi.fn(),
+    searchTags: vi.fn(),
+    updateTag: vi.fn(),
+    mergeTags: vi.fn()
   }
 }));
 
@@ -36,6 +39,7 @@ const exportKnowledge = knowledgeClient.exportKnowledge as ReturnType<typeof vi.
 const downloadExport = knowledgeClient.downloadExport as ReturnType<typeof vi.fn>;
 const batchDelete = knowledgeClient.batchDelete as ReturnType<typeof vi.fn>;
 const batchFlags = knowledgeClient.batchFlags as ReturnType<typeof vi.fn>;
+const searchTags = knowledgeClient.searchTags as ReturnType<typeof vi.fn>;
 
 function summary(id: string, title: string, type: KnowledgeEntrySummary['entry_type']): KnowledgeEntrySummary {
   return {
@@ -97,6 +101,9 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
     downloadExport.mockResolvedValue(new Blob(['# markdown']));
     batchDelete.mockResolvedValue({ deleted: ['e1'], rejected: [] });
     batchFlags.mockResolvedValue({ updated: ['e1'], rejected: [] });
+    // M3c-5 T08：标签管理面板（flag 开启时）打开后拉取标签搜索
+    searchTags.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 50 });
+    localStorage.removeItem('knowledge-tag-v2');
   });
 
   it('加载后渲染条目卡片与计数徽章', async () => {
@@ -247,6 +254,27 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
       const calls = listEntries.mock.calls as unknown as Array<[Record<string, unknown>]>;
       expect(calls.at(-1)?.[0]?.types).toEqual(['novel']);
       expect(calls.at(-1)?.[0]?.time_from).toBeTruthy();
+    });
+  });
+
+  describe('M3c-5 T08 · 标签管理入口（knowledge-tag-v2 开关）', () => {
+    it('开关开启时渲染「管理标签」按钮，点击后打开标签管理面板', async () => {
+      localStorage.setItem('knowledge-tag-v2', '1');
+      renderManager();
+      await screen.findByText('第一条');
+      const entry = screen.getByRole('button', { name: '管理标签' });
+      expect(entry).toBeInTheDocument();
+      await userEvent.click(entry);
+      // 面板为 Modal 内容，标题为「标签管理」
+      expect(await screen.findByRole('dialog', { name: '标签管理' })).toBeInTheDocument();
+      expect(searchTags).toHaveBeenCalled();
+    });
+
+    it('开关关闭时不渲染「管理标签」按钮', async () => {
+      renderManager();
+      await screen.findByText('第一条');
+      expect(screen.queryByRole('button', { name: '管理标签' })).toBeNull();
+      expect(searchTags).not.toHaveBeenCalled();
     });
   });
 });

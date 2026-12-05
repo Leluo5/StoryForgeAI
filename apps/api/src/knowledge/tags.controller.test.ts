@@ -4,17 +4,23 @@
 // 守卫（SessionGuard/CsrfGuard）与路由前缀不在本单测覆盖（由 e2e 验证）。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+  UnprocessableEntityException
+} from '@nestjs/common';
 import { KnowledgeTagsController } from './tags.controller';
 import { KnowledgeTagsService } from './tags.service';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
   createTagBodySchema,
   knowledgeTagListQuerySchema,
+  knowledgeTagSearchQuerySchema,
   mergeTagBodySchema,
   updateTagBodySchema
 } from '@storyforge/contracts';
 import { env } from '../config/env';
+import type { KnowledgeTagSearchQuery } from '@storyforge/contracts';
 import type { AuthenticatedRequest } from '../common/http';
 
 const AUTHOR_ID = randomUUID();
@@ -57,7 +63,8 @@ describe('KnowledgeTagsController · T04 双域标签端点编排', () => {
     deleteTag: vi.fn(),
     createDomainTag: vi.fn(),
     updateDomainTag: vi.fn(),
-    mergeTags: vi.fn()
+    mergeTags: vi.fn(),
+    searchTags: vi.fn()
   };
 
   beforeEach(() => {
@@ -73,6 +80,12 @@ describe('KnowledgeTagsController · T04 双域标签端点编排', () => {
       to_id: randomUUID(),
       moved_links: 2,
       dropped_links: 1
+    });
+    tags.searchTags.mockResolvedValue({
+      items: [domainView()],
+      total: 1,
+      page: 1,
+      page_size: 20
     });
     controller = new KnowledgeTagsController(tags as unknown as KnowledgeTagsService);
   });
@@ -199,6 +212,72 @@ describe('KnowledgeTagsController · T04 双域标签端点编排', () => {
     }
   });
 
+  // ── GET /knowledge/tags/search（T08 标签管理页：分类分组 + 搜索 + 使用次数 + 状态） ──
+
+  it('searchTags：开关关闭 → 503 未启用且不调用服务层', async () => {
+    const saved = env.KNOWLEDGE_TAG_V2;
+    env.KNOWLEDGE_TAG_V2 = false;
+    try {
+      await expect(controller.searchTags(req(), {})).rejects.toBeInstanceOf(
+        ServiceUnavailableException
+      );
+      expect(tags.searchTags).not.toHaveBeenCalled();
+    } finally {
+      env.KNOWLEDGE_TAG_V2 = saved;
+    }
+  });
+
+  it('searchTags：开关开启 + 无参 → 透传空对象，响应为分页结构', async () => {
+    const res = await controller.searchTags(req(), {});
+    expect(tags.searchTags).toHaveBeenCalledWith(AUTHOR_ID, {});
+    expect(res.request_id).toBe('req-t04-tags');
+    expect(res.data).toMatchObject({ items: [expect.anything()], total: 1, page: 1, page_size: 20 });
+  });
+
+  it('searchTags：q/scope/work_id/category/status/page/page_size 全量透传（字符串 coerce 为整数）', async () => {
+    const wid = randomUUID();
+    // 直调方法：先经 pipe 模拟 query 字符串 coerce，再调 handler
+    const pipe = new ZodValidationPipe(knowledgeTagSearchQuerySchema);
+    const res = await controller.searchTags(req(), pipe.transform({
+      q: '角色',
+      scope: 'work',
+      work_id: wid,
+      category: 'entity',
+      status: 'disabled',
+      page: '2',
+      page_size: '50'
+    }));
+    expect(tags.searchTags).toHaveBeenCalledWith(AUTHOR_ID, {
+      q: '角色',
+      scope: 'work',
+      work_id: wid,
+      category: 'entity',
+      status: 'disabled',
+      page: 2,
+      page_size: 50
+    });
+    expect(res.data).toEqual({ items: [expect.anything()], total: 1, page: 1, page_size: 20 });
+  });
+
+  it('searchTags：status=all 原样透传（服务层用 all 表示不过滤状态）', async () => {
+    await controller.searchTags(req(), { status: 'all' });
+    expect(tags.searchTags).toHaveBeenCalledWith(AUTHOR_ID, { status: 'all' });
+  });
+
+  it('searchTags：非法查询在校验阶段即被拒（422），服务层不被调用', async () => {
+    const pipe = new ZodValidationPipe(knowledgeTagSearchQuerySchema);
+    const illegal = [{ page_size: '9999' }, { bogus: 1 }, { status: 'weird' }] as unknown[];
+    for (const query of illegal) {
+      await expect(
+        (async () => {
+          pipe.transform(query);
+          await controller.searchTags(req(), query as KnowledgeTagSearchQuery);
+        })()
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    }
+    expect(tags.searchTags).not.toHaveBeenCalled();
+  });
+
   // ── DELETE /knowledge/tags/:tagId（旧端点回归） ──
 
   it('deleteTag：旧端点透传 tagId，返回 ok', async () => {
@@ -251,5 +330,18 @@ describe('KnowledgeTagsController · T04 请求体 Zod 校验', () => {
     expect(() => pipe.transform({ from_id: randomUUID() })).toThrow();
     expect(() => pipe.transform({ from_id: 'not-a-uuid', to_id: randomUUID() })).toThrow();
     expect(() => pipe.transform({ from_id: randomUUID(), to_id: randomUUID() })).not.toThrow();
+  });
+
+  it('search query：page / page_size 为字符串时 coerce 为整数', () => {
+    const pipe = new ZodValidationPipe(knowledgeTagSearchQuerySchema);
+    expect(pipe.transform({ page: '2', page_size: '50' })).toEqual({ page: 2, page_size: 50 });
+  });
+
+  it('search query：page_size 超上限 / 未知字段 / 非法状态 → 422', () => {
+    const pipe = new ZodValidationPipe(knowledgeTagSearchQuerySchema);
+    expect(() => pipe.transform({ page_size: '9999' })).toThrow(UnprocessableEntityException);
+    expect(() => pipe.transform({ q: 'x', bogus: 1 })).toThrow(UnprocessableEntityException);
+    expect(() => pipe.transform({ status: 'weird' })).toThrow(UnprocessableEntityException);
+    expect(() => pipe.transform({ q: ' 角色 ', scope: 'work', page: '1' })).not.toThrow();
   });
 });

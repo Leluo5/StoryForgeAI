@@ -5,6 +5,7 @@
 //   editor.selectionBar 关   —— 划词浮条（M-Ed-2）
 //   editor.perfDecorations 开 —— 装饰层（M-Ed-3）：关时行为与当前一致（D12）
 //   editor.linkage        开 —— 选区联动（M-Ed-4）：关时行为与当前一致（D12）
+//   knowledge-tag-v2  关 —— 标签治理（管理页分类/搜索/合并/禁用 + 建议区）：关时隐藏治理入口与建议区，保持旧行为
 // 本文件为纯函数 + 常量，不依赖 React；storage 可注入以便测试。
 
 export type FeatureFlagKey =
@@ -12,15 +13,18 @@ export type FeatureFlagKey =
   | 'editor.aiMenu'
   | 'editor.selectionBar'
   | 'editor.perfDecorations'
-  | 'editor.linkage';
+  | 'editor.linkage'
+  // M3c-5 T08：知识库标签治理
+  | 'knowledge-tag-v2';
 
-/** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开 */
+/** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、knowledge-tag-v2 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'editor.contextMenu': true,
   'editor.aiMenu': false,
   'editor.selectionBar': false,
   'editor.perfDecorations': true,
   'editor.linkage': true,
+  'knowledge-tag-v2': false,
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -52,5 +56,6 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'editor.selectionBar': readFeatureFlag('editor.selectionBar', storage),
     'editor.perfDecorations': readFeatureFlag('editor.perfDecorations', storage),
     'editor.linkage': readFeatureFlag('editor.linkage', storage),
+    'knowledge-tag-v2': readFeatureFlag('knowledge-tag-v2', storage),
   };
 }

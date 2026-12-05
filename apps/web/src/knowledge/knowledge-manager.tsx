@@ -19,6 +19,8 @@ import {
 } from '@storyforge/contracts';
 import { knowledgeClient } from './knowledge-client';
 import { knowledgeInitialState, knowledgeReducer, knowledgeErrorMessage, type KnowledgeState } from './knowledge-state';
+import { readFeatureFlag } from '../editor/feature-flags';
+import { TagManager } from './tag-manager';
 import { EntryCreate } from './entry-create';
 import { ImportExport, type ExportRange } from './import-export';
 import { BackupPanel } from './backup-panel';
@@ -338,6 +340,10 @@ export function KnowledgeManager(): JSX.Element {
   const [customTo, setCustomTo] = useState('');
   // R14：批量收藏进度与逐条结果提示
   const [batchBusy, setBatchBusy] = useState<false | 'favorite' | 'delete' | 'export'>(false);
+  // M3c-5 T08：标签管理面板开关与标签云强制重取计数
+  const [tagMgrOpen, setTagMgrOpen] = useState(false);
+  const [tagCloudTick, setTagCloudTick] = useState(0);
+  const tagGovernanceEnabled = readFeatureFlag('knowledge-tag-v2');
   const [batchResult, setBatchResult] = useState<BatchResultMessage | undefined>(undefined);
 
   // 录入 / 导入导出 / 备份 弹窗（方案 C §3.5）
@@ -372,7 +378,7 @@ export function KnowledgeManager(): JSX.Element {
       if (!cancelled) setTags([]);
     });
     return () => { cancelled = true; };
-  }, [effectiveScope, workId]);
+  }, [effectiveScope, workId, tagCloudTick]);
 
   // R14：关键词 300ms 防抖（useDeferredValue 延迟触发，筛选 effect 只依赖防抖值）
   const deferredKeyword = useDeferredValue(keyword);
@@ -735,6 +741,18 @@ export function KnowledgeManager(): JSX.Element {
         </div>
       </Modal>
 
+      {/* 标签管理面板（M3c-5 T08；仅在 knowledge-tag-v2 开关开启时可用） */}
+      {tagGovernanceEnabled && (
+        <Modal open={tagMgrOpen} onClose={() => setTagMgrOpen(false)} title="标签管理">
+          <TagManager
+            scope={effectiveScope}
+            {...(workId ? { workId } : {})}
+            onClose={() => setTagMgrOpen(false)}
+            onTagsChanged={() => setTagCloudTick((tick) => tick + 1)}
+          />
+        </Modal>
+      )}
+
       {/* 主体三栏 */}
       <div className="kb-mgr__body">
         {/* 左导航 */}
@@ -773,7 +791,20 @@ export function KnowledgeManager(): JSX.Element {
                 </div>
               </div>
               <div className="kb-mgr__nav-section">
-                <p className="kb-mgr__nav-heading">标签</p>
+                <div className="kb-mgr__nav-heading-row">
+                  <p className="kb-mgr__nav-heading">标签</p>
+                  {tagGovernanceEnabled && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="kb-mgr__nav-tag-mgr"
+                      onClick={() => setTagMgrOpen(true)}
+                      aria-label="管理标签"
+                    >
+                      管理
+                    </Button>
+                  )}
+                </div>
                 {tags.length > 0 ? (
                   <div className="kb-mgr__tag-cloud">
                     {tags.slice(0, 20).map((tag) => (

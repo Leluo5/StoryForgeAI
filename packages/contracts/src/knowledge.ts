@@ -686,6 +686,56 @@ export const mergeTagResponseSchema = z
   .strict();
 export type MergeTagResponse = z.infer<typeof mergeTagResponseSchema>;
 
+// ── M3c-5 T08：标签搜索（管理页分组 / 搜索 / 使用次数 / 状态） ──
+// 依据：docs/04-功能交付档案/M3c-5-知识库增强/02-技术方案.md §5.2、§6.1
+// 搜索与治理字段（category / status / usage_count / scope）旧 GET /tags 不透出，
+// 管理页统一走 GET /tags/search（服务端 searchTags）。
+
+// 搜索项：DomainTagView 形状（治理字段必填，与旧 knowledgeTagSchema 的可选口径区分）
+export const knowledgeTagSearchItemSchema = z
+  .object({
+    id,
+    name: knowledgeTagNameSchema,
+    slug: z.string().max(KNOWLEDGE_TAG_NAME_MAX),
+    scope: tagDomainScopeSchema,
+    work_id: id.nullable(),
+    category: tagCategorySchema,
+    description: z.string().max(200).nullable(),
+    is_system: z.boolean(),
+    is_pinned: z.boolean(),
+    status: tagStatusSchema,
+    merged_into_id: id.nullable(),
+    usage_count: z.number().int().nonnegative()
+  })
+  .strict();
+export type KnowledgeTagSearchItem = z.infer<typeof knowledgeTagSearchItemSchema>;
+
+// 搜索结果：当前页 + 分页元信息（服务端上限 page_size=100）
+export const knowledgeTagSearchResponseSchema = z
+  .object({
+    items: z.array(knowledgeTagSearchItemSchema),
+    total: z.number().int().nonnegative(),
+    page: z.number().int().positive(),
+    page_size: z.number().int().positive()
+  })
+  .strict();
+export type KnowledgeTagSearchResponse = z.infer<typeof knowledgeTagSearchResponseSchema>;
+
+// 搜索查询（?q=&scope=&work_id=&category=&status=&page=&page_size=）
+// 查询串为字符串，page / page_size 用 coerce 归一为整数。
+export const knowledgeTagSearchQuerySchema = z
+  .object({
+    q: z.string().trim().max(100).optional(),
+    scope: tagDomainScopeSchema.optional(),
+    work_id: id.optional(),
+    category: tagCategorySchema.optional(),
+    status: z.enum(['active', 'disabled', 'merged', 'all']).optional(),
+    page: z.coerce.number().int().min(1).optional(),
+    page_size: z.coerce.number().int().min(1).max(100).optional()
+  })
+  .strict();
+export type KnowledgeTagSearchQuery = z.infer<typeof knowledgeTagSearchQuerySchema>;
+
 // 收藏 / 置顶
 export const knowledgeFlagsRequestSchema = z
   .object({

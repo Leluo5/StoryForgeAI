@@ -1,0 +1,133 @@
+/*
+ * M3c-5 知识库增强 · T08 详情建议区样式
+ * 颜色取自 design-tokens CSS 变量，间距遵循 8px 栅格；
+ * Chip 用虚线边框区分「建议（未落库）」与已生效标签。
+ */
+
+.kb-suggest {
+  --kb-cyan: var(--cyan-500, #0891b2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2, 8px);
+  padding: var(--sp-3, 12px);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-secondary, #fff);
+}
+
+.kb-suggest__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2, 8px);
+  flex-wrap: wrap;
+}
+
+.kb-suggest__title {
+  font: var(--fw-semibold, 600) var(--fs-body, 14px) / 1.4 var(--font-sans, sans-serif);
+  color: var(--text-primary, #1a1a2e);
+}
+
+.kb-suggest__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2, 8px);
+  flex-wrap: wrap;
+}
+
+.kb-suggest__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2, 8px);
+}
+
+/* 虚线 Chip：建议尚未生效，与已生效标签的实线视觉区分 */
+.kb-suggest__chip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2, 8px);
+  padding: var(--sp-1, 4px) var(--sp-2, 8px);
+  border: 1px dashed var(--border-color, #e2e8f0);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-primary, #1a1a2e);
+  font: var(--fs-caption, 12px) / 1.4 var(--font-sans, sans-serif);
+}
+
+.kb-suggest__chip--candidate {
+  border-style: dashed;
+  opacity: 0.85;
+}
+
+.kb-suggest__name {
+  font-weight: var(--fw-medium, 500);
+  color: var(--text-primary, #1a1a2e);
+}
+
+.kb-suggest__confidence {
+  color: var(--kb-cyan);
+  font-variant-numeric: tabular-nums;
+}
+
+.kb-suggest__source {
+  color: var(--text-tertiary, #94a3b8);
+}
+
+.kb-suggest__reason {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary, #475569);
+}
+
+.kb-suggest__chip-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1, 4px);
+}
+
+.kb-suggest__state {
+  display: flex;
+  align-items: center;
+  color: var(--text-secondary, #475569);
+}
+
+.kb-suggest__empty {
+  margin: 0;
+  color: var(--text-tertiary, #94a3b8);
+  font: var(--fs-caption, 12px) / 1.5 var(--font-sans, sans-serif);
+}
+
+.kb-suggest__error {
+  padding: var(--sp-2, 8px);
+  border: 1px solid var(--danger-400, #f87171);
+  border-radius: var(--radius-md, 8px);
+  background: var(--danger-50, #fef2f2);
+  color: var(--danger-600, #dc2626);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2, 8px);
+}
+
+.kb-suggest__error p {
+  margin: 0;
+}
+
+.kb-suggest__candidates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2, 8px);
+  border-top: 1px solid var(--border-color, #e2e8f0);
+  padding-top: var(--sp-2, 8px);
+}
+
+.kb-suggest__candidates-label {
+  margin: 0;
+  color: var(--text-secondary, #475569);
+  font: var(--fs-caption, 12px) / 1.5 var(--font-sans, sans-serif);
+}

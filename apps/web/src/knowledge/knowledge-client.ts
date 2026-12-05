@@ -75,7 +75,20 @@ import {
   validateKnowledgeMarkdownRequestSchema,
   validateKnowledgeMarkdownResponseSchema,
   knowledgeEntryTypeInputSchema,
-  knowledgeConflictStrategySchema
+  knowledgeConflictStrategySchema,
+  // M3c-5 T08：标签治理（搜索 / 更新 / 合并）与条目建议（建议 / 列表 / 采纳）
+  knowledgeTagSearchQuerySchema,
+  knowledgeTagSearchResponseSchema,
+  knowledgeTagSearchItemSchema,
+  updateTagBodySchema,
+  knowledgeTagMergeRequestSchema,
+  mergeTagResponseSchema,
+  knowledgeTagSuggestRequestSchema,
+  knowledgeTagSuggestResponseSchema,
+  knowledgeTagSuggestionListQuerySchema,
+  knowledgeTagSuggestionSchema,
+  knowledgeTagSuggestionDecideRequestSchema,
+  knowledgeTagSuggestionDecideResponseSchema
 } from '@storyforge/contracts';
 import type {
   KnowledgeEntrySummary,
@@ -134,7 +147,19 @@ import type {
   ImportKnowledgeRequest,
   ImportKnowledgeResult,
   ValidateKnowledgeMarkdownRequest,
-  ValidateKnowledgeMarkdownResponse
+  ValidateKnowledgeMarkdownResponse,
+  KnowledgeTagSearchQuery,
+  KnowledgeTagSearchResponse,
+  KnowledgeTagSearchItem,
+  UpdateTagBody,
+  KnowledgeTagMergeRequest,
+  MergeTagResponse,
+  KnowledgeTagSuggestRequest,
+  KnowledgeTagSuggestResponse,
+  KnowledgeTagSuggestion,
+  KnowledgeTagSuggestionListQuery,
+  KnowledgeTagSuggestionDecideRequest,
+  KnowledgeTagSuggestionDecideResponse
 } from '@storyforge/contracts';
 
 // 列表查询入参（允许省略带默认值的 time_field/limit，由 schema.parse 补默认）
@@ -404,6 +429,20 @@ export interface KnowledgeClient {
   createTag(input: KnowledgeTagRequest): Promise<KnowledgeTag>;
   renameTag(tagId: string, input: KnowledgeTagRenameRequest): Promise<KnowledgeTag>;
   deleteTag(tagId: string): Promise<{ ok: true }>;
+  /** M3c-5 T08：标签搜索（管理页分组/搜索/使用次数/状态；受 KNOWLEDGE_TAG_V2 控制） */
+  searchTags(query?: KnowledgeTagSearchQuery): Promise<KnowledgeTagSearchResponse>;
+  /** M3c-5 T08：更新标签（改名/分类/说明/置顶/启用禁用；PATCH tags/:tagId） */
+  updateTag(tagId: string, body: UpdateTagBody): Promise<KnowledgeTagSearchItem>;
+  /** M3c-5 T08：合并标签（同域同库；POST tags/merge） */
+  mergeTags(input: KnowledgeTagMergeRequest): Promise<MergeTagResponse>;
+
+  // §6.2 条目标签建议（M3c-5 T08）
+  /** M3c-5 T08：手动标签建议（默认只返回不写库；apply_prefill=true 时 ≥0.8 写入） */
+  suggestEntryTags(entryId: string, input?: KnowledgeTagSuggestRequest): Promise<KnowledgeTagSuggestResponse>;
+  /** M3c-5 T08：条目待处理建议列表（默认 pending） */
+  listEntryTagSuggestions(entryId: string, query?: KnowledgeTagSuggestionListQuery): Promise<KnowledgeTagSuggestion[]>;
+  /** M3c-5 T08：采纳/忽略建议（同一 (id, action) 幂等，反向操作 409） */
+  decideEntryTagSuggestions(entryId: string, input: KnowledgeTagSuggestionDecideRequest): Promise<KnowledgeTagSuggestionDecideResponse>;
 
   // §6.2 关联（links）
   listLinks(entryId: string): Promise<KnowledgeLink[]>;
@@ -531,6 +570,49 @@ export const knowledgeClient: KnowledgeClient = {
 
   async deleteTag(tagId): Promise<{ ok: true }> {
     return apiRequest<{ ok: true }>(`${root}/tags/${part(tagId)}`, okSchema, { method: 'DELETE' });
+  },
+
+  // M3c-5 T08：标签搜索 / 更新 / 合并（管理页治理，受 KNOWLEDGE_TAG_V2 控制）
+  async searchTags(query): Promise<KnowledgeTagSearchResponse> {
+    const parsed = knowledgeTagSearchQuerySchema.parse(query ?? {});
+    const qs = searchParams({ ...parsed });
+    return apiRequest<KnowledgeTagSearchResponse>(`${root}/tags/search${qs}`, knowledgeTagSearchResponseSchema, { method: 'GET' });
+  },
+
+  async updateTag(tagId, body: UpdateTagBody): Promise<KnowledgeTagSearchItem> {
+    const parsed = updateTagBodySchema.parse(body);
+    return apiRequest<KnowledgeTagSearchItem>(`${root}/tags/${part(tagId)}`, knowledgeTagSearchItemSchema, json('PATCH', parsed));
+  },
+
+  async mergeTags(input: KnowledgeTagMergeRequest): Promise<MergeTagResponse> {
+    const body = knowledgeTagMergeRequestSchema.parse(input);
+    return apiRequest<MergeTagResponse>(`${root}/tags/merge`, mergeTagResponseSchema, json('POST', body));
+  },
+
+  // M3c-5 T08：条目标签建议（建议 / 列表 / 采纳）
+  async suggestEntryTags(entryId, input): Promise<KnowledgeTagSuggestResponse> {
+    // apply_prefill 全 optional：缺省时 body 为 {}，即不发该字段
+    const body = knowledgeTagSuggestRequestSchema.parse(input ?? {});
+    return apiRequest<KnowledgeTagSuggestResponse>(
+      `${root}/entries/${part(entryId)}/tags/suggest`,
+      knowledgeTagSuggestResponseSchema,
+      json('POST', body)
+    );
+  },
+
+  async listEntryTagSuggestions(entryId, query): Promise<KnowledgeTagSuggestion[]> {
+    const parsed = knowledgeTagSuggestionListQuerySchema.parse(query ?? {});
+    const qs = searchParams({ ...parsed });
+    return apiRequest<KnowledgeTagSuggestion[]>(`${root}/entries/${part(entryId)}/tags/suggestions${qs}`, knowledgeTagSuggestionSchema.array(), { method: 'GET' });
+  },
+
+  async decideEntryTagSuggestions(entryId, input: KnowledgeTagSuggestionDecideRequest): Promise<KnowledgeTagSuggestionDecideResponse> {
+    const body = knowledgeTagSuggestionDecideRequestSchema.parse(input);
+    return apiRequest<KnowledgeTagSuggestionDecideResponse>(
+      `${root}/entries/${part(entryId)}/tags/suggestions/decide`,
+      knowledgeTagSuggestionDecideResponseSchema,
+      json('POST', body)
+    );
   },
 
   // ── 关联 ──

@@ -24,12 +24,14 @@ import {
 import {
   createTagBodySchema,
   knowledgeTagListQuerySchema,
+  knowledgeTagSearchQuerySchema,
   mergeTagBodySchema,
   updateTagBodySchema
 } from '@storyforge/contracts';
 import type {
   CreateTagBody,
   KnowledgeTagListQuery,
+  KnowledgeTagSearchQuery,
   MergeTagBody,
   UpdateTagBody
 } from '@storyforge/contracts';
@@ -41,6 +43,7 @@ import { env } from '../config/env';
 import {
   KnowledgeTagsService,
   type CreateDomainTagInput,
+  type TagSearchInput,
   type UpdateDomainTagInput
 } from './tags.service';
 
@@ -51,6 +54,7 @@ const TAG_V2_DISABLED = 'KNOWLEDGE_TAG_V2_DISABLED';
  * 知识库标签接口层（M3c-3 v1.1 双层库口径 + M3c-5 T04 双域标签）。
  * 路由体系（均挂 SessionGuard，写操作额外 CsrfGuard），前缀 /api/v1/knowledge：
  * - GET    /tags                标签列表（含各标签条目数；旧行为不变）
+ * - GET    /tags/search         标签搜索（分类分组 / 模糊搜索 / 使用次数 / 状态；开关关闭返回未启用）
  * - POST   /tags                新建标签（开关开启走分域 createDomainTag，关闭走旧 createTag）
  * - PATCH  /tags/:tagId         改名 / 分类 / 说明 / 置顶 / 启用禁用
  * - POST   /tags/merge          合并标签（同域同库；body {from_id,to_id}；开关关闭返回未启用）
@@ -62,6 +66,32 @@ export class KnowledgeTagsController {
   constructor(
     @Inject(KnowledgeTagsService) private readonly tags: KnowledgeTagsService
   ) {}
+
+  // ── T08 标签搜索（分类分组 + 模糊搜索 + 使用次数 + 状态；声明在 GET tags 之前避免抢注） ──
+
+  @Get('tags/search')
+  @HttpCode(HttpStatus.OK)
+  async searchTags(
+    @Req() request: AuthenticatedRequest,
+    @Query(new ZodValidationPipe(knowledgeTagSearchQuerySchema)) query: KnowledgeTagSearchQuery
+  ) {
+    if (!env.KNOWLEDGE_TAG_V2) {
+      throw new ServiceUnavailableException({
+        code: TAG_V2_DISABLED,
+        message: '标签治理未启用'
+      });
+    }
+    // 契约查询与 TagSearchInput 字段一一对齐（exactOptionalPropertyTypes：仅在显式提供时透传）
+    const input: TagSearchInput = {};
+    if (query.q !== undefined) input.q = query.q;
+    if (query.scope !== undefined) input.scope = query.scope;
+    if (query.work_id !== undefined) input.work_id = query.work_id;
+    if (query.category !== undefined) input.category = query.category;
+    if (query.status !== undefined) input.status = query.status;
+    if (query.page !== undefined) input.page = query.page;
+    if (query.page_size !== undefined) input.page_size = query.page_size;
+    return ok(request, await this.tags.searchTags(request.author.id, input));
+  }
 
   // ── 4.2 标签列表（含条目数；T04 保持旧响应结构不变） ──
 

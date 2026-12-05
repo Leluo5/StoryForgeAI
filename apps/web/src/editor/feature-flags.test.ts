@@ -42,6 +42,13 @@ describe('readFeatureFlag', () => {
     expect(readFeatureFlag('editor.selectionBar', storage({}))).toBe(false);
     expect(readFeatureFlag('editor.perfDecorations', storage({}))).toBe(true);
     expect(readFeatureFlag('editor.linkage', storage({}))).toBe(true);
+    // M3c-5 T08：标签治理开关缺省关（保持旧行为）
+    expect(readFeatureFlag('knowledge-tag-v2', storage({}))).toBe(false);
+  });
+
+  it('honors explicit on/off values for the tag governance flag', () => {
+    expect(readFeatureFlag('knowledge-tag-v2', storage({ 'knowledge-tag-v2': '1' }))).toBe(true);
+    expect(readFeatureFlag('knowledge-tag-v2', storage({ 'knowledge-tag-v2': '0' }))).toBe(false);
   });
 
   it('uses defaults when no storage is available', () => {
@@ -64,6 +71,14 @@ describe('readAllFeatureFlags', () => {
       'editor.selectionBar': false,
       'editor.perfDecorations': false,
       'editor.linkage': false,
+      // M3c-5 T08：标签治理开关默认关
+      'knowledge-tag-v2': false,
     });
+  });
+
+  it('M3c-5 T08：knowledge-tag-v2 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['knowledge-tag-v2']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['knowledge-tag-v2']).toBe(false);
   });
 });

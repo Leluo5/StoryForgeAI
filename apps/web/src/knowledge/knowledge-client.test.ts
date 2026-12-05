@@ -320,6 +320,122 @@ describe('knowledgeClient 端点封装', () => {
     expect(init?.method).toBe('DELETE');
   });
 
+  // ── M3c-5 T08：标签治理（搜索 / 更新 / 合并）与条目建议 ──
+
+  const tagSearchItemFixture = {
+    id: UUID,
+    name: 'tag1',
+    slug: 'tag1',
+    scope: 'author',
+    work_id: null,
+    category: 'theme',
+    description: null,
+    is_system: false,
+    is_pinned: false,
+    status: 'active',
+    merged_into_id: null,
+    usage_count: 3
+  };
+
+  const suggestionFixture = {
+    id: UUID,
+    entry_id: UUID,
+    name: 'tag1',
+    slug: 'tag1',
+    category: 'theme',
+    confidence: 0.9,
+    source: 'rule',
+    reason: null,
+    status: 'pending',
+    created_at: TS,
+    decided_at: null
+  };
+
+  it('searchTags 调用 GET /tags/search 并解析响应', async () => {
+    const data = { items: [tagSearchItemFixture], total: 1, page: 1, page_size: 20 };
+    mockApi(data);
+    const res = await knowledgeClient.searchTags();
+    expect(res).toEqual(data);
+    const { path, init } = callAt(0);
+    expect(path).toBe('/api/v1/knowledge/tags/search');
+    expect(init?.method ?? 'GET').toBe('GET');
+  });
+
+  it('searchTags 拼出 q/category/status/page/page_size 查询参数', async () => {
+    mockApi({ items: [], total: 0, page: 2, page_size: 50 });
+    await knowledgeClient.searchTags({ q: ' 设定 ', category: 'theme', status: 'all', page: 2, page_size: 50 });
+    const { path } = callAt(0);
+    expect(path).toContain('q=%E8%AE%BE%E5%AE%9A');
+    expect(path).toContain('category=theme');
+    expect(path).toContain('status=all');
+    expect(path).toContain('page=2');
+    expect(path).toContain('page_size=50');
+  });
+
+  it('updateTag 调用 PATCH /tags/:id 并只发送给定字段', async () => {
+    mockApi(tagSearchItemFixture);
+    await knowledgeClient.updateTag(UUID, { status: 'disabled' });
+    const { path, init } = callAt(0);
+    expect(path).toBe(`/api/v1/knowledge/tags/${UUID}`);
+    expect(init?.method).toBe('PATCH');
+    expect(JSON.parse(init?.body as string)).toEqual({ status: 'disabled' });
+  });
+
+  it('mergeTags 调用 POST /tags/merge 并原样发送 body', async () => {
+    mockApi({ from_id: UUID, to_id: '22222222-2222-4222-8222-222222222222', moved_links: 2, dropped_links: 0 });
+    await knowledgeClient.mergeTags({ from_id: UUID, to_id: '22222222-2222-4222-8222-222222222222' });
+    const { path, init } = callAt(0);
+    expect(path).toBe('/api/v1/knowledge/tags/merge');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({ from_id: UUID, to_id: '22222222-2222-4222-8222-222222222222' });
+  });
+
+  it('suggestEntryTags 调用 POST /entries/:id/tags/suggest', async () => {
+    mockApi({ items: [], candidates: [], llm_dropped: false, prefilled: [] });
+    await knowledgeClient.suggestEntryTags(UUID);
+    const { path, init } = callAt(0);
+    expect(path).toBe(`/api/v1/knowledge/entries/${UUID}/tags/suggest`);
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({});
+  });
+
+  it('suggestEntryTags 传 apply_prefill=true 时 body 带该字段', async () => {
+    mockApi({ items: [], candidates: [], llm_dropped: false, prefilled: [] });
+    await knowledgeClient.suggestEntryTags(UUID, { apply_prefill: true });
+    const { path, init } = callAt(0);
+    expect(path).toBe(`/api/v1/knowledge/entries/${UUID}/tags/suggest`);
+    expect(JSON.parse(init?.body as string)).toEqual({ apply_prefill: true });
+  });
+
+  it('listEntryTagSuggestions 调用 GET /entries/:id/tags/suggestions', async () => {
+    mockApi([suggestionFixture]);
+    await knowledgeClient.listEntryTagSuggestions(UUID);
+    const { path } = callAt(0);
+    expect(path).toBe(`/api/v1/knowledge/entries/${UUID}/tags/suggestions`);
+  });
+
+  it('listEntryTagSuggestions 带 status 时追加查询参数', async () => {
+    mockApi([]);
+    await knowledgeClient.listEntryTagSuggestions(UUID, { status: 'accepted' });
+    const { path } = callAt(0);
+    expect(path).toContain('status=accepted');
+  });
+
+  it('decideEntryTagSuggestions 调用 POST /entries/:id/tags/suggestions/decide 并原样发送 body', async () => {
+    mockApi({ accepted: 0, ignored: 1, already_decided: [] });
+    await knowledgeClient.decideEntryTagSuggestions(UUID, { ids: [UUID], action: 'ignore' });
+    const { path, init } = callAt(0);
+    expect(path).toBe(`/api/v1/knowledge/entries/${UUID}/tags/suggestions/decide`);
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({ ids: [UUID], action: 'ignore' });
+  });
+
+  it('标签搜索响应经 knowledgeTagSearchResponseSchema 解析（非法形状抛错）', async () => {
+    const { knowledgeTagSearchResponseSchema } = await import('@storyforge/contracts');
+    expect(() => knowledgeTagSearchResponseSchema.parse({ items: [], total: 1 })).toThrow();
+    expect(knowledgeTagSearchResponseSchema.safeParse({ items: [], total: 0, page: 1, page_size: 20 }).success).toBe(true);
+  });
+
   it('listLinks 调用 GET /entries/:id/links', async () => {
     mockApi([linkFixture]);
     await knowledgeClient.listLinks(UUID);
