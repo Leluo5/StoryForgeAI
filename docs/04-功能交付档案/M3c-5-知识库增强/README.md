@@ -1,6 +1,6 @@
 # 《M3c-5-知识库增强》功能交付档案
 
-> 状态：实施中（T01–T07、T09、T11 完成，2026-12-05） · 评审：已通过（双域标签，2026-12-01）
+> 状态：实施中（T01–T11 完成，2026-12-06） · 评审：已通过（双域标签，2026-12-01）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 类型：功能交付档案分册索引
 > 所属：[功能交付档案总索引](../README.md)
@@ -64,5 +64,6 @@ P1/P2 的条目生命周期治理、`preview/flags`、作品私有条目，以�
 | 2026-12-03 | 编码 | T05 建议表与作业完成：迁移 `1762100001000` 建 `knowledge_entry_tag_suggestions`、`knowledge_jobs.kind` 扩含 `tag_suggest`；新增建议服务与入队/查询端点，worker 骨架不调 LLM |
 | 2026-12-05 | 编码 | T06 建议 provider 完成：`knowledge/tag-suggestion/` 模块移植词典/类型/解析真源，规则层长词优先（基础 0.85 + 分类先验）、LLM 层 8 秒超时 fail-open（`llm_dropped=true`）、合并 ≤8 建议 / ≤3 新候选；装配端口注册进 knowledge 模块；新增 12 条单测（含超时注入） |
 | 2026-12-05 | 编码 | T07 建议服务与端点完成：`POST /entries/:entryId/tags/suggest` 与 `.../suggestions/decide`（开关关闭 503）；限流同一作者每分钟 10 次 → 429；展示 0.6 / 预填 0.8 双阈值；`apply_prefill` 只追加 ≥0.8 受控词；decide 幂等、反向 409；worker 接入 provider、入库成功后投递 `tag_suggest` 作业；新增 8 条单测 |
+| 2026-12-06 | 编码 | T08 标签管理页与建议 UI 完成：契约新增 `tagSearchQuery`/`TagSearchResult`；后端补 `GET /tags/search`（开关关闭 503）；前端新增 `knowledge-tag-v2`/`knowledge-injection` 两个 flag；`tag-manager.tsx` 管理页（七类分组/搜索/合并/禁用/空态）+ `tag-suggestion-panel.tsx` 建议区（虚线 Chip/置信度/采纳忽略/一键采纳高置信）；组件测试 78 文件 / 752 例全绿、`pnpm run ci` 303 文件 / 2908 例全绿 |
 | 2026-12-03 | 编码 | T04 标签契约与端点完成：契约新字段全可选；`POST /tags`、`PATCH /tags/:id`、`POST /tags/merge`（body `{from_id,to_id}`）；开关关闭时旧端点行为不变、merge 返回 503 |
 | 2026-12-03 | 编码 | T03 标签分域服务完成：分域/分类/合并（同域同库、关联去重、`merged_into_id`、`search_text` 刷新）/禁用/搜索/使用计数；新增 29 例测试，`src/knowledge` 477 例与知识库 e2e 11 例全绿；契约与端点留 T04 |
