@@ -65,6 +65,11 @@ import { KnowledgeOpenAiClient, KnowledgeModelError } from './knowledge-openai.c
 import { KnowledgeCozeClient } from './knowledge-coze.client';
 import { KNOWLEDGE_TYPE_DETECTION, type KnowledgeTypeDetectionPort } from './knowledge-type-detection.port';
 import { RealKnowledgeTypeDetection } from './knowledge-type-detection.real';
+// ── M3c-5 T06 标签建议 provider（词典 / 提示词 / 解析 / LLM） ──
+import {
+  KNOWLEDGE_TAG_SUGGESTION_PROVIDER,
+  buildTagSuggestionProvider
+} from './tag-suggestion/tag-suggestion.port';
 // 队列
 import { createKnowledgeJobsQueue } from './jobs.queue';
 
@@ -168,6 +173,9 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     // ── R06 类型判定端口：复用 LLM 底层（Coze/OpenAI 回退链），输出 {type, confidence, reason} ──
     // 底层 chat({system,user}) 约定与 knowledge-llm.real.ts 一致；无凭据时 chat 缺省 → 空结果走规则兜底。
     { provide: KNOWLEDGE_TYPE_DETECTION, useFactory: () => buildTypeDetectionProvider(resolveLlmFromEnv()) },
+    // ── M3c-5 T06 标签建议端口：复用 LLM 底层（Coze/OpenAI 回退链），
+    // 无凭据时 chat 缺省 → 仅规则层（llm_dropped=true），LLM 层超时 8 秒 fail-open。
+    { provide: KNOWLEDGE_TAG_SUGGESTION_PROVIDER, useFactory: () => buildTagSuggestionProvider(resolveLlmFromEnv()) },
     // ── 旧一代 service（legacy-alias 复用） ──
     KnowledgeService,
     KnowledgeOutlineService,
