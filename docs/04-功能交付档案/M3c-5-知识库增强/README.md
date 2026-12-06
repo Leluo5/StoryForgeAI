@@ -1,6 +1,6 @@
 # 《M3c-5-知识库增强》功能交付档案
 
-> 状态：实施中（T01–T11 完成，2026-12-06） · 评审：已通过（双域标签，2026-12-01）
+> 状态：实施中（T01–T12 完成，2026-12-06） · 评审：已通过（双域标签，2026-12-01）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 类型：功能交付档案分册索引
 > 所属：[功能交付档案总索引](../README.md)
@@ -68,3 +68,10 @@ P1/P2 的条目生命周期治理、`preview/flags`、作品私有条目，以�
 | 2026-12-06 | 编码 | T10 注入前端完成：`knowledge-injection` flag（默认关）；`generation-selection.ts` store + `generation-bar.tsx` 确认条（按加入顺序、注入包 fail-open、成功清空）；`drawer-entry-card`「加入生成」入口 + `knowledge-drawer` 接线；`workbench-page` 挂载并把注入包写入 `input_summary.knowledge_injection`；新增 21 条单测、Playwright 主路径 2/2 全绿、`pnpm run ci` 全绿 |
 | 2026-12-03 | 编码 | T04 标签契约与端点完成：契约新字段全可选；`POST /tags`、`PATCH /tags/:id`、`POST /tags/merge`（body `{from_id,to_id}`）；开关关闭时旧端点行为不变、merge 返回 503 |
 | 2026-12-03 | 编码 | T03 标签分域服务完成：分域/分类/合并（同域同库、关联去重、`merged_into_id`、`search_text` 刷新）/禁用/搜索/使用计数；新增 29 例测试，`src/knowledge` 477 例与知识库 e2e 11 例全绿；契约与端点留 T04 |
+| 2026-12-06 | 编码 | T12 引用预检与删除完成：契约新增 `knowledgeReferencesPreviewSchema`；`references.service.ts` 新增 `previewReferences`（`knowledge_work_refs` 联 `works` 取标题、`ref_count` 按作品聚合降序、跨作者/不存在 404）；端点 `GET /entries/:entryId/references`；软删/彻底删除继续返回 `referenced_by` 兜底；新增 6 例测试、契约 build 与 api typecheck 通过 |
+
+### 已知遗留（2026-12-06 登记）
+
+| 编号 | 事项 | 影响 | 状态 |
+| --- | --- | --- | --- |
+| KNOWN-01 | `ai-task.processor` 未接线 `resolveForGeneration` / `renderKnowledgePromptBlock`：T09 交付记录声称「注入契约与渲染完成」，实际 `apps/api/src/ai` 下零引用，生成侧未渲染【参考素材】 | 影响 G3 门禁完整语义（生成侧渲染参考素材），但不影响 T10 前端验收（确认条主路径已通过） | 待处理（建议独立修复任务，或并入后续生成链路改造） |
