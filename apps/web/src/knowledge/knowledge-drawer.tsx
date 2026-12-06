@@ -33,6 +33,8 @@ import { EntryCreate } from './entry-create';
 import { ImportExport } from './import-export';
 import { DrawerEntryCard } from './drawer-entry-card';
 import { DrawerEntryPreview } from './drawer-entry-preview';
+import { generationSelectionStore } from '../workbench/generation-selection';
+import { readAllFeatureFlags } from '../editor/feature-flags';
 import './knowledge-drawer.css';
 
 /** 搜索防抖时长（方案 D §3.2 关键词即时搜索） */
@@ -144,6 +146,20 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
   const [toast, setToast] = useState<string | null>(null);
   /** dialog 是否处于打开态（打开后才拉列表 / 标签，关闭后停止请求） */
   const [opened, setOpened] = useState(false);
+
+  // M3c-5 T10：生成前知识注入开关——关闭时抽屉卡片不渲染「加入生成」（D18，行为与改造前一致）
+  const injectionEnabled = Boolean(workId) && readAllFeatureFlags()['knowledge-injection'];
+  /** 卡片「加入生成」：条目标题/类型取自抽屉当前列表条目，写入本轮待带入条目 store */
+  const handleAddToGeneration = useCallback(
+    (entryId: string): void => {
+      const entry = state.items.find((item) => item.id === entryId);
+      generationSelectionStore.dispatch({
+        type: 'ADD',
+        items: [{ entry_id: entryId, title: entry?.title ?? '', entry_type: entry?.entry_type ?? '' }]
+      });
+    },
+    [state.items]
+  );
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const debounceTimer = useRef<number | null>(null);
@@ -514,6 +530,8 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
                   referenced={referencedId === item.id}
                   onSelect={handleSelect}
                   onReference={handleReference}
+                  // M3c-5 T10：开关关闭时不传该回调，卡片 DOM 与改造前一致
+                  {...(injectionEnabled ? { onAddToGeneration: handleAddToGeneration } : {})}
                 />
               ))}
               {state.nextCursor && (

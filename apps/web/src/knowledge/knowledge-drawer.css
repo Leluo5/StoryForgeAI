@@ -379,6 +379,29 @@ dialog.kb-drawer:not([open]) {
   .kb-drawer__card-ref { opacity: 1; }
 }
 
+/* M3c-5 T10：「加入生成」按钮（卡片右下角，与「引用」同一浮现模式，仅开关开启时渲染）。
+   卡片上同时挂 .kb-drawer__card-ref 复用其外观，这里只改落位：底部而非垂直居中。 */
+.kb-drawer__card-add-gen {
+  top: auto;
+  bottom: var(--sp-1);
+  transform: none;
+}
+
+.kb-drawer__card:hover .kb-drawer__card-add-gen,
+.kb-drawer__card:focus-within .kb-drawer__card-add-gen,
+.kb-drawer__card-add-gen:focus-visible {
+  opacity: 1;
+}
+
+/* 有「加入生成」按钮时为标签行让位，避免被按钮压住 */
+.kb-drawer__card:has(.kb-drawer__card-add-gen) .kb-drawer__card-tags {
+  padding-bottom: 20px;
+}
+
+@media (hover: none) {
+  .kb-drawer__card-add-gen { opacity: 1; }
+}
+
 /* 列表状态（骨架 / 空态 / 错误） */
 .kb-drawer__state {
   padding: var(--sp-3) var(--sp-1);

@@ -1,0 +1,46 @@
+/* M3c-5 T10 · 生成前确认条（依据：M3c-5-知识库增强 02-技术方案.md §6.3）
+   只承载「将带入条目 + 生成/更改/清空」，不改变工作台三栏布局；
+   颜色/间距沿用工作台既有 token（--sp-* / --border-color / --bg-secondary）。 */
+
+.generation-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin-bottom: var(--sp-2);
+  padding: var(--sp-2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  /* 正文区白底，浅一档的 --bg-tertiary 让确认条与正文区分 */
+  background: var(--bg-tertiary);
+}
+
+.generation-bar__list {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text-primary);
+  word-break: break-all;
+}
+
+.generation-bar__refs {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text-tertiary);
+}
+
+.generation-bar__notice {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+}
+
+.generation-bar__error {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--danger-500);
+}
+
+.generation-bar__actions {
+  display: flex;
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
+}

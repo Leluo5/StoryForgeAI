@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type JSX } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button, Tabs } from '@storyforge/ui';
-import type { Comment, SaveChangeRequest, TreeResponse } from '@storyforge/contracts';
+import type { Comment, KnowledgeInjection, SaveChangeRequest, TreeResponse } from '@storyforge/contracts';
 import { ConflictDialog } from '../editor/conflict-dialog';
 import { EditorPane } from '../editor/editor-pane';
 import { SaveStatusView } from '../editor/save-status';
 import { useChapterWriter } from '../editor/use-chapter-writer';
 import type { EditorMenuHostDeps } from '../editor/context-menu/context-menu-host';
-import { readFeatureFlag } from '../editor/feature-flags';
+import { readAllFeatureFlags, readFeatureFlag } from '../editor/feature-flags';
 import { showToast } from '../editor/lib/toast';
 import { ToastHost } from '../editor/lib/toast-host';
 import { showUndoBar } from '../editor/undo/undo-bar';
@@ -24,6 +24,7 @@ import { LinkageSelectionCard } from './linkage-selection-card';
 import { PanelCollapseToggle } from './panel-collapse-toggle';
 import { EditorModeSlotContext } from '../editor/editor-mode-slot';
 import { KnowledgeDrawer, type KnowledgeDrawerHandle } from '../knowledge/knowledge-drawer';
+import { knowledgeClient } from '../knowledge/knowledge-client';
 import { chapterUrl } from './chapter-url';
 import { RevisionPanel } from '../revision/revision-panel';
 import { VersionPanel } from '../revision/version-panel';
@@ -31,6 +32,9 @@ import { CommentPanel } from '../revision/comment-panel';
 import { listComments } from '../revision/collab-client';
 import { TodoPanel } from '../revision/todo-panel';
 import { AiTaskPanel } from '../ai/ai-task-panel';
+import { createAiTask } from '../ai/ai-client';
+import { GenerationBar } from './generation-bar';
+import { generationSelectionStore } from './generation-selection';
 import { AgentPanel } from '../agent/agent-panel';
 import { PlotWorkspace, PlotStoreProvider } from '../plot/plot-workspace';
 import { PlotInspector } from '../plot/plot-inspector';
@@ -213,6 +217,13 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const linkageEnabled = readFeatureFlag('editor.linkage');
   // 装饰层开关（M-Ed-3/4 D12）：默认开；关闭后不渲染任何正文装饰，回到装饰层引入前的行为
   const perfDecorationsEnabled = readFeatureFlag('editor.perfDecorations');
+  // M3c-5 T10：生成前知识注入开关；关闭时不渲染生成前确认条（D18：行为与改造前一致）
+  const injectionEnabled = readAllFeatureFlags()['knowledge-injection'];
+  // 本轮「已选待带入条目」store 订阅（跨抽屉与工作台的共享单例）
+  const generationSelection = useSyncExternalStore(
+    useCallback((listener) => generationSelectionStore.subscribe(listener), []),
+    () => generationSelectionStore.getState()
+  );
   // 仅冲突/恢复中映射到禁用态；本地保存中视作已保存快照（禁用矩阵只看冲突）
   const menuSaveState: SaveState = writer.status === 'conflict' ? 'conflict'
     : writer.status === 'recovering' ? 'recovering'
@@ -236,6 +247,33 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     openPlotNodeRefs: (payload) => setNodeRefs(payload)
     // startAiTask 由 EditorPane 用 useSelectionTask 包装（T24/T25），此处不直接发任务
   }), [workId, chapterId, writer.readOnly, menuSaveState, roleMarks.length, aiMenuEnabled, plotTreeExists]);
+
+  // M3c-5 T10：确认条「生成」——复用创作工具同一通路 createAiTask。
+  // 落点：契约 createAiTaskRequestSchema 的 input_summary 为 z.record(z.unknown())，
+  // 故可直接承载 knowledge_injection；服务端读取点在创建任务时（apps/api 的 AI 任务创建处理器
+  // 按 02-技术方案 §3.3/§5.4 读 input_summary.knowledge_injection，用 knowledgeInjectionSchema 校验，
+  // 失败按空注入处理），前端不改 packages/contracts。
+  // 这里把已解析注入包原样写入；解析失败（含开关关闭 503）则降级只带 entry_ids，任务照旧发起。
+  async function startGeneration(): Promise<void> {
+    const { items } = generationSelectionStore.getState();
+    if (items.length === 0) return;
+    const entryIds = items.map((entry) => entry.entry_id);
+    let injection: KnowledgeInjection | null = null;
+    try {
+      injection = await knowledgeClient.fetchKnowledgeInjection(workId, entryIds);
+    } catch {
+      injection = null;
+    }
+    await createAiTask(workId, chapterId, {
+      tool: 'continue',
+      input_summary: {
+        entry_ids: entryIds,
+        // 空对象表示无注入，与「校验失败按空注入处理」同一口径
+        ...(injection ? { knowledge_injection: injection } : {})
+      },
+      idempotency_key: crypto.randomUUID()
+    });
+  }
 
   // 探测是否存在剧情树：决定锚点命令是否渲染；失败按无树处理（不渲染）
   useEffect(() => {
@@ -568,6 +606,19 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       <main className="workbench-center" aria-label="正文工作区">
         {/* 用 hidden 而不是卸载：切页签不能丢掉正文编辑器的未保存状态；角色版图未来也保持挂载以保留筛选状态 */}
         <div hidden={currentTab !== 'manuscript'}>
+          {/* M3c-5 T10：生成前确认条 —— 本轮从知识库抽屉「加入生成」的条目；开关关闭或无选择时不渲染 */}
+          {injectionEnabled && generationSelection.items.length > 0 && (
+            <GenerationBar
+              workId={workId}
+              selection={generationSelection.items}
+              rejectedCount={generationSelection.rejected.length}
+              onGenerate={startGeneration}
+              onOpenDrawer={() => knowledgeDrawer.current?.open()}
+              onClear={() => generationSelectionStore.dispatch({ type: 'CLEAR' })}
+              onGenerateStarted={() => undefined}
+              onGenerateSuccess={() => generationSelectionStore.dispatch({ type: 'CLEAR' })}
+            />
+          )}
           {/* 需求4：正文区章节信息模块 —— 章名（视觉强调，双击重命名）+ 本章字数，左对齐 */}
           <div className="chapter-info-bar" aria-label="章节信息">
             <h2 className="chapter-info-bar__title" title={currentChapter?.title ?? ''}

@@ -13,6 +13,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { KnowledgeDrawer, type KnowledgeDrawerHandle } from './knowledge-drawer';
 import { knowledgeClient } from './knowledge-client';
 import type { KnowledgeEntryDetail, KnowledgeEntrySummary } from '@storyforge/contracts';
+import { generationSelectionStore } from '../workbench/generation-selection';
 
 const listEntries = vi.fn() as Mock;
 const listTags = vi.fn() as Mock;
@@ -74,6 +75,8 @@ beforeEach(() => {
   fetchEntry.mockResolvedValue(DETAIL);
   createRefs.mockResolvedValue([]);
   window.localStorage.clear();
+  // M3c-5 T10：store 为跨测试共享单例，用例间清空避免相互污染
+  generationSelectionStore.dispatch({ type: 'CLEAR' });
 });
 
 function openDrawer(props: { workId: string | null; initialEntries?: string } = { workId: 'w1' }) {
@@ -251,5 +254,27 @@ describe('KnowledgeDrawer（方案 D）', () => {
       expect(last.keyword).toBe('设定');
       expect(last.types).toEqual(['article']);
     });
+  });
+
+  // M3c-5 T10（D18）：开关默认关闭时抽屉卡片不渲染「加入生成」，DOM 与改造前一致
+  it('T10 knowledge-injection 关闭时不渲染「加入生成」按钮', async () => {
+    window.localStorage.setItem('knowledge-injection', '0');
+    openDrawer();
+    await waitFor(() => expect(screen.getAllByText('世界观速记').length).toBeGreaterThan(0));
+    expect(screen.queryByTestId('add-to-generation')).toBeNull();
+  });
+
+  // M3c-5 T10：开关开启时渲染「加入生成」，点击把条目写入本轮待带入条目 store
+  it('T10 knowledge-injection 开启时点击「加入生成」写入待带入条目', async () => {
+    window.localStorage.setItem('knowledge-injection', '1');
+    openDrawer();
+    await waitFor(() => expect(screen.getAllByText('世界观速记').length).toBeGreaterThan(0));
+    // 列表两条卡片各渲染一个「加入生成」，取第一条（世界观速记）
+    const addButton = screen.getAllByTestId('add-to-generation')[0];
+    if (!addButton) throw new Error('未找到「加入生成」按钮');
+    expect(addButton).toHaveAttribute('aria-label', '加入生成 世界观速记');
+    await userEvent.click(addButton);
+    const { items } = generationSelectionStore.getState();
+    expect(items).toEqual([{ entry_id: 'e1', title: '世界观速记', entry_type: 'article' }]);
   });
 });

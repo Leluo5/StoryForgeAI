@@ -44,11 +44,18 @@ describe('readFeatureFlag', () => {
     expect(readFeatureFlag('editor.linkage', storage({}))).toBe(true);
     // M3c-5 T08：标签治理开关缺省关（保持旧行为）
     expect(readFeatureFlag('knowledge-tag-v2', storage({}))).toBe(false);
+    // M3c-5 T10：生成前知识注入开关缺省关（D18：关时行为与改造前一致）
+    expect(readFeatureFlag('knowledge-injection', storage({}))).toBe(false);
   });
 
   it('honors explicit on/off values for the tag governance flag', () => {
     expect(readFeatureFlag('knowledge-tag-v2', storage({ 'knowledge-tag-v2': '1' }))).toBe(true);
     expect(readFeatureFlag('knowledge-tag-v2', storage({ 'knowledge-tag-v2': '0' }))).toBe(false);
+  });
+
+  it('honors explicit on/off values for the knowledge injection flag', () => {
+    expect(readFeatureFlag('knowledge-injection', storage({ 'knowledge-injection': '1' }))).toBe(true);
+    expect(readFeatureFlag('knowledge-injection', storage({ 'knowledge-injection': '0' }))).toBe(false);
   });
 
   it('uses defaults when no storage is available', () => {
@@ -73,6 +80,8 @@ describe('readAllFeatureFlags', () => {
       'editor.linkage': false,
       // M3c-5 T08：标签治理开关默认关
       'knowledge-tag-v2': false,
+      // M3c-5 T10：生成前知识注入开关默认关
+      'knowledge-injection': false,
     });
   });
 
@@ -80,5 +89,12 @@ describe('readAllFeatureFlags', () => {
     expect(DEFAULT_FEATURE_FLAGS['knowledge-tag-v2']).toBe(false);
     const all = readAllFeatureFlags(storage({}));
     expect(all['knowledge-tag-v2']).toBe(false);
+  });
+
+  it('M3c-5 T10：knowledge-injection 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['knowledge-injection']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['knowledge-injection']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'knowledge-injection': '1' }))['knowledge-injection']).toBe(true);
   });
 });

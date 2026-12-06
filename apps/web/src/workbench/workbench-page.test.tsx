@@ -6,6 +6,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Chapter, TreeResponse } from '@storyforge/contracts';
 import { createEmptyDocument } from '@storyforge/editor-schema';
 import { WorkbenchRoute, type WorkbenchClient } from './workbench-page';
+import { generationSelectionStore } from './generation-selection';
 import { ApiError } from '../api/client';
 
 const workId = crypto.randomUUID();
@@ -249,5 +250,70 @@ describe('WorkbenchRoute', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?tab=tools&panel=chapter'));
     // 独立中央视图渲染创作工具面板
     expect(screen.getByRole('tabpanel', { name: '创作工具' })).toBeVisible();
+  });
+});
+
+// M3c-5 T10：生成前确认条（D18：开关关闭时不渲染；开启且有待带入条目时渲染，生成成功后清空选择）
+describe('WorkbenchRoute generation bar', () => {
+  beforeEach(() => {
+    generationSelectionStore.dispatch({ type: 'CLEAR' });
+  });
+
+  it('renders nothing when the knowledge-injection flag is off', async () => {
+    renderPage(client());
+    await screen.findByRole('heading', { name: '深链作品' });
+    generationSelectionStore.dispatch({ type: 'ADD', items: [{ entry_id: crypto.randomUUID(), title: '设定集', entry_type: 'article' }] });
+    expect(screen.queryByTestId('generation-bar')).toBeNull();
+  });
+
+  it('renders the bar when enabled, shows the selection and clears it after a successful generation', async () => {
+    const timestamp = new Date().toISOString();
+    const body = (payload: unknown) => new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const taskId = crypto.randomUUID();
+    // 按请求路径分流：注入包解析（T09）与创建任务（复用创作工具通路）
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => {
+      const url = String(input);
+      if (url.includes('/knowledge/injection')) {
+        return body({ data: { refs: [], total_chars: 0, dropped_entry_ids: [] }, request_id: 'req-inj' });
+      }
+      if (url.endsWith('/ai-tasks')) {
+        return body({
+          data: {
+            task: {
+              id: taskId, work_id: workId, chapter_id: chapterId, scope: 'chapter', tool: 'continue',
+              agent_id: null, input_summary: { entry_ids: [] }, base_version: 0, status: 'queued',
+              event_seq: 0, result_revision_set_id: null, error: null, attempts: 0,
+              created_by: '99999999-9999-4999-8999-999999999999', created_at: timestamp, updated_at: timestamp
+            }
+          },
+          request_id: 'req-task'
+        });
+      }
+      return body({ data: {}, request_id: 'req-other' });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      localStorage.setItem('knowledge-injection', '1');
+      renderPage(client());
+      await screen.findByRole('heading', { name: '深链作品' });
+      const entryId = crypto.randomUUID();
+      generationSelectionStore.dispatch({ type: 'ADD', items: [{ entry_id: entryId, title: '世界观速记', entry_type: 'article' }] });
+
+      const bar = await screen.findByTestId('generation-bar');
+      expect(within(bar).getByTestId('generation-bar-list')).toHaveTextContent('将带入：世界观速记（article）');
+
+      await userEvent.click(within(bar).getByRole('button', { name: '生成' }));
+      // 生成成功后本轮选择被清空，确认条随之隐藏
+      await waitFor(() => expect(generationSelectionStore.getState().items).toEqual([]));
+      expect(screen.queryByTestId('generation-bar')).toBeNull();
+      // 注入包解析请求已发出，且创建任务请求携带注入快照
+      const createCall = fetchMock.mock.calls.map((call) => String(call[0])).find((url) => url.endsWith('/ai-tasks'));
+      expect(createCall).toBeDefined();
+      const init = fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/ai-tasks'))?.[1] as RequestInit | undefined;
+      const request = JSON.parse(String(init?.body)) as { input_summary: Record<string, unknown> };
+      expect(request.input_summary).toMatchObject({ entry_ids: [entryId], knowledge_injection: { refs: [], total_chars: 0 } });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

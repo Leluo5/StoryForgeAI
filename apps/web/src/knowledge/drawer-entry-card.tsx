@@ -6,6 +6,8 @@
 //       行首类型图标 + 标题单行省略 + ★收藏 + 有大纲标记；
 //       次行「类型 · 更新时间 · 置顶」；标签 chips（最多 2 个）；
 //       悬停浮现「引用」快捷按钮（≤2 次点击引用路径）。
+// M3c-5 T10：可选 onAddToGeneration 时追加「加入生成」按钮（生成前知识注入入口）；
+//       不传该回调时 DOM 与改造前完全一致（不渲染占位元素，D18）。
 // 数据口径：卡片只用 KnowledgeEntrySummary 真实字段，不推断服务端未返回的数值
 //       （summary 无关联计数字段，故不展示伪造的「关联 N」）。
 // ============================================================================
@@ -46,10 +48,12 @@ interface Props {
   referenced: boolean;
   onSelect: (entryId: string) => void;
   onReference: (entryId: string) => void;
+  /** M3c-5 T10：「加入本轮生成」入口；不传时不渲染该按钮（保持旧行为） */
+  onAddToGeneration?: (entryId: string) => void;
 }
 
 /** 抽屉紧凑卡片（方案 D §3.3）。卡片整体可点，「引用」为独立按钮。 */
-export function DrawerEntryCard({ entry, current, referenced, onSelect, onReference }: Props) {
+export function DrawerEntryCard({ entry, current, referenced, onSelect, onReference, onAddToGeneration }: Props) {
   const tags = entry.tags.slice(0, 2);
   const cardClass = referenced ? 'kb-drawer__card kb-drawer__card--referenced' : 'kb-drawer__card';
 
@@ -87,6 +91,19 @@ export function DrawerEntryCard({ entry, current, referenced, onSelect, onRefere
       >
         引用
       </button>
+      {/* M3c-5 T10：加入本轮生成（仅开关开启时由抽屉传入回调） */}
+      {onAddToGeneration && (
+        <button
+          type="button"
+          className="kb-drawer__card-ref kb-drawer__card-add-gen"
+          title="加入本轮生成"
+          aria-label={`加入生成 ${entry.title || '未命名条目'}`}
+          data-testid="add-to-generation"
+          onClick={(event) => { event.stopPropagation(); onAddToGeneration(entry.id); }}
+        >
+          加入生成
+        </button>
+      )}
     </div>
   );
 }

@@ -77,6 +77,8 @@ class MockEventSource {
 // ───────────────────────────── fixtures ─────────────────────────────
 
 const UUID = '11111111-1111-4111-8111-111111111111';
+const UUID2 = '22222222-2222-4222-8222-222222222222';
+const WORK_ID = '33333333-3333-4333-8333-333333333333';
 const TS = '2026-01-01T00:00:00.000Z';
 
 const summaryFixture: KnowledgeEntrySummary = {
@@ -434,6 +436,20 @@ describe('knowledgeClient 端点封装', () => {
     const { knowledgeTagSearchResponseSchema } = await import('@storyforge/contracts');
     expect(() => knowledgeTagSearchResponseSchema.parse({ items: [], total: 1 })).toThrow();
     expect(knowledgeTagSearchResponseSchema.safeParse({ items: [], total: 0, page: 1, page_size: 20 }).success).toBe(true);
+  });
+
+  // M3c-5 T10：生成前知识注入（端点在 /works/:workId/knowledge 前缀下）
+  it('fetchKnowledgeInjection 调用 GET /works/:workId/knowledge/injection 并逗号拼接 entry_ids', async () => {
+    mockApi({ refs: [], total_chars: 0, dropped_entry_ids: [] });
+    await knowledgeClient.fetchKnowledgeInjection(WORK_ID, [UUID, UUID2]);
+    const { path, init } = callAt(0);
+    expect(path).toBe(`/api/v1/works/${WORK_ID}/knowledge/injection?entry_ids=${UUID}%2C${UUID2}`);
+    expect(init?.method ?? 'GET').toBe('GET');
+  });
+
+  it('fetchKnowledgeInjection 响应经 knowledgeInjectionSchema 解析（非法形状抛错）', async () => {
+    const { knowledgeInjectionSchema } = await import('@storyforge/contracts');
+    expect(() => knowledgeInjectionSchema.parse({ refs: [], total_chars: 'x' })).toThrow();
   });
 
   it('listLinks 调用 GET /entries/:id/links', async () => {

@@ -88,7 +88,10 @@ import {
   knowledgeTagSuggestionListQuerySchema,
   knowledgeTagSuggestionSchema,
   knowledgeTagSuggestionDecideRequestSchema,
-  knowledgeTagSuggestionDecideResponseSchema
+  knowledgeTagSuggestionDecideResponseSchema,
+  // M3c-5 T10：生成前知识注入（解析注入包，供生成前确认条展示）
+  knowledgeInjectionQuerySchema,
+  knowledgeInjectionSchema
 } from '@storyforge/contracts';
 import type {
   KnowledgeEntrySummary,
@@ -159,7 +162,8 @@ import type {
   KnowledgeTagSuggestion,
   KnowledgeTagSuggestionListQuery,
   KnowledgeTagSuggestionDecideRequest,
-  KnowledgeTagSuggestionDecideResponse
+  KnowledgeTagSuggestionDecideResponse,
+  KnowledgeInjection
 } from '@storyforge/contracts';
 
 // 列表查询入参（允许省略带默认值的 time_field/limit，由 schema.parse 补默认）
@@ -443,6 +447,8 @@ export interface KnowledgeClient {
   listEntryTagSuggestions(entryId: string, query?: KnowledgeTagSuggestionListQuery): Promise<KnowledgeTagSuggestion[]>;
   /** M3c-5 T08：采纳/忽略建议（同一 (id, action) 幂等，反向操作 409） */
   decideEntryTagSuggestions(entryId: string, input: KnowledgeTagSuggestionDecideRequest): Promise<KnowledgeTagSuggestionDecideResponse>;
+  /** M3c-5 T10：解析本轮待带入条目的注入包（GET /works/:workId/knowledge/injection）；开关关闭时后端 503 */
+  fetchKnowledgeInjection(workId: string, entryIds: string[]): Promise<KnowledgeInjection>;
 
   // §6.2 关联（links）
   listLinks(entryId: string): Promise<KnowledgeLink[]>;
@@ -613,6 +619,14 @@ export const knowledgeClient: KnowledgeClient = {
       knowledgeTagSuggestionDecideResponseSchema,
       json('POST', body)
     );
+  },
+
+  // M3c-5 T10：生成前知识注入解析（端点在 /works/:workId/knowledge 下，与作品引用同前缀）
+  async fetchKnowledgeInjection(workId: string, entryIds: string[]): Promise<KnowledgeInjection> {
+    // 契约只接受逗号分隔的单个 entry_ids 字符串（内部再 split/trim），故这里先 join
+    const parsed = knowledgeInjectionQuerySchema.parse({ entry_ids: entryIds.join(',') });
+    const qs = searchParams({ entry_ids: parsed.entry_ids.join(',') });
+    return apiRequest<KnowledgeInjection>(`${workRoot(workId)}/injection${qs}`, knowledgeInjectionSchema, { method: 'GET' });
   },
 
   // ── 关联 ──
