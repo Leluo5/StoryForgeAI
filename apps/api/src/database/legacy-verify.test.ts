@@ -1,10 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { DataSource } from 'typeorm';
 import { createDataSource } from './data-source';
-import { testDatabaseUrl, dropWritingAndAuthTables } from '../../test/test-database';
+import {
+  createIsolatedTestDatabase,
+  dropIsolatedTestDatabase,
+  dropWritingAndAuthTables
+} from '../../test/test-database';
 import { migrate } from './migrate-legacy-data';
 import {
   runVerify,
@@ -31,6 +35,20 @@ interface TestContext {
 
 let ctx: TestContext;
 let tmpRoot: string;
+// 专用隔离库：本文件每次 beforeEach 都要 drop 全部表 + 重跑迁移（真实 DROP 周期），
+// 与主库 storyforge_test 走 TRUNCATE 的其余文件天然互斥。若共用主库，分片并行时
+// 本文件的 DROP 会与别的文件的 TRUNCATE 并发抢锁（deadlock / "does not exist"）。
+// 因此本文件独占一个每次重建的隔离库，与主库彻底隔离。库名以 _test 结尾满足 URL 断言。
+const ISOLATED_DB = 'storyforge_legacy_verify_test';
+let isolatedUrl: string;
+
+beforeAll(async () => {
+  isolatedUrl = await createIsolatedTestDatabase(ISOLATED_DB);
+});
+
+afterAll(async () => {
+  await dropIsolatedTestDatabase(ISOLATED_DB);
+});
 
 async function writeJson(rel: string, data: unknown): Promise<void> {
   const full = path.join(ctx.sourceDir, rel);
@@ -193,7 +211,7 @@ function verifyOpts(overrides: Partial<VerifyCliOptions> = {}): VerifyCliOptions
 
 beforeEach(async () => {
   tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'm4t12-'));
-  ctx = { ds: createDataSource(testDatabaseUrl()), sourceDir: path.join(tmpRoot, 'data') };
+  ctx = { ds: createDataSource(isolatedUrl), sourceDir: path.join(tmpRoot, 'data') };
   await ctx.ds.initialize();
   await dropWritingAndAuthTables(ctx.ds);
   await ctx.ds.runMigrations();

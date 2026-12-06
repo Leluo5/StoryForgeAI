@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { Client } from 'pg';
 import { config } from 'dotenv';
 import type { DataSource } from 'typeorm';
 
@@ -19,6 +20,43 @@ export function testDatabaseUrl(): string {
   const value = process.env.TEST_DATABASE_URL ?? DEFAULT_TEST_DATABASE_URL;
   assertTestDatabaseUrl(value);
   return value;
+}
+
+// 从测试库 URL 派生一个管理员连接串（连 postgres 系统库），用于创建/删除隔离测试库。
+function adminPostgresUrl(): string {
+  const url = new URL(testDatabaseUrl());
+  url.pathname = '/postgres';
+  return url.toString();
+}
+
+// 创建并返回一个「每次全新」的隔离测试库，用于需要真实 DROP+migrate 周期的用例
+// （legacy-verify / migrate-legacy-data：它们每次 beforeEach 都 drop 全部表并重跑迁移，
+// 与主库走 TRUNCATE 的其余文件天然互斥，绝不能共用同一库，否则分片并行时 DROP 与
+// TRUNCATE 并发抢锁导致 deadlock / "does not exist"）。
+// 返回 URL 满足 _test 后缀断言；调用方负责 afterAll 时删除（dropIsolatedTestDatabase）。
+export async function createIsolatedTestDatabase(name: string): Promise<string> {
+  if (!name.endsWith('_test')) throw new Error(`Isolated test database name must end with _test: ${name}`);
+  const admin = new Client({ connectionString: adminPostgresUrl() });
+  await admin.connect();
+  try {
+    await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+    await admin.query(`CREATE DATABASE ${name}`);
+  } finally {
+    await admin.end();
+  }
+  const url = new URL(testDatabaseUrl());
+  url.pathname = `/${name}`;
+  return url.toString();
+}
+
+export async function dropIsolatedTestDatabase(name: string): Promise<void> {
+  const admin = new Client({ connectionString: adminPostgresUrl() });
+  await admin.connect();
+  try {
+    await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+  } finally {
+    await admin.end();
+  }
 }
 
 function assertTestDataSource(dataSource: DataSource): void {
