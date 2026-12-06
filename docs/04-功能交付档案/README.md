@@ -34,7 +34,7 @@
 | M3c-3 | [知识库](./M3c-3-知识库/01-需求澄清.md) | 已交付（F1~F4 完成，D01~D30 29 通过 + D19 遗留；F4' 已完成 R01~R16） | 需求 / 方案 / 任务 / 实施 / 验证 / 设计更新 / 变更任务规划 |
 | M4 | [迁移切换](./M4-迁移切换/README.md) | 已交付（T1~T15 全部完成，2026-11-28） | 规划 / 方案 / 评审 / 实施 / 交付小结 / 验收 |
 | M3c-4 | [剧情增强](./M3c-4-剧情增强/01-需求澄清.md) | 已交付（T01~T17 完成，D1–D26 通过；评审与复审已闭环，2026-12-02） | 需求 / 方案 / 任务 / 评审 / 复审 / 实施 / 验证 |
-| M3c-5 | [知识库增强](./M3c-5-知识库增强/README.md) | 实施中（T01–T12 完成，剩余 4.5 人日：T13/T14） | 需求 / 方案 / 任务 / 评审 / 实施 |
+| M3c-5 | [知识库增强](./M3c-5-知识库增强/README.md) | 实施中（T01–T13 完成，剩余 2.5 人日：T14） | 需求 / 方案 / 任务 / 评审 / 实施 |
 | M3c-6 | [剧情增强二期](./M3c-6-剧情增强二期/README.md) | 计划中（六设计复审通过，维护人已确认；66 人日） | 需求 / 方案 / 任务 / 评审 / 设计评审 |
 | M3c-7 | [子图注入](./M3c-7-子图注入/README.md) | 计划中（评审已通过；1 跳硬关系 + 可选 2 跳；约 16.5 人日，未编码） | 需求 / 方案 / 任务 |
 | M5 | [发布加固](./M5-发布加固/README.md) | 01/02/03 已出，待评审（40 人日，W9） | 范围与验收 / 方案 / 任务 |
@@ -139,6 +139,7 @@
 | 2026-12-05 | M3c-5 | 实施 | T07 建议服务与端点完成：`POST /entries/:entryId/tags/suggest` 与 `.../suggestions/decide`（开关关闭 503）；限流同一作者每分钟 10 次 → 429；展示 0.6 / 预填 0.8 双阈值；`apply_prefill` 只追加 ≥0.8 受控词；decide 幂等、反向 409；worker 接入 provider、入库成功后投递 `tag_suggest` 作业；新增 8 条单测 |
 | 2026-12-06 | M3c-5 | 实施 | T08 标签管理页与建议 UI 完成：契约新增 `tagSearchQuery`/`TagSearchResult`；后端补 `GET /tags/search`（开关关闭 503）；前端新增 `knowledge-tag-v2`/`knowledge-injection` 两个 flag；`tag-manager.tsx` 管理页（七类分组/搜索/合并/禁用/空态）+ `tag-suggestion-panel.tsx` 建议区；组件测试 78 文件 / 752 例全绿、`pnpm run ci` 303 文件 / 2908 例全绿 |
 | 2026-12-06 | M3c-5 | 实施 | T10 注入前端完成：`knowledge-injection` flag（默认关）；`generation-selection.ts` store + `generation-bar.tsx` 确认条（按加入顺序、注入包 fail-open、成功清空）；`drawer-entry-card`「加入生成」入口 + `knowledge-drawer` 接线；`workbench-page` 挂载并把注入包写入 `input_summary.knowledge_injection`；新增 21 条单测、Playwright 主路径 2/2 全绿、`pnpm run ci` 全绿 |
+| 2026-12-06 | M3c-5 | 实施 | T13 引用展示 UI 完成：`knowledge-refs` 前端开关（默认关，D18）；管理页卡片「另有 N-1 处」与详情「被 N 个作品引用，共 M 次」（可展开作品名）；抽屉卡片与预览同步引用信息；删除确认弹窗逐条列出标题/总次数/引用作品名并提示「可在回收站恢复」，预检失败降级为「删除仍会执行」；组件测试 138 文件 / 1186 例全绿、`m3c5-knowledge-refs.spec.ts` 主路径 2/2 全绿 |
 | 2026-12-06 | M3c-5 | 实施 | T12 引用预检与删除完成：契约新增 `knowledgeReferencesPreviewSchema`；`references.service.ts` 新增 `previewReferences`（`knowledge_work_refs` 联 `works` 取标题、`ref_count` 按作品聚合降序、跨作者/不存在 404）；端点 `GET /entries/:entryId/references`；软删/彻底删除继续返回 `referenced_by` 兜底；新增 6 例测试、契约 build 与 api typecheck 通过 |
 | 2026-12-01 | M3c-6 | 建档 | 剧情增强二期：合并 2.14–2.19 六项设计，D1–D20、35 个端点、T01–T25（约 59.5 人日），登记为 W12/批次 J，待评审未编码 |
 | 2026-12-01 | M3c-6 | 评审 | 04 评审记录：§七 有条件通过，六份设计评审为硬前置；P1 先行约 34.5 人日、P2 约 27 人日；复审通过前不启动 T01 |
