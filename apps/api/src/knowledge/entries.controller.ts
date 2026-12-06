@@ -51,6 +51,7 @@ import { KnowledgeEntriesService } from './entries.service';
 import { KnowledgeTrashService } from './trash.service';
 import { KnowledgeIngestService } from './knowledge-ingest.service';
 import { KnowledgeRefsService } from './refs.service';
+import { KnowledgeReferencesService } from './references.service';
 
 /**
  * 知识库条目与库级接口层（M3c-3 v1.1 双层库口径）。
@@ -65,6 +66,7 @@ import { KnowledgeRefsService } from './refs.service';
  * - DELETE /entries/:entryId/permanent       彻底删除（confirm=true）
  * - POST   /entries/:entryId/restructure     重试结构化/改判类型后重建
  * - PUT    /entries/:entryId/flags           收藏/置顶
+ * - GET    /entries/:entryId/references      引用预检（删除前影响面）
  */
 @Controller('knowledge')
 @UseGuards(SessionGuard)
@@ -73,7 +75,8 @@ export class KnowledgeEntriesController {
     @Inject(KnowledgeEntriesService) private readonly entries: KnowledgeEntriesService,
     @Inject(KnowledgeTrashService) private readonly trash: KnowledgeTrashService,
     @Inject(KnowledgeIngestService) private readonly ingest: KnowledgeIngestService,
-    @Inject(KnowledgeRefsService) private readonly refs: KnowledgeRefsService
+    @Inject(KnowledgeRefsService) private readonly refs: KnowledgeRefsService,
+    @Inject(KnowledgeReferencesService) private readonly references: KnowledgeReferencesService
   ) {}
 
   // ── 4.1.1 库摘要 ──
@@ -256,5 +259,16 @@ export class KnowledgeEntriesController {
     if (body.favorite !== undefined) flags.favorite = body.favorite;
     if (body.pinned !== undefined) flags.pinned = body.pinned;
     return ok(request, await this.entries.batchFlags(request.author.id, body.entry_ids, flags));
+  }
+
+  // ── M3c-5 T12 引用预检（删除前影响面） ──
+
+  @Get('entries/:entryId/references')
+  @HttpCode(HttpStatus.OK)
+  async getEntryReferences(
+    @Req() request: AuthenticatedRequest,
+    @Param('entryId') entryId: string
+  ) {
+    return ok(request, await this.references.previewReferences(request.author.id, entryId));
   }
 }

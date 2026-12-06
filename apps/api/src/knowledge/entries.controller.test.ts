@@ -9,6 +9,7 @@ import { KnowledgeEntriesService } from './entries.service';
 import { KnowledgeTrashService } from './trash.service';
 import { KnowledgeIngestService } from './knowledge-ingest.service';
 import { KnowledgeRefsService } from './refs.service';
+import { KnowledgeReferencesService } from './references.service';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
   knowledgeEntryPurgeRequestSchema,
@@ -58,6 +59,7 @@ describe('KnowledgeEntriesController · T21 10 端点编排', () => {
   const trash = { restore: vi.fn(), purge: vi.fn() };
   const ingest = { enqueueRestructure: vi.fn() };
   const refs = { assertNotReadonly: vi.fn() };
+  const references = { previewReferences: vi.fn() };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -76,11 +78,14 @@ describe('KnowledgeEntriesController · T21 10 端点编排', () => {
     ingest.enqueueRestructure.mockResolvedValue({ job_id: randomUUID(), status: 'queued' });
     refs.assertNotReadonly.mockResolvedValue(undefined);
 
+    references.previewReferences.mockResolvedValue({ entry_id: randomUUID(), references: [], total_refs: 0 });
+
     controller = new KnowledgeEntriesController(
       entries as unknown as KnowledgeEntriesService,
       trash as unknown as KnowledgeTrashService,
       ingest as unknown as KnowledgeIngestService,
-      refs as unknown as KnowledgeRefsService
+      refs as unknown as KnowledgeRefsService,
+      references as unknown as KnowledgeReferencesService
     );
   });
 
@@ -237,6 +242,21 @@ describe('KnowledgeEntriesController · T21 10 端点编排', () => {
     expect(entries.batchFlags).toHaveBeenCalledWith(AUTHOR_ID, ids, { favorite: true, pinned: false });
     expect(res.data).toHaveProperty('updated');
     expect(res.data).toHaveProperty('rejected');
+  });
+
+  // ── M3c-5 T12 引用预检 ──
+
+  it('getEntryReferences：透传 author + entryId，返回 ok 包装', async () => {
+    const entryId = randomUUID();
+    const preview = {
+      entry_id: entryId,
+      references: [{ work_id: randomUUID(), work_title: '作品 A', ref_count: 2 }],
+      total_refs: 2
+    };
+    references.previewReferences.mockResolvedValue(preview);
+    const res = await controller.getEntryReferences(req(), entryId);
+    expect(references.previewReferences).toHaveBeenCalledWith(AUTHOR_ID, entryId);
+    expect(res.data).toEqual(preview);
   });
 });
 

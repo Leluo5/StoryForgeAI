@@ -39,6 +39,7 @@ import { KnowledgeTagsService } from './tags.service';
 import { KnowledgeTagSuggestionService } from './tag-suggestion.service';
 import { KnowledgeLinksService } from './links.service';
 import { KnowledgeRefsService } from './refs.service';
+import { KnowledgeReferencesService } from './references.service';
 import { KnowledgeInjectionService } from './knowledge-injection.service';
 import { KnowledgeTrashService } from './trash.service';
 import { KnowledgeSearchService } from './search.service';
@@ -137,6 +138,7 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgeTagSuggestionService,
     KnowledgeLinksService,
     KnowledgeRefsService,
+    KnowledgeReferencesService,
     KnowledgeInjectionService,
     KnowledgeTrashService,
     KnowledgeSearchService,

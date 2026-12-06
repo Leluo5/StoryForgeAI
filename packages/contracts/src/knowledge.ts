@@ -779,6 +779,24 @@ export const knowledgeEntryPurgeRequestSchema = z
   .strict();
 export type KnowledgeEntryPurgeRequest = z.infer<typeof knowledgeEntryPurgeRequestSchema>;
 
+// ───────────────────────────── M3c-5 T12 引用预检 ─────────────────────────────
+// 依据：docs/04-功能交付档案/M3c-5-知识库增强/02-技术方案.md §5.5
+// 响应：单个全局条目被哪些作品引用，按 ref_count 降序；total_refs 为全部引用次数（含同作品多次）。
+export const knowledgeReferencesPreviewSchema = z
+  .object({
+    entry_id: z.string().min(1),
+    references: z.array(
+      z.object({
+        work_id: z.string().min(1),
+        work_title: z.string(),
+        ref_count: z.number().int().min(1)
+      })
+    ),
+    total_refs: z.number().int().min(0)
+  })
+  .strict();
+export type KnowledgeReferencesPreview = z.infer<typeof knowledgeReferencesPreviewSchema>;
+
 // 重试结构化 / 改判类型后重建（body { entry_type?: 枚举 }；已有运行中结构化作业 409）
 export const knowledgeRestructureRequestSchema = z
   .object({
