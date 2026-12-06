@@ -28,7 +28,8 @@ vi.mock('./knowledge-client', () => ({
     commitRestore: vi.fn(),
     searchTags: vi.fn(),
     updateTag: vi.fn(),
-    mergeTags: vi.fn()
+    mergeTags: vi.fn(),
+    fetchReferences: vi.fn()
   }
 }));
 
@@ -40,6 +41,7 @@ const downloadExport = knowledgeClient.downloadExport as ReturnType<typeof vi.fn
 const batchDelete = knowledgeClient.batchDelete as ReturnType<typeof vi.fn>;
 const batchFlags = knowledgeClient.batchFlags as ReturnType<typeof vi.fn>;
 const searchTags = knowledgeClient.searchTags as ReturnType<typeof vi.fn>;
+const fetchReferences = knowledgeClient.fetchReferences as ReturnType<typeof vi.fn>;
 
 function summary(id: string, title: string, type: KnowledgeEntrySummary['entry_type']): KnowledgeEntrySummary {
   return {
@@ -104,6 +106,7 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
     // M3c-5 T08：标签管理面板（flag 开启时）打开后拉取标签搜索
     searchTags.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 50 });
     localStorage.removeItem('knowledge-tag-v2');
+    localStorage.removeItem('knowledge-refs');
   });
 
   it('加载后渲染条目卡片与计数徽章', async () => {
@@ -275,6 +278,83 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
       await screen.findByText('第一条');
       expect(screen.queryByRole('button', { name: '管理标签' })).toBeNull();
       expect(searchTags).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('M3c-5 T13 · 引用展示（knowledge-refs 开关，02 §6.4 / D16）', () => {
+    it('开关关闭时卡片不显示引用提示且不预检（与改造前一致，D18）', async () => {
+      listEntries.mockResolvedValue(
+        listResponse([{ ...summary('e1', '第一条', 'article'), ref_work_count: 3 }])
+      );
+      renderManager();
+      await screen.findByText('第一条');
+      expect(screen.queryByText(/另有 2 处/)).toBeNull();
+      await userEvent.click(screen.getByLabelText('选中 第一条'));
+      await userEvent.click(screen.getByRole('button', { name: '删除' }));
+      await userEvent.click(screen.getByRole('button', { name: '确认删除' }));
+      await waitFor(() => {
+        expect(batchDelete).toHaveBeenCalled();
+      });
+      expect(fetchReferences).not.toHaveBeenCalled();
+    });
+
+    it('开关开启时卡片显示「另有 N-1 处」', async () => {
+      localStorage.setItem('knowledge-refs', '1');
+      listEntries.mockResolvedValue(
+        listResponse([{ ...summary('e1', '第一条', 'article'), ref_work_count: 3 }])
+      );
+      renderManager();
+      await screen.findByText('第一条');
+      expect(await screen.findByText('· 另有 2 处')).toBeInTheDocument();
+    });
+
+    it('删除确认框列出引用作品名与总次数，并提示可在回收站恢复', async () => {
+      localStorage.setItem('knowledge-refs', '1');
+      fetchReferences.mockResolvedValue({
+        entry_id: 'e1',
+        references: [
+          { work_id: 'w1', work_title: '长夜行', ref_count: 3 },
+          { work_id: 'w2', work_title: '山海记', ref_count: 2 }
+        ],
+        total_refs: 5
+      });
+      renderManager();
+      await screen.findByText('第一条');
+      await userEvent.click(screen.getByLabelText('选中 第一条'));
+      await userEvent.click(screen.getByRole('button', { name: '删除' }));
+      const preview = await screen.findByTestId('delete-reference-preview');
+      expect(preview).toHaveTextContent('第一条');
+      expect(preview).toHaveTextContent('5 次');
+      expect(preview).toHaveTextContent('长夜行（3 次）、山海记（2 次）');
+      expect(preview).toHaveTextContent('可在回收站恢复');
+    });
+
+    it('开关开启时详情面板展示被引用作品数与总次数，可展开作品名', async () => {
+      localStorage.setItem('knowledge-refs', '1');
+      fetchReferences.mockResolvedValue({
+        entry_id: 'e1',
+        references: [{ work_id: 'w1', work_title: '长夜行', ref_count: 5 }],
+        total_refs: 5
+      });
+      renderManager();
+      await screen.findByText('第一条');
+      await userEvent.click(screen.getByText('第一条'));
+      const toggle = await screen.findByRole('button', { name: '被 1 个作品引用，共 5 次' });
+      expect(toggle).toBeInTheDocument();
+    });
+
+    it('预检失败时降级提示且删除仍可执行', async () => {
+      localStorage.setItem('knowledge-refs', '1');
+      fetchReferences.mockRejectedValue(new Error('references unavailable'));
+      renderManager();
+      await screen.findByText('第一条');
+      await userEvent.click(screen.getByLabelText('选中 第一条'));
+      await userEvent.click(screen.getByRole('button', { name: '删除' }));
+      expect(await screen.findByText('引用核对失败，删除仍会执行。')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: '确认删除' }));
+      await waitFor(() => {
+        expect(batchDelete).toHaveBeenCalled();
+      });
     });
   });
 });

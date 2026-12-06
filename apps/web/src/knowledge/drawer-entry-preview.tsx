@@ -5,12 +5,14 @@
 // 职责：抽屉底部展开的轻量详情——标题 + 类型 + 标签 + 摘要（3–4 行）；
 //       小说条目额外显示「大纲」折叠区（四维简化预览）；底部操作
 //       「引用到当前作品」/「查看完整」/「编辑」，不跳转全页。
+// M3c-5 T13：`knowledge-refs` 开关开启时，meta 行追加「被 N 个作品引用」提示。
 // ============================================================================
 
 import { useState } from 'react';
 import { Button, Spinner } from '@storyforge/ui';
 import type { KnowledgeEntryDetail, KnowledgeEntryType } from '@storyforge/contracts';
 import { KNOWLEDGE_TYPE_LABELS } from '@storyforge/contracts';
+import { refsFeatureEnabled } from './entry-references';
 
 // R11：类型标签单一来源（contracts），与方案 C 的 TYPE_META 一致。
 const TYPE_LABELS: Record<KnowledgeEntryType, string> = KNOWLEDGE_TYPE_LABELS;
@@ -130,6 +132,10 @@ export function DrawerEntryPreview({
         <span>{TYPE_LABELS[detail.entry_type] ?? detail.entry_type}</span>
         <span>更新 {new Date(detail.updated_at).toLocaleDateString('zh-CN')}</span>
         {detail.tags.length > 0 && <span>{detail.tags.join('、')}</span>}
+        {/* M3c-5 T13：开关开启且已被引用时提示引用作品数（02 §6.4） */}
+        {refsFeatureEnabled() && detail.ref_work_count !== undefined && detail.ref_work_count > 0 && (
+          <span>被 {detail.ref_work_count} 个作品引用</span>
+        )}
       </div>
       {summary ? (
         <p className="kb-drawer__preview-summary">{summary}</p>

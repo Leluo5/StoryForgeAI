@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { KnowledgeEntrySummary } from '@storyforge/contracts';
+import { readFeatureFlag } from '../editor/feature-flags';
 
 interface Props {
   items: KnowledgeEntrySummary[];
@@ -18,6 +19,8 @@ interface Props {
  */
 export function EntryList({ items, total, loading, selectedEntryId, hasMore, onSelect, onLoadMore }: Props) {
   const sentinelRef = useRef<HTMLDivElement>(null);
+  // M3c-5 T13：引用展示开关关闭时不显示「另有 N-1 处」（D18 与改造前一致）
+  const refsEnabled = readFeatureFlag('knowledge-refs');
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
@@ -47,6 +50,9 @@ export function EntryList({ items, total, loading, selectedEntryId, hasMore, onS
             {item.entry_type} · {item.tags.length} 标签
             {item.favorite ? ' · 收藏' : ''}
             {item.pinned ? ' · 置顶' : ''}
+            {refsEnabled && item.ref_work_count !== undefined && item.ref_work_count > 1 && (
+              <span className="entry-card__refs"> · 另有 {item.ref_work_count - 1} 处</span>
+            )}
           </span>
           <span className="entry-card__excerpt">{item.excerpt}</span>
         </button>

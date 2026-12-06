@@ -46,6 +46,8 @@ describe('readFeatureFlag', () => {
     expect(readFeatureFlag('knowledge-tag-v2', storage({}))).toBe(false);
     // M3c-5 T10：生成前知识注入开关缺省关（D18：关时行为与改造前一致）
     expect(readFeatureFlag('knowledge-injection', storage({}))).toBe(false);
+    // M3c-5 T13：引用展示开关缺省关（关时不显示引用、删除不预检）
+    expect(readFeatureFlag('knowledge-refs', storage({}))).toBe(false);
   });
 
   it('honors explicit on/off values for the tag governance flag', () => {
@@ -56,6 +58,11 @@ describe('readFeatureFlag', () => {
   it('honors explicit on/off values for the knowledge injection flag', () => {
     expect(readFeatureFlag('knowledge-injection', storage({ 'knowledge-injection': '1' }))).toBe(true);
     expect(readFeatureFlag('knowledge-injection', storage({ 'knowledge-injection': '0' }))).toBe(false);
+  });
+
+  it('honors explicit on/off values for the knowledge references flag', () => {
+    expect(readFeatureFlag('knowledge-refs', storage({ 'knowledge-refs': '1' }))).toBe(true);
+    expect(readFeatureFlag('knowledge-refs', storage({ 'knowledge-refs': '0' }))).toBe(false);
   });
 
   it('uses defaults when no storage is available', () => {
@@ -82,6 +89,8 @@ describe('readAllFeatureFlags', () => {
       'knowledge-tag-v2': false,
       // M3c-5 T10：生成前知识注入开关默认关
       'knowledge-injection': false,
+      // M3c-5 T13：引用展示开关默认关
+      'knowledge-refs': false,
     });
   });
 

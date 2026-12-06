@@ -8,12 +8,14 @@
 //       悬停浮现「引用」快捷按钮（≤2 次点击引用路径）。
 // M3c-5 T10：可选 onAddToGeneration 时追加「加入生成」按钮（生成前知识注入入口）；
 //       不传该回调时 DOM 与改造前完全一致（不渲染占位元素，D18）。
-// 数据口径：卡片只用 KnowledgeEntrySummary 真实字段，不推断服务端未返回的数值
-//       （summary 无关联计数字段，故不展示伪造的「关联 N」）。
+// M3c-5 T13：`knowledge-refs` 开关开启且条目被 2 个以上作品引用时，
+//       次行追加「另有 N-1 处」提示（02 §6.4）；开关关闭时不渲染，行为与改造前一致。
+// 数据口径：卡片只用 KnowledgeEntrySummary 真实字段，不推断服务端未返回的数值。
 // ============================================================================
 
 import type { KnowledgeEntrySummary, KnowledgeEntryType } from '@storyforge/contracts';
 import { KNOWLEDGE_TYPE_LABELS } from '@storyforge/contracts';
+import { refsFeatureEnabled } from './entry-references';
 
 // R11：类型标签与图标单一来源（contracts KNOWLEDGE_TYPE_LABELS / KNOWLEDGE_ENTRY_TYPES），
 // 与 knowledge-manager 的 TypeIcon 同一套字形，避免两稿漂移。
@@ -76,6 +78,10 @@ export function DrawerEntryCard({ entry, current, referenced, onSelect, onRefere
           {entry.pinned && <span>已置顶</span>}
           {entry.ref_status && entry.ref_status !== 'active' && (
             <span>引用{entry.ref_status === 'source_deleted' ? '已失效' : '异常'}</span>
+          )}
+          {/* M3c-5 T13：卡片提示「另有 N-1 处」（受 knowledge-refs 开关控制） */}
+          {refsFeatureEnabled() && entry.ref_work_count !== undefined && entry.ref_work_count > 1 && (
+            <span className="kb-drawer__card-refs">另有 {entry.ref_work_count - 1} 处</span>
           )}
         </span>
         {tags.length > 0 && (

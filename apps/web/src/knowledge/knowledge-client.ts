@@ -91,7 +91,9 @@ import {
   knowledgeTagSuggestionDecideResponseSchema,
   // M3c-5 T10：生成前知识注入（解析注入包，供生成前确认条展示）
   knowledgeInjectionQuerySchema,
-  knowledgeInjectionSchema
+  knowledgeInjectionSchema,
+  // M3c-5 T13：引用展示（删除前引用预检）
+  knowledgeReferencesPreviewSchema
 } from '@storyforge/contracts';
 import type {
   KnowledgeEntrySummary,
@@ -163,7 +165,8 @@ import type {
   KnowledgeTagSuggestionListQuery,
   KnowledgeTagSuggestionDecideRequest,
   KnowledgeTagSuggestionDecideResponse,
-  KnowledgeInjection
+  KnowledgeInjection,
+  KnowledgeReferencesPreview
 } from '@storyforge/contracts';
 
 // 列表查询入参（允许省略带默认值的 time_field/limit，由 schema.parse 补默认）
@@ -449,6 +452,8 @@ export interface KnowledgeClient {
   decideEntryTagSuggestions(entryId: string, input: KnowledgeTagSuggestionDecideRequest): Promise<KnowledgeTagSuggestionDecideResponse>;
   /** M3c-5 T10：解析本轮待带入条目的注入包（GET /works/:workId/knowledge/injection）；开关关闭时后端 503 */
   fetchKnowledgeInjection(workId: string, entryIds: string[]): Promise<KnowledgeInjection>;
+  /** M3c-5 T13：引用预检（GET /entries/:entryId/references），删除前列出引用作品与总次数 */
+  fetchReferences(entryId: string): Promise<KnowledgeReferencesPreview>;
 
   // §6.2 关联（links）
   listLinks(entryId: string): Promise<KnowledgeLink[]>;
@@ -627,6 +632,11 @@ export const knowledgeClient: KnowledgeClient = {
     const parsed = knowledgeInjectionQuerySchema.parse({ entry_ids: entryIds.join(',') });
     const qs = searchParams({ entry_ids: parsed.entry_ids.join(',') });
     return apiRequest<KnowledgeInjection>(`${workRoot(workId)}/injection${qs}`, knowledgeInjectionSchema, { method: 'GET' });
+  },
+
+  // ── M3c-5 T13：引用预检（02 §4，删除前列出引用作品与总次数）──
+  async fetchReferences(entryId): Promise<KnowledgeReferencesPreview> {
+    return apiRequest<KnowledgeReferencesPreview>(`${root}/entries/${part(entryId)}/references`, knowledgeReferencesPreviewSchema, { method: 'GET' });
   },
 
   // ── 关联 ──

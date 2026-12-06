@@ -8,12 +8,14 @@ import { EntryDetail } from './entry-detail';
 const suggestEntryTags = vi.fn() as Mock;
 const listEntryTagSuggestions = vi.fn() as Mock;
 const decideEntryTagSuggestions = vi.fn() as Mock;
+const fetchReferences = vi.fn() as Mock;
 
 vi.mock('./knowledge-client', () => ({
   knowledgeClient: {
     suggestEntryTags: (...args: unknown[]) => suggestEntryTags(...args),
     listEntryTagSuggestions: (...args: unknown[]) => listEntryTagSuggestions(...args),
-    decideEntryTagSuggestions: (...args: unknown[]) => decideEntryTagSuggestions(...args)
+    decideEntryTagSuggestions: (...args: unknown[]) => decideEntryTagSuggestions(...args),
+    fetchReferences: (...args: unknown[]) => fetchReferences(...args)
   }
 }));
 
@@ -49,6 +51,7 @@ describe('EntryDetail', () => {
     vi.clearAllMocks();
     // 每个用例默认关闭 knowledge-tag-v2，保持旧行为（建议区不渲染）
     window.localStorage.removeItem('knowledge-tag-v2');
+    window.localStorage.removeItem('knowledge-refs');
     listEntryTagSuggestions.mockResolvedValue([]);
     decideEntryTagSuggestions.mockResolvedValue({ accepted: 0, ignored: 0, already_decided: [] });
   });
@@ -144,5 +147,47 @@ describe('EntryDetail', () => {
     expect(screen.getByText('正在加载详情…')).toBeInTheDocument();
     expect(screen.queryByText('标签建议')).not.toBeInTheDocument();
     expect(listEntryTagSuggestions).not.toHaveBeenCalled();
+  });
+
+  // ── M3c-5 T13：引用作品展开区（受 knowledge-refs 开关控制，02 §6.4 / D18） ──
+
+  it('hides reference works when knowledge-refs flag is off', async () => {
+    render(<EntryDetail detail={detail()} loading={false} versionConflict={null} onReload={() => {}} />);
+    expect(screen.queryByText(/个作品引用/)).not.toBeInTheDocument();
+    await vi.waitFor(() => {
+      expect(fetchReferences).not.toHaveBeenCalled();
+    });
+  });
+
+  it('shows the reference scope and expands work names when the flag is on', async () => {
+    window.localStorage.setItem('knowledge-refs', '1');
+    fetchReferences.mockResolvedValue({
+      entry_id: 'e1',
+      references: [
+        { work_id: 'w1', work_title: '长夜行', ref_count: 3 },
+        { work_id: 'w2', work_title: '山海记', ref_count: 2 }
+      ],
+      total_refs: 5
+    });
+    render(<EntryDetail detail={detail({ ref_work_count: 2 })} loading={false} versionConflict={null} onReload={() => {}} />);
+    const toggle = await screen.findByRole('button', { name: /被 2 个作品引用，共 5 次/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(toggle);
+    expect(await screen.findByText('长夜行')).toBeInTheDocument();
+    expect(screen.getByText('山海记')).toBeInTheDocument();
+  });
+
+  it('states the entry is unreferenced when the preview reports no references', async () => {
+    window.localStorage.setItem('knowledge-refs', '1');
+    fetchReferences.mockResolvedValue({ entry_id: 'e1', references: [], total_refs: 0 });
+    render(<EntryDetail detail={detail({ ref_work_count: 0 })} loading={false} versionConflict={null} onReload={() => {}} />);
+    expect(await screen.findByText('该条目尚未被任何作品引用。')).toBeInTheDocument();
+  });
+
+  it('degrades to a notice when the reference preview fails', async () => {
+    window.localStorage.setItem('knowledge-refs', '1');
+    fetchReferences.mockRejectedValue(new Error('references unavailable'));
+    render(<EntryDetail detail={detail()} loading={false} versionConflict={null} onReload={() => {}} />);
+    expect(await screen.findByRole('status')).toHaveTextContent('引用作品信息暂不可用。');
   });
 });

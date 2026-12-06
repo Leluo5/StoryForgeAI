@@ -470,6 +470,73 @@
   gap: var(--sp-2, 8px);
 }
 
+/* M3c-5 T13：批量删除确认的引用预检区（02 §6.4 / D16） */
+.kb-mgr__refs-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2, 8px);
+}
+.kb-mgr__refs-loading,
+.kb-mgr__refs-degraded {
+  margin: 0;
+  font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1.5 var(--font-sans, sans-serif);
+  color: var(--text-secondary, #6b7280);
+}
+.kb-mgr__refs-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2, 8px);
+  margin: 0;
+  padding: var(--sp-4, 16px);
+  list-style: none;
+  background: var(--kb-panel, #f5f7fb);
+  border-radius: var(--r-md, 8px);
+}
+.kb-mgr__refs-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1.5 var(--font-sans, sans-serif);
+  color: var(--text-secondary, #6b7280);
+}
+.kb-mgr__refs-entry {
+  font-weight: var(--fw-medium, 500);
+  color: var(--text-primary, #1a1a2e);
+}
+.kb-mgr__refs-total {
+  color: var(--kb-cyan);
+}
+.kb-mgr__refs-summary {
+  padding-top: var(--sp-2, 8px);
+  border-top: 1px solid var(--border-subtle, #e5e7eb);
+  font-weight: var(--fw-medium, 500);
+  color: var(--text-primary, #1a1a2e);
+}
+
+/* M3c-5 T13：详情面板引用作品区（02 §6.4） */
+.kb-mgr__refs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2, 8px);
+}
+.kb-mgr__refs-state {
+  margin: 0;
+  font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1.5 var(--font-sans, sans-serif);
+  color: var(--text-secondary, #6b7280);
+}
+.kb-mgr__refs-toggle {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font: var(--fw-medium, 500) var(--fs-caption, 12px) / 1.5 var(--font-sans, sans-serif);
+  color: var(--kb-cyan, #12b3c7);
+}
+.kb-mgr__refs-toggle:disabled {
+  cursor: default;
+}
+
 /* 响应式：窄屏收窄左右栏 */
 @media (max-width: 1023px) {
   .kb-mgr__nav { width: 200px; }

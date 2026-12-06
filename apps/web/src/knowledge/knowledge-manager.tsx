@@ -25,7 +25,49 @@ import { EntryCreate } from './entry-create';
 import { ImportExport, type ExportRange } from './import-export';
 import { BackupPanel } from './backup-panel';
 import { StructuredTemplate } from './structured-template';
+import { useDeleteReferences, useEntryReferences, refsFeatureEnabled } from './entry-references';
 import './knowledge-manager.css';
+
+/**
+ * 批量删除确认的引用预检区（M3c-5 T13，02 §6.4 / D16）：
+ * 逐条目列出标题、引用总次数与引用作品名，并提示「可在回收站恢复」。
+ * 开关关闭时不渲染；预检失败时降级提示并允许直接删除。
+ */
+function DeleteReferencePreview({ open, candidates }: {
+  open: boolean;
+  candidates: Array<{ id: string; title: string }>;
+}): JSX.Element | null {
+  const entryIds = candidates.map((c) => c.id);
+  const titles = new Map(candidates.map((c) => [c.id, c.title]));
+  const { groups, totalRefs, loading, degraded } = useDeleteReferences(open ? entryIds : []);
+
+  if (!open || entryIds.length === 0 || !refsFeatureEnabled()) return null;
+
+  return (
+    <div className="kb-mgr__refs-preview" data-testid="delete-reference-preview">
+      {loading && <p className="kb-mgr__refs-loading" role="status">正在核对引用作品…</p>}
+      {!loading && degraded && (
+        <p className="kb-mgr__refs-degraded" role="alert">引用核对失败，删除仍会执行。</p>
+      )}
+      {!loading && !degraded && (
+        <ul className="kb-mgr__refs-list">
+          {groups.map(({ entryId, preview }) => (
+            <li key={entryId} className="kb-mgr__refs-item">
+              <span className="kb-mgr__refs-entry">{titles.get(entryId) ?? '未命名条目'}</span>
+              <span className="kb-mgr__refs-total">{preview.total_refs} 次</span>
+              {preview.references.length > 0 && (
+                <span className="kb-mgr__refs-works">
+                  {preview.references.map((ref) => `${ref.work_title || '未命名作品'}（${ref.ref_count} 次）`).join('、')}
+                </span>
+              )}
+            </li>
+          ))}
+          <li className="kb-mgr__refs-summary">合计 {totalRefs} 次引用 · 可在回收站恢复</li>
+        </ul>
+      )}
+    </div>
+  );
+}
 
 // ───────────────────────── 常量 ─────────────────────────
 
@@ -186,6 +228,50 @@ function OutlineTree({ outline }: { outline: KnowledgeEntryOutline }): JSX.Eleme
 
 // ───────────────────────── 子组件：右侧详情面板 ─────────────────────────
 
+/**
+ * 详情面板的引用作品区（M3c-5 T13，02 §6.4 / D16）：
+ * 展示「被 N 个作品引用，共 M 次」并可展开作品名；
+ * 计数为 0 时提示尚未被引用；预检失败时降级提示。
+ */
+function DetailReferences({ detail }: { detail: KnowledgeEntryDetail }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const { preview, failed } = useEntryReferences(detail.id);
+
+  if (failed) {
+    return <p className="kb-mgr__refs-state" role="status">引用作品信息暂不可用。</p>;
+  }
+  if (!preview) return <span />;
+  if (preview.references.length === 0 && preview.total_refs === 0) {
+    return <p className="kb-mgr__refs-state">该条目尚未被任何作品引用。</p>;
+  }
+
+  const expandable = preview.references.length >= 2;
+  return (
+    <div className="kb-mgr__refs">
+      <button
+        type="button"
+        className="kb-mgr__refs-toggle"
+        aria-expanded={expandable ? open : undefined}
+        disabled={!expandable}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {expandable && <span aria-hidden="true">{open ? '▾' : '▸'}</span>}{' '}
+        被 {preview.references.length} 个作品引用，共 {preview.total_refs} 次
+      </button>
+      {expandable && open && (
+        <ul className="kb-mgr__refs-list">
+          {preview.references.map((ref) => (
+            <li key={ref.work_id} className="kb-mgr__refs-item">
+              {ref.work_title || '未命名作品'}
+              <span className="kb-mgr__refs-total">{ref.ref_count} 次</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function DetailPanel({ detail, loading, onClose, onToggleFavorite }: {
   detail: KnowledgeEntryDetail | null;
   loading: boolean;
@@ -223,6 +309,8 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite }: {
           {detail.favorite && <span className="kb-mgr__flag">★ 已收藏</span>}
           {detail.pinned && <span className="kb-mgr__flag">📌 置顶</span>}
         </div>
+
+        {refsFeatureEnabled() && <DetailReferences detail={detail} />}
 
         <DetailBlock title="标签">
           <TagChips tags={detail.tags} max={20} />
@@ -295,6 +383,10 @@ function EntryCard({ item, selected, checked, onSelect, onToggleCheck }: {
       <div className="kb-mgr__card-meta">
         <Badge variant="accent">{meta.label}</Badge>
         <span>{formatTime(item.updated_at)}</span>
+        {/* M3c-5 T13（02 §6.4）：被 2 个以上作品引用时在卡片提示「另有 N-1 处」 */}
+        {refsFeatureEnabled() && item.ref_work_count !== undefined && item.ref_work_count > 1 && (
+          <span className="kb-mgr__card-refs">· 另有 {item.ref_work_count - 1} 处</span>
+        )}
         {item.structure_status === 'ready' && <span>✓ 已结构化</span>}
         {item.structure_status === 'pending' && <span>⏳ 待结构化</span>}
         {item.structure_status === 'failed' && <span>⚠ 结构化失败</span>}
@@ -363,6 +455,8 @@ export function KnowledgeManager(): JSX.Element {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | undefined>(undefined);
+  // M3c-5 T13：打开弹窗时快照选中条目（id + 标题），供引用预检稳定订阅与展示（D16）
+  const [deleteCandidates, setDeleteCandidates] = useState<Array<{ id: string; title: string }>>([]);
 
   // 真实作品上下文：唯一来源是 URL `?work_id=`（方案 C §3.5「当前作品」库需已选中作品）。
   // 按钮可用性取决于 urlWorkId；数据请求的 work_id 仅在 work scope 时由 state.workId 携带。
@@ -724,13 +818,14 @@ export function KnowledgeManager(): JSX.Element {
         />
       </Modal>
 
-      {/* 批量删除确认（方案 C §3.4） */}
+      {/* 批量删除确认（方案 C §3.4）+ 引用预检（M3c-5 T13 / D16） */}
       <Modal open={deleteOpen} onClose={() => !deleteBusy && setDeleteOpen(false)} title="确认删除选中条目">
         <div className="kb-mgr__delete-dialog">
           <p className="kb-mgr__delete-text">
             确定删除已选中的 <strong>{checkedIds.size}</strong> 条知识条目吗？
             删除为软删除，可在回收站恢复。
           </p>
+          <DeleteReferencePreview open={deleteOpen} candidates={deleteCandidates} />
           {deleteError && <p className="kb-mgr__delete-error" role="alert">{deleteError}</p>}
           <div className="kb-mgr__delete-actions">
             <Button variant="ghost" size="sm" onClick={() => setDeleteOpen(false)} disabled={deleteBusy}>保留</Button>
@@ -915,7 +1010,15 @@ export function KnowledgeManager(): JSX.Element {
               <Button variant="secondary" size="sm" onClick={() => { void handleBatchFavorite(); }} disabled={batchBusy !== false}>
                 {batchBusy === 'favorite' ? '收藏中…' : '收藏'}
               </Button>
-              <Button variant="danger" size="sm" onClick={() => { setDeleteError(undefined); setDeleteOpen(true); }} disabled={batchBusy !== false}>
+              <Button variant="danger" size="sm" onClick={() => {
+                setDeleteCandidates(
+                  state.items
+                    .filter((item) => checkedIds.has(item.id))
+                    .map((item) => ({ id: item.id, title: item.title }))
+                );
+                setDeleteError(undefined);
+                setDeleteOpen(true);
+              }} disabled={batchBusy !== false}>
                 删除
               </Button>
               <Button variant="ghost" size="sm" onClick={() => setCheckedIds(new Set())}>取消</Button>

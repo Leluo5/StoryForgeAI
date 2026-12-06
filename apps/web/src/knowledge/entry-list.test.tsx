@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KnowledgeEntrySummary } from '@storyforge/contracts';
 import { EntryList } from './entry-list';
 
@@ -21,6 +21,9 @@ const item = (id: string, overrides: Partial<KnowledgeEntrySummary> = {}): Knowl
 });
 
 describe('EntryList', () => {
+  beforeEach(() => {
+    window.localStorage.removeItem('knowledge-refs');
+  });
   it('renders summary cards and the total count', () => {
     render(
       <EntryList items={[item('a'), item('b')]} total={2} loading={false} selectedEntryId={null}
@@ -57,5 +60,23 @@ describe('EntryList', () => {
     const cards = container.querySelectorAll('.entry-card');
     expect(cards[0]).not.toHaveClass('is-selected');
     expect(cards[1]).toHaveClass('is-selected');
+  });
+
+  it('shows the extra-reference hint only when knowledge-refs is on', () => {
+    window.localStorage.setItem('knowledge-refs', '1');
+    render(
+      <EntryList items={[item('a', { ref_work_count: 3 }), item('b', { ref_work_count: 1 })]} total={2}
+        loading={false} selectedEntryId={null} hasMore={false} onSelect={() => {}} onLoadMore={() => {}} />
+    );
+    expect(screen.getByText('· 另有 2 处')).toBeInTheDocument();
+    expect(screen.getByText('· 另有 2 处')).toHaveClass('entry-card__refs');
+  });
+
+  it('hides the extra-reference hint when knowledge-refs is off', () => {
+    render(
+      <EntryList items={[item('a', { ref_work_count: 3 })]} total={1}
+        loading={false} selectedEntryId={null} hasMore={false} onSelect={() => {}} onLoadMore={() => {}} />
+    );
+    expect(screen.queryByText('· 另有 2 处')).toBeNull();
   });
 });
