@@ -17,10 +17,17 @@ export default defineConfig({
       forks: {
         // singleFork 让全部文件跑在同一进程、模块注册表只加载一次：TypeORM DataSource /
         // 实体元数据被缓存复用，runMigrations() 实际只执行一次，schema 状态跨文件稳定。
-        // 不能改 isolate: true——每文件重置模块图会重跑全量迁移，DROP TABLE ... CASCADE
-        // 删不掉仍被列引用的 enum，导致下一个文件撞 pg_type_typname_nsp_index /
-        // pg_class_relname_nsp_index。代价是内存随文件累积，靠下面抬高堆上限兜底。
+        // isolate: false 是关键——默认 true 会在每个测试文件边界重置模块图，把
+        // writing-fixture 的 sharedDataSource 单例清为 undefined，导致「每文件重建
+        // DataSource + 全量迁移」。
+        // 历史警告：旧注释称「不能改 isolate: true，每文件重置模块图会重跑全量迁移，
+        // DROP TABLE ... CASCADE 删不掉仍被列引用的 enum，撞 pg_type_typname_nsp_index」。
+        // 该警告针对的是 DROP 路径（destroyTestDatabase 原走 dropWritingAndAuthTables）。
+        // 现已改为 TRUNCATE（aff9d98）且 migrations 表保留、runMigrations() 为 no-op，
+        // 前提已不成立，故此处显式 isolate: false 与单例跨文件复用配套。
+        // 代价是内存随文件累积，靠下面抬高堆上限兜底。
         singleFork: true,
+        isolate: false,
         execArgv: ['--max-old-space-size=8192']
       }
     }

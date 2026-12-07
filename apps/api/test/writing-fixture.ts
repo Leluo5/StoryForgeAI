@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll } from 'vitest';
 import type { DataSource } from 'typeorm';
 import { createDataSource } from '../src/database/data-source';
 import { AuthorEntity } from '../src/database/author.entity';
@@ -31,13 +30,9 @@ async function getSharedDataSource(): Promise<DataSource> {
   return sharedDataSource;
 }
 
-// 连接在测试文件结束时统一释放；destroyWritingFixture 只清数据、不销毁共享连接。
-afterAll(async () => {
-  if (sharedDataSource?.isInitialized) {
-    await sharedDataSource.destroy();
-    sharedDataSource = undefined;
-  }
-});
+// 连接不再在文件级销毁：配合 vitest.config.ts 的 isolate: false，模块注册表跨文件存活，
+// sharedDataSource 单例得以真正跨文件复用，避免每个文件重建 DataSource + runMigrations。
+// 若需强制重建（如手动调试），置 sharedDataSource = undefined 即可。
 
 export async function createWritingFixture(): Promise<WritingFixture> {
   const testDataSource = await getSharedDataSource();
@@ -74,7 +69,7 @@ export async function createWritingFixture(): Promise<WritingFixture> {
 }
 
 export async function destroyWritingFixture(fixture: WritingFixture): Promise<void> {
-  // 数据由下一个 createWritingFixture 的 TRUNCATE 统一清除，共享连接由文件级 afterAll 释放。
+  // 数据由下一个 createWritingFixture 的 TRUNCATE 统一清除；共享连接跨文件复用（isolate: false）。
   // 这里不再执行 DELETE：部分用例调用时未 await，DELETE 会与下一个用例的 TRUNCATE 抢锁导致 deadlock。
   void fixture;
 }
