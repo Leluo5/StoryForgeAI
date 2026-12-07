@@ -30,6 +30,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # 门禁不扫提交历史（无全量 commitlint / 历史 diff），浅克隆只取最近一次提交，缩短 clone 耗时
+          fetch-depth: 1
       - name: Detect changed paths
         id: filter
         uses: dorny/paths-filter@v3
@@ -108,6 +111,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # 门禁不扫提交历史（无全量 commitlint / 历史 diff），浅克隆只取最近一次提交，缩短 clone 耗时
+          fetch-depth: 1
       - name: Setup Node.js and pnpm
         uses: ./.github/actions/setup-node-pnpm
         with:
@@ -141,6 +147,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # 门禁不扫提交历史（无全量 commitlint / 历史 diff），浅克隆只取最近一次提交，缩短 clone 耗时
+          fetch-depth: 1
       - name: Setup Node.js and pnpm
         uses: ./.github/actions/setup-node-pnpm
         with:
@@ -181,6 +190,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # 门禁不扫提交历史（无全量 commitlint / 历史 diff），浅克隆只取最近一次提交，缩短 clone 耗时
+          fetch-depth: 1
       - name: Setup Node.js and pnpm
         uses: ./.github/actions/setup-node-pnpm
         with:
@@ -241,6 +253,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # 门禁不扫提交历史（无全量 commitlint / 历史 diff），浅克隆只取最近一次提交，缩短 clone 耗时
+          fetch-depth: 1
       - name: Setup Node.js and pnpm
         uses: ./.github/actions/setup-node-pnpm
         with:
@@ -311,6 +326,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # 门禁不扫提交历史（无全量 commitlint / 历史 diff），浅克隆只取最近一次提交，缩短 clone 耗时
+          fetch-depth: 1
       - name: Setup Node.js and pnpm
         uses: ./.github/actions/setup-node-pnpm
         with:
