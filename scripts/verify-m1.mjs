@@ -25,6 +25,9 @@ const databaseUrl = process.env.TEST_DATABASE_URL ?? 'postgresql://storyforge:st
 // - M1_STAGES=quality,unit-test 只在当前作业执行指定检查项，日志格式与全量运行完全一致；
 // - M1_REPORT_ONLY=1 只聚合各作业上传的证据并渲染报告，不重复执行任何检查。
 const reportOnly = process.env.M1_REPORT_ONLY === '1';
+// 方案 A（CI 分片）：M1_API_SHARD 形如 "0/4" 时，api-e2e 改为 vitest --shard 分片执行；
+// 未设置时回退整包 test:api，单库串行行为完全不变。
+const apiShard = process.env.M1_API_SHARD ?? '';
 const requestedStages = (process.env.M1_STAGES ?? '')
   .split(',')
   .map((value) => value.trim())
@@ -65,7 +68,7 @@ const allChecks = [
   { id: 'docker', label: 'PostgreSQL 16 测试服务', command: 'docker', args: ['compose', '-f', 'infra/docker-compose.yml', 'up', '-d', 'postgres', '--wait'] },
   { id: 'quality', label: '静态质量门禁（lint / typecheck / build）', command: pnpm, args: ['run', 'quality'] },
   { id: 'unit-test', label: 'Web 与共享包单元测试（vitest，无数据库）', command: pnpm, args: ['run', 'test:unit'] },
-  { id: 'api-e2e', label: 'API 测试（vitest + 真实 PostgreSQL）', command: pnpm, args: ['run', 'test:api'] },
+  { id: 'api-e2e', label: 'API 测试（vitest + 真实 PostgreSQL）', command: pnpm, args: apiShard ? ['--filter', '@storyforge/api', 'exec', 'vitest', 'run', '--shard', apiShard] : ['run', 'test:api'] },
   { id: 'migration-fresh', label: '测试库清表与完整显式迁移', command: pnpm, args: ['--filter', '@storyforge/api', 'test:prepare'], env: undefined },
   { id: 'migration-second', label: '显式迁移幂等重跑', command: pnpm, args: ['--filter', '@storyforge/api', 'migration:run'], env: undefined },
   { id: 'knowledge-migration', label: 'M3c-3 知识库迁移双跑（空库 + 存量库 up/down + 结构断言）', command: pnpm, args: ['--filter', '@storyforge/api', 'exec', 'tsx', 'src/database/verify-knowledge-migrations.ts'], env: undefined },

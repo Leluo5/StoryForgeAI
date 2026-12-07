@@ -178,8 +178,15 @@ jobs:
     if: needs.changes.outputs.docs_only == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # 方案 A（CI 分片）：api-e2e 拆 4 个并行 job，各注入稳定 CI_SHARD_INDEX（弃用 VITEST_POOL_ID 路由）。
+        # 每个 job 独占一个分片库（storyforge_test_shard_<i>_test），分片内仍 singleFork 串行。
+        shard: [0, 1, 2, 3]
     env:
       NODE_ENV: test
+      # 分片 job 只跑 api-e2e；DATABASE_URL 仍是主库（供 docker / 非分片 stage 用），测试库 URL 由 testDatabaseShard 按 CI_SHARD_INDEX 派生
       DATABASE_URL: postgresql://storyforge:storyforge@127.0.0.1:5433/storyforge_test
       TEST_DATABASE_URL: postgresql://storyforge:storyforge@127.0.0.1:5433/storyforge_test
       REDIS_URL: redis://127.0.0.1:6380
@@ -187,6 +194,9 @@ jobs:
       AUTHOR_EMAIL: ${{ secrets.M0_AUTHOR_EMAIL || 'ci-author@example.com' }}
       AUTHOR_DISPLAY_NAME: M1 CI Author
       AUTHOR_PASSWORD: ${{ secrets.M0_AUTHOR_PASSWORD || 'ci-author-pass-1234' }}
+      # 方案 A：matrix 分片索引，库名与 --shard 都由它派生（稳定环境变量，非 VITEST_POOL_ID）
+      CI_SHARD_INDEX: ${{ matrix.shard }}
+      CI_SHARD_TOTAL: 4
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -211,7 +221,9 @@ jobs:
       - name: Run database-backed gates
         run: pnpm verify:m1
         env:
-          M1_STAGES: docker,api-e2e,migration-fresh,migration-second,knowledge-migration,database-failure
+          # 分片 job 只执行 api-e2e；docker/migration-*/knowledge/database-failure 由下方 test-migrations 作业统一执行
+          M1_STAGES: api-e2e
+          M1_API_SHARD: ${{ matrix.shard }}/4
           M1_ALLOW_DATABASE_RESTART: "1"
       - name: Upload acceptance evidence
         if: always()
@@ -227,6 +239,55 @@ jobs:
         with:
           name: unit-api-e2e-evidence
           path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # 迁移与数据库故障验收：非分片作业，依赖主库 storyforge_test，必须单次执行
+  test-migrations:
+    name: 迁移与数据库故障验收
+    needs: changes
+    if: needs.changes.outputs.docs_only == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://storyforge:storyforge@127.0.0.1:5433/storyforge_test
+      TEST_DATABASE_URL: postgresql://storyforge:storyforge@127.0.0.1:5433/storyforge_test
+      REDIS_URL: redis://127.0.0.1:6380
+      AUTHOR_EMAIL: ${{ secrets.M0_AUTHOR_EMAIL || 'ci-author@example.com' }}
+      AUTHOR_DISPLAY_NAME: M1 CI Author
+      AUTHOR_PASSWORD: ${{ secrets.M0_AUTHOR_PASSWORD || 'ci-author-pass-1234' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # 门禁不扫提交历史（无全量 commitlint / 历史 diff），浅克隆只取最近一次提交，缩短 clone 耗时
+          fetch-depth: 1
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          node-version: "22.16.0"
+      # infra/docker-compose.yml 将 storyforge_pg 标为 external（复用本地数据卷），CI 干净环境需预先创建，否则 compose up 失败
+      - name: Start disposable pgvector PostgreSQL 16 and Redis 7
+        run: |
+          docker volume create infra_storyforge_pg
+          docker compose -f infra/docker-compose.yml up -d postgres --wait
+          docker compose -f infra/docker-compose.yml exec -T postgres psql -U storyforge -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE storyforge_test"
+          docker compose -f infra/docker-compose.yml up -d redis --wait
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run database-backed gates
+        run: pnpm verify:m1
+        env:
+          # 非分片作业：docker + 迁移幂等 + 知识库迁移双跑 + 数据库故障验收，均依赖主库 storyforge_test
+          M1_STAGES: docker,migration-fresh,migration-second,knowledge-migration,database-failure
+          M1_ALLOW_DATABASE_RESTART: "1"
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m1-evidence-test-migrations
+          path: test-results/m1-evidence/
           retention-days: 7
           if-no-files-found: ignore
 
