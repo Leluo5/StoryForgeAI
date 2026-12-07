@@ -19,15 +19,20 @@ const evidenceDirectory = join(root, 'test-results', 'm1-evidence');
 const reportPath = join(root, 'docs', '05-测试与验收报告', 'M1写作基座验收报告.md');
 const postgresVersionPath = join(evidenceDirectory, 'postgres-version.txt');
 const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
-const databaseUrl = process.env.TEST_DATABASE_URL ?? 'postgresql://storyforge:storyforge@127.0.0.1:5433/storyforge_test';
+// 用 || 而非 ??：环境变量存在但为空串时（PowerShell 会话常见）也必须回退默认值。
+const databaseUrl = process.env.TEST_DATABASE_URL || 'postgresql://storyforge:storyforge@127.0.0.1:5433/storyforge_test';
 
 // CI 并行化支持：
 // - M1_STAGES=quality,unit-test 只在当前作业执行指定检查项，日志格式与全量运行完全一致；
 // - M1_REPORT_ONLY=1 只聚合各作业上传的证据并渲染报告，不重复执行任何检查。
 const reportOnly = process.env.M1_REPORT_ONLY === '1';
-// 方案 A（CI 分片）：M1_API_SHARD 形如 "0/4" 时，api-e2e 改为 vitest --shard 分片执行；
+// 方案 A（CI 分片）：M1_API_SHARD 形如 "1/4" 时，api-e2e 改为手动 round-robin 分片执行
+//（scripts/run-tests-shard.mjs：先 vitest list --filesOnly 枚举全部测试文件，再按
+// 文件序号 % total === index - 1 切片）。只要文件数 >= 分片数，每片必然非空，
+// 根治 vitest --shard 末片分不到文件触发 No test files found 的问题。
 // 未设置时回退整包 test:api，单库串行行为完全不变。
 const apiShard = process.env.M1_API_SHARD ?? '';
+const apiShardParts = apiShard.split('/').map((value) => value.trim()).filter(Boolean);
 const requestedStages = (process.env.M1_STAGES ?? '')
   .split(',')
   .map((value) => value.trim())
@@ -68,7 +73,7 @@ const allChecks = [
   { id: 'docker', label: 'PostgreSQL 16 测试服务', command: 'docker', args: ['compose', '-f', 'infra/docker-compose.yml', 'up', '-d', 'postgres', '--wait'] },
   { id: 'quality', label: '静态质量门禁（lint / typecheck / build）', command: pnpm, args: ['run', 'quality'] },
   { id: 'unit-test', label: 'Web 与共享包单元测试（vitest，无数据库）', command: pnpm, args: ['run', 'test:unit'] },
-  { id: 'api-e2e', label: 'API 测试（vitest + 真实 PostgreSQL）', command: pnpm, args: apiShard ? ['--filter', '@storyforge/api', 'exec', 'vitest', 'run', '--shard', apiShard] : ['run', 'test:api'] },
+  { id: 'api-e2e', label: 'API 测试（vitest + 真实 PostgreSQL）', command: apiShardParts.length === 2 ? 'node' : pnpm, args: apiShardParts.length === 2 ? ['scripts/run-tests-shard.mjs', ...apiShardParts] : ['run', 'test:api'] },
   { id: 'migration-fresh', label: '测试库清表与完整显式迁移', command: pnpm, args: ['--filter', '@storyforge/api', 'test:prepare'], env: undefined },
   { id: 'migration-second', label: '显式迁移幂等重跑', command: pnpm, args: ['--filter', '@storyforge/api', 'migration:run'], env: undefined },
   { id: 'knowledge-migration', label: 'M3c-3 知识库迁移双跑（空库 + 存量库 up/down + 结构断言）', command: pnpm, args: ['--filter', '@storyforge/api', 'exec', 'tsx', 'src/database/verify-knowledge-migrations.ts'], env: undefined },
@@ -100,7 +105,12 @@ if (touchesDatabase) {
 const testEnv = {
   ...process.env,
   DATABASE_URL: databaseUrl,
-  TEST_DATABASE_URL: databaseUrl,
+  // e2e 测试会自己读 TEST_DATABASE_URL 派生分片库，必须覆盖根 .env 的 5433（生产端口）为 54333（测试库）
+  TEST_DATABASE_URL: process.env.TEST_DATABASE_URL || 'postgresql://storyforge:storyforge@127.0.0.1:54333/storyforge_test',
+  // 本地根 .env 里 NODE_ENV=development；本文件顶部 dotenv/config 预载会把它带进子进程，
+  // vitest 只补「未设置」的 NODE_ENV，于是 env 单例里 KNOWLEDGE_TAG_V2 等「测试默认开」
+  // 开关被关掉（本地 verify:m1 独有，CI job 级本就显式设 NODE_ENV=test）。此处对齐 CI。
+  NODE_ENV: 'test',
   M1_ALLOW_DATABASE_RESTART: '1'
 };
 const stageChecks = selectedChecks.map((check) =>

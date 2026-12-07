@@ -183,7 +183,9 @@ jobs:
       matrix:
         # 方案 A（CI 分片）：api-e2e 拆 4 个并行 job，各注入稳定 CI_SHARD_INDEX（弃用 VITEST_POOL_ID 路由）。
         # 每个 job 独占一个分片库（storyforge_test_shard_<i>_test），分片内仍 singleFork 串行。
-        shard: [0, 1, 2, 3]
+        # 不再用 vitest --shard（内置分片不保证每片非空，末片曾触发 No test files found）；
+        # verify:m1 读取 M1_API_SHARD 后调用 scripts/run-tests-shard.mjs 按 round-robin 手动切片，分片号从 1 起。
+        shard: [1, 2, 3, 4]
     env:
       NODE_ENV: test
       # 分片 job 只跑 api-e2e；DATABASE_URL 仍是主库（供 docker / 非分片 stage 用），测试库 URL 由 testDatabaseShard 按 CI_SHARD_INDEX 派生
@@ -194,7 +196,7 @@ jobs:
       AUTHOR_EMAIL: ${{ secrets.M0_AUTHOR_EMAIL || 'ci-author@example.com' }}
       AUTHOR_DISPLAY_NAME: M1 CI Author
       AUTHOR_PASSWORD: ${{ secrets.M0_AUTHOR_PASSWORD || 'ci-author-pass-1234' }}
-      # 方案 A：matrix 分片索引，库名与 --shard 都由它派生（稳定环境变量，非 VITEST_POOL_ID）
+      # 方案 A：matrix 分片索引，分片库名与手动切片序号都由它派生（稳定环境变量，非 VITEST_POOL_ID）
       CI_SHARD_INDEX: ${{ matrix.shard }}
       CI_SHARD_TOTAL: 4
     steps:

@@ -30,8 +30,9 @@ export function testDatabaseShard(): TestDatabaseShard {
   }
   const index = Number(indexRaw);
   const total = Number(totalRaw);
-  if (!Number.isInteger(index) || !Number.isInteger(total) || index < 0 || total < 1 || index >= total) {
-    throw new Error(`Invalid CI_SHARD_INDEX/CI_SHARD_TOTAL: ${indexRaw}/${totalRaw} (require 0<=index<total, total>=1)`);
+  // 1-based：分片号取值区间为 [1, total]，4/4 是合法的最后一片。
+  if (!Number.isInteger(index) || !Number.isInteger(total) || index < 1 || total < 1 || index > total) {
+    throw new Error(`Invalid CI_SHARD_INDEX/CI_SHARD_TOTAL: ${indexRaw}/${totalRaw} (require 1<=index<=total, total>=1)`);
   }
   const base = new URL(baseUrl);
   const name = `storyforge_test_shard_${index}_test`;
