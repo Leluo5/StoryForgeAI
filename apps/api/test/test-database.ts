@@ -8,6 +8,37 @@ config({ path: resolve(__dirname, '../../../.env') });
 export const DEFAULT_TEST_DATABASE_URL = 'postgresql://storyforge:storyforge@127.0.0.1:5433/storyforge_test';
 export const TEST_DATABASE_ADVISORY_LOCK_KEY = [0x53544f52, 0x54455354] as const;
 
+// CI 分片（方案 A）：由 CI 注入的稳定环境变量决定库名，不再依赖 VITEST_POOL_ID。
+// VITEST_POOL_ID 是 Vitest 内部动态分配、可能复用的池内标识，把它当「全局资源路由」
+// 会在多 fork 下错位（这正是此前三次实验失败的根因）。CI_SHARD_INDEX 由 CI 层的
+// matrix job 注入，每个 job 是一个独立进程，值在整个 job 生命周期内恒定，可安全
+// 用于数据库命名。未设置时回退到主库 storyforge_test（单库串行模式，行为不变）。
+export interface TestDatabaseShard {
+  index: number;
+  total: number;
+  url: string;
+}
+
+export function testDatabaseShard(): TestDatabaseShard {
+  const indexRaw = process.env.CI_SHARD_INDEX;
+  const totalRaw = process.env.CI_SHARD_TOTAL;
+  // 直接读原始 TEST_DATABASE_URL/默认值，不经过 testDatabaseUrl()——后者在设置了
+  // CI_SHARD_INDEX 时会回调本函数，导致无限递归。这里只负责「读原始主库 URL + 派生分片名」。
+  const baseUrl = process.env.TEST_DATABASE_URL ?? DEFAULT_TEST_DATABASE_URL;
+  if (indexRaw === undefined || totalRaw === undefined) {
+    return { index: 0, total: 1, url: baseUrl };
+  }
+  const index = Number(indexRaw);
+  const total = Number(totalRaw);
+  if (!Number.isInteger(index) || !Number.isInteger(total) || index < 0 || total < 1 || index >= total) {
+    throw new Error(`Invalid CI_SHARD_INDEX/CI_SHARD_TOTAL: ${indexRaw}/${totalRaw} (require 0<=index<total, total>=1)`);
+  }
+  const base = new URL(baseUrl);
+  const name = `storyforge_test_shard_${index}_test`;
+  base.pathname = `/${name}`;
+  return { index, total, url: base.toString() };
+}
+
 export function assertTestDatabaseUrl(value: string): void {
   const url = new URL(value);
   const database = url.pathname.replace(/^\//, '');
@@ -19,6 +50,13 @@ export function assertTestDatabaseUrl(value: string): void {
 export function testDatabaseUrl(): string {
   const value = process.env.TEST_DATABASE_URL ?? DEFAULT_TEST_DATABASE_URL;
   assertTestDatabaseUrl(value);
+  // 方案 A（CI 分片）：设置了 CI_SHARD_INDEX/CI_SHARD_TOTAL 时，把库名派生为
+  // storyforge_test_shard_<index>_test，让所有测试路径（fixture / e2e / reset）自动
+  // 落到当前分片库，无需逐处改调用点。未设置时返回主库，行为与单库串行完全一致。
+  if (process.env.CI_SHARD_INDEX !== undefined && process.env.CI_SHARD_TOTAL !== undefined) {
+    const shard = testDatabaseShard();
+    return shard.url;
+  }
   return value;
 }
 
@@ -29,31 +67,43 @@ function adminPostgresUrl(): string {
   return url.toString();
 }
 
+// 分片激活时给隔离库名追加分片后缀，避免多个分片 job 创建同名隔离库互相覆盖。
+// 未激活时原样返回（单库串行行为不变）。
+function shardQualifiedName(name: string): string {
+  if (process.env.CI_SHARD_INDEX === undefined || process.env.CI_SHARD_TOTAL === undefined) {
+    return name;
+  }
+  const { index } = testDatabaseShard();
+  return `${name.replace(/_test$/, '')}_shard_${index}_test`;
+}
+
 // 创建并返回一个「每次全新」的隔离测试库，用于需要真实 DROP+migrate 周期的用例
 // （legacy-verify / migrate-legacy-data：它们每次 beforeEach 都 drop 全部表并重跑迁移，
 // 与主库走 TRUNCATE 的其余文件天然互斥，绝不能共用同一库，否则分片并行时 DROP 与
 // TRUNCATE 并发抢锁导致 deadlock / "does not exist"）。
 // 返回 URL 满足 _test 后缀断言；调用方负责 afterAll 时删除（dropIsolatedTestDatabase）。
 export async function createIsolatedTestDatabase(name: string): Promise<string> {
-  if (!name.endsWith('_test')) throw new Error(`Isolated test database name must end with _test: ${name}`);
+  const qualified = shardQualifiedName(name);
+  if (!qualified.endsWith('_test')) throw new Error(`Isolated test database name must end with _test: ${qualified}`);
   const admin = new Client({ connectionString: adminPostgresUrl() });
   await admin.connect();
   try {
-    await admin.query(`DROP DATABASE IF EXISTS ${name}`);
-    await admin.query(`CREATE DATABASE ${name}`);
+    await admin.query(`DROP DATABASE IF EXISTS ${qualified}`);
+    await admin.query(`CREATE DATABASE ${qualified}`);
   } finally {
     await admin.end();
   }
   const url = new URL(testDatabaseUrl());
-  url.pathname = `/${name}`;
+  url.pathname = `/${qualified}`;
   return url.toString();
 }
 
 export async function dropIsolatedTestDatabase(name: string): Promise<void> {
+  const qualified = shardQualifiedName(name);
   const admin = new Client({ connectionString: adminPostgresUrl() });
   await admin.connect();
   try {
-    await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+    await admin.query(`DROP DATABASE IF EXISTS ${qualified}`);
   } finally {
     await admin.end();
   }
