@@ -10,6 +10,7 @@ import { RoleAgentBindingEntity } from '../database/role-agent-binding.entity';
 import { AgentVersionService } from './agent-version.service';
 import type { ToolAgentSummary } from '@storyforge/contracts';
 import type { AgentSummary } from '@storyforge/contracts';
+import { resolveCharacterId } from './agent-character-identity';
 
 const logger = new Logger('AgentProvisionService');
 
@@ -187,6 +188,12 @@ export class AgentProvisionService {
 
       let boundCount = 0;
       for (const roleId of roleIds) {
+        // RA-0 §3.6/§7.2：新 role_agent 除 role_id 外同时写 character_id（direct → legacy → merged 三段解析），
+        // 未匹配保留 null（进回脚本未匹配清单），绝不按姓名猜测。
+        const characterId = await resolveCharacterId(manager, roleId, projectId);
+        if (!characterId) {
+          logger.warn(`RA-0: role_id ${roleId} 未匹配 characters（project ${projectId}），role_agent 仅写 role_id`);
+        }
         for (const flowAgent of flowAgents) {
           // 检查 role_agent 是否已存在
           const existing = await agentRepo.findOneBy({
@@ -211,6 +218,7 @@ export class AgentProvisionService {
           roleAgent.model_id = flowAgent.model_id;
           roleAgent.model_config = flowAgent.model_config;
           roleAgent.role_id = roleId;
+          roleAgent.character_id = characterId;
           roleAgent.step_order = (flowAgent.step_order ?? null);
           roleAgent.scope = 'role';
           roleAgent.source = 'auto';
@@ -262,6 +270,12 @@ export class AgentProvisionService {
         return 0;
       }
 
+      // RA-0 §3.6/§7.2：重建时同步写 character_id，口径与 bindRoles 一致
+      const characterId = await resolveCharacterId(manager, roleId, projectId);
+      if (!characterId) {
+        logger.warn(`RA-0: role_id ${roleId} 未匹配 characters（project ${projectId}），role_agent 仅写 role_id`);
+      }
+
       if (mode === 'replace') {
         // 先删除所有 role_agent
         await agentRepo
@@ -307,6 +321,7 @@ export class AgentProvisionService {
         roleAgent.model_id = flowAgent.model_id;
         roleAgent.model_config = flowAgent.model_config;
         roleAgent.role_id = roleId;
+        roleAgent.character_id = characterId;
         roleAgent.step_order = (flowAgent.step_order ?? null);
         roleAgent.scope = 'role';
         roleAgent.source = 'auto';

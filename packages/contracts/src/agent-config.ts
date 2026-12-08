@@ -64,6 +64,8 @@ export const agentSchema = z.object({
   is_default: z.boolean(),
   // 功能描述（V2 实体已有，V1 契约补上以支持详情页展示）
   description: z.string().default(''),
+  // RA-0 §3.6：角色 Agent 的作品角色身份（direct → legacy → merged 解析；非角色/未匹配为 null）
+  character_id: id.nullable().default(null),
   created_at: timestamp,
   updated_at: timestamp
 });

@@ -14,6 +14,7 @@ vi.mock('./agent-client', () => ({
 const baseAgent: AgentListItem = {
   id: 'agent-1',
   author_id: 'author-1',
+  character_id: null,
   name: '灵感助手',
   platform: 'mock',
   platform_config: {},

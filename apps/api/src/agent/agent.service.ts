@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException, BadRequestException, Inject } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ConflictException, BadRequestException, Inject } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import type {
@@ -27,6 +27,9 @@ import { AgentProvisionService } from './agent-provision.service';
 import { AgentGroupService } from './agent-group.service';
 import { FlowProgressService } from './flow-progress.service';
 import { normalizeModelConfig } from './model-config';
+import { resolveCharacterId } from './agent-character-identity';
+
+const logger = new Logger('AgentService');
 
 // ───────────────────────────── 实体 ↔ 契约映射 ─────────────────────────────
 
@@ -43,6 +46,8 @@ function toAgent(entity: AgentEntity): Agent {
     is_default: entity.is_default,
     // 功能描述（V2 实体已有字段；V1 契约映射补齐）
     description: entity.description ?? '',
+    // RA-0 §3.6：查询响应暴露角色身份（未匹配/非角色 Agent 为 null）
+    character_id: entity.character_id ?? null,
     created_at: entity.created_at.toISOString(),
     updated_at: entity.updated_at.toISOString()
   };
@@ -367,6 +372,13 @@ export class AgentService {
       agent.model_id = input.model_id ?? 'default';
       agent.model_config = normalizeModelConfig(input.model_config ?? {});
       agent.role_id = input.role_id ?? null;
+      // RA-0 §3.6/§7.2：新建时同步解析 character_id（direct → legacy → merged），未匹配保留 null 进未匹配清单
+      agent.character_id = input.role_id
+        ? await resolveCharacterId(manager, input.role_id, input.project_id ?? null)
+        : null;
+      if (input.role_id && !agent.character_id) {
+        logger.warn(`RA-0: role_id ${input.role_id} 未匹配 characters（project ${input.project_id ?? 'null'}），Agent 仅写 role_id`);
+      }
       agent.tool_name = input.tool_name ?? null;
       agent.step_order = input.step_order ?? null;
       agent.scope = input.scope ?? 'project';

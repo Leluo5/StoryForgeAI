@@ -254,6 +254,112 @@ describe('agent management endpoints (real PostgreSQL) · M4-T4', () => {
     expect(bound.body.data.created).toBeGreaterThanOrEqual(0);
   });
 
+  // ── RA-0 T06：新 role_agent 同时写 character_id（direct → legacy → merged → 未匹配） ──
+
+  it('RA-0 T06：bind-roles 创建 role_agent 写 character_id，detail 查询可返回', async () => {
+    // 1) 开通 11 步 flow_step_agent（bind-roles 的前置）
+    await post(`/api/v1/ai-projects/${workId}/provision`).expect(200);
+
+    const [{ CharacterEntity }, { LegacyIdMapEntity }, { RoleAgentBindingEntity }, { AgentEntity }] = await Promise.all([
+      import('../src/database/character.entity'),
+      import('../src/database/legacy-id-map.entity'),
+      import('../src/database/role-agent-binding.entity'),
+      import('../src/database/agent.entity')
+    ]);
+    const charRepo = dataSource.getRepository(CharacterEntity);
+    const mkChar = (name: string, extra: Record<string, unknown> = {}) =>
+      charRepo.save(
+        charRepo.create({
+          id: randomUUID(),
+          work_id: workId,
+          name,
+          name_key: name,
+          identity: name,
+          attributes: [],
+          status: 'active',
+          ...extra
+        })
+      );
+
+    const directChar = await mkChar('T06直接角色');
+    const legacyTarget = await mkChar('T06legacy目标');
+    const mergedTarget = await mkChar('T06合并目标');
+    const mergedSource = await mkChar('T06合并源', { status: 'merged', merged_into_id: mergedTarget.id });
+    // 旧系统 ID：不在 characters，但有 legacy_id_map 映射（role_agent_bindings.role_id 是 uuid 列，用 uuid 形态的旧 ID）
+    const legacyId = randomUUID();
+    const legacyMapRepo = dataSource.getRepository(LegacyIdMapEntity);
+    await legacyMapRepo.save(
+      legacyMapRepo.create({ domain: 'character', legacy_id: legacyId, new_id: legacyTarget.id })
+    );
+    const unmatchedId = randomUUID(); // 无任何映射
+
+    // 2) 为 4 个角色插入绑定（agent_id 指向真实 Agent 行）
+    const agentRepo = dataSource.getRepository(AgentEntity);
+    const anchor = await agentRepo.save(
+      agentRepo.create({
+        id: randomUUID(),
+        author_id: authorId,
+        project_id: workId,
+        kind: 'tool_agent',
+        name: 'T06锚点Agent',
+        description: '',
+        platform: 'mock',
+        platform_config: {},
+        model_id: 'default',
+        model_config: {},
+        role_id: null,
+        tool_name: 'continue',
+        step_order: null,
+        scope: 'project',
+        source: 'manual',
+        tags: [],
+        status: 'active',
+        is_default: false,
+        version_no: 1,
+        archived_at: null
+      })
+    );
+    const bindingRepo = dataSource.getRepository(RoleAgentBindingEntity);
+    for (const roleId of [directChar.id, legacyId, mergedSource.id, unmatchedId]) {
+      await bindingRepo.save(
+        bindingRepo.create({
+          id: randomUUID(),
+          project_id: workId,
+          role_id: roleId,
+          agent_id: anchor.id,
+          enabled: true,
+          agent_env: 'coze'
+        })
+      );
+    }
+
+    // 3) 创建 role_agent
+    const bound = await post(`/api/v1/ai-projects/${workId}/bind-roles`).expect(200);
+    expect(bound.body.data.created).toBeGreaterThan(0);
+
+    // 4) 断言三段解析 + 未匹配为 null（同角色多个 step 的 character_id 一致）
+    const roleAgents = await agentRepo.find({
+      where: { author_id: authorId, project_id: workId, kind: 'role_agent' }
+    });
+    expect(roleAgents.length).toBeGreaterThanOrEqual(4);
+    const expected = new Map<string, string | null>([
+      [directChar.id, directChar.id],
+      [legacyId, legacyTarget.id],
+      [mergedSource.id, mergedTarget.id],
+      [unmatchedId, null]
+    ]);
+    for (const [roleId, want] of expected) {
+      const rows = roleAgents.filter((a) => a.role_id === roleId);
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows) expect(row.character_id).toBe(want);
+    }
+
+    // 5) 查询：detail 返回契约字段 character_id
+    const sample = roleAgents.find((a) => a.role_id === directChar.id)!;
+    const detail = await get(`/api/v1/ai-agents/${sample.id}`).expect(200);
+    expect(detail.body.data.agent.character_id).toBe(directChar.id);
+  });
+
   // ── 工具开关（验收 4，R1 路径带 projectId） ──
 
   it('switchTool 切换绑定 Agent', async () => {

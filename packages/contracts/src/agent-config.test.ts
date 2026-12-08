@@ -7,6 +7,7 @@ import {
   createAgentV2RequestSchema,
   updateAgentV2RequestSchema,
   agentV2Schema,
+  agentSchema,
   // M4-T4 新增
   archiveAgentSchema,
   rollbackAgentSchema,
@@ -90,6 +91,23 @@ describe('F11 T02 agent platform config', () => {
 
     it('agentV2Schema enforces controlled platform_config', () => {
       expect(agentV2Schema.safeParse({ ...base, id: '55555555-5555-4555-8555-555555555555', author_id: '66666666-6666-4666-8666-666666666666', platform: 'flowise', platform_config: { flowise_chatflow_id: 'cf-4' }, status: 'active', is_default: false, created_at: '2026-11-21T00:00:00.000Z', updated_at: '2026-11-21T00:00:00.000Z' }).success).toBe(true);
+    });
+
+    it('agentSchema exposes RA-0 character_id（缺省补 null，uuid 通过，非 uuid 拒绝）', () => {
+      const baseResponse = {
+        ...base,
+        id: '55555555-5555-4555-8555-555555555555',
+        author_id: '66666666-6666-4666-8666-666666666666',
+        status: 'active',
+        is_default: false,
+        created_at: '2026-11-21T00:00:00.000Z',
+        updated_at: '2026-11-21T00:00:00.000Z'
+      };
+      expect(agentSchema.parse(baseResponse).character_id).toBeNull();
+      expect(agentSchema.parse({ ...baseResponse, character_id: '77777777-7777-4777-8777-777777777777' }).character_id).toBe(
+        '77777777-7777-4777-8777-777777777777'
+      );
+      expect(agentSchema.safeParse({ ...baseResponse, character_id: 'not-a-uuid' }).success).toBe(false);
     });
   });
 });
