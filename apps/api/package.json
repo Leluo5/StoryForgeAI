@@ -13,7 +13,8 @@
     "migration:run": "tsx src/database/run-migrations.ts",
     "bootstrap:author": "tsx src/auth/bootstrap-author.ts",
     "test:prepare": "tsx test/prepare-e2e.ts",
-    "bench": "tsx bench/knowledge.bench.ts"
+    "bench": "tsx bench/knowledge.bench.ts",
+    "bench:refs": "tsx bench/knowledge-refs.bench.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.10",
