@@ -124,7 +124,7 @@ export class CharacterController {
     @Body(new ZodValidationPipe(createCharacterRequestSchema)) input: CreateCharacterRequest
   ) {
     const payload: CreateCharacterInput = {
-      name: input.name,
+      ...(input.name !== undefined ? { name: input.name } : {}),
       aliases: input.aliases,
       personality: input.personality,
       experience: input.experience,
@@ -139,7 +139,8 @@ export class CharacterController {
       ...(input.race !== undefined ? { race: input.race } : {}),
       ...(input.occupation !== undefined ? { occupation: input.occupation } : {}),
       ...(input.age_band !== undefined ? { age_band: input.age_band } : {}),
-      ...(input.expected_version !== undefined ? { expected_version: input.expected_version } : {})
+      ...(input.expected_version !== undefined ? { expected_version: input.expected_version } : {}),
+      ...(input.source_character_id !== undefined ? { source_character_id: input.source_character_id } : {})
     };
     return ok(request, await this.characters.create(request.author.id, workId, payload));
   }
@@ -194,7 +195,8 @@ export class CharacterController {
       ...(input.occupation !== undefined ? { occupation: input.occupation } : {}),
       ...(input.age_band !== undefined ? { age_band: input.age_band } : {}),
       ...(input.attributes !== undefined ? { attributes: input.attributes } : {}),
-      ...(input.expected_version !== undefined ? { expected_version: input.expected_version } : {})
+      ...(input.expected_version !== undefined ? { expected_version: input.expected_version } : {}),
+      ...(input.clear_overrides !== undefined ? { clear_overrides: input.clear_overrides } : {})
     };
     return ok(request, await this.characters.update(request.author.id, workId, characterId, payload));
   }

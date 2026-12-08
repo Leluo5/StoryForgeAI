@@ -13,7 +13,8 @@ import type {
   Character,
   CharacterAttribute,
   CharacterDossier,
-  CharacterOrigin
+  CharacterOrigin,
+  CharacterProfileOverrideKey
 } from '@storyforge/contracts';
 import { CharacterEntity } from '../database/character.entity';
 import { CharacterAliasEntity } from '../database/character-alias.entity';
@@ -28,7 +29,10 @@ import { PlotNodeEntity } from '../database/plot-node.entity';
 import { PlotTreeEntity } from '../database/plot-tree.entity';
 import { WorkEntity } from '../database/work.entity';
 import { ChapterEntity } from '../database/chapter.entity';
+import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
+import { KnowledgeWorkRefEntity } from '../database/knowledge-work-ref.entity';
 import { AuditService } from '../revision/audit.service';
+import { env } from '../config/env';
 import {
   ageToBand,
   computePairKey,
@@ -42,6 +46,38 @@ import { CharacterArchiveScanService } from './character-scan.service';
 import { CharacterProfileResolver } from './character-profile.resolver';
 
 const ALIAS_MAX = 10;
+
+// linked 创建时写入 profile_overrides 的覆盖键（§6.2，与契约 characterProfileOverrideKeySchema 对齐）
+const PROFILE_OVERRIDE_KEYS: readonly CharacterProfileOverrideKey[] = [
+  'identity',
+  'personality',
+  'experience',
+  'age',
+  'gender',
+  'country_region',
+  'faith',
+  'faction',
+  'race',
+  'occupation',
+  'age_band',
+  'attributes'
+];
+
+// 创建链接后把合并结果回写现有列作为快照的列（§6.1：来源失效时按现有列兜底）
+const PROFILE_SNAPSHOT_COLUMNS = [
+  'identity',
+  'age',
+  'gender',
+  'country_region',
+  'faith',
+  'faction',
+  'race',
+  'occupation',
+  'age_band',
+  'attributes',
+  'personality',
+  'experience'
+] as const satisfies readonly CharacterProfileOverrideKey[];
 
 export interface DuplicateGroup {
   key: string;
@@ -67,7 +103,8 @@ export interface MergeIntoResult {
 type WriteableStatus = 'active';
 
 export interface CreateCharacterInput {
-  name: string;
+  // 可省略：链接来源时回落条目标题（§6.1），无来源时必填
+  name?: string;
   aliases?: string[];
   identity?: string | null;
   age?: number | null;
@@ -83,6 +120,8 @@ export interface CreateCharacterInput {
   attributes?: CharacterAttribute[];
   origin?: CharacterOrigin;
   expected_version?: number;
+  // RA-0 T04：可选链接的知识库角色条目（全局或同作品域）
+  source_character_id?: string;
 }
 
 export interface UpdateCharacterInput {
@@ -101,6 +140,8 @@ export interface UpdateCharacterInput {
   age_band?: string | null;
   attributes?: CharacterAttribute[];
   expected_version?: number;
+  // RA-0 T04（§6.2）：显式清除的覆盖键（先删后写，同键以本次值为准）
+  clear_overrides?: CharacterProfileOverrideKey[];
 }
 
 export interface RandomDossierResponse {
@@ -228,22 +269,174 @@ export class CharacterService {
     return { seed: finalSeed, dossier };
   }
 
+  // ─────────────────── 写入分流（RA-0 T04，§6.1/§6.2/§3.7 D7） ───────────────────
+
+  /**
+   * 链接来源校验（§6.1）：
+   * - 不存在 / 非同作者 / entry_type≠character / 已软删 / 跨作品（作品域条目非本作品）→ 404
+   *   （统一 404 不泄露他人条目存在性）
+   * - structure_status 非 ready 或 structured 非空对象 → 422 CHARACTER_PROFILE_SOURCE_NOT_READY
+   */
+  private async resolveLinkSource(
+    manager: EntityManager,
+    authorId: string,
+    workId: string,
+    sourceId: string
+  ): Promise<KnowledgeEntryEntity> {
+    const entry = await manager.getRepository(KnowledgeEntryEntity).findOneBy({ id: sourceId });
+    const linkable =
+      entry !== null &&
+      entry.entry_type === 'character' &&
+      entry.deleted_at === null &&
+      entry.owner_id === authorId &&
+      (entry.library_scope === 'global' ||
+        (entry.library_scope === 'work' && entry.work_id === workId));
+    if (!linkable) {
+      throw new NotFoundException({
+        code: 'CHARACTER_PROFILE_SOURCE_NOT_FOUND',
+        message: '来源档案不存在或不可链接'
+      });
+    }
+    const structured = entry!.structured;
+    if (
+      entry!.structure_status !== 'ready' ||
+      structured === null ||
+      typeof structured !== 'object' ||
+      Array.isArray(structured) ||
+      Object.keys(structured).length === 0
+    ) {
+      throw new UnprocessableEntityException({
+        code: 'CHARACTER_PROFILE_SOURCE_NOT_READY',
+        message: '来源档案结构化未就绪，暂不能链接'
+      });
+    }
+    return entry!;
+  }
+
+  /**
+   * linked 创建：请求中的资料字段（name 除外）写入 profile_overrides（§6.1）。
+   * zod 默认值 ≠「请求中的字段」：personality/experience 空串、attributes 空数组
+   * 视为未提供——否则空值会按「覆盖 > 全局」遮蔽全局档案。
+   */
+  private buildCreateOverrides(input: CreateCharacterInput): Record<string, unknown> {
+    const overrides: Record<string, unknown> = {};
+    for (const key of PROFILE_OVERRIDE_KEYS) {
+      const value = input[key];
+      if (value === undefined) continue;
+      if ((key === 'personality' || key === 'experience') && value === '') continue;
+      if (key === 'attributes' && Array.isArray(value) && value.length === 0) continue;
+      overrides[key] = value;
+    }
+    return overrides;
+  }
+
+  /**
+   * 全局来源时确保存在 knowledge_work_refs 行（§6.1 风险 5）：
+   * 只确保行存在，不覆盖既有 snapshot_structured；structured >16KB 存有界副本。
+   */
+  private async ensureWorkRef(
+    manager: EntityManager,
+    authorId: string,
+    workId: string,
+    entry: KnowledgeEntryEntity
+  ): Promise<void> {
+    if (entry.library_scope !== 'global') return;
+    const refRepo = manager.getRepository(KnowledgeWorkRefEntity);
+    const existing = await refRepo.findOneBy({ work_id: workId, entry_id: entry.id });
+    if (existing) return;
+    let snapshot: Record<string, unknown> | null = null;
+    try {
+      snapshot = JSON.parse(JSON.stringify(entry.structured).slice(0, 16_000)) as Record<string, unknown>;
+    } catch {
+      snapshot = null;
+    }
+    await refRepo.save(
+      refRepo.create({
+        id: randomUUID(),
+        owner_id: authorId,
+        work_id: workId,
+        entry_id: entry.id,
+        snapshot_title: entry.title,
+        snapshot_excerpt: (entry.search_text ?? '').slice(0, 2000),
+        snapshot_type: 'character',
+        snapshot_structured: snapshot,
+        snapshot_tags: [],
+        added_by: authorId
+      })
+    );
+  }
+
+  /**
+   * linked 创建后把合并结果复制到现有列作为快照（§6.1）：
+   * 来源失效时读取层可按现有列兜底降级。开关关闭时 resolver 返回空 Map，
+   * 列保持请求值（与 R0-1 同一开关语义）。
+   */
+  private async snapshotProfileColumns(
+    manager: EntityManager,
+    authorId: string,
+    workId: string,
+    entity: CharacterEntity
+  ): Promise<void> {
+    if (!env.CHARACTER_PROFILE_LINKING) return;
+    const aliases = await manager
+      .getRepository(CharacterAliasEntity)
+      .findBy({ character_id: entity.id });
+    const resolved = await this.profileResolver.resolve(
+      authorId,
+      workId,
+      [entity],
+      new Map([[entity.id, aliases]]),
+      manager
+    );
+    const resolution = resolved.get(entity.id);
+    if (!resolution) return;
+    const patch: Partial<Omit<CharacterEntity, 'profile_overrides'>> = {};
+    for (const key of PROFILE_SNAPSHOT_COLUMNS) {
+      const value = resolution.merged[key];
+      if (value !== undefined) Object.assign(patch, { [key]: value });
+    }
+    if (Object.keys(patch).length > 0) {
+      await manager.getRepository(CharacterEntity).update({ id: entity.id }, patch);
+    }
+  }
+
+  private plainRecord(value: unknown): Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  }
+
   // ─────────────────── 角色 CRUD ───────────────────
 
   async create(authorId: string, workId: string, input: CreateCharacterInput): Promise<Character> {
     if ((input.aliases ?? []).length > ALIAS_MAX) {
       throw new UnprocessableEntityException({ code: 'CHARACTER_ALIAS_TOO_MANY', max: ALIAS_MAX });
     }
-    const version = await this.dataSource.transaction(async (manager) => {
+    const created = await this.dataSource.transaction(async (manager) => {
       await this.assertOwnedWork(manager, authorId, workId);
       const repo = manager.getRepository(CharacterEntity);
-      const nameKey = normalizeName(input.name);
+
+      // —— 链接来源校验与分流（§6.1）——
+      const source = input.source_character_id
+        ? await this.resolveLinkSource(manager, authorId, workId, input.source_character_id)
+        : null;
+      // name 可省略：回落来源标题；全局标题超 60 需请求提供 name，否则 422
+      const name = input.name?.trim() ?? source?.title.trim() ?? '';
+      if (!name || name.length > 60) {
+        throw new UnprocessableEntityException({
+          code: 'CHARACTER_PROFILE_NAME_REQUIRED',
+          max: 60,
+          message: name ? '来源标题超过 60 字，请提供作品显示名 name' : 'name 必填'
+        });
+      }
+
+      const nameKey = normalizeName(name);
       const age = input.age ?? null;
       const age_band = input.age_band ?? ageToBand(age);
       const entity = repo.create({
         id: randomUUID(),
         work_id: workId,
-        name: input.name.trim(),
+        name,
         name_key: nameKey,
         identity: input.identity ?? null,
         age,
@@ -263,19 +456,40 @@ export class CharacterService {
         archived_at: null,
         archived_by: null,
         origin: input.origin ?? 'manual',
+        // 分流（§6.1）：linked 行带来源与覆盖；detached 行三列保持默认
+        profile_mode: source ? 'linked' : 'detached',
+        source_character_id: source?.id ?? null,
+        profile_overrides: source ? this.buildCreateOverrides(input) : {},
+        profile_linked_at: source ? new Date() : null,
         version: 1
       });
       const saved = await repo.save(entity);
       await this.upsertAliases(manager, workId, saved.id, input.aliases ?? []);
-      await this.audit.record(authorId, 'character_create', 'character', saved.id, { name: saved.name }, workId, manager);
+      if (source) {
+        await this.ensureWorkRef(manager, authorId, workId, source);
+        await this.snapshotProfileColumns(manager, authorId, workId, saved);
+      }
+      await this.audit.record(
+        authorId,
+        'character_create',
+        'character',
+        saved.id,
+        {
+          name: saved.name,
+          profile_mode: source ? 'linked' : 'detached',
+          ...(source ? { source_character_id: source.id } : {})
+        },
+        workId,
+        manager
+      );
       return saved;
     });
     const aliases = await this.dataSource.getRepository(CharacterAliasEntity).find({
-      where: { character_id: version.id },
+      where: { character_id: created.id },
       order: { created_at: 'ASC' }
     });
-    const [created] = await this.withProfileSource(authorId, workId, [{ entity: version, aliases }]);
-    return created!;
+    const [result] = await this.withProfileSource(authorId, workId, [{ entity: created, aliases }]);
+    return result!;
   }
 
   async get(authorId: string, workId: string, characterId: string): Promise<Character> {
@@ -319,37 +533,78 @@ export class CharacterService {
       this.assertWriteable(character);
       this.assertVersion(input.expected_version, character.version, 'CHARACTER_VERSION_CONFLICT');
 
-      // update 不触碰 profile_overrides（写入分流 T04 实现），排除以满足 QueryDeepPartialEntity
-      const patch: Partial<Omit<CharacterEntity, 'profile_overrides'>> = { version: character.version + 1, updated_at: new Date() };
-      if (input.name !== undefined) {
-        patch.name = input.name.trim();
-        patch.name_key = normalizeName(input.name);
-      }
-      if (input.identity !== undefined) patch.identity = input.identity;
-      if (input.age !== undefined) {
-        patch.age = input.age;
-        if (input.age_band === undefined) patch.age_band = ageToBand(input.age);
-      }
-      if (input.gender !== undefined) patch.gender = input.gender;
-      if (input.personality !== undefined) patch.personality = input.personality;
-      if (input.experience !== undefined) patch.experience = input.experience;
-      if (input.country_region !== undefined) patch.country_region = input.country_region;
-      if (input.faith !== undefined) patch.faith = input.faith;
-      if (input.faction !== undefined) patch.faction = input.faction;
-      if (input.race !== undefined) patch.race = input.race;
-      if (input.occupation !== undefined) patch.occupation = input.occupation;
-      if (input.age_band !== undefined) patch.age_band = input.age_band;
-      if (input.attributes !== undefined) patch.attributes = input.attributes;
+      const linked = character.profile_mode === 'linked';
+      const overrides: Record<string, unknown> = this.plainRecord(character.profile_overrides);
 
-      if (Object.keys(patch).length > 0) {
-        await repo.update({ id: character.id }, patch);
+      if (linked) {
+        // linked（§6.2 禁止双写）：资料字段只写 profile_overrides；
+        // 例外——name 仍写 characters.name + name_key，aliases 仍走别名表
+        // clear_overrides 先删、本次提供的值后写（同键以本次值为准）
+        for (const key of input.clear_overrides ?? []) delete overrides[key];
+        for (const key of PROFILE_OVERRIDE_KEYS) {
+          const value = input[key];
+          if (value !== undefined) overrides[key] = value;
+        }
+        if (input.age !== undefined && input.age_band === undefined) {
+          overrides.age_band = ageToBand(input.age);
+        }
+        if (input.name !== undefined) {
+          character.name = input.name.trim();
+          character.name_key = normalizeName(character.name);
+        }
+        character.profile_overrides = overrides;
+        character.version += 1;
+        character.updated_at = new Date();
+        // jsonb 列不走 QueryDeepPartialEntity：读取-赋值-save
+        await repo.save(character);
+      } else {
+        // detached：资料字段写现有列（原行为不变）
+        const patch: Partial<Omit<CharacterEntity, 'profile_overrides'>> = { version: character.version + 1, updated_at: new Date() };
+        if (input.name !== undefined) {
+          patch.name = input.name.trim();
+          patch.name_key = normalizeName(input.name);
+        }
+        if (input.identity !== undefined) patch.identity = input.identity;
+        if (input.age !== undefined) {
+          patch.age = input.age;
+          if (input.age_band === undefined) patch.age_band = ageToBand(input.age);
+        }
+        if (input.gender !== undefined) patch.gender = input.gender;
+        if (input.personality !== undefined) patch.personality = input.personality;
+        if (input.experience !== undefined) patch.experience = input.experience;
+        if (input.country_region !== undefined) patch.country_region = input.country_region;
+        if (input.faith !== undefined) patch.faith = input.faith;
+        if (input.faction !== undefined) patch.faction = input.faction;
+        if (input.race !== undefined) patch.race = input.race;
+        if (input.occupation !== undefined) patch.occupation = input.occupation;
+        if (input.age_band !== undefined) patch.age_band = input.age_band;
+        if (input.attributes !== undefined) patch.attributes = input.attributes;
+
+        if (Object.keys(patch).length > 0) {
+          await repo.update({ id: character.id }, patch);
+        }
       }
       if (input.aliases !== undefined) {
         await this.upsertAliases(manager, workId, character.id, input.aliases);
       }
 
       const updated = await repo.findOneByOrFail({ id: character.id });
-      await this.audit.record(authorId, 'character_update', 'character', character.id, {}, workId, manager);
+      await this.audit.record(
+        authorId,
+        'character_update',
+        'character',
+        character.id,
+        {
+          ...(linked
+            ? {
+                profile_mode: 'linked' as const,
+                ...(input.clear_overrides?.length ? { cleared_overrides: input.clear_overrides } : {})
+              }
+            : {})
+        },
+        workId,
+        manager
+      );
       return updated;
     });
     const aliases = await this.dataSource.getRepository(CharacterAliasEntity).find({
@@ -476,6 +731,25 @@ export class CharacterService {
       if (expectedVersion !== undefined && source.version !== expectedVersion) {
         throw new ConflictException({ code: 'CHARACTER_VERSION_CONFLICT', current_version: source.version });
       }
+
+      // Step 0：档案来源与覆盖合并（ADR-0004 决策 7 / §3.7 D7）——
+      // 保留目标行的来源；同源（非空且相等）→ 目标覆盖优先、源覆盖只补目标缺失键；
+      // 异源（含一方 detached）→ 保留目标并记审计，不自动改全局
+      const sameProfileSource =
+        target.source_character_id !== null &&
+        target.source_character_id === source.source_character_id;
+      let profileOverridesMerged = false;
+      if (sameProfileSource) {
+        const merged = {
+          ...this.plainRecord(source.profile_overrides),
+          ...this.plainRecord(target.profile_overrides)
+        };
+        if (JSON.stringify(merged) !== JSON.stringify(this.plainRecord(target.profile_overrides))) {
+          target.profile_overrides = merged;
+          profileOverridesMerged = true;
+        }
+      }
+      if (profileOverridesMerged) await charRepo.save(target);
 
       // 预取目标已有的 alias_key / view 成员 / plot owner 节点 / relation pair_key
       const aliasRepo = manager.getRepository(CharacterAliasEntity);
@@ -634,6 +908,12 @@ export class CharacterService {
         {
           target_id: target.id,
           keep_alias: keepAlias,
+          profile: {
+            same_source: sameProfileSource,
+            overrides_merged: profileOverridesMerged,
+            target_source_character_id: target.source_character_id,
+            source_source_character_id: source.source_character_id
+          },
           counts: {
             alias_transferred, alias_skipped,
             growth_transferred,

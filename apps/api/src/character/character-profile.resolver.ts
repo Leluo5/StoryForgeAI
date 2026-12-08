@@ -1,4 +1,5 @@
 import { DataSource, In } from 'typeorm';
+import type { EntityManager } from 'typeorm';
 import type { Character, CharacterProfileSource } from '@storyforge/contracts';
 import { CharacterEntity } from '../database/character.entity';
 import type { CharacterAliasEntity } from '../database/character-alias.entity';
@@ -64,13 +65,16 @@ export class CharacterProfileResolver {
   /**
    * 批量解析角色档案合并结果。
    * @param aliasesById 角色现有别名（并集去重用）；board 等不需要别名的调用方可省略
+   * @param manager 可选事务连接：T04 创建链接时在写事务内合并快照（默认独立连接）
    */
   async resolve(
     authorId: string,
     workId: string,
     characters: CharacterEntity[],
-    aliasesById?: Map<string, CharacterAliasEntity[]>
+    aliasesById?: Map<string, CharacterAliasEntity[]>,
+    manager?: EntityManager
   ): Promise<Map<string, CharacterProfileResolution>> {
+    const em: EntityManager = manager ?? this.dataSource.manager;
     const resolutions = new Map<string, CharacterProfileResolution>();
     if (!env.CHARACTER_PROFILE_LINKING || characters.length === 0) return resolutions;
 
@@ -87,10 +91,10 @@ export class CharacterProfileResolver {
     const refByEntryId = new Map<string, KnowledgeWorkRefEntity>();
     if (sourceIds.length > 0) {
       const [entries, refs] = await Promise.all([
-        this.dataSource.getRepository(KnowledgeEntryEntity).find({
+        em.getRepository(KnowledgeEntryEntity).find({
           where: { id: In(sourceIds), owner_id: authorId, entry_type: 'character' }
         }),
-        this.dataSource.getRepository(KnowledgeWorkRefEntity).find({
+        em.getRepository(KnowledgeWorkRefEntity).find({
           where: { work_id: workId, entry_id: In(sourceIds) }
         })
       ]);

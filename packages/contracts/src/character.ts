@@ -85,6 +85,26 @@ export const characterProfileSourceSchema = z.object({
 
 export type CharacterProfileSource = z.infer<typeof characterProfileSourceSchema>;
 
+// profile_overrides 允许的覆盖键（技术方案 §6.2 写入分流）。
+// name / aliases / avatar / status 不进覆盖层：name 走 characters 表、
+// aliases 走别名表、avatar/status 为行级状态。局部 schema，不复用
+// characterDossierSchema 的必填约束（覆盖层允许只写部分键）。
+export const characterProfileOverrideKeySchema = z.enum([
+  'identity',
+  'personality',
+  'experience',
+  'age',
+  'gender',
+  'country_region',
+  'faith',
+  'faction',
+  'race',
+  'occupation',
+  'age_band',
+  'attributes'
+]);
+export type CharacterProfileOverrideKey = z.infer<typeof characterProfileOverrideKeySchema>;
+
 // ───────────────────────────── 实体 ─────────────────────────────
 
 export const characterAliasSchema = z.object({
@@ -244,24 +264,33 @@ export const characterAvatarAssetSchema = z.object({
 
 // ───────────────────────────── 角色请求 ─────────────────────────────
 
-export const createCharacterRequestSchema = z.object({
-  name: z.string().trim().min(1).max(60),
-  aliases: z.array(characterAliasTextSchema).max(10).default([]),
-  identity: z.string().trim().max(80).nullable().optional(),
-  age: z.number().int().min(0).max(10000).nullable().optional(),
-  gender: z.string().trim().max(16).nullable().optional(),
-  personality: z.string().trim().max(2000).default(''),
-  experience: z.string().trim().max(20_000).default(''),
-  country_region: z.string().trim().max(80).nullable().optional(),
-  faith: z.string().trim().max(80).nullable().optional(),
-  faction: z.string().trim().max(80).nullable().optional(),
-  race: z.string().trim().max(80).nullable().optional(),
-  occupation: z.string().trim().max(80).nullable().optional(),
-  age_band: z.string().trim().max(40).nullable().optional(),
-  attributes: characterAttributesSchema.default([]),
-  origin: characterOriginSchema.default('manual'),
-  expected_version: expectedVersion
-});
+export const createCharacterRequestSchema = z
+  .object({
+    // name 可省略：链接来源（source_character_id）时回落全局条目标题（§6.1），
+    // 标题超 60 由服务层 422 拒绝；无来源时必须提供（下方 refine 兜底）
+    name: z.string().trim().min(1).max(60).optional(),
+      aliases: z.array(characterAliasTextSchema).max(10).default([]),
+    identity: z.string().trim().max(80).nullable().optional(),
+    age: z.number().int().min(0).max(10000).nullable().optional(),
+    gender: z.string().trim().max(16).nullable().optional(),
+    personality: z.string().trim().max(2000).default(''),
+    experience: z.string().trim().max(20_000).default(''),
+    country_region: z.string().trim().max(80).nullable().optional(),
+    faith: z.string().trim().max(80).nullable().optional(),
+    faction: z.string().trim().max(80).nullable().optional(),
+    race: z.string().trim().max(80).nullable().optional(),
+    occupation: z.string().trim().max(80).nullable().optional(),
+    age_band: z.string().trim().max(40).nullable().optional(),
+    attributes: characterAttributesSchema.default([]),
+    origin: characterOriginSchema.default('manual'),
+    expected_version: expectedVersion,
+    // RA-0 T04 写入分流：可选链接全局/作品域角色档案（§6.1）
+    source_character_id: id.optional()
+  })
+  .refine((value) => value.name !== undefined || value.source_character_id !== undefined, {
+    message: 'name 必填（除非提供 source_character_id）',
+    path: ['name']
+  });
 
 export const updateCharacterRequestSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
@@ -278,7 +307,11 @@ export const updateCharacterRequestSchema = z.object({
   occupation: z.string().trim().max(80).nullable().optional(),
   age_band: z.string().trim().max(40).nullable().optional(),
   attributes: characterAttributesSchema.optional(),
-  expected_version: expectedVersion
+  expected_version: expectedVersion,
+  // RA-0 T04 写入分流（§6.2）：显式清除覆盖键。
+  // clear_overrides 先删既有覆盖，再写本次提供的值（同键以本次值为准）；
+  // 与「显式 null（置空）」语义分离——null 是写入覆盖值，clear 是移除回落
+  clear_overrides: z.array(characterProfileOverrideKeySchema).max(12).optional()
 });
 
 export const randomCharacterRequestSchema = z.object({

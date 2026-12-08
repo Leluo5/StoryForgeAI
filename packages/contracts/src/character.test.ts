@@ -164,4 +164,45 @@ describe('character contracts', () => {
     delete missing.attributes;
     expect(randomCharacterResponseSchema.safeParse({ seed: 'seed-1', dossier: missing }).success).toBe(false);
   });
+
+  // RA-0 T04 写入分流（技术方案 §6.1/§6.2）
+  it('create requires name unless source_character_id is provided', () => {
+    expect(createCharacterRequestSchema.safeParse({}).success).toBe(false);
+    expect(createCharacterRequestSchema.safeParse({ name: '林昭' }).success).toBe(true);
+    // 链接来源时 name 可省略（回落条目标题），只带来源也必须能过
+    expect(createCharacterRequestSchema.safeParse({ source_character_id: uuid() }).success).toBe(true);
+    expect(createCharacterRequestSchema.safeParse({ source_character_id: 'not-a-uuid' }).success).toBe(false);
+    expect(
+      createCharacterRequestSchema.safeParse({ name: '名'.repeat(61), source_character_id: uuid() }).success
+    ).toBe(false);
+  });
+
+  it('update accepts clear_overrides only with profile override keys', () => {
+    expect(updateCharacterRequestSchema.safeParse({ clear_overrides: ['identity', 'age'] }).success).toBe(true);
+    expect(
+      updateCharacterRequestSchema.safeParse({ clear_overrides: ['name'] }).success
+    ).toBe(false);
+    expect(
+      updateCharacterRequestSchema.safeParse({ clear_overrides: ['avatar_asset_id'] }).success
+    ).toBe(false);
+    // 13 个合法键全给 + 1 个非法 → 超上限 / 非法键均拒绝
+    const allKeys = [
+      'identity',
+      'personality',
+      'experience',
+      'age',
+      'gender',
+      'country_region',
+      'faith',
+      'faction',
+      'race',
+      'occupation',
+      'age_band',
+      'attributes'
+    ];
+    expect(updateCharacterRequestSchema.safeParse({ clear_overrides: allKeys }).success).toBe(true);
+    expect(
+      updateCharacterRequestSchema.safeParse({ clear_overrides: [...allKeys, 'status'] }).success
+    ).toBe(false);
+  });
 });
