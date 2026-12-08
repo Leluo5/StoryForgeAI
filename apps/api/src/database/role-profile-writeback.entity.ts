@@ -21,4 +21,8 @@ export class RoleProfileWritebackEntity {
   // 执行人与时间
   @Column({ type: 'uuid' }) applied_by!: string;
   @CreateDateColumn({ type: 'timestamptz' }) applied_at!: Date;
+  // F11 回写模式（RA-0，1762200000000）：detached = 写现有列 / overrides = 写覆盖
+  // 可空（历史行不回填）；CHECK 见迁移，写入语义属 T07
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  applied_mode?: 'detached' | 'overrides' | null;
 }

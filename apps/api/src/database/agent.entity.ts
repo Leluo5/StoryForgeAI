@@ -32,6 +32,8 @@ export class AgentEntity {
   @Column({ type: 'text', default: '' }) description!: string;
   // role_agent 专属：关联角色 ID
   @Column({ type: 'uuid', nullable: true }) role_id?: string | null;
+  // 新版角色身份（RA-0）：FK characters(id) ON DELETE SET NULL；回填三段 SQL 见 1762200000000
+  @Column({ type: 'uuid', nullable: true }) character_id?: string | null;
   // tool_agent 专属：关联工具名称
   @Column({ type: 'varchar', length: 40, nullable: true }) tool_name?: string | null;
   // flow_step_agent 专属：流程步骤 1-11

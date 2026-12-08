@@ -32,6 +32,15 @@ export class CharacterEntity {
   @Column({ type: 'varchar', length: 16, default: 'manual' }) origin!: CharacterOrigin;
   // 资料乐观锁：写操作比对 expected_version
   @Column({ type: 'integer', default: 1 }) version!: number;
+  // RA-0 双层档案（1762200000000）：链接的全局档案条目（FK knowledge_entries(id) ON DELETE SET NULL）
+  @Column({ type: 'uuid', nullable: true }) source_character_id!: string | null;
+  // RA-0 双层档案：档案模式（detached = 作品本地（默认）/ linked = 链接全局知识库条目；CHECK 见迁移）
+  @Column({ type: 'varchar', length: 16, default: 'detached' }) profile_mode!: 'detached' | 'linked';
+  // RA-0 双层档案：作品级字段覆盖（jsonb 对象；CHECK jsonb_typeof = 'object' 见迁移）
+  // 值为覆盖后的文本字段（identity/personality/experience 等），空对象代表无覆盖
+  @Column({ type: 'jsonb', default: () => "'{}'" }) profile_overrides!: Record<string, string>;
+  // RA-0 双层档案：最近一次链接时间
+  @Column({ type: 'timestamptz', nullable: true }) profile_linked_at!: Date | null;
   @CreateDateColumn({ type: 'timestamptz' }) created_at!: Date;
   @UpdateDateColumn({ type: 'timestamptz' }) updated_at!: Date;
 }
