@@ -6,8 +6,11 @@ import { CharacterAiDraftEntity } from '../database/character-ai-draft.entity';
 import { CharacterEntity } from '../database/character.entity';
 import { CharacterRelationEntity } from '../database/character-relation.entity';
 import { CharacterGrowthEventEntity } from '../database/character-growth-event.entity';
+import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { randomUUID } from 'node:crypto';
 import { CharacterAiService, CandidateItemPayload, StartDraftInput } from './character-ai.service';
+import { CharacterService } from './character.service';
+import { env } from '../config/env';
 
 let fixture: WritingFixture;
 let auditMock: { record: ReturnType<typeof vi.fn> };
@@ -265,6 +268,190 @@ describe('T17 CharacterAiService', () => {
       // 幂等
       const d2 = await service.discardDraft(fixture.authorId, fixture.workId, d.id);
       expect(d2.status).toBe('discarded');
+    });
+  });
+});
+
+// ──────────────────── T05 车道A：AI 候选 merge 写入分流（linked 写覆盖 / detached 写列） ────────────────────
+
+describe('T05 车道A · AI 候选 merge 写入分流', () => {
+  let originalFlag: boolean;
+  let charService: CharacterService;
+
+  beforeEach(() => {
+    originalFlag = env.CHARACTER_PROFILE_LINKING;
+    charService = new CharacterService(fixture.dataSource, { record: vi.fn() } as never);
+  });
+  afterEach(() => {
+    env.CHARACTER_PROFILE_LINKING = originalFlag;
+  });
+
+  // 翻转开关必须 try/finally 恢复原值（isolate:false 单进程共享 env）
+  async function withLinking(enabled: boolean, run: () => Promise<void>): Promise<void> {
+    const original = env.CHARACTER_PROFILE_LINKING;
+    try {
+      env.CHARACTER_PROFILE_LINKING = enabled;
+      await run();
+    } finally {
+      env.CHARACTER_PROFILE_LINKING = original;
+    }
+  }
+
+  async function createGlobalEntry(structured: Record<string, unknown>): Promise<string> {
+    const repo = fixture.dataSource.getRepository(KnowledgeEntryEntity);
+    const entry = await repo.save(
+      repo.create({
+        id: randomUUID(),
+        owner_id: fixture.authorId,
+        library_scope: 'global',
+        work_id: null,
+        entry_type: 'character',
+        type_source: 'manual',
+        title: '全局档案',
+        title_key: randomUUID(),
+        original_text: '原始素材',
+        content_hash: randomUUID().replace(/-/g, '').padEnd(64, '0').slice(0, 64),
+        search_text: '',
+        structured,
+        structure_status: 'ready',
+        deleted_at: null,
+        origin: 'manual',
+        version: 1
+      })
+    );
+    return entry.id;
+  }
+
+  async function linkCharacter(characterId: string, entryId: string): Promise<void> {
+    const repo = fixture.dataSource.getRepository(CharacterEntity);
+    await repo.update(
+      { id: characterId },
+      { profile_mode: 'linked', source_character_id: entryId, profile_linked_at: new Date() }
+    );
+  }
+
+  async function confirmMerge(targetId: string, payload: Record<string, unknown>): Promise<void> {
+    const draft = await service.startDraft(fixture.authorId, fixture.workId, {
+      kind: 'characters_relations',
+      input_scope: 'work',
+      idempotency_key: randomUUID()
+    });
+    await service.commitTaskResult(fixture.authorId, fixture.workId, draft.id, [
+      {
+        kind: 'character',
+        payload,
+        dependencies: [],
+        suspected_duplicates: [{ character_id: targetId, name: '候选', matched_on: 'name' }]
+      }
+    ]);
+    await service.confirmItem(fixture.authorId, fixture.workId, draft.id, 0, 'merge');
+  }
+
+  async function reload(characterId: string): Promise<CharacterEntity> {
+    return fixture.dataSource.getRepository(CharacterEntity).findOneByOrFail({ id: characterId });
+  }
+
+  it('linked 目标：有效值为空的字段进覆盖层，不写现有列，version+1，name 不参与', async () => {
+    await withLinking(true, async () => {
+      const entryId = await createGlobalEntry({ name: '林砚' });
+      const target = await charService.create(fixture.authorId, fixture.workId, { name: '林砚' });
+      await linkCharacter(target.id, entryId);
+
+      await confirmMerge(target.id, {
+        name: '新名字',
+        identity: '暗卫首领',
+        age: 28,
+        gender: '男',
+        personality: '冷静',
+        experience: '潜伏多年'
+      });
+
+      const row = await reload(target.id);
+      expect(row.profile_overrides).toEqual({
+        identity: '暗卫首领',
+        age: 28,
+        gender: '男',
+        personality: '冷静',
+        experience: '潜伏多年'
+      });
+      // R0-3 禁双写：现有列不动
+      expect(row.identity).toBeNull();
+      expect(row.age).toBeNull();
+      expect(row.gender).toBeNull();
+      expect(row.personality).toBe('');
+      expect(row.experience).toBe('');
+      // name 不参与 merge（§4.4）
+      expect(row.name).toBe('林砚');
+      expect(Object.keys(row.profile_overrides)).not.toContain('name');
+      expect(row.version).toBe(2);
+    });
+  });
+
+  it('linked 目标：effective 非空（全局档案/现有列提供）→ 不补，version 不变', async () => {
+    await withLinking(true, async () => {
+      const entryId = await createGlobalEntry({
+        name: '林砚',
+        identity: '天枢阁主',
+        personality: ['冷峻', '寡言'],
+        age: 30
+      });
+      const target = await charService.create(fixture.authorId, fixture.workId, {
+        name: '林砚',
+        gender: '男'
+      });
+      await linkCharacter(target.id, entryId);
+
+      await confirmMerge(target.id, {
+        name: '林砚',
+        identity: 'AI身份',
+        age: 99,
+        gender: '女',
+        personality: '开朗外向'
+      });
+
+      const row = await reload(target.id);
+      expect(row.profile_overrides).toEqual({});
+      expect(row.identity).toBeNull(); // 不能用列判空后回写列（全局已提供有效值）
+      expect(row.gender).toBe('男');
+      expect(row.version).toBe(1);
+    });
+  });
+
+  it('detached 目标：开关开时仍按现状写现有列（effective=列值）', async () => {
+    await withLinking(true, async () => {
+      const target = await charService.create(fixture.authorId, fixture.workId, {
+        name: '江离',
+        personality: '开朗'
+      });
+
+      await confirmMerge(target.id, {
+        name: '江离',
+        identity: '身份填充',
+        personality: '冷静',
+        experience: '经历填充'
+      });
+
+      const row = await reload(target.id);
+      expect(row.identity).toBe('身份填充'); // 空列可填
+      expect(row.personality).toBe('开朗'); // 非空不覆盖
+      expect(row.experience).toBe('经历填充'); // 空列可填
+      expect(row.profile_overrides).toEqual({});
+      expect(row.version).toBe(2);
+    });
+  });
+
+  it('开关关闭：linked 目标 merge 回到现状写现有列', async () => {
+    await withLinking(false, async () => {
+      const entryId = await createGlobalEntry({ name: '林砚', identity: '全局身份' });
+      const target = await charService.create(fixture.authorId, fixture.workId, { name: '林砚' });
+      await linkCharacter(target.id, entryId);
+
+      await confirmMerge(target.id, { name: '林砚', identity: 'AI身份' });
+
+      const row = await reload(target.id);
+      expect(row.identity).toBe('AI身份'); // 现状：写列
+      expect(row.profile_overrides).toEqual({});
+      expect(row.version).toBe(2);
     });
   });
 });

@@ -647,15 +647,18 @@ export class CharacterService {
     // merged 角色不参与检测
     const characters = await charRepo.find({
       where: { work_id: workId, status: 'active' },
-      select: ['id', 'name', 'name_key', 'status']
+      select: ['id', 'name', 'name_key', 'status', 'profile_mode', 'source_character_id']
     });
-    // 收集 name_key 命中：name_key 非空 && 命中 ≥ 2
+    const linkingOn = env.CHARACTER_PROFILE_LINKING;
+    // 收集 name key 命中：key 非空 && 命中 ≥ 2
+    // §4.4：linked 角色用合并后 name（characters.name）现算 key，不读快照列 name_key
     const byNameKey = new Map<string, string[]>();
     for (const c of characters) {
-      if (!c.name_key) continue;
-      const list = byNameKey.get(c.name_key) ?? [];
+      const key = linkingOn && c.profile_mode === 'linked' ? normalizeName(c.name) : c.name_key;
+      if (!key) continue;
+      const list = byNameKey.get(key) ?? [];
       list.push(c.id);
-      byNameKey.set(c.name_key, list);
+      byNameKey.set(key, list);
     }
 
     const groups: DuplicateGroup[] = [];
@@ -672,11 +675,21 @@ export class CharacterService {
     const aliasRepo = this.dataSource.getRepository(CharacterAliasEntity);
     const aliases = await aliasRepo.find({ where: { work_id: workId } });
     const byAliasKey = new Map<string, string[]>();
+    const pushAliasKey = (key: string, characterId: string): void => {
+      if (!key) return;
+      const list = byAliasKey.get(key) ?? [];
+      list.push(characterId);
+      byAliasKey.set(key, list);
+    };
     for (const a of aliases) {
-      if (!a.alias_key) continue;
-      const list = byAliasKey.get(a.alias_key) ?? [];
-      list.push(a.character_id);
-      byAliasKey.set(a.alias_key, list);
+      pushAliasKey(a.alias_key, a.character_id);
+    }
+    // §4.4/§八：开关开启时 linked 角色匹配别名用并集
+    // = 作品别名表 ∪ 全局知识库条目 structured.aliases（经 normalizeAliasKey）
+    if (linkingOn) {
+      for (const { characterId, aliasKey } of await this.loadLinkedGlobalAliasKeys(authorId, characters)) {
+        pushAliasKey(aliasKey, characterId);
+      }
     }
 
     for (const [key, ids] of byAliasKey) {
@@ -689,6 +702,45 @@ export class CharacterService {
       }
     }
     return groups;
+  }
+
+  /**
+   * §4.4/§八：linked 角色的全局知识库别名（resolver 同款查询口径：
+   * 按 source_character_id → entry（owner=author、entry_type=character），
+   * 取 structured.aliases 逐个 normalizeAliasKey）。
+   * 仅在开关开启时被 findDuplicates 调用。
+   */
+  private async loadLinkedGlobalAliasKeys(
+    authorId: string,
+    characters: CharacterEntity[]
+  ): Promise<Array<{ characterId: string; aliasKey: string }>> {
+    const linked = characters.filter((c) => c.profile_mode === 'linked' && c.source_character_id);
+    if (linked.length === 0) return [];
+    const sourceIds = Array.from(new Set(linked.map((c) => c.source_character_id as string)));
+    const entries = await this.dataSource.getRepository(KnowledgeEntryEntity).find({
+      where: { id: In(sourceIds), owner_id: authorId, entry_type: 'character' }
+    });
+    const keysByEntry = new Map<string, string[]>();
+    for (const entry of entries) {
+      const structured = entry.structured;
+      if (structured === null || typeof structured !== 'object' || Array.isArray(structured)) continue;
+      const raw = (structured as Record<string, unknown>).aliases;
+      if (!Array.isArray(raw)) continue;
+      const keys: string[] = [];
+      for (const a of raw) {
+        if (typeof a !== 'string') continue;
+        const key = normalizeAliasKey(a);
+        if (key) keys.push(key);
+      }
+      if (keys.length > 0) keysByEntry.set(entry.id, keys);
+    }
+    const out: Array<{ characterId: string; aliasKey: string }> = [];
+    for (const c of linked) {
+      const keys = keysByEntry.get(c.source_character_id as string);
+      if (!keys) continue;
+      for (const aliasKey of keys) out.push({ characterId: c.id, aliasKey });
+    }
+    return out;
   }
 
   // ─────────────────── 合并转移（单事务，九步） ───────────────────

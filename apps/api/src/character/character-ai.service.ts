@@ -18,6 +18,8 @@ import { CharacterAiCandidateItemEntity } from '../database/character-ai-candida
 import { CharacterAiDraftEntity } from '../database/character-ai-draft.entity';
 import { CharacterEntity } from '../database/character.entity';
 import { CharacterRelationEntity } from '../database/character-relation.entity';
+import { env } from '../config/env';
+import { CharacterProfileResolver } from './character-profile.resolver';
 import { CharacterRelationTypeEntity } from '../database/character-relation-type.entity';
 import { CharacterGrowthEventEntity } from '../database/character-growth-event.entity';
 import { WorkEntity } from '../database/work.entity';
@@ -88,10 +90,14 @@ export function mapItem(entity: CharacterAiCandidateItemEntity): Record<string, 
 
 @Injectable()
 export class CharacterAiService {
+  private readonly profileResolver: CharacterProfileResolver;
+
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(AuditService) private readonly audit: AuditService
-  ) {}
+  ) {
+    this.profileResolver = new CharacterProfileResolver(this.dataSource);
+  }
 
   private async assertOwnedWork(manager: EntityManager, authorId: string, workId: string): Promise<void> {
     const work = await manager.getRepository(WorkEntity).findOneBy({ id: workId, author_id: authorId });
@@ -356,7 +362,7 @@ export class CharacterAiService {
         }
       }
 
-      const createdId = await this.applyConfirm(manager, workId, item, resolution, mergeTargetId);
+      const createdId = await this.applyConfirm(authorId, manager, workId, item, resolution, mergeTargetId);
       item.status = 'confirmed';
       item.resolution = resolution ?? null;
       item.resolved_entity_id = createdId;
@@ -402,6 +408,7 @@ export class CharacterAiService {
   // ──────────────────── 7. 应用确认 ────────────────────
 
   private async applyConfirm(
+    authorId: string,
     manager: EntityManager,
     workId: string,
     item: CharacterAiCandidateItemEntity,
@@ -410,7 +417,7 @@ export class CharacterAiService {
   ): Promise<string | null> {
     switch (item.kind) {
       case 'character':
-        return this.confirmCharacterItem(manager, workId, item, resolution, mergeTargetId);
+        return this.confirmCharacterItem(authorId, manager, workId, item, resolution, mergeTargetId);
       case 'relation':
         return this.confirmRelationItem(manager, workId, item);
       case 'growth':
@@ -423,6 +430,7 @@ export class CharacterAiService {
   }
 
   private async confirmCharacterItem(
+    authorId: string,
     manager: EntityManager,
     workId: string,
     item: CharacterAiCandidateItemEntity,
@@ -438,20 +446,86 @@ export class CharacterAiService {
         mergeTargetId ??
         (item.suspected_duplicates[0]!['character_id'] as string);
       const target = await charRepo.findOneByOrFail({ id: targetId, work_id: workId });
+      // §6.4/T05：先用 resolver 取有效值（覆盖 > 全局 > 现有列），
+      // 不能直接用 target[f] 现有列判断空值（全局已提供有效值时会误填列、违反 R0-3）。
+      const resolutions = await this.profileResolver.resolve(
+        authorId, workId, [target], undefined, manager
+      );
+      const mergedView = resolutions.get(target.id)?.merged as Record<string, unknown> | undefined;
+      const linked = resolutions.get(target.id)?.profile_source.mode === 'linked';
+      const entityFields = target as unknown as Record<string, unknown>;
+      const effective = (f: string): unknown =>
+        mergedView !== undefined && Object.prototype.hasOwnProperty.call(mergedView, f)
+          ? mergedView[f]
+          : entityFields[f];
+      const isEmpty = (v: unknown): boolean => v === null || v === '' || v === undefined;
+
+      if (linked) {
+        // linked：写覆盖层，不写现有列（R0-3 禁双写）；name 不参与 merge（§4.4）。
+        // 开关关闭时 resolver 返回空 Map → linked=false → 走下方现状写列分支。
+        const current: Record<string, unknown> =
+          typeof target.profile_overrides === 'object' &&
+          target.profile_overrides !== null &&
+          !Array.isArray(target.profile_overrides)
+            ? { ...(target.profile_overrides as Record<string, unknown>) }
+            : {};
+        let changed = false;
+        for (const f of AUTHOR_SET_FIELDS) {
+          if (f === 'name') continue;
+          const val = payload[f];
+          if (val !== undefined && val !== null && isEmpty(effective(f))) {
+            current[f] = val;
+            changed = true;
+          }
+        }
+        if (
+          typeof payload.personality === 'string' &&
+          payload.personality &&
+          isEmpty(effective('personality'))
+        ) {
+          current['personality'] = payload.personality;
+          changed = true;
+        }
+        if (
+          typeof payload.experience === 'string' &&
+          payload.experience &&
+          isEmpty(effective('experience'))
+        ) {
+          current['experience'] = payload.experience;
+          changed = true;
+        }
+        if (changed) {
+          // jsonb：读对象 → 改 → 整体赋值（原地变异不触发 TypeORM 变更检测）
+          target.profile_overrides = current;
+          target.version = target.version + 1;
+        }
+        const saved = await charRepo.save(target);
+        return saved.id;
+      }
+
+      // detached / 开关关闭：写现有列；空值判断用 effective（此时 effective 即列值，行为与现状一致）
       let changed = false;
       for (const f of AUTHOR_SET_FIELDS) {
         const val = payload[f];
-        const cur = target[f];
-        if (val !== undefined && val !== null && (cur === null || cur === '' || cur === undefined)) {
-          (target as unknown as Record<string, unknown>)[f] = val;
+        const cur = effective(f);
+        if (val !== undefined && val !== null && isEmpty(cur)) {
+          entityFields[f] = val;
           changed = true;
         }
       }
-      if (typeof payload.personality === 'string' && payload.personality && !target.personality) {
+      if (
+        typeof payload.personality === 'string' &&
+        payload.personality &&
+        isEmpty(effective('personality'))
+      ) {
         target.personality = payload.personality;
         changed = true;
       }
-      if (typeof payload.experience === 'string' && payload.experience && !target.experience) {
+      if (
+        typeof payload.experience === 'string' &&
+        payload.experience &&
+        isEmpty(effective('experience'))
+      ) {
         target.experience = payload.experience;
         changed = true;
       }

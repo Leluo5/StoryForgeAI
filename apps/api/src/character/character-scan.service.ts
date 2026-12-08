@@ -14,7 +14,9 @@ import { CharacterArchiveScanEntity } from '../database/character-archive-scan.e
 import { CharacterTextAnchorEntity } from '../database/character-text-anchor.entity';
 import type { AnchorStatus, ArchiveScanStatus } from '../database/character-enums';
 import { WorkEntity } from '../database/work.entity';
+import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { AuditService } from '../revision/audit.service';
+import { env } from '../config/env';
 import { normalizeAliasKey } from './character-candidate.normalize';
 
 const BATCH_SIZE = 50;
@@ -218,7 +220,7 @@ export class CharacterArchiveScanService {
       const chapters = await chapterRepo.find({ where: { work_id: workId }, order: { position: 'ASC' } });
       const character = await manager.getRepository(CharacterEntity).findOneByOrFail({ id: scan.character_id });
 
-      await this.doRunBatches(manager, scan.id, chapters, character);
+      await this.doRunBatches(manager, scan.id, chapters, character, authorId);
 
       await this.audit.record(
         authorId,
@@ -239,7 +241,8 @@ export class CharacterArchiveScanService {
     manager: EntityManager,
     scanId: string,
     chapters: ChapterEntity[],
-    character: CharacterEntity
+    character: CharacterEntity,
+    authorId: string
   ): Promise<void> {
     const aliasRepo = manager.getRepository(CharacterEntity.constructor as never);
     // 收集所有候选 name：角色主名（归一化）+ 所有别名（归一化），去重
@@ -254,6 +257,25 @@ export class CharacterArchiveScanService {
     if (normalizedName) candidates.add(normalizedName);
     for (const row of aliasRows as { alias_key: string }[]) {
       if (row.alias_key) candidates.add(row.alias_key);
+    }
+    // §5.3/§八：开关开启且角色 linked 时，候选名并集补全局知识库条目 structured.aliases
+    if (env.CHARACTER_PROFILE_LINKING && character.profile_mode === 'linked' && character.source_character_id) {
+      const entry = await manager.getRepository(KnowledgeEntryEntity).findOneBy({
+        id: character.source_character_id,
+        owner_id: authorId,
+        entry_type: 'character'
+      });
+      const structured = entry?.structured;
+      if (structured !== null && structured !== undefined && typeof structured === 'object' && !Array.isArray(structured)) {
+        const raw = (structured as Record<string, unknown>).aliases;
+        if (Array.isArray(raw)) {
+          for (const a of raw) {
+            if (typeof a !== 'string') continue;
+            const key = normalizeAliasKey(a);
+            if (key) candidates.add(key);
+          }
+        }
+      }
     }
     if (candidates.size === 0) {
       await this.finishScan(manager, scanId, 'succeeded');
