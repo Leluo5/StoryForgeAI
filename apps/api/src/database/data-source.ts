@@ -107,6 +107,7 @@ import { CharacterProfileCards1762000000000 } from './migrations/1762000000000-c
 import { KnowledgeTagV2Migration1762100000000 } from './migrations/1762100000000-knowledge-tag-v2';
 import { KnowledgeTagSuggestionMigration1762100001000 } from './migrations/1762100001000-knowledge-tag-suggestion';
 import { Ra0CharacterIdentityMigration1762200000000 } from './migrations/1762200000000-ra0-character-identity';
+import { AgentNameUniqueLegacyMigration1762300000000 } from './migrations/1762300000000-agent-name-unique-legacy';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -220,7 +221,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       CharacterProfileCards1762000000000,
       KnowledgeTagV2Migration1762100000000,
       KnowledgeTagSuggestionMigration1762100001000,
-      Ra0CharacterIdentityMigration1762200000000
+      Ra0CharacterIdentityMigration1762200000000,
+      AgentNameUniqueLegacyMigration1762300000000
     ],
     migrationsTableName: 'migrations',
     synchronize: false,
