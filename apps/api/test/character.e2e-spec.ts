@@ -723,7 +723,7 @@ describe('character endpoints (real PostgreSQL)', () => {
   });
 
   describe('T28 portability export and import', () => {
-    it('exports active and archived characters with schema_version=2', async () => {
+    it('exports active and archived characters with schema_version=3', async () => {
       await createCharacter('林昭');
       const archived = await createCharacter('归档角色');
       await post(`${charactersUrl()}/${archived}/archive`, {}).expect(200);
@@ -731,7 +731,7 @@ describe('character endpoints (real PostgreSQL)', () => {
 
       const res = await get(`/api/v1/works/${workId}/character-portability/export`).expect(200);
       expect(res.headers['content-disposition']).toBeTruthy();
-      expect(res.body.data.schema_version).toBe(2);
+      expect(res.body.data.schema_version).toBe(3);
       const names = (res.body.data.characters as Array<{ name: string }>).map((c) => c.name);
       expect(names).toContain('林昭');
       expect(names).toContain('归档角色');

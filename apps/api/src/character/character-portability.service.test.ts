@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
+import { env } from '../config/env';
 import { CharacterEntity } from '../database/character.entity';
+import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { CharacterRelationEntity } from '../database/character-relation.entity';
 import { CharacterRelationTypeEntity } from '../database/character-relation-type.entity';
 import { CharacterViewEntity } from '../database/character-view.entity';
@@ -125,6 +127,50 @@ function makeFile(chars: CharDef[], opts: { includeTypes?: boolean; includeRelat
   };
 }
 
+type ImportChar = import('@storyforge/contracts').CharacterImportFile['characters'][number];
+
+function v3File(chars: ImportChar[]): import('@storyforge/contracts').CharacterImportFile {
+  return {
+    schema_version: 3,
+    exported_at: new Date().toISOString(),
+    work: { id: fixture.workId, title: '测试作品' },
+    relation_types: [],
+    characters: chars,
+    relations: [],
+    growth_events: [],
+    views: [],
+    anchors: []
+  };
+}
+
+async function seedGlobalEntry(
+  structured: Record<string, unknown>,
+  opts: { structure_status?: string } = {}
+): Promise<string> {
+  const repo = fixture.dataSource.getRepository(KnowledgeEntryEntity);
+  const saved = await repo.save(
+    repo.create({
+      id: randomUUID(),
+      owner_id: fixture.authorId,
+      library_scope: 'global',
+      work_id: null,
+      entry_type: 'character',
+      type_source: 'manual',
+      title: '全局角色档案',
+      title_key: randomUUID(),
+      original_text: '原始素材',
+      content_hash: randomUUID().replace(/-/g, '').padEnd(64, '0').slice(0, 64),
+      search_text: '',
+      structured,
+      structure_status: opts.structure_status ?? 'ready',
+      deleted_at: null,
+      origin: 'manual',
+      version: 1
+    })
+  );
+  return saved.id;
+}
+
 describe('T20 CharacterPortabilityService', () => {
   describe('export', () => {
     it('导出 active+archived 不含 merged；被使用类型+自定义；视图有坐标；锚点无 hash', async () => {
@@ -156,7 +202,7 @@ describe('T20 CharacterPortabilityService', () => {
       await seedView([c1, c2]);
 
       const file = await service.export(fixture.authorId, fixture.workId);
-      expect(file.schema_version).toBe(2);
+      expect(file.schema_version).toBe(3);
       expect(file.characters.length).toBe(3);
       expect(file.relations.length).toBe(1);
       expect(file.relation_types.some((t) => t.code === 'kinship_spouse')).toBe(true);
@@ -288,6 +334,167 @@ describe('T20 CharacterPortabilityService', () => {
           resolutions: [{ local_id: 'chr_0', action: 'create' }]
         })
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('RA-0 T05 v3 档案链接', () => {
+    it('v3 导出固定写 profile 四字段（开关关闭回落现状列）', async () => {
+      const flag = env.CHARACTER_PROFILE_LINKING;
+      env.CHARACTER_PROFILE_LINKING = false;
+      try {
+        const c1 = await quickChar('甲');
+        await quickChar('乙');
+        const sourceId = await seedGlobalEntry({ identity: '全局身份' });
+        await fixture.dataSource.getRepository(CharacterEntity).update(
+          { id: c1 },
+          {
+            profile_mode: 'linked',
+            source_character_id: sourceId,
+            profile_overrides: { identity: '覆盖身份', age: 30 }
+          }
+        );
+        const file = await service.export(fixture.authorId, fixture.workId);
+        expect(file.schema_version).toBe(3);
+        const linked = file.characters.find((c) => c.name === '甲')!;
+        expect(linked.profile_mode).toBe('linked');
+        expect(linked.source_character_id).toBe(sourceId);
+        expect(linked.profile_overrides).toMatchObject({ identity: '覆盖身份', age: 30 });
+        expect(linked.profile_snapshot).toMatchObject({ identity: null, age: 20 });
+        const detached = file.characters.find((c) => c.name === '乙')!;
+        expect(detached.profile_mode).toBe('detached');
+        expect(detached.profile_overrides).toEqual({});
+      } finally {
+        env.CHARACTER_PROFILE_LINKING = flag;
+      }
+    });
+
+    it('v3 往返：linked 来源/覆盖/快照不丢（同作品 global 来源）', async () => {
+      const flag = env.CHARACTER_PROFILE_LINKING;
+      env.CHARACTER_PROFILE_LINKING = false;
+      try {
+        const entryId = await seedGlobalEntry({ identity: '全局身份', age: 33 });
+        const file = v3File([
+          {
+            local_id: 'chr_0',
+            name: '链接角色',
+            identity: '快照身份',
+            age: 28,
+            gender: '男',
+            personality: '性格',
+            experience: '经历',
+            country_region: null,
+            faith: null,
+            faction: null,
+            race: null,
+            occupation: null,
+            age_band: '20s',
+            attributes: [],
+            aliases: [],
+            origin: 'manual',
+            profile_mode: 'linked',
+            source_character_id: entryId,
+            profile_overrides: { identity: '覆盖身份' },
+            profile_snapshot: { identity: '快照身份', age: 28 }
+          }
+        ]);
+        const preview = await service.previewImport(fixture.authorId, fixture.workId, {
+          file,
+          idempotency_key: 'v3-round-prev'
+        });
+        const summary = await service.commitImport(fixture.authorId, fixture.workId, {
+          preview_job_id: preview.preview_job_id,
+          file,
+          idempotency_key: 'v3-round-commit',
+          mode: 'merge',
+          resolutions: [{ local_id: 'chr_0', action: 'create' }]
+        });
+        expect(summary.profile_link_warnings).toEqual([]);
+        const saved = await fixture.dataSource
+          .getRepository(CharacterEntity)
+          .findOneByOrFail({ name: '链接角色' });
+        expect(saved.profile_mode).toBe('linked');
+        expect(saved.source_character_id).toBe(entryId);
+        expect(saved.profile_overrides).toMatchObject({ identity: '覆盖身份' });
+        expect(saved.identity).toBe('快照身份');
+      } finally {
+        env.CHARACTER_PROFILE_LINKING = flag;
+      }
+    });
+
+    it('来源不存在 → detached + NOT_FOUND warning，snapshot 补齐资料', async () => {
+      const flag = env.CHARACTER_PROFILE_LINKING;
+      env.CHARACTER_PROFILE_LINKING = false;
+      try {
+        const file = v3File([
+          {
+            local_id: 'chr_0',
+            name: '孤儿链接',
+            identity: null,
+            age: null,
+            gender: null,
+            personality: '',
+            experience: '',
+            country_region: null,
+            faith: null,
+            faction: null,
+            race: null,
+            occupation: null,
+            age_band: null,
+            attributes: [],
+            aliases: [],
+            origin: 'manual',
+            profile_mode: 'linked',
+            source_character_id: randomUUID(),
+            profile_overrides: { identity: '覆盖身份' },
+            profile_snapshot: { identity: '快照身份', age: 31 }
+          }
+        ]);
+        const preview = await service.previewImport(fixture.authorId, fixture.workId, {
+          file,
+          idempotency_key: 'v3-miss-prev'
+        });
+        const summary = await service.commitImport(fixture.authorId, fixture.workId, {
+          preview_job_id: preview.preview_job_id,
+          file,
+          idempotency_key: 'v3-miss-commit',
+          mode: 'merge',
+          resolutions: [{ local_id: 'chr_0', action: 'create' }]
+        });
+        expect(summary.profile_link_warnings).toHaveLength(1);
+        expect(summary.profile_link_warnings[0]!.code).toBe('CHARACTER_PROFILE_SOURCE_NOT_FOUND');
+        expect(summary.profile_link_warnings[0]!.local_id).toBe('chr_0');
+        const saved = await fixture.dataSource
+          .getRepository(CharacterEntity)
+          .findOneByOrFail({ name: '孤儿链接' });
+        expect(saved.profile_mode).toBe('detached');
+        expect(saved.source_character_id).toBeNull();
+        expect(saved.identity).toBe('快照身份');
+        expect(saved.age).toBe(31);
+      } finally {
+        env.CHARACTER_PROFILE_LINKING = flag;
+      }
+    });
+
+    it('v1/v2 导入一律 detached（忽略 profile 字段）', async () => {
+      const file = makeFile([{ local_id: 'chr_0', name: '旧版角色' }]);
+      const preview = await service.previewImport(fixture.authorId, fixture.workId, {
+        file,
+        idempotency_key: 'v2-prev'
+      });
+      const summary = await service.commitImport(fixture.authorId, fixture.workId, {
+        preview_job_id: preview.preview_job_id,
+        file,
+        idempotency_key: 'v2-commit',
+        mode: 'merge',
+        resolutions: [{ local_id: 'chr_0', action: 'create' }]
+      });
+      expect(summary.profile_link_warnings).toEqual([]);
+      const saved = await fixture.dataSource
+        .getRepository(CharacterEntity)
+        .findOneByOrFail({ name: '旧版角色' });
+      expect(saved.profile_mode).toBe('detached');
+      expect(saved.profile_overrides).toEqual({});
+      expect(saved.profile_linked_at).toBeNull();
     });
   });
 });

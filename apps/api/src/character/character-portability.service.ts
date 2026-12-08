@@ -9,12 +9,16 @@ import {
 import type { EntityManager } from 'typeorm';
 import { DataSource, In } from 'typeorm';
 import type {
+  Character,
+  CharacterDossier,
   CharacterExportFile,
   CharacterImportFile,
   CharacterImportConflict,
+  CharacterImportProfileWarning,
   CharacterImportSummary,
   CharacterImportCommitRequest
 } from '@storyforge/contracts';
+import { characterProfileOverrideKeySchema } from '@storyforge/contracts';
 import type { PortabilityMode } from '../database/character-enums';
 import { ChapterEntity } from '../database/chapter.entity';
 import { CharacterAliasEntity } from '../database/character-alias.entity';
@@ -26,15 +30,21 @@ import { CharacterRelationTypeEntity } from '../database/character-relation-type
 import { CharacterTextAnchorEntity } from '../database/character-text-anchor.entity';
 import { CharacterViewEntity } from '../database/character-view.entity';
 import { CharacterViewNodeEntity } from '../database/character-view-node.entity';
+import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
+import { KnowledgeWorkRefEntity } from '../database/knowledge-work-ref.entity';
 import { WorkEntity } from '../database/work.entity';
 import { AuditService } from '../revision/audit.service';
+import { env } from '../config/env';
 import { computePairKey } from './character-candidate.normalize';
+import { CharacterProfileResolver } from './character-profile.resolver';
 import { RELATION_COLOR_PALETTE } from './character-relation.service';
 
 // F2 §3.5、§4.8、§5.9、§8.1 角色域导入导出服务
 // - export：active+archived（不含 merged）、被使用关系类型+自定义、视图有坐标、锚点无 hash
 // - previewImport：零写入业务表，只写 job 表，返回 conflicts
 // - commitImport：单事务，校验 preview 归属+版本，幂等重放，失败整体回滚
+// - RA-0 T05 §6.4：schema_version 升 3（导出恒写 3，v1/v2 仍可导入）；v3 linked 条目复用 T04
+//   来源校验，校验不过转 detached 用 profile_snapshot 补齐并记 profile_link_warnings
 
 interface ExportOptions {
   include_archived?: boolean; // 默认 true
@@ -67,12 +77,36 @@ interface CharacterImportPreviewResponseLocal {
   conflicts: CharacterImportConflict[];
 }
 
+// RA-0 T05 §6.4：作品视图/快照列（name 外的 12 项资料，与 character.service PROFILE_SNAPSHOT_COLUMNS 对齐）
+const PROFILE_SNAPSHOT_COLUMNS = [
+  'identity',
+  'age',
+  'gender',
+  'country_region',
+  'faith',
+  'faction',
+  'race',
+  'occupation',
+  'age_band',
+  'attributes',
+  'personality',
+  'experience'
+] as const;
+
+// 导出/快照视图 = dossier 去掉 name（name 始终取条目 name 字段，§6.4）
+type CharacterWorkView = Omit<CharacterDossier, 'name'>;
+
 @Injectable()
 export class CharacterPortabilityService {
+  // RA-0 T05：导出取合并视图 / 导入回写列快照用（与 character.service 相同，内部 new 不走 DI）
+  private readonly profileResolver: CharacterProfileResolver;
+
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(AuditService) private readonly audit: AuditService
-  ) {}
+  ) {
+    this.profileResolver = new CharacterProfileResolver(this.dataSource);
+  }
 
   private async assertOwnedWork(manager: EntityManager, authorId: string, workId: string): Promise<void> {
     const work = await manager.getRepository(WorkEntity).findOneBy({ id: workId, author_id: authorId });
@@ -109,6 +143,15 @@ export class CharacterPortabilityService {
     // aliases
     const aliasRepo = manager.getRepository(CharacterAliasEntity);
     const aliases = await aliasRepo.find({ where: { work_id: workId, character_id: In([...localIdMap.keys()]) } });
+    const aliasesById = new Map<string, CharacterAliasEntity[]>();
+    for (const alias of aliases) {
+      const list = aliasesById.get(alias.character_id) ?? [];
+      list.push(alias);
+      aliasesById.set(alias.character_id, list);
+    }
+
+    // RA-0 T05 §6.4：导出前先用 resolver 取合并结果；开关关闭时返回空 Map → 退化为现状列视图
+    const resolutions = await this.profileResolver.resolve(authorId, workId, characters, aliasesById);
 
     // relations + types（只保留两端都在导出范围内的关系）
     const relRepo = manager.getRepository(CharacterRelationEntity);
@@ -177,7 +220,7 @@ export class CharacterPortabilityService {
     }
 
     const result: CharacterExportFile = {
-      schema_version: 2,
+      schema_version: 3, // RA-0 T05：导出恒为最新版（v1/v2 仍可导入）
       exported_at: new Date().toISOString(),
       work: { id: workId, title: work.title },
       relation_types: exportedTypes.map((t) => ({
@@ -189,26 +232,24 @@ export class CharacterPortabilityService {
         reverse_label: t.reverse_label,
         is_builtin: t.is_builtin
       })),
-      characters: characters.map((c, idx) => ({
-        local_id: `chr_${idx.toString(36)}`,
-        name: c.name,
-        identity: c.identity,
-        age: c.age,
-        gender: c.gender,
-        personality: c.personality,
-        experience: c.experience,
-        country_region: c.country_region,
-        faith: c.faith,
-        faction: c.faction,
-        race: c.race,
-        occupation: c.occupation,
-        age_band: c.age_band,
-        attributes: c.attributes,
-        aliases: aliases
-          .filter((a) => a.character_id === c.id)
-          .map((a) => a.alias),
-        origin: c.origin
-      })),
+      characters: characters.map((c, idx) => {
+        // linked：作品视图取 resolver 合并结果，不直接导出现有列；detached/开关关闭：退化为现状列视图
+        const view = this.pickWorkView(c, resolutions.get(c.id)?.merged ?? {});
+        return {
+          local_id: `chr_${idx.toString(36)}`,
+          name: c.name,
+          ...view,
+          aliases: aliases
+            .filter((a) => a.character_id === c.id)
+            .map((a) => a.alias),
+          origin: c.origin,
+          profile_mode: c.profile_mode,
+          ...(c.source_character_id ? { source_character_id: c.source_character_id } : {}),
+          profile_overrides: this.pickProfileOverrides(c.profile_overrides),
+          // profile_snapshot：截断后的作品视图（与条目资料字段同形），导入回退 detached 时据此补齐
+          profile_snapshot: view
+        };
+      }),
       relations: exportedRels.map((r) => ({
         source_local_id: localIdMap.get(r.source_id)!,
         target_local_id: localIdMap.get(r.target_id)!,
@@ -263,7 +304,11 @@ export class CharacterPortabilityService {
         if (existing && existing.status === 'succeeded') {
           return {
             preview_job_id: existing.id,
-            summary: existing.summary as CharacterImportSummary,
+            // preview 永不产生 warning；旧 job（v2 时代）缺字段时归一为 []
+            summary: {
+              ...(existing.summary as CharacterImportSummary),
+              profile_link_warnings: []
+            },
             conflicts: existing.conflicts as CharacterImportConflict[]
           };
         }
@@ -280,7 +325,8 @@ export class CharacterPortabilityService {
         restored_anchors: 0,
         discarded_anchors: 0,
         skipped_relations: 0,
-        conflicts: 0
+        conflicts: 0,
+        profile_link_warnings: []
       };
 
       const charRepo = manager.getRepository(CharacterEntity);
@@ -423,7 +469,13 @@ export class CharacterPortabilityService {
         idempotency_key: input.idempotency_key
       });
       if (existing) {
-        if (existing.status === 'succeeded') return existing.summary as CharacterImportSummary;
+        if (existing.status === 'succeeded') {
+          // 旧 job（v2 时代）summary 缺 profile_link_warnings → 归一为 []
+          const replayed = existing.summary as CharacterImportSummary & {
+            profile_link_warnings?: CharacterImportProfileWarning[];
+          };
+          return { ...replayed, profile_link_warnings: replayed.profile_link_warnings ?? [] };
+        }
         // failed → 允许重试覆盖
       }
 
@@ -477,7 +529,7 @@ export class CharacterPortabilityService {
       );
 
       try {
-        const summary = await this.doImport(manager, workId, input);
+        const summary = await this.doImport(manager, authorId, workId, input);
         job.summary = summary as unknown as Record<string, unknown>;
         job.finished_at = new Date();
         await jobRepo.save(job);
@@ -519,6 +571,7 @@ export class CharacterPortabilityService {
 
   private async doImport(
     manager: EntityManager,
+    authorId: string,
     workId: string,
     input: ImportCommitInput
   ): Promise<CharacterImportSummary> {
@@ -546,12 +599,34 @@ export class CharacterPortabilityService {
     const resolutionMap = new Map<string, CharacterImportResolutionLocal>();
     for (const r of input.resolutions) resolutionMap.set(r.local_id, r);
 
+    // RA-0 T05 §6.4：linked 来源校验失败的逐条 warning（进 import summary）
+    const profileLinkWarnings: CharacterImportProfileWarning[] = [];
+
     // 2. 导入角色 + 建 local_id → target UUID 映射
     const localToTargetId = new Map<string, string>();
     let characterCount = 0;
     for (const fc of f.characters) {
       const resolution = resolutionMap.get(fc.local_id);
       let targetId: string;
+
+      // RA-0 T05 §6.4：v3 linked 条目复用 T04 来源校验（不绕过）；v1/v2、merge、校验不过一律 detached
+      const isMerge = resolution?.action === 'merge' && !!resolution.target_character_id;
+      const declaredLinked = f.schema_version === 3 && fc.profile_mode === 'linked';
+      const importView = this.pickImportView(fc);
+      let linkSource: KnowledgeEntryEntity | null = null;
+      if (declaredLinked && !isMerge) {
+        if (!fc.source_character_id) {
+          profileLinkWarnings.push({
+            local_id: fc.local_id,
+            code: 'CHARACTER_PROFILE_SOURCE_MISSING',
+            message: 'linked 条目缺少 source_character_id，转 detached 导入'
+          });
+        } else {
+          linkSource = await this.resolveImportLinkSource(
+            manager, authorId, workId, fc.source_character_id, profileLinkWarnings, fc.local_id
+          );
+        }
+      }
 
       if (resolution?.action === 'merge' && resolution.target_character_id) {
         // 合并：只填空字段
@@ -596,28 +671,25 @@ export class CharacterPortabilityService {
           charRepo.create({
             id: targetId, work_id: workId,
             name, name_key: this.normalize(name),
-            identity: fc.identity ?? null,
-            age: fc.age ?? null,
-            gender: fc.gender ?? null,
-            personality: fc.personality,
-            experience: fc.experience,
-            country_region: fc.country_region ?? null,
-            faith: fc.faith ?? null,
-            faction: fc.faction ?? null,
-            race: fc.race ?? null,
-            occupation: fc.occupation ?? null,
-            age_band: fc.age_band ?? null,
-            attributes: fc.attributes ?? [],
+            // RA-0 T05 §6.4：资料字段取作品视图（profile_snapshot 优先、条目字段兜底）
+            ...importView,
             avatar_asset_id: null,
             status: 'active',
             merged_into_id: null,
             archived_at: null,
             archived_by: null,
             origin: 'import',
+            // 分流（§6.1 同 T04）：linked 写来源+覆盖+链接时间，detached 三列保持默认
+            profile_mode: linkSource ? 'linked' : 'detached',
+            source_character_id: linkSource?.id ?? null,
+            profile_overrides: linkSource ? (fc.profile_overrides ?? {}) : {},
+            profile_linked_at: linkSource ? new Date() : null,
             version: 1
           })
         );
         targetId = saved.id;
+        // linked 收尾：global 来源补 work_ref + resolver 回写列快照
+        if (linkSource) await this.finalizeLinkedImport(manager, authorId, workId, linkSource, saved);
       } else {
         // create：正常新建；若目标作品已有同名（但没给 resolution），则重名导入（replace 模式清空了就正常）
         targetId = randomUUID();
@@ -625,28 +697,25 @@ export class CharacterPortabilityService {
           charRepo.create({
             id: targetId, work_id: workId,
             name: fc.name, name_key: this.normalize(fc.name),
-            identity: fc.identity ?? null,
-            age: fc.age ?? null,
-            gender: fc.gender ?? null,
-            personality: fc.personality,
-            experience: fc.experience,
-            country_region: fc.country_region ?? null,
-            faith: fc.faith ?? null,
-            faction: fc.faction ?? null,
-            race: fc.race ?? null,
-            occupation: fc.occupation ?? null,
-            age_band: fc.age_band ?? null,
-            attributes: fc.attributes ?? [],
+            // RA-0 T05 §6.4：资料字段取作品视图（profile_snapshot 优先、条目字段兜底）
+            ...importView,
             avatar_asset_id: null,
             status: 'active',
             merged_into_id: null,
             archived_at: null,
             archived_by: null,
             origin: fc.origin ?? 'import',
+            // 分流（§6.1 同 T04）：linked 写来源+覆盖+链接时间，detached 三列保持默认
+            profile_mode: linkSource ? 'linked' : 'detached',
+            source_character_id: linkSource?.id ?? null,
+            profile_overrides: linkSource ? (fc.profile_overrides ?? {}) : {},
+            profile_linked_at: linkSource ? new Date() : null,
             version: 1
           })
         );
         targetId = saved.id;
+        // linked 收尾：global 来源补 work_ref + resolver 回写列快照
+        if (linkSource) await this.finalizeLinkedImport(manager, authorId, workId, linkSource, saved);
       }
       localToTargetId.set(fc.local_id, targetId);
       characterCount++;
@@ -841,7 +910,8 @@ export class CharacterPortabilityService {
       restored_anchors: restoredAnchors,
       discarded_anchors: discardedAnchors,
       skipped_relations: skippedRelations,
-      conflicts: 0
+      conflicts: 0,
+      profile_link_warnings: profileLinkWarnings
     };
   }
 
@@ -876,6 +946,163 @@ export class CharacterPortabilityService {
       }
     }
     return false;
+  }
+
+  // ─────────────────── RA-0 T05 §6.4：档案链接导入导出 ───────────────────
+
+  /** 导出作品视图：linked 且开关开取 resolver 合并结果，否则回落现状列（逐键） */
+  private pickWorkView(character: CharacterEntity, merged: Partial<Character>): CharacterWorkView {
+    const view: Record<string, unknown> = {};
+    for (const key of PROFILE_SNAPSHOT_COLUMNS) {
+      const value = merged[key];
+      view[key] = value !== undefined ? value : character[key];
+    }
+    return view as CharacterWorkView;
+  }
+
+  /** 导出 profile_overrides：过滤 jsonb 中的未知键（对齐契约 12 键），null 保留（显式置空） */
+  private pickProfileOverrides(raw: Record<string, unknown> | null): Partial<Omit<CharacterDossier, 'name'>> {
+    const overrides: Record<string, unknown> = {};
+    if (raw) {
+      for (const key of characterProfileOverrideKeySchema.options) {
+        if (raw[key] !== undefined) overrides[key] = raw[key];
+      }
+    }
+    return overrides as Partial<Omit<CharacterDossier, 'name'>>;
+  }
+
+  /** 导入资料视图：profile_snapshot 优先（回退 detached 据此补齐），条目字段兜底（v1/v2） */
+  private pickImportView(fc: CharacterImportFile['characters'][number]): CharacterWorkView {
+    const snapshot = fc.profile_snapshot;
+    const view: Record<string, unknown> = {};
+    for (const key of PROFILE_SNAPSHOT_COLUMNS) {
+      const snapValue = snapshot?.[key];
+      view[key] = snapValue !== undefined ? snapValue : fc[key];
+    }
+    return view as CharacterWorkView;
+  }
+
+  /**
+   * 导入侧来源校验：镜像 T04 character.service resolveLinkSource 语义（不绕过）。
+   * 差异仅在失败不抛出——记 warning 并返回 null，由调用方转 detached（§6.4）：
+   * - 不存在 / 非同作者 / entry_type≠character / 已软删 / 跨作品（作品域条目非本作品）→ NOT_FOUND
+   * - structure_status 非 ready 或 structured 非空对象 → NOT_READY
+   */
+  private async resolveImportLinkSource(
+    manager: EntityManager,
+    authorId: string,
+    workId: string,
+    sourceId: string,
+    warnings: CharacterImportProfileWarning[],
+    localId: string
+  ): Promise<KnowledgeEntryEntity | null> {
+    const entry = await manager.getRepository(KnowledgeEntryEntity).findOneBy({ id: sourceId });
+    const linkable =
+      entry !== null &&
+      entry.entry_type === 'character' &&
+      entry.deleted_at === null &&
+      entry.owner_id === authorId &&
+      (entry.library_scope === 'global' ||
+        (entry.library_scope === 'work' && entry.work_id === workId));
+    if (!linkable) {
+      warnings.push({
+        local_id: localId,
+        code: 'CHARACTER_PROFILE_SOURCE_NOT_FOUND',
+        message: '来源档案不存在或不可链接'
+      });
+      return null;
+    }
+    const structured = entry!.structured;
+    if (
+      entry!.structure_status !== 'ready' ||
+      structured === null ||
+      typeof structured !== 'object' ||
+      Array.isArray(structured) ||
+      Object.keys(structured).length === 0
+    ) {
+      warnings.push({
+        local_id: localId,
+        code: 'CHARACTER_PROFILE_SOURCE_NOT_READY',
+        message: '来源档案结构化未就绪，暂不能链接'
+      });
+      return null;
+    }
+    return entry!;
+  }
+
+  /** linked 导入收尾（§6.1 同 T04 create）：global 来源补 work_ref + resolver 回写列快照 */
+  private async finalizeLinkedImport(
+    manager: EntityManager,
+    authorId: string,
+    workId: string,
+    entry: KnowledgeEntryEntity,
+    entity: CharacterEntity
+  ): Promise<void> {
+    await this.ensureWorkRef(manager, authorId, workId, entry);
+    await this.snapshotProfileColumns(manager, authorId, workId, entity);
+  }
+
+  /** 镜像 T04 ensureWorkRef：global 来源幂等写 knowledge_work_refs（structured >16KB 有界副本） */
+  private async ensureWorkRef(
+    manager: EntityManager,
+    authorId: string,
+    workId: string,
+    entry: KnowledgeEntryEntity
+  ): Promise<void> {
+    if (entry.library_scope !== 'global') return;
+    const refRepo = manager.getRepository(KnowledgeWorkRefEntity);
+    const existing = await refRepo.findOneBy({ work_id: workId, entry_id: entry.id });
+    if (existing) return;
+    let snapshot: Record<string, unknown> | null = null;
+    try {
+      snapshot = JSON.parse(JSON.stringify(entry.structured).slice(0, 16_000)) as Record<string, unknown>;
+    } catch {
+      snapshot = null;
+    }
+    await refRepo.save(
+      refRepo.create({
+        id: randomUUID(),
+        owner_id: authorId,
+        work_id: workId,
+        entry_id: entry.id,
+        snapshot_title: entry.title,
+        snapshot_excerpt: (entry.search_text ?? '').slice(0, 2000),
+        snapshot_type: 'character',
+        snapshot_structured: snapshot,
+        snapshot_tags: [],
+        added_by: authorId
+      })
+    );
+  }
+
+  /** 镜像 T04 snapshotProfileColumns：开关下把合并结果回写现有列作为快照（jsonb 整体赋值） */
+  private async snapshotProfileColumns(
+    manager: EntityManager,
+    authorId: string,
+    workId: string,
+    entity: CharacterEntity
+  ): Promise<void> {
+    if (!env.CHARACTER_PROFILE_LINKING) return;
+    const aliases = await manager
+      .getRepository(CharacterAliasEntity)
+      .findBy({ character_id: entity.id });
+    const resolved = await this.profileResolver.resolve(
+      authorId,
+      workId,
+      [entity],
+      new Map([[entity.id, aliases]]),
+      manager
+    );
+    const resolution = resolved.get(entity.id);
+    if (!resolution) return;
+    const patch: Partial<Omit<CharacterEntity, 'profile_overrides'>> = {};
+    for (const key of PROFILE_SNAPSHOT_COLUMNS) {
+      const value = resolution.merged[key];
+      if (value !== undefined) Object.assign(patch, { [key]: value });
+    }
+    if (Object.keys(patch).length > 0) {
+      await manager.getRepository(CharacterEntity).update({ id: entity.id }, patch);
+    }
   }
 
   private normalize(input: string | null | undefined): string {

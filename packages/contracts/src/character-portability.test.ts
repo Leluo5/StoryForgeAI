@@ -30,6 +30,15 @@ function character(localId: string, name: string) {
   };
 }
 
+function v3Character(localId: string, name: string) {
+  return {
+    ...character(localId, name),
+    profile_mode: 'detached',
+    profile_overrides: {},
+    profile_snapshot: {}
+  };
+}
+
 function file(overrides: Record<string, unknown> = {}) {
   return {
     schema_version: 2,
@@ -54,11 +63,34 @@ function file(overrides: Record<string, unknown> = {}) {
 }
 
 describe('character portability contracts', () => {
-  it('accepts v1 and v2 import files and rejects unknown root fields', () => {
+  it('accepts v1/v2 import files and rejects v3 without profile fields', () => {
     expect(characterImportFileSchema.safeParse(file()).success).toBe(true);
     expect(characterImportFileSchema.safeParse(file({ schema_version: 1, anchors: undefined })).success).toBe(true);
+    // v3 条目必须带 profile 三件套；character() 未带 → 拒绝
     expect(characterImportFileSchema.safeParse(file({ schema_version: 3 })).success).toBe(false);
     expect(characterImportFileSchema.safeParse(file({ extra: true })).success).toBe(false);
+  });
+
+  it('accepts v3 files with profile link fields', () => {
+    const v3 = file({
+      schema_version: 3,
+      characters: [v3Character('c1', '林昭'), v3Character('c2', '沈砚')]
+    });
+    expect(characterImportFileSchema.safeParse(v3).success).toBe(true);
+    const linked = file({
+      schema_version: 3,
+      characters: [
+        {
+          ...v3Character('c1', '林昭'),
+          profile_mode: 'linked',
+          source_character_id: uuid(),
+          profile_overrides: { identity: '剑客' },
+          profile_snapshot: { identity: '作品身份', age: 20 }
+        },
+        v3Character('c2', '沈砚')
+      ]
+    });
+    expect(characterImportFileSchema.safeParse(linked).success).toBe(true);
   });
 
   it('rejects dangling references, self relations and duplicate local ids', () => {
@@ -137,9 +169,13 @@ describe('character portability contracts', () => {
     ).toBe(true);
   });
 
-  it('keeps export at v2 and defaults export flags to true', () => {
-    expect(characterExportFileSchema.safeParse(file()).success).toBe(true);
-    expect(characterExportFileSchema.safeParse(file({ schema_version: 1 })).success).toBe(false);
+  it('keeps export at v3 and defaults export flags to true', () => {
+    const v3 = file({
+      schema_version: 3,
+      characters: [v3Character('c1', '林昭'), v3Character('c2', '沈砚')]
+    });
+    expect(characterExportFileSchema.safeParse(v3).success).toBe(true);
+    expect(characterExportFileSchema.safeParse(file({ schema_version: 2 })).success).toBe(false);
     expect(characterExportQuerySchema.parse({})).toEqual({ include_archived: true, include_anchors: true });
     expect(characterExportQuerySchema.parse({ include_archived: 'false' })).toEqual({
       include_archived: false,

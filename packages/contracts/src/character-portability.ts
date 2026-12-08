@@ -7,8 +7,8 @@ import {
   relationLineStyleSchema
 } from './character';
 
-// M3c-2 角色域导入导出契约（F2 §3.5、§4.8）
-// 版本化 JSON：v1 为无 anchors 的兼容输入，导出固定写 v2
+// M3c-2 角色域导入导出契约（F2 §3.5、§4.8；RA-0 T05 §6.4 升 v3）
+// 版本化 JSON：v1 为无 anchors 的兼容输入，v3 新增档案链接字段，导出固定写 v3
 
 const id = z.string().uuid();
 const timestamp = z.string().datetime();
@@ -18,10 +18,22 @@ const coordinate = z.number().int().min(-1_000_000).max(1_000_000);
 
 // ───────────────────────────── 文件条目 ─────────────────────────────
 
+// RA-0 T05 · 档案链接字段（§3.3 / §6.4）
+// profile_overrides / profile_snapshot 形状对齐 §3.3 与 characterDossierSchema，均不含 name
+//（name 始终取条目 name 字段）；null 表示把可空字段显式置空（§3.3）
+const profileModeSchema = z.enum(['detached', 'linked']);
+const profileOverridesSchema = characterDossierSchema.omit({ name: true }).partial().strict();
+const profileSnapshotSchema = characterDossierSchema.omit({ name: true }).partial().strict();
+
 const importCharacterSchema = characterDossierSchema.extend({
   local_id: localId,
   aliases: z.array(z.string().trim().min(1).max(60)).max(10).default([]),
-  origin: characterOriginSchema.default('manual')
+  origin: characterOriginSchema.default('manual'),
+  // v1/v2 可省略；v3 必填由文件级 superRefine 强制（§6.4：source_character_id 可选）
+  profile_mode: profileModeSchema.optional(),
+  source_character_id: id.optional(),
+  profile_overrides: profileOverridesSchema.optional(),
+  profile_snapshot: profileSnapshotSchema.optional()
 });
 
 const importRelationTypeSchema = z.object({
@@ -86,7 +98,7 @@ const importAnchorSchema = z.object({
 
 export const characterImportFileSchema = z
   .object({
-    schema_version: z.union([z.literal(1), z.literal(2)]),
+    schema_version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     exported_at: timestamp.optional(),
     work: z
       .object({
@@ -103,6 +115,21 @@ export const characterImportFileSchema = z
   })
   .strict()
   .superRefine((value, ctx) => {
+    // RA-0 T05：v3 条目必须携带档案链接字段（source_character_id 可选，§6.4）
+    if (value.schema_version === 3) {
+      value.characters.forEach((character, index) => {
+        for (const key of ['profile_mode', 'profile_overrides', 'profile_snapshot'] as const) {
+          if (character[key] === undefined) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: `schema_version=3 条目必须包含 ${key}`,
+              path: ['characters', index, key]
+            });
+          }
+        }
+      });
+    }
+
     const characterIds = new Set<string>();
     for (const character of value.characters) {
       if (characterIds.has(character.local_id)) {
@@ -170,10 +197,10 @@ export const characterImportFileSchema = z
     });
   });
 
-// 导出固定写 v2
+// 导出固定写 v3（RA-0 T05：v1/v2 仍可导入，导出恒为最新版）
 export const characterExportFileSchema = characterImportFileSchema.refine(
-  (value) => value.schema_version === 2,
-  { message: '导出文件必须使用 schema_version=2', path: ['schema_version'] }
+  (value) => value.schema_version === 3,
+  { message: '导出文件必须使用 schema_version=3', path: ['schema_version'] }
 );
 
 // ───────────────────────────── 冲突 / 摘要 / 作业 ─────────────────────────────
@@ -199,6 +226,21 @@ export const characterImportConflictSchema = z.object({
   matches: z.array(characterImportConflictMatchSchema).max(50).optional()
 });
 
+// RA-0 T05 §6.4：来源不可用/不存在时转 detached 并用 profile_snapshot 补齐，逐条记入 summary
+export const characterImportProfileWarningCodeSchema = z.enum([
+  'CHARACTER_PROFILE_SOURCE_NOT_FOUND',
+  'CHARACTER_PROFILE_SOURCE_NOT_READY',
+  'CHARACTER_PROFILE_SOURCE_MISSING'
+]);
+
+export const characterImportProfileWarningSchema = z
+  .object({
+    local_id: localId,
+    code: characterImportProfileWarningCodeSchema,
+    message: z.string().max(200)
+  })
+  .strict();
+
 export const characterImportSummarySchema = z.object({
   characters: z.number().int().nonnegative().default(0),
   relations: z.number().int().nonnegative().default(0),
@@ -209,7 +251,8 @@ export const characterImportSummarySchema = z.object({
   restored_anchors: z.number().int().nonnegative().default(0),
   discarded_anchors: z.number().int().nonnegative().default(0),
   skipped_relations: z.number().int().nonnegative().default(0),
-  conflicts: z.number().int().nonnegative().default(0)
+  conflicts: z.number().int().nonnegative().default(0),
+  profile_link_warnings: z.array(characterImportProfileWarningSchema).max(500).default([])
 });
 
 export const characterImportResolutionSchema = z
@@ -290,5 +333,6 @@ export type CharacterImportFile = z.infer<typeof characterImportFileSchema>;
 export type CharacterExportFile = z.infer<typeof characterExportFileSchema>;
 export type CharacterImportConflict = z.infer<typeof characterImportConflictSchema>;
 export type CharacterImportSummary = z.infer<typeof characterImportSummarySchema>;
+export type CharacterImportProfileWarning = z.infer<typeof characterImportProfileWarningSchema>;
 export type CharacterImportCommitRequest = z.infer<typeof characterImportCommitRequestSchema>;
 export type CharacterPortabilityJob = z.infer<typeof characterPortabilityJobSchema>;
