@@ -2,8 +2,10 @@ import { Inject, Injectable, Logger, Optional, forwardRef } from '@nestjs/common
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { Job, Worker, UnrecoverableError } from 'bullmq';
-import type { AiTaskEvent, PlotTreeDraftPayload, ProseMirrorNode } from '@storyforge/contracts';
+import type { AiTaskEvent, KnowledgeInjection, PlotTreeDraftPayload, ProseMirrorNode } from '@storyforge/contracts';
+import { knowledgeInjectionSchema } from '@storyforge/contracts';
 import { AiTaskEntity } from '../database/ai-task.entity';
+import { emptyKnowledgeInjection, renderKnowledgePromptBlock } from '../knowledge/knowledge-injection.service';
 import { AiTaskEventEntity } from '../database/ai-task-event.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { AuditService } from '../revision/audit.service';
@@ -132,6 +134,18 @@ interface ChapterProcessContext extends BaseProcessContext {
   chapterId: string;
   baseVersion: number;
   baseDocument: ProseMirrorNode;
+  /** 知识库注入快照（input_summary.knowledge_injection 解析结果；D12） */
+  knowledgeInjection: KnowledgeInjection;
+}
+
+/**
+ * 从 input_summary 安全解析知识注入快照。
+ * 前端写入时未做结构校验（input_summary 为宽松 record），此处按契约 schema 校验；
+ * 缺失或畸形一律按空注入处理，不阻断任务（与事件 meta 一致记为空数组）。
+ */
+function parseKnowledgeInjection(summary: Record<string, unknown> | null | undefined): KnowledgeInjection {
+  const parsed = knowledgeInjectionSchema.safeParse(summary?.knowledge_injection);
+  return parsed.success ? parsed.data : emptyKnowledgeInjection();
 }
 
 interface PlotDerivationProcessContext extends BaseProcessContext {
@@ -339,7 +353,10 @@ export class AiTaskProcessor {
         return;
       }
 
-      const candidate = await this.model.generate(started.context);
+      const candidate = await this.model.generate({
+        ...started.context,
+        knowledgePromptBlock: renderKnowledgePromptBlock(started.context.knowledgeInjection)
+      });
       const outcome = await this.finishSucceeded(started.context, candidate.candidateDocument);
       if (outcome.skipped) return; // 执行期间被取消
     } catch (err) {
@@ -474,7 +491,8 @@ export class AiTaskProcessor {
           tool: task.tool,
           inputSummary: task.input_summary,
           baseVersion: task.base_version,
-          baseDocument: chapter.document as ProseMirrorNode
+          baseDocument: chapter.document as ProseMirrorNode,
+          knowledgeInjection: parseKnowledgeInjection(task.input_summary)
         }
       };
     });
@@ -663,7 +681,13 @@ export class AiTaskProcessor {
         tool: context.tool,
         revision_set_id: result.revision_set_id,
         stale: result.stale,
-        base_version: context.baseVersion
+        base_version: context.baseVersion,
+        // D12：事件 meta 记录知识注入实际带入与被丢弃条目
+        knowledge_injection: {
+          included_entry_ids: context.knowledgeInjection.refs.map((ref) => ref.entry_id),
+          dropped_entry_ids: context.knowledgeInjection.dropped_entry_ids,
+          total_chars: context.knowledgeInjection.total_chars
+        }
       });
 
       await this.auditService.record(context.authorId, 'ai_task_succeeded', 'ai_task', task.id, {

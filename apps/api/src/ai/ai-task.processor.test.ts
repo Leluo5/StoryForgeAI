@@ -55,7 +55,10 @@ function makeJob(taskId: string, attemptsMade: number, totalAttempts = 3): Job<{
   } as unknown as Job<{ taskId: string }>;
 }
 
-async function createQueuedTask(tool: 'continue' | 'rewrite' | 'expand' | 'polish' = 'continue'): Promise<AiTaskEntity> {
+async function createQueuedTask(
+  tool: 'continue' | 'rewrite' | 'expand' | 'polish' = 'continue',
+  extraSummary: Record<string, unknown> = {}
+): Promise<AiTaskEntity> {
   const service = new AiTaskService(fixture.dataSource, {
     record: vi.fn(async () => ({ id: randomUUID() }))
   } as never, {
@@ -64,7 +67,7 @@ async function createQueuedTask(tool: 'continue' | 'rewrite' | 'expand' | 'polis
   }, new AiTaskEventBus(),
   new AgentService(fixture.dataSource, { record: vi.fn() } as never, {} as never, {} as never, {} as never, {} as never));
   const { task } = await service.createTask(fixture.authorId, fixture.workId, fixture.chapterId, {
-    tool, input_summary: { selection: { from: 0, to: 10 } }, idempotency_key: idempotencyKey()
+    tool, input_summary: { selection: { from: 0, to: 10 }, ...extraSummary }, idempotency_key: idempotencyKey()
   });
   return fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
 }
@@ -106,6 +109,65 @@ describe('AiTaskProcessor', () => {
     const succeeded = events.find((e) => e.type === 'succeeded')!;
     expect(succeeded.payload.revision_set_id).toBe(stored.result_revision_set_id);
     expect(succeeded.payload.stale).toBe(false);
+  });
+
+  it('renders knowledge injection into model context and records meta on succeeded event (D12)', async () => {
+    const entry1 = randomUUID();
+    const entry2 = randomUUID();
+    const dropped = randomUUID();
+    const task = await createQueuedTask('continue', {
+      knowledge_injection: {
+        refs: [
+          { entry_id: entry1, title: '世界观', entry_type: 'world', excerpt: '灵气复苏', source: 'manual' },
+          { entry_id: entry2, title: '林川', entry_type: 'character', excerpt: '外卖员觉醒', source: 'recommend' }
+        ],
+        total_chars: 10,
+        dropped_entry_ids: [dropped]
+      }
+    });
+    const model = new MockAiModelProvider();
+    const generateSpy = vi.spyOn(model, 'generate');
+    processor = new AiTaskProcessor(fixture.dataSource, {
+      record: vi.fn(async () => ({ id: randomUUID() }))
+    } as never, model, makeMapper(), new AiTaskEventBus());
+
+    await processor.process(makeJob(task.id, 0));
+
+    // 渲染块交付给 Provider 上下文：含【参考素材】段落与全部条目（D12）
+    const contextArg = generateSpy.mock.calls[0]?.[0];
+    expect(contextArg?.knowledgePromptBlock).toContain('【参考素材】');
+    expect(contextArg?.knowledgePromptBlock).toContain('《世界观》');
+    expect(contextArg?.knowledgePromptBlock).toContain('《林川》');
+
+    // 事件 meta 记录实际带入与被丢弃条目（D12）
+    const events = await fixture.dataSource.getRepository(AiTaskEventEntity).findBy({ task_id: task.id });
+    const succeeded = events.find((e) => e.type === 'succeeded')!;
+    expect(succeeded.payload.knowledge_injection).toEqual({
+      included_entry_ids: [entry1, entry2],
+      dropped_entry_ids: [dropped],
+      total_chars: 10
+    });
+  });
+
+  it('treats malformed knowledge_injection as empty injection (D12 fallback)', async () => {
+    const task = await createQueuedTask('continue', { knowledge_injection: { refs: 'bad' } });
+    const model = new MockAiModelProvider();
+    const generateSpy = vi.spyOn(model, 'generate');
+    processor = new AiTaskProcessor(fixture.dataSource, {
+      record: vi.fn(async () => ({ id: randomUUID() }))
+    } as never, model, makeMapper(), new AiTaskEventBus());
+
+    await processor.process(makeJob(task.id, 0));
+
+    const contextArg = generateSpy.mock.calls[0]?.[0];
+    expect(contextArg?.knowledgePromptBlock).toBe('');
+    const events = await fixture.dataSource.getRepository(AiTaskEventEntity).findBy({ task_id: task.id });
+    const succeeded = events.find((e) => e.type === 'succeeded')!;
+    expect(succeeded.payload.knowledge_injection).toEqual({
+      included_entry_ids: [],
+      dropped_entry_ids: [],
+      total_chars: 0
+    });
   });
 
   it('marks stale when the mapper reports a stale result', async () => {

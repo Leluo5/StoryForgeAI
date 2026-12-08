@@ -14,6 +14,12 @@ export interface AiModelContext {
   baseDocument: ProseMirrorNode;
   /** 基准章节版本 */
   baseVersion: number;
+  /**
+   * 知识库注入渲染块（「【参考素材】」段落，M3c-5 D12）。
+   * 由 processor 用 renderKnowledgePromptBlock 生成后传入；真实 Provider 应拼进 Prompt，
+   * Mock 忽略该字段。空注入为空串。
+   */
+  knowledgePromptBlock?: string;
 }
 
 /**
