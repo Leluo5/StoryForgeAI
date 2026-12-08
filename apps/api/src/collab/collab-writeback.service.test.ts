@@ -8,7 +8,9 @@ import { RoleProfileWritebackEntity } from '../database/role-profile-writeback.e
 import { RoleProfileWritebackFieldEntity } from '../database/role-profile-writeback-field.entity';
 import { AgentArchiveOutboxEntity } from '../database/agent-archive-outbox.entity';
 import { AiTaskEntity } from '../database/ai-task.entity';
+import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { CollabWritebackService } from './collab-writeback.service';
+import { env } from '../config/env';
 
 // T14 写回服务单测：真实 DB fixture，直接 new 服务（不经 DI），在 dataSource.transaction 内调用端口。
 
@@ -23,7 +25,14 @@ beforeEach(async () => {
 
 afterEach(() => destroyWritingFixture(fixture));
 
-async function seedCharacter(workId: string, opts: Partial<Pick<CharacterEntity, 'identity' | 'personality' | 'experience'>> = {}): Promise<string> {
+async function seedCharacter(
+  workId: string,
+  opts: Partial<Pick<CharacterEntity, 'identity' | 'personality' | 'experience'>> & {
+    profile_mode?: 'detached' | 'linked';
+    source_character_id?: string | null;
+    profile_overrides?: Record<string, unknown>;
+  } = {}
+): Promise<string> {
   const repo = fixture.dataSource.getRepository(CharacterEntity);
   const c = await repo.save(repo.create({
     id: randomUUID(),
@@ -33,9 +42,38 @@ async function seedCharacter(workId: string, opts: Partial<Pick<CharacterEntity,
     identity: opts.identity ?? '边城少年',
     personality: opts.personality ?? '坚韧',
     experience: opts.experience ?? '经历内容',
-    status: 'active'
+    status: 'active',
+    // RA-0 双层模型：默认 detached（DB 列默认值同款），linked 用例显式传入
+    profile_mode: opts.profile_mode ?? 'detached',
+    source_character_id: opts.source_character_id ?? null,
+    profile_overrides: opts.profile_overrides ?? {},
+    profile_linked_at: null
   }));
   return c.id;
+}
+
+/** 造一条 ready 的全局知识条目（linked 角色的档案源） */
+async function createGlobalEntry(structured: Record<string, unknown>): Promise<string> {
+  const repo = fixture.dataSource.getRepository(KnowledgeEntryEntity);
+  const entry = await repo.save(repo.create({
+    id: randomUUID(),
+    owner_id: fixture.authorId,
+    library_scope: 'global',
+    work_id: null,
+    entry_type: 'character',
+    type_source: 'manual',
+    title: '全局角色档案',
+    title_key: randomUUID(),
+    original_text: '原始素材',
+    content_hash: randomUUID().replace(/-/g, '').padEnd(64, '0').slice(0, 64),
+    search_text: '',
+    structured,
+    structure_status: 'ready',
+    deleted_at: null,
+    origin: 'manual',
+    version: 1
+  }));
+  return entry.id;
 }
 
 async function seedAgent(authorId: string, platform: 'flowise' | 'coze'): Promise<string> {
@@ -197,5 +235,123 @@ describe('CollabWritebackService (T14 写回事务)', () => {
     await expect(apply(makeInput(otherCharId))).rejects.toMatchObject({ code: 'COLLAB_TEST_ROLE_MISMATCH' });
     const other = await fixture.dataSource.getRepository(CharacterEntity).findOneByOrFail({ id: otherCharId });
     expect(other.identity).toBe('边城少年');
+  });
+});
+
+describe('CollabWritebackService (RA-0 F11 profile_mode 分流)', () => {
+  it('linked：写 profile_overrides 不写现有列，before_value 取合并有效值，applied_mode=overrides', async () => {
+    const entryId = await createGlobalEntry({
+      identity: '全局身份',
+      personality: ['冷静', '谨慎'],
+      background: '全局背景设定'
+    });
+    const charId = await seedCharacter(fixture.workId, {
+      identity: '列身份',
+      personality: '列性格',
+      experience: '列经历',
+      profile_mode: 'linked',
+      source_character_id: entryId
+    });
+    await seedSettings(fixture.workId, charId);
+    const taskId = await seedTask(fixture.workId, fixture.authorId, charId, 'flowise');
+    const input = makeInput(charId, { taskId, fields: { identity: 'AI身份', personality: 'AI性格' } });
+
+    const originalFlag = env.CHARACTER_PROFILE_LINKING;
+    env.CHARACTER_PROFILE_LINKING = true;
+    try {
+      const result = await apply(input);
+
+      const character = await fixture.dataSource.getRepository(CharacterEntity).findOneByOrFail({ id: charId });
+      // 现有列不变（禁止双写）
+      expect(character.identity).toBe('列身份');
+      expect(character.personality).toBe('列性格');
+      expect(character.experience).toBe('列经历');
+      // 只写覆盖层 + version+1
+      expect(character.profile_overrides).toEqual({ identity: 'AI身份', personality: 'AI性格' });
+      expect(character.version).toBe(2);
+      expect(result.appliedVersion).toBe(2);
+
+      // 写回单固化写入路径
+      const writeback = await fixture.dataSource.getRepository(RoleProfileWritebackEntity).findOneByOrFail({ task_id: input.taskId });
+      expect(writeback.applied_mode).toBe('overrides');
+      expect(writeback.applied_version).toBe(2);
+
+      // before_value = 更新前合并有效值（覆盖 > 全局 > 现有列）
+      const fieldRows = await fixture.dataSource.getRepository(RoleProfileWritebackFieldEntity).find({ where: { writeback_id: writeback.id } });
+      expect(fieldRows).toHaveLength(2);
+      const byKey = Object.fromEntries(fieldRows.map((r) => [r.field_key, r]));
+      expect(byKey['identity']!.before_value).toBe('全局身份');
+      expect(byKey['identity']!.after_value).toBe('AI身份');
+      expect(byKey['personality']!.before_value).toBe('冷静、谨慎');
+      expect(byKey['personality']!.after_value).toBe('AI性格');
+
+      // outbox 照常
+      const outbox = await fixture.dataSource.getRepository(AgentArchiveOutboxEntity).findOneByOrFail({ task_id: input.taskId });
+      expect(outbox.status).toBe('pending');
+    } finally {
+      env.CHARACTER_PROFILE_LINKING = originalFlag;
+    }
+  });
+
+  it('detached：写现有列、覆盖层不动、applied_mode=detached（开关开启也不改变分流）', async () => {
+    const charId = await seedCharacter(fixture.workId, { identity: '边城少年' });
+    await seedSettings(fixture.workId, charId);
+    const taskId = await seedTask(fixture.workId, fixture.authorId, charId, 'flowise');
+    const input = makeInput(charId, { taskId });
+
+    const originalFlag = env.CHARACTER_PROFILE_LINKING;
+    env.CHARACTER_PROFILE_LINKING = true;
+    try {
+      await apply(input);
+
+      const character = await fixture.dataSource.getRepository(CharacterEntity).findOneByOrFail({ id: charId });
+      expect(character.identity).toBe('边城少年·新');
+      expect(character.personality).toBe('坚韧·新');
+      expect(character.profile_overrides).toEqual({});
+      expect(character.version).toBe(2);
+
+      const writeback = await fixture.dataSource.getRepository(RoleProfileWritebackEntity).findOneByOrFail({ task_id: input.taskId });
+      expect(writeback.applied_mode).toBe('detached');
+
+      const fieldRows = await fixture.dataSource.getRepository(RoleProfileWritebackFieldEntity).find({ where: { writeback_id: writeback.id } });
+      const byKey = Object.fromEntries(fieldRows.map((r) => [r.field_key, r]));
+      expect(byKey['identity']!.before_value).toBe('边城少年');
+    } finally {
+      env.CHARACTER_PROFILE_LINKING = originalFlag;
+    }
+  });
+
+  it('开关关闭时 linked 仍按 profile_mode 分流写覆盖（before_value 回退列值）', async () => {
+    const charId = await seedCharacter(fixture.workId, {
+      identity: '列身份',
+      personality: '列性格',
+      profile_mode: 'linked',
+      source_character_id: null
+    });
+    await seedSettings(fixture.workId, charId);
+    const taskId = await seedTask(fixture.workId, fixture.authorId, charId, 'flowise');
+    const input = makeInput(charId, { taskId, fields: { identity: 'AI身份' } });
+
+    const originalFlag = env.CHARACTER_PROFILE_LINKING;
+    env.CHARACTER_PROFILE_LINKING = false;
+    try {
+      await apply(input);
+
+      // 分流只看 profile_mode：读取层开关不影响写入目标
+      const character = await fixture.dataSource.getRepository(CharacterEntity).findOneByOrFail({ id: charId });
+      expect(character.identity).toBe('列身份');
+      expect(character.profile_overrides).toEqual({ identity: 'AI身份' });
+      expect(character.version).toBe(2);
+
+      const writeback = await fixture.dataSource.getRepository(RoleProfileWritebackEntity).findOneByOrFail({ task_id: input.taskId });
+      expect(writeback.applied_mode).toBe('overrides');
+
+      // 开关关闭 → resolver 返回空 Map → before_value 回退列值
+      const fieldRows = await fixture.dataSource.getRepository(RoleProfileWritebackFieldEntity).find({ where: { writeback_id: writeback.id } });
+      expect(fieldRows).toHaveLength(1);
+      expect(fieldRows[0]!.before_value).toBe('列身份');
+    } finally {
+      env.CHARACTER_PROFILE_LINKING = originalFlag;
+    }
   });
 });

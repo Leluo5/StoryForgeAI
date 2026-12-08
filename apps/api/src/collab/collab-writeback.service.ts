@@ -9,11 +9,20 @@ import { RoleProfileWritebackFieldEntity } from '../database/role-profile-writeb
 import { AgentArchiveOutboxEntity } from '../database/agent-archive-outbox.entity';
 import { CollabUpstreamError } from './channel/collab-upstream.error';
 import { COLLAB_WRITEBACK_PORT, type CollabWritebackPort, type WritebackRecord, type WritebackRecordInput } from './collab-writeback.port';
+import { CharacterProfileResolver } from '../character/character-profile.resolver';
+import { WorkEntity } from '../database/work.entity';
 
 // F11 写回服务：实现写回端口，单事务完成「锁角色 → 复查 → 幂等 → 前后值 → 更新+版本 → 写单+字段行 → 写 outbox」（F2 §5.4）
 // 只写配置白名单字段，不写正文与剧情树（F2 §1.1 第3条）
 // 重复写回（同 task_id 已有写回单）幂等返回既有结果，不新增行（F2 §7.3）
 // 任一校验失败抛错回滚整个事务，不产生部分写回（F2 §1.1 第6条）
+// RA-0 §6.3：写回目标按角色 profile_mode 分流——linked 写 profile_overrides、detached 写现有列；
+// 写回单记 applied_mode 固化本次路径，撤销按它回写（不看角色当前 profile_mode，避免模式切换后撤错位置）
+
+/** profile_overrides（jsonb）读出值判定：非 plain object 一律视为空覆盖 */
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 @Injectable()
 export class CollabWritebackService implements CollabWritebackPort {
@@ -51,21 +60,51 @@ export class CollabWritebackService implements CollabWritebackPort {
       }
     }
 
-    // 3) 记录 before_value（更新前快照，避免后续对象被修改）
+    // 3) 分流（RA-0 §6.3）+ before_value：
+    //    linked（applied_mode='overrides'）→ before_value 取更新前合并有效值（覆盖 > 全局 > 现有列，
+    //    经 resolver 解析；开关关闭时 resolver 返回空 Map → 回退列值）；
+    //    detached（applied_mode='detached'）→ before_value 即列值。
+    const appliedMode: 'detached' | 'overrides' =
+      character.profile_mode === 'linked' ? 'overrides' : 'detached';
     const beforeValues = new Map<CollabRoleField, unknown>();
-    for (const field of Object.keys(input.fields) as CollabRoleField[]) {
-      beforeValues.set(field, character[field]);
+    if (appliedMode === 'overrides') {
+      const work = await manager.getRepository(WorkEntity).findOneBy({ id: input.workId });
+      if (!work) {
+        throw new CollabUpstreamError('写回作品不存在', false, 'COLLAB_TEST_ROLE_MISMATCH');
+      }
+      const resolutions = await new CharacterProfileResolver(manager.connection)
+        .resolve(work.author_id, input.workId, [character], undefined, manager);
+      const merged = resolutions.get(character.id)?.merged;
+      for (const field of Object.keys(input.fields) as CollabRoleField[]) {
+        const effective = merged?.[field];
+        beforeValues.set(field, effective !== undefined ? effective : character[field]);
+      }
+    } else {
+      for (const field of Object.keys(input.fields) as CollabRoleField[]) {
+        beforeValues.set(field, character[field]);
+      }
     }
 
-    // 4) 一次性更新本次全部字段 + version+1
+    // 4) 一次性更新本次全部字段 + version+1（两种分流都递增，继续作为角色行乐观锁）
     const nextVersion = character.version + 1;
-    for (const [field, value] of Object.entries(input.fields) as Array<[CollabRoleField, string]>) {
-      character[field] = value;
+    if (appliedMode === 'overrides') {
+      // jsonb 读→改→整体赋值；identity/personality/experience 为字符串值，只写覆盖层，不碰现有列（禁止双写）
+      const overrides: Record<string, unknown> = {
+        ...(isPlainRecord(character.profile_overrides) ? character.profile_overrides : {})
+      };
+      for (const [field, value] of Object.entries(input.fields) as Array<[CollabRoleField, string]>) {
+        overrides[field] = value;
+      }
+      character.profile_overrides = overrides;
+    } else {
+      for (const [field, value] of Object.entries(input.fields) as Array<[CollabRoleField, string]>) {
+        character[field] = value;
+      }
     }
     character.version = nextVersion;
     await manager.save(character);
 
-    // 5) 写写回单（status='applied'，applied_version 取新版本）
+    // 5) 写写回单（status='applied'，applied_version 取新版本，applied_mode 固化写入路径）
     const writeback = manager.getRepository(RoleProfileWritebackEntity).create({
       id: randomUUID(),
       task_id: input.taskId,
@@ -74,7 +113,8 @@ export class CollabWritebackService implements CollabWritebackPort {
       channel: input.channel,
       status: 'applied',
       applied_version: nextVersion,
-      applied_by: input.appliedBy
+      applied_by: input.appliedBy,
+      applied_mode: appliedMode
     });
     await manager.save(writeback);
 

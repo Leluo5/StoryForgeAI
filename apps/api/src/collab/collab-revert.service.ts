@@ -5,12 +5,22 @@ import { CharacterEntity } from '../database/character.entity';
 import { RoleProfileWritebackEntity } from '../database/role-profile-writeback.entity';
 import { RoleProfileWritebackFieldEntity } from '../database/role-profile-writeback-field.entity';
 import { WorkEntity } from '../database/work.entity';
+import { CharacterProfileResolver } from '../character/character-profile.resolver';
 import { CollabUpstreamError } from './channel/collab-upstream.error';
 
 // F11 撤销服务：按字段撤销一次写回，恢复 before_value + 角色 version+1（F2 §1.1 第4条）
-// 冲突语义：仅当「字段当前值 ≠ 写回后值」才判定冲突（其他字段变更不会推高本字段），
+// 冲突语义：仅当「字段当前有效值 ≠ 写回后值」才判定冲突（其他字段变更不会推高本字段），
 // 冲突返回 409 COLLAB_FIELD_CONFLICT 并保留当前值；重复撤销（字段已 reverted）幂等返回当前状态。
 // 撤销与写回共用角色行乐观锁（pessimistic_write），保证并发写回/撤销互斥。
+// RA-0 §6.3：当前有效值取 resolver 合并视图（覆盖 > 全局 > 现有列，开关关闭/ detached 回退列值），
+// 不能直接读 character[fieldKey]——linked 场景当前值在覆盖层，读列会误判冲突；
+// 回写按写回单 applied_mode 分流（不看角色当前 profile_mode，避免模式切换后撤错位置）：
+//   overrides → 移除覆盖键回落继承；detached → 恢复现有列值。
+
+/** profile_overrides（jsonb）读出值判定：非 plain object 一律视为空覆盖 */
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 export interface RevertFieldResult {
   writebackId: string;
@@ -82,9 +92,13 @@ export class CollabRevertService {
         throw new CollabUpstreamError('角色不存在', false, 'COLLAB_TEST_ROLE_MISMATCH');
       }
 
-      // 5. 值比对：客户端前置校验（可选）+ 库内 after_value 比对
-      //    冲突判定：当前值 ≠ after_value（其他字段变更不会推高本字段，仅比版本会误伤）
-      const currentValue = character[fieldKey];
+      // 5. 值比对：先取合并有效值（覆盖 > 全局 > 现有列；开关关闭/detached 回退列值），
+      //    冲突判定：当前有效值 ≠ after_value（其他字段变更不会推高本字段，仅比版本会误伤）。
+      //    不能直接读 character[fieldKey]——linked 场景当前值在覆盖层，读列会误判冲突。
+      const resolutions = await new CharacterProfileResolver(this.dataSource)
+        .resolve(authorId, workId, [character], undefined, manager);
+      const mergedValue = resolutions.get(character.id)?.merged[fieldKey];
+      const currentValue = mergedValue !== undefined ? mergedValue : character[fieldKey];
       const afterValue = field.after_value;
       const conflict = currentValue !== afterValue;
       if (conflict) {
@@ -100,9 +114,20 @@ export class CollabRevertService {
         };
       }
 
-      // 6. 恢复 before_value + version+1
+      // 6. 按写入时路径回写（applied_mode；历史行 null 按 detached 兜底，行为与现状一致）：
+      //    overrides → 移除该键回落继承（全局 > 现有列），不固化 before_value——
+      //      写回前该键可能本无覆盖、值来自继承，固化会在全局变更后锁死旧值；
+      //    detached → 恢复列值。
       const restored = field.before_value;
-      character[fieldKey] = restored as never;
+      if ((writeback.applied_mode ?? 'detached') === 'overrides') {
+        const overrides: Record<string, unknown> = {
+          ...(isPlainRecord(character.profile_overrides) ? character.profile_overrides : {})
+        };
+        delete overrides[fieldKey];
+        character.profile_overrides = overrides;
+      } else {
+        character[fieldKey] = restored as never;
+      }
       character.version = character.version + 1;
       await manager.save(character);
 
