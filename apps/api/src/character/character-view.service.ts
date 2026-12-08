@@ -15,6 +15,7 @@ import { CharacterViewEntity } from '../database/character-view.entity';
 import { CharacterViewNodeEntity } from '../database/character-view-node.entity';
 import { WorkEntity } from '../database/work.entity';
 import { AuditService } from '../revision/audit.service';
+import { CharacterProfileResolver, type CharacterProfileResolution } from './character-profile.resolver';
 
 export interface BoardResult {
   view: CharacterViewEntity;
@@ -25,6 +26,8 @@ export interface BoardResult {
   nodes: CharacterViewNodeEntity[];
   layouts: Map<string, { x: number; y: number }>;
   layout_ignored: number;
+  /** RA-0 T03：档案合并结果（开关关闭时为空 Map），供 six_dim 覆盖合并 */
+  profiles: Map<string, CharacterProfileResolution>;
 }
 
 export interface ViewCreateInput {
@@ -54,10 +57,15 @@ export interface LayoutUpsertInput {
 // - 布局 upsert 幂等；未知成员输入忽略并返回计数；不推进版本
 @Injectable()
 export class CharacterViewService {
+  // RA-0 T03 读取层：内部按需构造（开关关闭时零额外查询，不进 DI providers）
+  private readonly profileResolver: CharacterProfileResolver;
+
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(AuditService) private readonly audit: AuditService
-  ) {}
+  ) {
+    this.profileResolver = new CharacterProfileResolver(this.dataSource);
+  }
 
   private async assertOwnedWork(manager: EntityManager, authorId: string, workId: string): Promise<void> {
     const work = await manager.getRepository(WorkEntity).findOneBy({ id: workId, author_id: authorId });
@@ -368,6 +376,9 @@ export class CharacterViewService {
     const memberIdSet = new Set(members.map((m) => m.id));
     const relations = rels.filter((r) => memberIdSet.has(r.source_id) && memberIdSet.has(r.target_id));
 
+    // RA-0 T03：档案合并（开关关闭时返回空 Map，0 额外查询）
+    const profiles = await this.profileResolver.resolve(authorId, workId, members);
+
     return {
       view,
       members,
@@ -375,7 +386,8 @@ export class CharacterViewService {
       relation_types: types,
       nodes,
       layouts,
-      layout_ignored: layoutIgnored
+      layout_ignored: layoutIgnored,
+      profiles
     };
   }
 }

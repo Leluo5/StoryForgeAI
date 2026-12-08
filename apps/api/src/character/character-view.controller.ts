@@ -131,20 +131,29 @@ export class CharacterViewController {
         version: result.view.version,
         is_default: result.view.is_default
       },
-      characters: result.members.map((character) => ({
-        id: character.id,
-        name: character.name,
-        status: character.status,
-        avatar_asset_id: character.avatar_asset_id,
-        six_dim: {
-          country_region: character.country_region,
-          faith: character.faith,
-          faction: character.faction,
-          race: character.race,
-          occupation: character.occupation,
-          age_band: character.age_band
-        }
-      })),
+      characters: result.members.map((character) => {
+        // RA-0 T03：六维按「覆盖 > 现有列」合并（有键即取值，显式 null 覆盖要生效，
+        // 不能用 ?? 否则 null 会被现有列盖回）；name 不参与合并
+        const merged = result.profiles.get(character.id)?.merged;
+        const sixDim = (
+          key: 'country_region' | 'faith' | 'faction' | 'race' | 'occupation' | 'age_band'
+        ): string | null =>
+          merged !== undefined && key in merged ? (merged[key] as string | null) : character[key];
+        return {
+          id: character.id,
+          name: character.name,
+          status: character.status,
+          avatar_asset_id: character.avatar_asset_id,
+          six_dim: {
+            country_region: sixDim('country_region'),
+            faith: sixDim('faith'),
+            faction: sixDim('faction'),
+            race: sixDim('race'),
+            occupation: sixDim('occupation'),
+            age_band: sixDim('age_band')
+          }
+        };
+      }),
       relations: result.relations.map((relation) => ({
         id: relation.id,
         source_id: relation.source_id,

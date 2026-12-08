@@ -64,6 +64,27 @@ export const characterDossierSchema = z.object({
 export type CharacterDossier = z.infer<typeof characterDossierSchema>;
 export type CharacterAttribute = z.infer<typeof characterAttributeSchema>;
 
+// ───────────────────── 角色档案读取层（RA-0，ADR-0004 决策 4/8） ─────────────────────
+
+/**
+ * 档案来源元数据：开关 CHARACTER_PROFILE_LINKING 开启时随角色返回。
+ * - mode=detached：无全局来源，source_* 均为 null
+ * - mode=linked：source_* 指向知识库全局档案；stale=true 表示来源已失效
+ *   （条目被删/结构未就绪），读取层已降级到 ref 快照或现有列
+ * - truncated_fields：被读取层截断的字段（identity 80 / personality 2000 / aliases 10）
+ */
+export const characterProfileSourceSchema = z.object({
+  mode: z.enum(['detached', 'linked']),
+  source_character_id: id.nullable(),
+  source_title: z.string().trim().max(200).nullable(),
+  source_version: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  has_overrides: z.boolean(),
+  stale: z.boolean(),
+  truncated_fields: z.array(z.string().trim().min(1).max(40)).max(20)
+});
+
+export type CharacterProfileSource = z.infer<typeof characterProfileSourceSchema>;
+
 // ───────────────────────────── 实体 ─────────────────────────────
 
 export const characterAliasSchema = z.object({
@@ -99,7 +120,17 @@ export const characterSchema = z.object({
   origin: characterOriginSchema,
   version: z.number().int().positive(),
   created_at: timestamp,
-  updated_at: timestamp
+  updated_at: timestamp,
+  // RA-0 读取层（ADR-0004 决策 4）：仅开关开启时返回；
+  // 扩展字段仅 linked 行、仅来自全局档案合并结果（detached 不返回）
+  profile_source: characterProfileSourceSchema.optional(),
+  background: z.string().max(400).optional(),
+  appearance: z.string().max(20_000).optional(),
+  speech_style: z.string().max(20_000).optional(),
+  arc: z.string().max(20_000).optional(),
+  abilities: z.array(z.string().trim().max(200)).max(20).optional(),
+  key_quotes: z.array(z.string().max(20_000)).max(5).optional(),
+  notes: z.string().max(20_000).optional()
 });
 
 export const characterRelationTypeSchema = z.object({

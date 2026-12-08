@@ -38,7 +38,7 @@ export class CharacterEntity {
   @Column({ type: 'varchar', length: 16, default: 'detached' }) profile_mode!: 'detached' | 'linked';
   // RA-0 双层档案：作品级字段覆盖（jsonb 对象；CHECK jsonb_typeof = 'object' 见迁移）
   // 值为覆盖后的文本字段（identity/personality/experience 等），空对象代表无覆盖
-  @Column({ type: 'jsonb', default: () => "'{}'" }) profile_overrides!: Record<string, string>;
+  @Column({ type: 'jsonb', default: () => "'{}'" }) profile_overrides!: Record<string, unknown>;
   // RA-0 双层档案：最近一次链接时间
   @Column({ type: 'timestamptz', nullable: true }) profile_linked_at!: Date | null;
   @CreateDateColumn({ type: 'timestamptz' }) created_at!: Date;

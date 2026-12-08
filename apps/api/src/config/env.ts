@@ -60,6 +60,15 @@ const envSchema = z.object({
         : value === 'true' || value === true,
     z.boolean()
   ),
+  // CHARACTER_PROFILE_LINKING：RA-0 读取层（T03）角色档案双层模型合并读取开关
+  // （ADR-0004 决策 4、技术方案 §5）。false（默认）：读取零额外查询、响应无
+  // profile_source 与扩展字段（R0-1）；true：linked 行按「覆盖 > 全局档案 > 现有列」
+  // 合并返回。显式 'true'/'false' 转布尔——不用 coerce：'false' 字符串会被 coerce 成 true。
+  CHARACTER_PROFILE_LINKING: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

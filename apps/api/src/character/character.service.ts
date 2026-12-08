@@ -39,6 +39,7 @@ import {
 import { generateRandomDossier } from './character-random';
 import { CharacterAnchorService } from './character-anchor.service';
 import { CharacterArchiveScanService } from './character-scan.service';
+import { CharacterProfileResolver } from './character-profile.resolver';
 
 const ALIAS_MAX = 10;
 
@@ -142,12 +143,17 @@ export interface CharacterRestoreResult {
 
 @Injectable()
 export class CharacterService {
+  // RA-0 T03 读取层：内部按需构造（开关关闭时零额外查询，不进 DI providers）
+  private readonly profileResolver: CharacterProfileResolver;
+
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(AuditService) private readonly audit: AuditService,
     @Optional() @Inject(CharacterArchiveScanService) private readonly scans?: CharacterArchiveScanService,
     @Optional() @Inject(CharacterAnchorService) private readonly anchors?: CharacterAnchorService
-  ) {}
+  ) {
+    this.profileResolver = new CharacterProfileResolver(this.dataSource);
+  }
 
   // ─────────────────── 私有守卫 ───────────────────
 
@@ -188,6 +194,31 @@ export class CharacterService {
       grouped.set(alias.character_id, list);
     }
     return grouped;
+  }
+
+  // ─────────────────── 档案读取层（RA-0 T03） ───────────────────
+
+  /**
+   * 统一经 resolver 合并角色档案后返回（技术方案 §5.2）。
+   * 开关关闭时 resolver 返回空 Map：0 额外查询、响应与原 mapCharacter 完全一致（R0-1）。
+   */
+  private async withProfileSource(
+    authorId: string,
+    workId: string,
+    items: Array<{ entity: CharacterEntity; aliases: CharacterAliasEntity[] }>
+  ): Promise<Character[]> {
+    const resolved = await this.profileResolver.resolve(
+      authorId,
+      workId,
+      items.map((item) => item.entity),
+      new Map(items.map((item) => [item.entity.id, item.aliases]))
+    );
+    return items.map((item) => {
+      const base = mapCharacter(item.entity, item.aliases);
+      const resolution = resolved.get(item.entity.id);
+      if (!resolution) return base;
+      return { ...base, ...resolution.merged, profile_source: resolution.profile_source };
+    });
   }
 
   // ─────────────────── 随机资料（无持久化） ───────────────────
@@ -243,7 +274,8 @@ export class CharacterService {
       where: { character_id: version.id },
       order: { created_at: 'ASC' }
     });
-    return mapCharacter(version, aliases);
+    const [created] = await this.withProfileSource(authorId, workId, [{ entity: version, aliases }]);
+    return created!;
   }
 
   async get(authorId: string, workId: string, characterId: string): Promise<Character> {
@@ -253,7 +285,8 @@ export class CharacterService {
       where: { character_id: character.id },
       order: { created_at: 'ASC' }
     });
-    return mapCharacter(character, aliases);
+    const [mapped] = await this.withProfileSource(authorId, workId, [{ entity: character, aliases }]);
+    return mapped!;
   }
 
   async list(authorId: string, workId: string): Promise<Character[]> {
@@ -263,7 +296,11 @@ export class CharacterService {
       order: { created_at: 'ASC' }
     });
     const grouped = await this.loadAliases(this.dataSource.manager, characters.map((c) => c.id));
-    return characters.map((c) => mapCharacter(c, grouped.get(c.id) ?? []));
+    return this.withProfileSource(
+      authorId,
+      workId,
+      characters.map((c) => ({ entity: c, aliases: grouped.get(c.id) ?? [] }))
+    );
   }
 
   async update(
@@ -282,7 +319,8 @@ export class CharacterService {
       this.assertWriteable(character);
       this.assertVersion(input.expected_version, character.version, 'CHARACTER_VERSION_CONFLICT');
 
-      const patch: Partial<CharacterEntity> = { version: character.version + 1, updated_at: new Date() };
+      // update 不触碰 profile_overrides（写入分流 T04 实现），排除以满足 QueryDeepPartialEntity
+      const patch: Partial<Omit<CharacterEntity, 'profile_overrides'>> = { version: character.version + 1, updated_at: new Date() };
       if (input.name !== undefined) {
         patch.name = input.name.trim();
         patch.name_key = normalizeName(input.name);
@@ -318,7 +356,8 @@ export class CharacterService {
       where: { character_id: saved.id },
       order: { created_at: 'ASC' }
     });
-    return mapCharacter(saved, aliases);
+    const [mapped] = await this.withProfileSource(authorId, workId, [{ entity: saved, aliases }]);
+    return mapped!;
   }
 
   // ─────────────────── 别名写入（同事务内替换式更新 + 去重 + 上限） ───────────────────
