@@ -91,9 +91,11 @@ node scripts/run-tests-shard.mjs <index> 4   # index = 1..4，逐片执行
 
 4 片在**本机串行逐片**执行（每片独立 `node scripts/run-tests-shard.mjs <i> 4`）。此前尝试 4 片同时执行时，legacy 两文件的隔离库 `CREATE/DROP DATABASE` 与另外 3 片的迁移共抢同一 PG 实例，出现过 `Hook timed out in 120000ms`（已把两文件 hook 超时由默认 30s 抬到 120s），属本机共享 PG 的资源争用，非分片机制问题。CI 的 4 个 matrix job 各自独立 runner 与独立 PG 实例，不存在该争用。
 
+**2026-12-08 补充实测（4 片本机真并发）**：4 片同时执行的结果为 shard3/4 各 `36 passed` 全绿、shard1/2 各 1 个 e2e 文件失败——失败形态均为 `beforeAll` 的 `Hook timed out in 30000ms`（AppModule 启动在争用下超时），失败文件 [test/selection-task.e2e-spec.ts](file:///E:/workspace_trae/StoryForgeAI/apps/api/test/selection-task.e2e-spec.ts)、[test/plot-room-sync.e2e-spec.ts](file:///E:/workspace_trae/StoryForgeAI/apps/api/test/plot-room-sync.e2e-spec.ts) 在本机空闲后**串行复跑各自全绿**（11/11、7/7），确认是资源争用而非分片机制或代码回归。当时本机还同时运行着另一项目（video-management-platform-group）的 vitest 全量测试（20+ 子进程），与 4 片争抢同一 CPU/PG，是本次超时的直接诱因之一。结论不变：**本机 4 片真并发不可作为验收口径，CI 的独立 runner 并行才是本方案的目标形态。**
+
 ### 4.4 未覆盖项
 
-- 4 片**真并发**的本机端到端全绿（受本机单 PG 实例限制，未取得）。
+- 4 片**真并发**的本机端到端全绿（受本机单 PG 实例限制 + 外部进程争用，两次尝试均未取得；失败用例已逐一串行复跑排除真实回归）。
 - 分片报告合并（`--reporter=blob` + `--merge-reports`）为可选后续，未授权落地。
 
 ---
