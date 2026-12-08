@@ -1,6 +1,6 @@
 # 《M3c-5-知识库增强》功能交付档案
 
-> 状态：实施中（T01–T13 完成，下一步 T14；2026-12-06） · 评审：已通过（双域标签，2026-12-01）
+> 状态：已完成（T01–T14 全部完成，2026-12-08） · 评审：已通过（双域标签，2026-12-01）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 类型：功能交付档案分册索引
 > 所属：[功能交付档案总索引](../README.md)
@@ -70,9 +70,10 @@ P1/P2 的条目生命周期治理、`preview/flags`、作品私有条目，以�
 | 2026-12-03 | 编码 | T03 标签分域服务完成：分域/分类/合并（同域同库、关联去重、`merged_into_id`、`search_text` 刷新）/禁用/搜索/使用计数；新增 29 例测试，`src/knowledge` 477 例与知识库 e2e 11 例全绿；契约与端点留 T04 |
 | 2026-12-06 | 编码 | T13 引用展示 UI 完成：`knowledge-refs` 前端开关（默认关，D18）；`entry-references.ts` 预检 hooks；管理页卡片「另有 N-1 处」+ 详情「被 N 个作品引用，共 M 次」可展开；抽屉卡片与预览同步；删除确认弹窗逐条列出作品名/总次数并提示「可在回收站恢复」，预检失败降级；组件测试 138 文件 / 1186 例全绿、`m3c5-knowledge-refs.spec.ts` 主路径 2/2 全绿 |
 | 2026-12-06 | 编码 | T12 引用预检与删除完成：契约新增 `knowledgeReferencesPreviewSchema`；`references.service.ts` 新增 `previewReferences`（`knowledge_work_refs` 联 `works` 取标题、`ref_count` 按作品聚合降序、跨作者/不存在 404）；端点 `GET /entries/:entryId/references`；软删/彻底删除继续返回 `referenced_by` 兜底；新增 6 例测试、契约 build 与 api typecheck 通过 |
+| 2026-12-08 | 收口 | T14 集成回归与回写完成：闭环 KNOWN-01——processor 解析 `input_summary.knowledge_injection`（契约 schema 校验、畸形按空注入兜底），`renderKnowledgePromptBlock` 渲染块经 `AiModelContext.knowledgePromptBlock` 交付 Provider（真实 Provider 接入点，Mock 忽略），成功事件 payload 记录带入/丢弃条目 meta（D12 端到端可验）；D1–D20 逐项核对完毕（D19 依据 dry-run 六项指标 + 无 N+1 断言）；新增 2 例 D12 用例，processor 测试 10/10、api 全量回归与门禁全绿 |
 
 ### 已知遗留（2026-12-06 登记）
 
 | 编号 | 事项 | 影响 | 状态 |
 | --- | --- | --- | --- |
-| KNOWN-01 | `ai-task.processor` 未接线 `resolveForGeneration` / `renderKnowledgePromptBlock`：T09 交付记录声称「注入契约与渲染完成」，实际 `apps/api/src/ai` 下零引用，生成侧未渲染【参考素材】 | 影响 G3 门禁完整语义（生成侧渲染参考素材），但不影响 T10 前端验收（确认条主路径已通过） | 待处理（建议独立修复任务，或并入后续生成链路改造） |
+| KNOWN-01 | `ai-task.processor` 未接线 `resolveForGeneration` / `renderKnowledgePromptBlock`：T09 交付记录声称「注入契约与渲染完成」，实际 `apps/api/src/ai` 下零引用，生成侧未渲染【参考素材】 | 影响 G3 门禁完整语义（生成侧渲染参考素材），但不影响 T10 前端验收（确认条主路径已通过） | 已修复（T14，2026-12-08）：processor 已接线渲染块与事件 meta；`resolveForGeneration` 属推荐候选链路（M-Rec-1），本期范围外，不接线 |
