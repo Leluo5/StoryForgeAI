@@ -46,6 +46,7 @@ import { CharacterAvatarModelProvider } from './character-model.provider';
 import { CharacterMapTaskHandler } from './character-map.handler';
 import { CharacterMapService } from './character-map.service';
 import { CharacterMapController } from './character-map.controller';
+import { CharacterProfileCardService } from './character-profile-card.service';
 import {
   CHARACTER_MAP_MODEL_PROVIDER,
   MockCharacterMapModelProvider
@@ -98,6 +99,8 @@ import { env } from '../config/env';
     CharacterTaskHandler,
     CharacterMapTaskHandler,
     CharacterMapService,
+    // RA-1 T03：人设压缩卡服务（T04 API / T05 集成共用）
+    CharacterProfileCardService,
     // M4-T8 AI 建图模型 Provider：Mock 占位（与 PlotModelProvider/AiModelProvider 同模式）
     // E2E（NODE_ENV=test）加延迟制造「发起→消费」窗口；生产/开发 0 延迟
     { provide: CHARACTER_MAP_MODEL_PROVIDER, useFactory: () => new MockCharacterMapModelProvider({ latencyMs: env.NODE_ENV === 'test' ? 200 : 0 }) },
@@ -126,7 +129,8 @@ import { env } from '../config/env';
     CharacterAvatarService,
     CharacterTaskHandler,
     CharacterMapTaskHandler,
-    CharacterMapService
+    CharacterMapService,
+    CharacterProfileCardService
   ]
 })
 export class CharacterModule {}
