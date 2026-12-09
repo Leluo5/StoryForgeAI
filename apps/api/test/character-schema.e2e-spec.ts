@@ -5,7 +5,7 @@ import { AuthorEntity } from '../src/database/author.entity';
 import { seedCharacterRelationTypes } from '../src/database/character-relation-type.seed';
 import { destroyTestDatabase, resetTestDatabase, testDatabaseUrl } from './test-database';
 
-// M3c-2 数据层断言：14 张表 + RA-1 人设压缩卡 1 张，共 15 张；关键 CHECK / 唯一键 / 部分唯一索引与 23 类关系类型种子
+// M3c-2 数据层断言：14 张表 + RA-1 人设压缩卡 1 张 + 归档冷表 1 张，共 16 张；关键 CHECK / 唯一键 / 部分唯一索引与 23 类关系类型种子
 const CHARACTER_TABLES = [
   'characters',
   'character_aliases',
@@ -21,7 +21,8 @@ const CHARACTER_TABLES = [
   'character_text_anchors',
   'character_archive_scans',
   'plot_node_character_owners',
-  'character_profile_cards'
+  'character_profile_cards',
+  'character_profile_cards_archive'
 ];
 
 function first<T>(rows: T[]): T {
