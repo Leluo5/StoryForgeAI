@@ -1,5 +1,5 @@
-import { In } from 'typeorm';
-import type { DataSource } from 'typeorm';
+import { Inject } from '@nestjs/common';
+import { DataSource, In } from 'typeorm';
 import type { Character, CharacterProfileSource } from '@storyforge/contracts';
 import { CharacterEntity } from '../database/character.entity';
 import { CharacterProfileResolver } from './character-profile.resolver';
@@ -105,7 +105,8 @@ function text(value: unknown): string | null {
 export class CharacterProfileCardService {
   private readonly profileResolver: CharacterProfileResolver;
 
-  constructor(private readonly dataSource: DataSource) {
+  // DataSource 由 TypeOrmModule 以字符串 token 注册，需显式 @Inject
+  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {
     this.profileResolver = new CharacterProfileResolver(dataSource);
   }
 

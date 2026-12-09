@@ -47,6 +47,7 @@ import { CharacterMapTaskHandler } from './character-map.handler';
 import { CharacterMapService } from './character-map.service';
 import { CharacterMapController } from './character-map.controller';
 import { CharacterProfileCardService } from './character-profile-card.service';
+import { CharacterProfileCardController } from './character-profile-card.controller';
 import {
   CHARACTER_MAP_MODEL_PROVIDER,
   MockCharacterMapModelProvider
@@ -115,7 +116,8 @@ import { env } from '../config/env';
     CharacterAiController,
     CharacterAnchorController,
     CharacterPortabilityController,
-    CharacterMapController
+    CharacterMapController,
+    CharacterProfileCardController
   ],
   exports: [
     CharacterService,

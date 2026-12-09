@@ -69,6 +69,14 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // CHARACTER_PROFILE_CARD：RA-1 人设压缩卡读取开关（技术方案 §5）。
+  // false（默认，生产灰度关闭）：卡片 4 端点返回 503，读路径沿用现有四项字段；
+  // true：单卡/批量/重建/预览可用。同 LINKING：显式 'true'/'false' 转布尔。
+  CHARACTER_PROFILE_CARD: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
