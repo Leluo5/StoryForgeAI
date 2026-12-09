@@ -88,6 +88,7 @@ async function apiRequest(path, { method = 'GET', body } = {}) {
 
 - 前端 API 路径一律以 `/api/` 开头，与后端蓝图 `url_prefix` 一致（如 `/api/knowledge/...`）。
 - 不得硬编码完整后端地址（除开发代理配置）；用相对路径或 `API_BASE` 常量。
+- 嵌套子资源路径（如 `/works/:workId/characters/:characterId/profile-card/preview`、`.../rebuild`）必须与相邻的集合/单资源路径在声明顺序上不冲突；Nest 按声明顺序匹配，短路径在前。
 
 ### 3.3 SSE 消费
 
