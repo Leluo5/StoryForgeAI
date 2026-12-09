@@ -108,6 +108,8 @@ import { KnowledgeTagV2Migration1762100000000 } from './migrations/1762100000000
 import { KnowledgeTagSuggestionMigration1762100001000 } from './migrations/1762100001000-knowledge-tag-suggestion';
 import { Ra0CharacterIdentityMigration1762200000000 } from './migrations/1762200000000-ra0-character-identity';
 import { AgentNameUniqueLegacyMigration1762300000000 } from './migrations/1762300000000-agent-name-unique-legacy';
+import { CharacterProfileCardArchiveEntity } from './character-profile-card-archive.entity';
+import { CharacterProfileCardsArchive1762400000000 } from './migrations/1762400000000-character-profile-cards-archive';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -158,6 +160,7 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       CharacterTextAnchorEntity,
       CharacterArchiveScanEntity,
       CharacterProfileCardEntity,
+      CharacterProfileCardArchiveEntity,
       PlotNodeCharacterOwnerEntity,
       CollabSettingEntity,
       RoleProfileWritebackEntity,
@@ -222,7 +225,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       KnowledgeTagV2Migration1762100000000,
       KnowledgeTagSuggestionMigration1762100001000,
       Ra0CharacterIdentityMigration1762200000000,
-      AgentNameUniqueLegacyMigration1762300000000
+      AgentNameUniqueLegacyMigration1762300000000,
+      CharacterProfileCardsArchive1762400000000
     ],
     migrationsTableName: 'migrations',
     synchronize: false,
