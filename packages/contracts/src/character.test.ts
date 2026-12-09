@@ -10,6 +10,7 @@ import {
   randomCharacterResponseSchema,
   updateCharacterRequestSchema
 } from './character';
+import { characterCardSchema, characterCardsQuerySchema } from './character-card';
 
 const uuid = () => crypto.randomUUID();
 const now = new Date().toISOString();
@@ -204,5 +205,52 @@ describe('character contracts', () => {
     expect(
       updateCharacterRequestSchema.safeParse({ clear_overrides: [...allKeys, 'status'] }).success
     ).toBe(false);
+  });
+
+  // RA-1 T04 人设压缩卡契约（技术方案 §4.4）
+  it('character card schema requires core fields and validates variant', () => {
+    const card = {
+      id: uuid(),
+      character_id: uuid(),
+      variant: 'normal',
+      card_version: 'a'.repeat(32),
+      content: '林砚｜剑修',
+      length: 9,
+      meta: {
+        fields_used: ['name', 'identity'],
+        truncated_fields: [],
+        template_version: 'ra1-v1',
+        relation_ids: []
+      },
+      profile_source: {
+        mode: 'linked',
+        source_character_id: null,
+        source_title: '全局档案',
+        source_version: '2026-12-09',
+        has_overrides: true,
+        stale: false,
+        truncated_fields: []
+      },
+      fallback: false,
+      generated_at: now
+    };
+    expect(characterCardSchema.safeParse(card).success).toBe(true);
+    expect(characterCardSchema.safeParse({ ...card, variant: 'focus' }).success).toBe(true);
+    expect(characterCardSchema.safeParse({ ...card, variant: 'boss' }).success).toBe(false);
+    const { fallback: _fallback, ...withoutFallback } = card;
+    expect(characterCardSchema.safeParse(withoutFallback).success).toBe(false);
+    expect(characterCardSchema.safeParse({ ...card, card_version: '' }).success).toBe(false);
+  });
+
+  it('batch card query caps ids at 50 and defaults variant to normal', () => {
+    expect(characterCardsQuerySchema.safeParse({ ids: uuid() }).success).toBe(true);
+    expect(characterCardsQuerySchema.safeParse({}).success).toBe(false);
+    expect(characterCardsQuerySchema.safeParse({ ids: 'not-a-uuid' }).success).toBe(false);
+    expect(characterCardsQuerySchema.safeParse({ ids: uuid(), variant: 'focus' }).success).toBe(true);
+    expect(characterCardsQuerySchema.safeParse({ ids: uuid(), variant: 'boss' }).success).toBe(false);
+    const ids = (count: number) => Array.from({ length: count }, () => uuid()).join(',');
+    expect(characterCardsQuerySchema.safeParse({ ids: ids(50) }).success).toBe(true);
+    expect(characterCardsQuerySchema.safeParse({ ids: ids(51) }).success).toBe(false);
+    expect(characterCardsQuerySchema.parse({ ids: uuid() }).variant).toBe('normal');
   });
 });
