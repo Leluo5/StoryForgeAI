@@ -47,7 +47,14 @@ import {
   characterExportQuerySchema,
   characterImportCommitRequestSchema,
   setPlotNodeOwnersRequestSchema,
+  characterCardSchema,
+  characterCardPreviewResponseSchema,
+  characterCardsResponseSchema,
+  characterCardQuerySchema,
   type Character,
+  type CharacterCard,
+  type CharacterCardPreviewResponse,
+  type ProfileCardVariant,
   type CharacterGrowthEvent,
   type CharacterAvatarAsset,
   type CharacterRelationType,
@@ -228,6 +235,12 @@ export interface CharacterClient {
   // T29 剧情归属 2 端点
   setPlotNodeOwners(workId: string, nodeId: string, owners: z.input<typeof setPlotNodeOwnersRequestSchema>['owners']): Promise<PlotNodeOwnersResponse>;
   removePlotNodeOwner(workId: string, nodeId: string, characterId: string): Promise<{ node_id: string; removed: number }>;
+
+  // RA-1 T04 人设压缩卡 4 端点
+  getProfileCard(workId: string, characterId: string, variant?: ProfileCardVariant): Promise<CharacterCard>;
+  getProfileCards(workId: string, ids: string[], variant?: ProfileCardVariant): Promise<{ cards: Record<string, CharacterCard>; missing: string[] }>;
+  rebuildProfileCard(workId: string, characterId: string, variant?: ProfileCardVariant): Promise<CharacterCard>;
+  previewProfileCard(workId: string, characterId: string, variant?: ProfileCardVariant): Promise<CharacterCardPreviewResponse>;
 }
 
 // ── 实现 ──
@@ -454,5 +467,26 @@ export const characterClient: CharacterClient = {
   removePlotNodeOwner(workId, nodeId, characterId) {
     return apiRequest(`${root}/${part(workId)}/plot-tree/nodes/${part(nodeId)}/owners/${part(characterId)}`,
       z.object({ node_id: z.string().uuid(), removed: z.number().int().nonnegative() }), { method: 'DELETE' });
+  },
+
+  // RA-1 T04 人设压缩卡
+  getProfileCard(workId, characterId, variant) {
+    const qs = variant ? `?${new URLSearchParams({ variant }).toString()}` : '';
+    return apiRequest(`${root}/${part(workId)}/characters/${part(characterId)}/profile-card${qs}`, characterCardSchema);
+  },
+  getProfileCards(workId, ids, variant) {
+    const params = new URLSearchParams({ ids: ids.join(',') });
+    if (variant) params.set('variant', variant);
+    return apiRequest(`${root}/${part(workId)}/character-cards?${params.toString()}`, characterCardsResponseSchema);
+  },
+  rebuildProfileCard(workId, characterId, variant) {
+    const qs = variant ? `?${new URLSearchParams({ variant }).toString()}` : '';
+    return apiRequest(`${root}/${part(workId)}/characters/${part(characterId)}/profile-card/rebuild${qs}`,
+      characterCardSchema, { method: 'POST' });
+  },
+  previewProfileCard(workId, characterId, variant) {
+    const qs = variant ? `?${new URLSearchParams({ variant }).toString()}` : '';
+    return apiRequest(`${root}/${part(workId)}/characters/${part(characterId)}/profile-card/preview${qs}`,
+      characterCardPreviewResponseSchema);
   }
 };

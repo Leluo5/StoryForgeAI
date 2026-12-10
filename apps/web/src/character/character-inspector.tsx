@@ -3,6 +3,7 @@ import type { Character, CharacterAvatarAsset } from '@storyforge/contracts';
 import { ApiError } from '../api/client';
 import { characterClient, type CharacterClient } from './character-client';
 import { characterErrorMessage } from './character-state';
+import { CharacterProfileCardPanel } from './character-profile-card-panel';
 import './character-inspector.css';
 
 interface Props {
@@ -553,6 +554,8 @@ export function CharacterInspector(props: Props): JSX.Element {
               </button>
             </div>
           </form>
+
+          <CharacterProfileCardPanel workId={workId} characterId={characterId} client={client} />
         </>
       ) : null}
     </section>

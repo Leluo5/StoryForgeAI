@@ -1,0 +1,118 @@
+/* RA-1 T06 人设压缩卡面板（详情入口） */
+.profile-card-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  margin-top: 12px;
+}
+
+.profile-card-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text, #1f2329);
+}
+
+.profile-card-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary, #646a73);
+}
+
+.profile-card-error {
+  margin: 0;
+  font-size: 12px;
+  color: #d83931;
+}
+
+.profile-card-notice {
+  margin: 0;
+  font-size: 12px;
+  color: #2f7d32;
+}
+
+.profile-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border, rgba(0, 0, 0, 0.12));
+  border-radius: 8px;
+  background: var(--surface-muted, #f7f8fa);
+}
+
+.profile-card-content {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text, #1f2329);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.profile-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-secondary, #646a73);
+}
+
+.profile-card-version,
+.profile-card-length {
+  white-space: nowrap;
+}
+
+.profile-card-source {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.profile-card-source-normal {
+  background: rgba(46, 110, 255, 0.1);
+  color: #2e6eff;
+}
+
+.profile-card-source-warn {
+  background: rgba(255, 148, 2, 0.12);
+  color: #b26a00;
+}
+
+.profile-card-truncated,
+.profile-card-fallback {
+  margin: 0;
+  font-size: 11px;
+  color: #b26a00;
+}
+
+.profile-card-rebuild {
+  align-self: flex-start;
+  padding: 5px 14px;
+  font-size: 12px;
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+  border-radius: 6px;
+  background: var(--surface, #fff);
+  color: var(--text, #1f2329);
+  cursor: pointer;
+}
+
+.profile-card-rebuild:hover:not(:disabled) {
+  border-color: #2e6eff;
+  color: #2e6eff;
+}
+
+.profile-card-rebuild:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.profile-card-disabled {
+  opacity: 0.8;
+}
