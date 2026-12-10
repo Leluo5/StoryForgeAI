@@ -45,6 +45,8 @@ import { CharacterPortabilityJobEntity } from './character-portability-job.entit
 import { CharacterTextAnchorEntity } from './character-text-anchor.entity';
 import { CharacterArchiveScanEntity } from './character-archive-scan.entity';
 import { CharacterProfileCardEntity } from './character-profile-card.entity';
+import { CharacterMemoryEventEntity } from './character-memory-event.entity';
+import { CharacterMemorySummaryEntity } from './character-memory-summary.entity';
 import { PlotNodeCharacterOwnerEntity } from './plot-node-character-owner.entity';
 import { CollabSettingEntity } from './collab-setting.entity';
 import { RoleProfileWritebackEntity } from './role-profile-writeback.entity';
@@ -110,6 +112,7 @@ import { Ra0CharacterIdentityMigration1762200000000 } from './migrations/1762200
 import { AgentNameUniqueLegacyMigration1762300000000 } from './migrations/1762300000000-agent-name-unique-legacy';
 import { CharacterProfileCardArchiveEntity } from './character-profile-card-archive.entity';
 import { CharacterProfileCardsArchive1762400000000 } from './migrations/1762400000000-character-profile-cards-archive';
+import { CharacterMemory1762500000000 } from './migrations/1762500000000-character-memory';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -161,6 +164,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       CharacterArchiveScanEntity,
       CharacterProfileCardEntity,
       CharacterProfileCardArchiveEntity,
+      CharacterMemoryEventEntity,
+      CharacterMemorySummaryEntity,
       PlotNodeCharacterOwnerEntity,
       CollabSettingEntity,
       RoleProfileWritebackEntity,
@@ -226,7 +231,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       KnowledgeTagSuggestionMigration1762100001000,
       Ra0CharacterIdentityMigration1762200000000,
       AgentNameUniqueLegacyMigration1762300000000,
-      CharacterProfileCardsArchive1762400000000
+      CharacterProfileCardsArchive1762400000000,
+      CharacterMemory1762500000000
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

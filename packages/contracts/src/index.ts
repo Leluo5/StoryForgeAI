@@ -12,6 +12,7 @@ export * from './character-anchor';
 export * from './character-ai';
 export * from './character-portability';
 export * from './character-card';
+export * from './character-memory';
 export * from './arkclaw';
 export * from './collab';
 export * from './knowledge';

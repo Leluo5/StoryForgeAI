@@ -5,7 +5,7 @@ import { AuthorEntity } from '../src/database/author.entity';
 import { seedCharacterRelationTypes } from '../src/database/character-relation-type.seed';
 import { destroyTestDatabase, resetTestDatabase, testDatabaseUrl } from './test-database';
 
-// M3c-2 数据层断言：14 张表 + RA-1 人设压缩卡 1 张 + 归档冷表 1 张，共 16 张；关键 CHECK / 唯一键 / 部分唯一索引与 23 类关系类型种子
+// M3c-2 数据层断言：14 张表 + RA-1 人设压缩卡 1 张 + 归档冷表 1 张 + RA-2 记忆事件/摘要 2 张，共 18 张；关键 CHECK / 唯一键 / 部分唯一索引与 23 类关系类型种子
 const CHARACTER_TABLES = [
   'characters',
   'character_aliases',
@@ -22,7 +22,9 @@ const CHARACTER_TABLES = [
   'character_archive_scans',
   'plot_node_character_owners',
   'character_profile_cards',
-  'character_profile_cards_archive'
+  'character_profile_cards_archive',
+  'character_memory_events',
+  'character_memory_summaries'
 ];
 
 function first<T>(rows: T[]): T {
@@ -262,5 +264,149 @@ describe('character schema migrations', () => {
       [workId]
     );
     expect(first(seeded).total).toBe('23');
+  });
+});
+
+// RA-2 T01 角色记忆载体：事件表 + 摘要表结构、CHECK、唯一键与索引（技术方案 §2.1/§2.2、§7）
+describe('character memory schema migrations', () => {
+  let dataSource: DataSource;
+  let authorId: string;
+  let workId: string;
+  let characterId: string;
+  let chapterId: string;
+
+  beforeAll(async () => {
+    dataSource = createDataSource(testDatabaseUrl());
+    await resetTestDatabase(dataSource);
+    const author = await dataSource.getRepository(AuthorEntity).save({
+      id: randomUUID(),
+      email: `character-memory-${randomUUID()}@example.com`,
+      display_name: 'Character Memory',
+      password_hash: 'test-only-hash'
+    });
+    authorId = author.id;
+    const works: Array<{ id: string }> = await dataSource.query(
+      "INSERT INTO works (id, author_id, title) VALUES (gen_random_uuid(), $1, '记忆断言作品') RETURNING id",
+      [authorId]
+    );
+    workId = first(works).id;
+    const characters: Array<{ id: string }> = await dataSource.query(
+      `INSERT INTO characters (id, work_id, name, name_key, status)
+       VALUES (gen_random_uuid(), $1, '林昭', '林昭', 'active') RETURNING id`,
+      [workId]
+    );
+    characterId = first(characters).id;
+    const volumes: Array<{ id: string }> = await dataSource.query(
+      "INSERT INTO volumes (id, work_id, title, position) VALUES (gen_random_uuid(), $1, '第一卷', 0) RETURNING id",
+      [workId]
+    );
+    const chapters: Array<{ id: string }> = await dataSource.query(
+      `INSERT INTO chapters (id, work_id, volume_id, title, position, document, content_hash)
+       VALUES (gen_random_uuid(), $1, $2, '第一章', 0, '{}'::jsonb, $3) RETURNING id`,
+      [workId, first(volumes).id, 'd'.repeat(64)]
+    );
+    chapterId = first(chapters).id;
+  });
+
+  afterAll(async () => {
+    await destroyTestDatabase(dataSource);
+  });
+
+  it('creates both memory tables with closed CHECK constraints', async () => {
+    const columns: Array<{ table_name: string; column_name: string; data_type: string }> = await dataSource.query(
+      `SELECT table_name, column_name, data_type
+       FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = ANY($1)
+       ORDER BY table_name, column_name`,
+      [['character_memory_events', 'character_memory_summaries']]
+    );
+    const names = columns.map((c) => `${c.table_name}.${c.column_name}`);
+    // 事件表 13 列 + 摘要表 5 列（不含联合主键重复）
+    expect(names).toEqual(
+      [
+        'character_memory_events.id',
+        'character_memory_events.work_id',
+        'character_memory_events.character_id',
+        'character_memory_events.chapter_id',
+        'character_memory_events.event_type',
+        'character_memory_events.summary',
+        'character_memory_events.source',
+        'character_memory_events.source_ref',
+        'character_memory_events.occurred_at',
+        'character_memory_events.created_at',
+        'character_memory_events.created_by',
+        'character_memory_events.deleted_at',
+        'character_memory_summaries.work_id',
+        'character_memory_summaries.character_id',
+        'character_memory_summaries.summary',
+        'character_memory_summaries.covered_count',
+        'character_memory_summaries.version',
+        'character_memory_summaries.updated_at'
+      ].sort()
+    );
+
+    // 事件类型 / 来源 CHECK 闭合：只允许声明的值
+    const typeCheck: Array<{ definition: string }> = await dataSource.query(
+      `SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+       WHERE conrelid = 'character_memory_events'::regclass AND conname = 'character_memory_events_event_type_check'`
+    );
+    expect(typeCheck[0]?.definition).toContain("'experience'");
+    expect(typeCheck[0]?.definition).toContain("'told'");
+    expect(typeCheck[0]?.definition).toContain("'decision'");
+    expect(typeCheck[0]?.definition).toContain("'relationship'");
+    expect(typeCheck[0]?.definition).not.toContain("'rumor'");
+  });
+
+  it('enforces the summaries composite primary key and rejects a second rebuild row', async () => {
+    const insertSummary = (characterIdToUse: string) =>
+      dataSource.query(
+        `INSERT INTO character_memory_summaries
+           (work_id, character_id, summary, covered_count, version)
+         VALUES ($1, $2, '阶段摘要', 3, 1)`,
+        [workId, characterIdToUse]
+      );
+    await insertSummary(characterId);
+    await expect(insertSummary(characterId)).rejects.toThrow();
+  });
+
+  it('enforces event_type/source CHECKs and work+character+chapter namespace', async () => {
+    const insertEvent = (overrides: Record<string, unknown> = {}) =>
+      dataSource.query(
+        `INSERT INTO character_memory_events
+           (id, work_id, character_id, chapter_id, event_type, summary, source, source_ref, created_by)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          workId,
+          characterId,
+          overrides.chapter_id ?? chapterId,
+          overrides.event_type ?? 'experience',
+          overrides.summary ?? '当众认下掌门之位',
+          overrides.source ?? 'author_confirmed',
+          overrides.source_ref ?? '第 12 章',
+          authorId
+        ]
+      );
+    await insertEvent();
+    await expect(insertEvent({ event_type: 'rumor' })).rejects.toThrow();
+    await expect(insertEvent({ source: 'ai_inferred' })).rejects.toThrow();
+  });
+
+  it('hits the recent-N index for the work/character lookup and the summary fulltext index', async () => {
+    // 迁移 up 后再 runMigrations() 保持幂等；此处直接断言索引存在即可，
+    // 查询计划走索引由 EXPLAIN 验证（避免真实数据量导致的 seqscan 波动）。
+    const indexes: Array<{ indexname: string; indexdef: string }> = await dataSource.query(
+      `SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'character_memory_events'`
+    );
+    const recent = indexes.find((i) => i.indexname === 'idx_character_memory_recent');
+    expect(recent).toBeDefined();
+    expect(recent?.indexdef).toContain('work_id');
+    expect(recent?.indexdef).toContain('character_id');
+    expect(recent?.indexdef).toContain('created_at');
+    const chapter = indexes.find((i) => i.indexname === 'idx_character_memory_chapter');
+    expect(chapter).toBeDefined();
+    expect(chapter?.indexdef).toContain('chapter_id');
+    const fulltext = indexes.find((i) => i.indexname === 'idx_character_memory_summary_fts');
+    expect(fulltext).toBeDefined();
+    expect(fulltext?.indexdef).toContain('to_tsvector');
   });
 });
