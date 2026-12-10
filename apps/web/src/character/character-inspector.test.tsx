@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { Character, CharacterAvatarAsset } from '@storyforge/contracts';
+import type { Character, CharacterAvatarAsset, CharacterCard } from '@storyforge/contracts';
 import { ApiError } from '../api/client';
 import type { CharacterClient } from './character-client';
 import { CharacterInspector } from './character-inspector';
@@ -61,6 +61,21 @@ function makeAvatarAsset(seed: number, status: CharacterAvatarAsset['status']): 
   };
 }
 
+function makeCard(): CharacterCard {
+  return {
+    id: uid(500),
+    character_id: characterId,
+    variant: 'normal',
+    card_version: 'v1',
+    content: '林墨，雪夜拔剑的剑客。',
+    length: 12,
+    meta: { fields_used: ['name'], truncated_fields: [], template_version: 't1', relation_ids: [] },
+    profile_source: { mode: 'linked', source_character_id: null, source_title: '角色档案', source_version: null, has_overrides: false, stale: false, truncated_fields: [] },
+    fallback: false,
+    generated_at: '2026-12-01T00:00:00.000Z'
+  };
+}
+
 function makeClient(overrides: Partial<Record<keyof CharacterClient, unknown>> = {}): CharacterClient {
   const base = {
     getCharacter: vi.fn(async () => ({ character: makeCharacter(), relation_summary: { total: 0 }, growth_event_count: 0 })),
@@ -74,7 +89,10 @@ function makeClient(overrides: Partial<Record<keyof CharacterClient, unknown>> =
     adoptAvatar: vi.fn(async (_w: string, _c: string, assetId: string) => ({
       asset: makeAvatarAsset(903, 'active'),
       character_version: 4
-    }))
+    })),
+    // RA-1 T06 人设卡面板：默认返回空卡片，避免挂载后请求真实 API
+    previewProfileCard: vi.fn(async () => ({ preview: true, card: makeCard() })),
+    rebuildProfileCard: vi.fn(async () => makeCard())
   };
   return { ...base, ...overrides } as unknown as CharacterClient;
 }
