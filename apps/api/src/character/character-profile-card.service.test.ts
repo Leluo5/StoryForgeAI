@@ -368,3 +368,44 @@ describe('CharacterProfileCardService · 失败兜底（RC-4）', () => {
     expect(await cardRows(character.id)).toHaveLength(1);
   });
 });
+
+// RA-1 T07 性能实测（RC-7 P95）：批量读取 6 卡 / 200 卡，预热后统计 P95
+describe('CharacterProfileCardService · 性能实测（RC-7 P95）', () => {
+  async function seedMany(count: number): Promise<string[]> {
+    const rows: Array<{ id: string }> = await fixture.dataSource.query(
+      `INSERT INTO characters (id, work_id, name, name_key, personality)
+       SELECT gen_random_uuid(), $1, 'perf角色' || i, 'perf_' || i, '性格' || i
+       FROM generate_series(1, $2::int) AS i RETURNING id`,
+      [workId, count]
+    );
+    return rows.map((row) => row.id);
+  }
+
+  it('6 卡批量读取 P95 ≤ 50ms', async () => {
+    const ids = await seedMany(6);
+    await service.getCards(authorId, workId, ids); // 预热
+    const samples: number[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      const start = performance.now();
+      await service.getCards(authorId, workId, ids);
+      samples.push(performance.now() - start);
+    }
+    samples.sort((a, b) => a - b);
+    const p95 = samples[Math.floor(samples.length * 0.95)]!;
+    expect(p95).toBeLessThanOrEqual(50);
+  });
+
+  it('200 卡批量读取 P95 ≤ 1000ms', async () => {
+    const ids = await seedMany(200);
+    await service.getCards(authorId, workId, ids); // 预热
+    const samples: number[] = [];
+    for (let i = 0; i < 10; i += 1) {
+      const start = performance.now();
+      await service.getCards(authorId, workId, ids);
+      samples.push(performance.now() - start);
+    }
+    samples.sort((a, b) => a - b);
+    const p95 = samples[Math.floor(samples.length * 0.95)]!;
+    expect(p95).toBeLessThanOrEqual(1000);
+  });
+});

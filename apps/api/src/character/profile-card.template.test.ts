@@ -133,4 +133,24 @@ describe('buildProfileCard', () => {
     expect(card.meta.length).toBeLessThanOrEqual(NORMAL_CARD_MAX_CHARS);
     expect(card.meta.truncated_fields).toContain('name');
   });
+
+  // RC-2 预算算例：卡片段总预算按单卡上限累加
+  // 6 人算例：焦点 1 × 200 + 普通 5 × 120 ≤ 800；4 人算例：焦点 1 × 200 + 普通 3 × 120 ≤ 600
+  it.each([
+    ['6 人算例（1 焦点 + 5 普通）', 1, 5, 200 * 1 + 120 * 5],
+    ['4 人算例（1 焦点 + 3 普通）', 1, 3, 200 * 1 + 120 * 3]
+  ])('卡片段总预算：%s', (_label, focusCount, normalCount, budget) => {
+    const focusTotal = Array.from({ length: focusCount }, () =>
+      buildProfileCard(
+        input({ identity: '很长的设定'.repeat(40), currentState: '很长的状态'.repeat(40), relations: RELATIONS }),
+        'focus'
+      ).meta.length
+    ).reduce((a, b) => a + b, 0);
+    const normalTotal = Array.from({ length: normalCount }, () =>
+      buildProfileCard(
+        input({ identity: '很长的设定'.repeat(30), currentState: '很长的状态'.repeat(30), relations: RELATIONS })
+      ).meta.length
+    ).reduce((a, b) => a + b, 0);
+    expect(focusTotal + normalTotal).toBeLessThanOrEqual(budget);
+  });
 });
