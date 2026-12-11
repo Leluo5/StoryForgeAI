@@ -15,6 +15,7 @@ import { CharacterTextAnchorEntity } from '../database/character-text-anchor.ent
 import { CharacterArchiveScanEntity } from '../database/character-archive-scan.entity';
 import { CharacterMemoryEventEntity } from '../database/character-memory-event.entity';
 import { CharacterMemorySummaryEntity } from '../database/character-memory-summary.entity';
+import { WorkCharacterBindingEntity } from '../database/work-character-binding.entity';
 import { PlotNodeCharacterOwnerEntity } from '../database/plot-node-character-owner.entity';
 import { WorkEntity } from '../database/work.entity';
 import { ChapterEntity } from '../database/chapter.entity';
@@ -54,6 +55,7 @@ import { CharacterMemoryService } from './character-memory.service';
 import { CharacterMemoryQueryService } from './character-memory-query.service';
 import { CharacterMemorySummaryService } from './character-memory-summary.service';
 import { CharacterMemoryController } from './character-memory.controller';
+import { CharacterProfileBindingService } from './character-profile-binding.service';
 import {
   CHARACTER_MAP_MODEL_PROVIDER,
   MockCharacterMapModelProvider
@@ -80,6 +82,7 @@ import { env } from '../config/env';
       CharacterArchiveScanEntity,
       CharacterMemoryEventEntity,
       CharacterMemorySummaryEntity,
+      WorkCharacterBindingEntity,
       PlotNodeCharacterOwnerEntity,
       WorkEntity,
       ChapterEntity,
@@ -114,6 +117,8 @@ import { env } from '../config/env';
     CharacterMemoryService,
     CharacterMemoryQueryService,
     CharacterMemorySummaryService,
+    // RA-3 T02：双层来源合并视图服务（全局档案 + 作品覆盖），T03/T04 复用
+    CharacterProfileBindingService,
     // M4-T8 AI 建图模型 Provider：Mock 占位（与 PlotModelProvider/AiModelProvider 同模式）
     // E2E（NODE_ENV=test）加延迟制造「发起→消费」窗口；生产/开发 0 延迟
     { provide: CHARACTER_MAP_MODEL_PROVIDER, useFactory: () => new MockCharacterMapModelProvider({ latencyMs: env.NODE_ENV === 'test' ? 200 : 0 }) },
@@ -149,7 +154,8 @@ import { env } from '../config/env';
     CharacterProfileCardService,
     CharacterMemoryService,
     CharacterMemoryQueryService,
-    CharacterMemorySummaryService
+    CharacterMemorySummaryService,
+    CharacterProfileBindingService
   ]
 })
 export class CharacterModule {}

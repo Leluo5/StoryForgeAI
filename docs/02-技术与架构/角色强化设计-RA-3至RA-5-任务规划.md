@@ -232,7 +232,7 @@ T01 ──► T02 ──► T03 ──► T04 ──┐
 | 任务 | 状态 | 说明 |
 | --- | --- | --- |
 | T01 | 已完成 | 契约、实体与迁移（4 表 + 区间扩列 + GIN）。G0 通过：四张表结构/约束/索引 e2e 全绿（`ra3-ra5-t01-migration.e2e-spec.ts`，8 用例）；四迁移 down/up 对称（删表、还原 `uq_character_relations_pair_type`、删时序列、去排他约束）；既有 `database` / `writing-database` e2e 回归全绿 |
-| T02 | 未开始 | 合并视图服务 |
+| T02 | 已完成 | 合并视图服务（`character-profile-binding.service.ts` + `CHARACTER_BINDING_V2` 开关）。G1 通过：单测 14/14（合并优先级、空值不覆盖、只读字段、三种 binding_mode、无绑定行、归属校验 404、开关关闭退化只读全局）；契约单测 7/7；既有角色 e2e 35/35 全绿（开关默认关闭行为一致）；typecheck / lint 全绿 |
 | T03 | 未开始 | 差异报告、来源切换与回滚 |
 | T04 | 未开始 | F11 改读 + API 四端点 |
 | T05 | 未开始 | 提升流程 A/B 与查重合并 |

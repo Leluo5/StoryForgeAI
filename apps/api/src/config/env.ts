@@ -85,6 +85,14 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // CHARACTER_BINDING_V2：RA-3 双层来源与绑定开关（技术方案 §2）。
+  // false（默认，生产灰度关闭）：合并视图退化为「只读全局档案」，写接口 404（T04 实现）；
+  // true：按 binding_mode 合并「全局 + 作品覆盖」。同 MEMORY：显式 'true'/'false' 转布尔。
+  CHARACTER_BINDING_V2: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
