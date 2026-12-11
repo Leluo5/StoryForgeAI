@@ -77,6 +77,14 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // CHARACTER_MEMORY：RA-2 角色记忆注入开关（技术方案 §五）。
+  // false（默认，生产灰度关闭）：生成链路跳过注入（fail-open 返回空注入），
+  // 不阻断生成；true：按预算/最近N条/降级注入角色记忆。同 LINKING：显式 'true'/'false' 转布尔。
+  CHARACTER_MEMORY: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

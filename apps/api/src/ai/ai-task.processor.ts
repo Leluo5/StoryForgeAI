@@ -2,10 +2,11 @@ import { Inject, Injectable, Logger, Optional, forwardRef } from '@nestjs/common
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { Job, Worker, UnrecoverableError } from 'bullmq';
-import type { AiTaskEvent, KnowledgeInjection, PlotTreeDraftPayload, ProseMirrorNode } from '@storyforge/contracts';
+import type { AiTaskEvent, KnowledgeInjection, PlotTreeDraftPayload, ProseMirrorNode, CharacterMemoryInjection } from '@storyforge/contracts';
 import { knowledgeInjectionSchema } from '@storyforge/contracts';
 import { AiTaskEntity } from '../database/ai-task.entity';
 import { emptyKnowledgeInjection, renderKnowledgePromptBlock } from '../knowledge/knowledge-injection.service';
+import { CharacterMemoryInjectionService, renderCharacterMemoryPromptBlock } from '../character/character-memory-injection.service';
 import { AiTaskEventEntity } from '../database/ai-task-event.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { AuditService } from '../revision/audit.service';
@@ -136,6 +137,8 @@ interface ChapterProcessContext extends BaseProcessContext {
   baseDocument: ProseMirrorNode;
   /** 知识库注入快照（input_summary.knowledge_injection 解析结果；D12） */
   knowledgeInjection: KnowledgeInjection;
+  /** 角色记忆注入快照（input_summary.memory 解析结果；RA-2 T05） */
+  memoryInjection: CharacterMemoryInjection;
 }
 
 /**
@@ -147,6 +150,7 @@ function parseKnowledgeInjection(summary: Record<string, unknown> | null | undef
   const parsed = knowledgeInjectionSchema.safeParse(summary?.knowledge_injection);
   return parsed.success ? parsed.data : emptyKnowledgeInjection();
 }
+
 
 interface PlotDerivationProcessContext extends BaseProcessContext {
   kind: 'plot';
@@ -248,6 +252,22 @@ export class AiTaskProcessor {
     @Inject(SELECTION_REWRITE_PROVIDER)
     private readonly selectionRewrite: SelectionRewriteProvider = new MockSelectionRewriteProvider()
   ) {}
+
+  /** RA-2 T05：角色记忆注入服务（懒实例化，仅依赖 DataSource，避免与 CharacterModule 循环依赖） */
+  private memoryInjectionService?: CharacterMemoryInjectionService;
+  private get memoryService(): CharacterMemoryInjectionService {
+    if (!this.memoryInjectionService) {
+      this.memoryInjectionService = new CharacterMemoryInjectionService(this.dataSource);
+    }
+    return this.memoryInjectionService;
+  }
+
+  /** RA-2 T05：从 input_summary 解析注入角色 id 列表（宽松：非数组/非字符串一律跳过） */
+  private parseCharacterIds(summary: Record<string, unknown> | null | undefined): string[] {
+    const value = summary?.character_ids;
+    if (!Array.isArray(value)) return [];
+    return value.filter((item): item is string => typeof item === 'string');
+  }
 
   /** 创建消费该队列的 BullMQ Worker（A8 在 main.ts 启动；测试可直接调用） */
   createWorker(): Worker {
@@ -355,7 +375,8 @@ export class AiTaskProcessor {
 
       const candidate = await this.model.generate({
         ...started.context,
-        knowledgePromptBlock: renderKnowledgePromptBlock(started.context.knowledgeInjection)
+        knowledgePromptBlock: renderKnowledgePromptBlock(started.context.knowledgeInjection),
+        memoryPromptBlock: renderCharacterMemoryPromptBlock(started.context.memoryInjection)
       });
       const outcome = await this.finishSucceeded(started.context, candidate.candidateDocument);
       if (outcome.skipped) return; // 执行期间被取消
@@ -480,6 +501,27 @@ export class AiTaskProcessor {
       if (!task.chapter_id) throw new Error(`Chapter task ${task.id} missing chapter_id`);
       if (!task.work_id) throw new Error(`Chapter task ${task.id} missing work_id`);
       const chapter = await manager.getRepository(ChapterEntity).findOneByOrFail({ id: task.chapter_id });
+
+      // RA-2 T05：生成前解析角色记忆注入（fail-open：关闭/无事件/异常均为空注入，不阻断生成）。
+      // 解析结果写入 input_summary.memory（同任务重试已写过则跳过，不重复），并记 progress 事件。
+      const memoryInjection = await this.memoryService.resolveForGeneration(
+        task.created_by,
+        task.work_id,
+        this.parseCharacterIds(task.input_summary)
+      );
+      const summary = { ...(task.input_summary ?? {}) };
+      if (memoryInjection.characters.length > 0 && !summary.memory) {
+        summary.memory = memoryInjection;
+        task.input_summary = summary;
+        await manager.save(task);
+      }
+      if (memoryInjection.characters.length > 0) {
+        await appendEvent(manager, task, this.eventBus, 'progress', {
+          kind: 'memory_injected',
+          total_chars: memoryInjection.total_chars,
+          characters: memoryInjection.characters.map((item) => item.name)
+        });
+      }
       return {
         skipped: false,
         context: {
@@ -492,7 +534,8 @@ export class AiTaskProcessor {
           inputSummary: task.input_summary,
           baseVersion: task.base_version,
           baseDocument: chapter.document as ProseMirrorNode,
-          knowledgeInjection: parseKnowledgeInjection(task.input_summary)
+          knowledgeInjection: parseKnowledgeInjection(task.input_summary),
+          memoryInjection: memoryInjection
         }
       };
     });
@@ -687,6 +730,14 @@ export class AiTaskProcessor {
           included_entry_ids: context.knowledgeInjection.refs.map((ref) => ref.entry_id),
           dropped_entry_ids: context.knowledgeInjection.dropped_entry_ids,
           total_chars: context.knowledgeInjection.total_chars
+        },
+        // RA-2 T05：事件 meta 记录角色记忆注入实际带入与被丢弃事件
+        memory_injection: {
+          included_event_ids: context.memoryInjection.characters.flatMap((character) =>
+            character.events.map((event) => event.event_id)
+          ),
+          dropped_event_ids: context.memoryInjection.dropped_event_ids,
+          total_chars: context.memoryInjection.total_chars
         }
       });
 

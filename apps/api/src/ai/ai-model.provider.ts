@@ -20,6 +20,12 @@ export interface AiModelContext {
    * Mock 忽略该字段。空注入为空串。
    */
   knowledgePromptBlock?: string;
+  /**
+   * 角色记忆注入渲染块（「【角色记忆】」段落，RA-2 T05）。
+   * 由 processor 用 renderCharacterMemoryPromptBlock 生成后传入；真实 Provider 应拼进 Prompt，
+   * Mock 忽略该字段。空注入（开关关闭 / 无记忆）为空串。
+   */
+  memoryPromptBlock?: string;
 }
 
 /**
