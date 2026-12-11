@@ -113,6 +113,13 @@ import { AgentNameUniqueLegacyMigration1762300000000 } from './migrations/176230
 import { CharacterProfileCardArchiveEntity } from './character-profile-card-archive.entity';
 import { CharacterProfileCardsArchive1762400000000 } from './migrations/1762400000000-character-profile-cards-archive';
 import { CharacterMemory1762500000000 } from './migrations/1762500000000-character-memory';
+import { WorkCharacterBindingEntity } from './work-character-binding.entity';
+import { ChapterCharacterAppearanceEntity } from './chapter-character-appearance.entity';
+import { CharacterDuetGroupEntity } from './character-duet-group.entity';
+import { WorkCharacterBinding1762600000000 } from './migrations/1762600000000-work-character-binding';
+import { CharacterRelationTemporal1762600000100 } from './migrations/1762600000100-character-relation-temporal';
+import { ChapterCharacterAppearance1762600000200 } from './migrations/1762600000200-chapter-character-appearance';
+import { CharacterDuetGroup1762600000300 } from './migrations/1762600000300-character-duet-group';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -166,6 +173,9 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       CharacterProfileCardArchiveEntity,
       CharacterMemoryEventEntity,
       CharacterMemorySummaryEntity,
+      WorkCharacterBindingEntity,
+      ChapterCharacterAppearanceEntity,
+      CharacterDuetGroupEntity,
       PlotNodeCharacterOwnerEntity,
       CollabSettingEntity,
       RoleProfileWritebackEntity,
@@ -232,7 +242,11 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       Ra0CharacterIdentityMigration1762200000000,
       AgentNameUniqueLegacyMigration1762300000000,
       CharacterProfileCardsArchive1762400000000,
-      CharacterMemory1762500000000
+      CharacterMemory1762500000000,
+      WorkCharacterBinding1762600000000,
+      CharacterRelationTemporal1762600000100,
+      ChapterCharacterAppearance1762600000200,
+      CharacterDuetGroup1762600000300
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

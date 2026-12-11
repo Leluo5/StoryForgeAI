@@ -19,6 +19,13 @@ export class CharacterRelationEntity {
   // 冗余文字标签：隐藏颜色时仍可辨认关系
   @Column({ type: 'varchar', length: 40 }) tag!: string;
   @Column({ type: 'varchar', length: 16, default: 'manual' }) origin!: RelationOrigin;
+  // RA-4 T01 关系时序：生效区间（valid_range 由 position 生成，排他约束防重叠）
+  @Column({ type: 'uuid', nullable: true }) valid_from_chapter_id!: string | null;
+  @Column({ type: 'uuid', nullable: true }) valid_to_chapter_id!: string | null;
+  @Column({ type: 'integer', nullable: true }) valid_from_position!: number | null;
+  @Column({ type: 'integer', nullable: true }) valid_to_position!: number | null;
+  @Column({ type: 'int4range', nullable: true }) valid_range!: unknown;
+  @Column({ type: 'text', nullable: true }) change_reason!: string | null;
   @CreateDateColumn({ type: 'timestamptz' }) created_at!: Date;
   @UpdateDateColumn({ type: 'timestamptz' }) updated_at!: Date;
 }
