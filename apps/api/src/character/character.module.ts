@@ -13,6 +13,8 @@ import { CharacterAiCandidateItemEntity } from '../database/character-ai-candida
 import { CharacterPortabilityJobEntity } from '../database/character-portability-job.entity';
 import { CharacterTextAnchorEntity } from '../database/character-text-anchor.entity';
 import { CharacterArchiveScanEntity } from '../database/character-archive-scan.entity';
+import { CharacterMemoryEventEntity } from '../database/character-memory-event.entity';
+import { CharacterMemorySummaryEntity } from '../database/character-memory-summary.entity';
 import { PlotNodeCharacterOwnerEntity } from '../database/plot-node-character-owner.entity';
 import { WorkEntity } from '../database/work.entity';
 import { ChapterEntity } from '../database/chapter.entity';
@@ -48,6 +50,10 @@ import { CharacterMapService } from './character-map.service';
 import { CharacterMapController } from './character-map.controller';
 import { CharacterProfileCardService } from './character-profile-card.service';
 import { CharacterProfileCardController } from './character-profile-card.controller';
+import { CharacterMemoryService } from './character-memory.service';
+import { CharacterMemoryQueryService } from './character-memory-query.service';
+import { CharacterMemorySummaryService } from './character-memory-summary.service';
+import { CharacterMemoryController } from './character-memory.controller';
 import {
   CHARACTER_MAP_MODEL_PROVIDER,
   MockCharacterMapModelProvider
@@ -72,6 +78,8 @@ import { env } from '../config/env';
       CharacterPortabilityJobEntity,
       CharacterTextAnchorEntity,
       CharacterArchiveScanEntity,
+      CharacterMemoryEventEntity,
+      CharacterMemorySummaryEntity,
       PlotNodeCharacterOwnerEntity,
       WorkEntity,
       ChapterEntity,
@@ -102,6 +110,10 @@ import { env } from '../config/env';
     CharacterMapService,
     // RA-1 T03：人设压缩卡服务（T04 API / T05 集成共用）
     CharacterProfileCardService,
+    // RA-2 T02/T04/T06：角色记忆追加与软删除 / 检索 / 阶段摘要重建
+    CharacterMemoryService,
+    CharacterMemoryQueryService,
+    CharacterMemorySummaryService,
     // M4-T8 AI 建图模型 Provider：Mock 占位（与 PlotModelProvider/AiModelProvider 同模式）
     // E2E（NODE_ENV=test）加延迟制造「发起→消费」窗口；生产/开发 0 延迟
     { provide: CHARACTER_MAP_MODEL_PROVIDER, useFactory: () => new MockCharacterMapModelProvider({ latencyMs: env.NODE_ENV === 'test' ? 200 : 0 }) },
@@ -117,7 +129,9 @@ import { env } from '../config/env';
     CharacterAnchorController,
     CharacterPortabilityController,
     CharacterMapController,
-    CharacterProfileCardController
+    CharacterProfileCardController,
+    // RA-2 T06：角色记忆四端点（追加 / 检索 / 软删除 / 重建摘要）
+    CharacterMemoryController
   ],
   exports: [
     CharacterService,
@@ -132,7 +146,10 @@ import { env } from '../config/env';
     CharacterTaskHandler,
     CharacterMapTaskHandler,
     CharacterMapService,
-    CharacterProfileCardService
+    CharacterProfileCardService,
+    CharacterMemoryService,
+    CharacterMemoryQueryService,
+    CharacterMemorySummaryService
   ]
 })
 export class CharacterModule {}
