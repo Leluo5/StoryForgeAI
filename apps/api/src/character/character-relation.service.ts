@@ -522,6 +522,11 @@ export class CharacterRelationService {
   ): Promise<CharacterRelationEntity[]> {
     const manager = this.dataSource.manager;
     await this.assertOwnedWork(manager, authorId, workId);
+    // 跨作品 / 角色不存在 → 404（与 T08 跨作品门禁口径一致）
+    const character = await manager
+      .getRepository(CharacterEntity)
+      .findOneBy({ id: characterId, work_id: workId });
+    if (!character) throw new NotFoundException('角色不存在或跨作品');
     const rows = await manager.getRepository(CharacterRelationEntity).find({
       where: [
         { work_id: workId, source_id: characterId },
