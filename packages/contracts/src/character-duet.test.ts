@@ -41,4 +41,11 @@ describe('character duet contracts', () => {
     expect(duetMergeSchema.safeParse({ confirmed: true }).success).toBe(true);
     expect(duetMergeSchema.safeParse({ confirmed: false }).success).toBe(false);
   });
+
+  it('allows the author to pick result characters when resolving a merge conflict', () => {
+    expect(duetMergeSchema.safeParse({ confirmed: true, selected_character_ids: [uuid()] }).success).toBe(true);
+    expect(duetMergeSchema.safeParse({ confirmed: true, selected_character_ids: [uuid(), uuid()] }).success).toBe(true);
+    expect(duetMergeSchema.safeParse({ confirmed: true, selected_character_ids: [] }).success).toBe(false);
+    expect(duetMergeSchema.safeParse({ confirmed: true, selected_character_ids: [uuid(), uuid(), uuid()] }).success).toBe(false);
+  });
 });

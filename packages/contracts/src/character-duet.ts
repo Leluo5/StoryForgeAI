@@ -34,10 +34,15 @@ export const duetGroupSchema = z
   .strict();
 export type DuetGroup = z.infer<typeof duetGroupSchema>;
 
-/** 作者确认合并：confirmed 必须为 true，否则拒绝写正文 */
+/**
+ * 作者确认合并：confirmed 必须为 true，否则拒绝写正文。
+ * selected_character_ids：同一段落被两名角色同时写入（冲突）时，由作者指定本次采用的结果角色；
+ * 不传则默认合并全部已成功结果，冲突时返回清单要求作者选择（不自动取舍）。
+ */
 export const duetMergeSchema = z
   .object({
-    confirmed: z.literal(true)
+    confirmed: z.literal(true),
+    selected_character_ids: z.array(id).min(1).max(2).optional()
   })
   .strict();
 export type DuetMerge = z.infer<typeof duetMergeSchema>;
