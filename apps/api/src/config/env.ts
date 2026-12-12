@@ -110,6 +110,14 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // AI_SUBGRAPH_INJECTION：M3c-7 子图注入开关（技术方案 §7.3、任务规划 T01）。
+  // false（默认，生产灰度关闭）：不构建子图、不写 ai_task_events，生成行为与现状一致（D14）；
+  // true：AiTaskService.create 调子图服务并按预算渲染注入。同 DUET：显式 'true'/'false' 转布尔。
+  AI_SUBGRAPH_INJECTION: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

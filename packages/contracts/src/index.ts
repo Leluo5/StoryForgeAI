@@ -17,6 +17,7 @@ export * from './character-binding';
 export * from './character-temporal';
 export * from './character-duet';
 export * from './character-promotion';
+export * from './subgraph';
 export * from './arkclaw';
 export * from './collab';
 export * from './knowledge';
