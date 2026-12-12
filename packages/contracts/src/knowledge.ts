@@ -199,13 +199,18 @@ export const paperStructuredSchema = z
   .strict();
 export type KnowledgePaperStructured = z.infer<typeof paperStructuredSchema>;
 
-const novelCharacterSchema = z
+// RA-4 T05：快照提升回写字段（linked_character_id 指向 knowledge_entries.id，entry_type='character'）。
+// `.strict()` 下必须先声明可选字段，否则服务端回写 JSON 被拒绝（技术方案 §3.1 注意）。
+export const novelCharacterSchema = z
   .object({
     name: z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX),
     description: z.string().max(KNOWLEDGE_SECTION_CONTENT_MAX),
-    relationships: z.array(z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX)).max(100).optional()
+    relationships: z.array(z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX)).max(100).optional(),
+    linked_character_id: id.optional(),
+    promoted_at: timestamp.optional()
   })
   .strict();
+export type NovelCharacterSnapshot = z.infer<typeof novelCharacterSchema>;
 
 const novelPlotLineSchema = z
   .object({
