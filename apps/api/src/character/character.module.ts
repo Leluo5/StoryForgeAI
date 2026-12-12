@@ -56,6 +56,7 @@ import { CharacterMemoryQueryService } from './character-memory-query.service';
 import { CharacterMemorySummaryService } from './character-memory-summary.service';
 import { CharacterMemoryController } from './character-memory.controller';
 import { CharacterProfileBindingService } from './character-profile-binding.service';
+import { CharacterProfileBindingController } from './character-profile-binding.controller';
 import {
   CHARACTER_MAP_MODEL_PROVIDER,
   MockCharacterMapModelProvider
@@ -136,7 +137,9 @@ import { env } from '../config/env';
     CharacterMapController,
     CharacterProfileCardController,
     // RA-2 T06：角色记忆四端点（追加 / 检索 / 软删除 / 重建摘要）
-    CharacterMemoryController
+    CharacterMemoryController,
+    // RA-3 T04：角色档案绑定四端点（合并视图 / 差异报告 / 来源切换 / 回滚）
+    CharacterProfileBindingController
   ],
   exports: [
     CharacterService,
