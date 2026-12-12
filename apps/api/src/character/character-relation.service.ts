@@ -9,11 +9,13 @@ import {
 import type { EntityManager } from 'typeorm';
 import { DataSource, In } from 'typeorm';
 import { CharacterEntity } from '../database/character.entity';
+import { ChapterEntity } from '../database/chapter.entity';
 import { CharacterRelationEntity } from '../database/character-relation.entity';
 import { CharacterRelationTypeEntity } from '../database/character-relation-type.entity';
 import type { RelationLineStyle, RelationOrigin } from '../database/character-enums';
 import { WorkEntity } from '../database/work.entity';
 import { AuditService } from '../revision/audit.service';
+import { env } from '../config/env';
 import { computePairKey } from './character-candidate.normalize';
 
 // F2 §5.3：关系颜色按类型顺序轮转；调色板 8 色
@@ -52,6 +54,21 @@ export interface RelationInput {
 export interface RelationCreateResult {
   created: boolean;
   id: string;
+}
+
+/** RA-4 T06 时序关系写入入参：source 由路径 characterId 指定，target 来自 body */
+export interface TemporalRelationInput {
+  target_id: string;
+  type_id: string;
+  label?: string;
+  reverse_label?: string | null;
+  color?: string;
+  line_style?: RelationLineStyle;
+  tag?: string;
+  origin?: RelationOrigin;
+  valid_from_position?: number | null;
+  valid_to_position?: number | null;
+  change_reason?: string;
 }
 
 // ──────────────────── 关系类型服务 ────────────────────
@@ -344,6 +361,257 @@ export class CharacterRelationService {
         workId,
         manager
       );
+    });
+  }
+
+  // ──────────────────── RA-4 T06 关系时序 ────────────────────
+  // 技术方案 §3.2：valid_from 空 = 开篇（position 1），valid_to 空 = 当前（上界无穷）。
+  // 写入前应用层校验区间重叠并返回 409（附既有记录 id 与区间）；DB 排他约束兜底（23P01）。
+  // 开关关闭（CHARACTER_TEMPORAL_RELATIONS=false）时忽略区间：不校验、读走全书视图。
+
+  /** 区间归一化：from 缺省 1（开篇）；to 为空表示当前（上界无穷） */
+  private static normalizePositions(
+    validFrom?: number | null,
+    validTo?: number | null
+  ): { from: number; to: number | null } {
+    return { from: validFrom ?? 1, to: validTo ?? null };
+  }
+
+  /** int4range 字面量：to 为空 → 上界无穷 [from,∞) */
+  private static rangeLiteral(from: number, to: number | null): string {
+    return to === null ? `[${from},)` : `[${from},${to})`;
+  }
+
+  /** 应用层区间重叠校验：同一对角色同一类型下有效区间不得相交 */
+  private async assertNoOverlap(
+    manager: EntityManager,
+    workId: string,
+    pairKey: string,
+    typeId: string,
+    range: string,
+    ignoreId?: string
+  ): Promise<void> {
+    const conflicts = (await manager.query(
+      `SELECT id, valid_range::text AS range
+         FROM character_relations
+        WHERE work_id = $1 AND pair_key = $2 AND type_id = $3
+          AND valid_range IS NOT NULL
+          AND valid_range && $4::int4range
+          AND ($5::uuid IS NULL OR id <> $5::uuid)
+        ORDER BY id`,
+      [workId, pairKey, typeId, range, ignoreId ?? null]
+    )) as Array<{ id: string; range: string }>;
+    if (conflicts.length > 0) {
+      throw new ConflictException({
+        code: 'RELATION_RANGE_OVERLAP',
+        message: '关系生效区间与既有记录重叠',
+        // 全局异常过滤器在存在 details 时只透出 details，故业务码同时放进 details 便于客户端判定
+        details: { code: 'RELATION_RANGE_OVERLAP', conflicts }
+      });
+    }
+  }
+
+  /** 新建时序关系：同对同类型允许按区间多条，冲突按区间是否相交判定 */
+  async createTemporal(
+    authorId: string,
+    workId: string,
+    characterId: string,
+    input: TemporalRelationInput
+  ): Promise<{ created: boolean; id: string }> {
+    return this.dataSource.transaction(async (manager) => {
+      await this.assertOwnedWork(manager, authorId, workId);
+      if (characterId === input.target_id) {
+        throw new BadRequestException({ code: 'RELATION_SELF', message: '不能与自己建立关系' });
+      }
+
+      const chars = await manager.getRepository(CharacterEntity).find({
+        where: { id: In([characterId, input.target_id]), work_id: workId }
+      });
+      if (chars.length !== 2) throw new NotFoundException('角色不存在或跨作品');
+      if (chars.some((character) => character.status !== 'active')) {
+        throw new ConflictException({ code: 'CHARACTER_NOT_WRITABLE', message: '归档/合并角色不可新增关系' });
+      }
+
+      const type = await manager
+        .getRepository(CharacterRelationTypeEntity)
+        .findOneBy({ id: input.type_id, work_id: workId });
+      if (!type) throw new NotFoundException('关系类型不存在');
+
+      const enabled = env.CHARACTER_TEMPORAL_RELATIONS;
+      const pairKey = computePairKey(characterId, input.target_id);
+      const { from, to } = CharacterRelationService.normalizePositions(
+        input.valid_from_position,
+        input.valid_to_position
+      );
+      const range = CharacterRelationService.rangeLiteral(from, to);
+
+      if (enabled) await this.assertNoOverlap(manager, workId, pairKey, type.id, range);
+
+      const repo = manager.getRepository(CharacterRelationEntity);
+      const paletteIndex =
+        (await repo.count({ where: { work_id: workId, type_id: type.id } })) %
+        RELATION_COLOR_PALETTE.length;
+      const label = input.label?.trim() || type.label;
+      const directed = type.directed;
+
+      const entity = repo.create({
+        id: randomUUID(),
+        work_id: workId,
+        source_id: characterId,
+        target_id: input.target_id,
+        type_id: type.id,
+        directed,
+        pair_key: pairKey,
+        label,
+        reverse_label: directed ? (input.reverse_label?.trim() ?? null) : null,
+        color: input.color?.trim() || RELATION_COLOR_PALETTE[paletteIndex]!,
+        line_style: input.line_style ?? 'solid',
+        tag: input.tag?.trim() || label,
+        origin: input.origin ?? 'manual',
+        valid_from_position: enabled ? from : null,
+        valid_to_position: enabled ? to : null,
+        change_reason: input.change_reason?.trim() || null
+      });
+
+      let saved: CharacterRelationEntity;
+      try {
+        saved = await repo.save(entity);
+      } catch (error) {
+        if ((error as { code?: string })?.code === '23P01') {
+          throw new ConflictException({
+            code: 'RELATION_RANGE_OVERLAP',
+            message: '关系生效区间与既有记录重叠'
+          });
+        }
+        throw error;
+      }
+      if (enabled) {
+        await manager.query('UPDATE character_relations SET valid_range = $2::int4range WHERE id = $1', [
+          saved.id,
+          range
+        ]);
+      }
+      await this.audit.record(
+        authorId,
+        'relation_create',
+        'character_relation',
+        saved.id,
+        {
+          type_code: type.code,
+          directed,
+          pair_key: pairKey,
+          label,
+          valid_range: enabled ? range : null
+        },
+        workId,
+        manager
+      );
+      return { created: true, id: saved.id };
+    });
+  }
+
+  /**
+   * 关系查询：传 chapterId 时按 valid_range @> position 过滤（当前章节视图），
+   * 不传或开关关闭时返回全书视图（忽略区间）。
+   */
+  async listTemporal(
+    authorId: string,
+    workId: string,
+    characterId: string,
+    chapterId?: string
+  ): Promise<CharacterRelationEntity[]> {
+    const manager = this.dataSource.manager;
+    await this.assertOwnedWork(manager, authorId, workId);
+    const rows = await manager.getRepository(CharacterRelationEntity).find({
+      where: [
+        { work_id: workId, source_id: characterId },
+        { work_id: workId, target_id: characterId }
+      ],
+      order: { created_at: 'ASC' }
+    });
+
+    if (!env.CHARACTER_TEMPORAL_RELATIONS || !chapterId) return rows;
+
+    const chapter = await manager
+      .getRepository(ChapterEntity)
+      .findOneBy({ id: chapterId, work_id: workId });
+    if (!chapter) throw new NotFoundException('章节不存在或不属于该作品');
+
+    const effective = (await manager.query(
+      `SELECT id FROM character_relations
+        WHERE work_id = $1 AND (source_id = $2 OR target_id = $2)
+          AND (valid_range IS NULL OR valid_range @> $3::int4)`,
+      [workId, characterId, chapter.position]
+    )) as Array<{ id: string }>;
+    const activeIds = new Set(effective.map((row) => row.id));
+    return rows.filter((row) => activeIds.has(row.id));
+  }
+
+  /** 区间修正：结束/调整区间，改称谓等仍走既有 PATCH relations/:relationId */
+  async patchTemporal(
+    authorId: string,
+    workId: string,
+    characterId: string,
+    relationId: string,
+    input: { valid_to_position?: number | null; change_reason?: string }
+  ): Promise<CharacterRelationEntity> {
+    return this.dataSource.transaction(async (manager) => {
+      await this.assertOwnedWork(manager, authorId, workId);
+      const repo = manager.getRepository(CharacterRelationEntity);
+      const rel = await repo.findOneBy({ id: relationId, work_id: workId });
+      if (!rel || (rel.source_id !== characterId && rel.target_id !== characterId)) {
+        throw new NotFoundException('关系不存在');
+      }
+
+      if (input.change_reason !== undefined) rel.change_reason = input.change_reason;
+
+      let range: string | null = null;
+      if (input.valid_to_position !== undefined) {
+        const from = rel.valid_from_position ?? 1;
+        const to = input.valid_to_position ?? null;
+        if (to !== null && to < from) {
+          throw new BadRequestException({
+            code: 'RELATION_RANGE_INVALID',
+            message: '起始章节不得晚于结束章节'
+          });
+        }
+        rel.valid_from_position = from;
+        rel.valid_to_position = to;
+        range = CharacterRelationService.rangeLiteral(from, to);
+        if (env.CHARACTER_TEMPORAL_RELATIONS) {
+          await this.assertNoOverlap(manager, workId, rel.pair_key, rel.type_id, range, rel.id);
+        }
+      }
+
+      let saved: CharacterRelationEntity;
+      try {
+        saved = await repo.save(rel);
+      } catch (error) {
+        if ((error as { code?: string })?.code === '23P01') {
+          throw new ConflictException({
+            code: 'RELATION_RANGE_OVERLAP',
+            message: '关系生效区间与既有记录重叠'
+          });
+        }
+        throw error;
+      }
+      if (range) {
+        await manager.query('UPDATE character_relations SET valid_range = $2::int4range WHERE id = $1', [
+          saved.id,
+          range
+        ]);
+        saved.valid_range = range;
+      }
+      await this.audit.record(
+        authorId,
+        'relation_update',
+        'character_relation',
+        saved.id,
+        { valid_range: range, change_reason: saved.change_reason },
+        workId,
+        manager
+      );
+      return saved;
     });
   }
 }

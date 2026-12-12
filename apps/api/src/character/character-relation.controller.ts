@@ -20,6 +20,8 @@ import { z } from 'zod';
 import {
   createCharacterRelationRequestSchema,
   createCharacterRelationTypeRequestSchema,
+  createTemporalRelationRequestSchema,
+  relationTemporalPatchSchema,
   updateCharacterRelationRequestSchema,
   updateCharacterRelationTypeRequestSchema
 } from '@storyforge/contracts';
@@ -32,13 +34,16 @@ import {
   CharacterRelationService,
   CharacterRelationTypeService,
   type RelationInput,
-  type RelationTypeInput
+  type RelationTypeInput,
+  type TemporalRelationInput
 } from './character-relation.service';
 
 type CreateRelationTypeRequest = z.infer<typeof createCharacterRelationTypeRequestSchema>;
 type UpdateRelationTypeRequest = z.infer<typeof updateCharacterRelationTypeRequestSchema>;
 type CreateRelationRequest = z.infer<typeof createCharacterRelationRequestSchema>;
 type UpdateRelationRequest = z.infer<typeof updateCharacterRelationRequestSchema>;
+type CreateTemporalRelationRequest = z.infer<typeof createTemporalRelationRequestSchema>;
+type RelationTemporalPatch = z.infer<typeof relationTemporalPatchSchema>;
 
 /**
  * M3c-2 关系类型（4）+ 关系（4）接口（T22）。
@@ -192,5 +197,70 @@ export class CharacterRelationController {
   ) {
     await this.relations.delete(request.author.id, workId, relationId);
     return ok(request, { deleted: true });
+  }
+
+  // ── RA-4 T06 关系时序（按角色维度；chapterId 过滤当前章节生效边） ──
+
+  @Get('works/:workId/characters/:characterId/relations')
+  async listTemporalRelations(
+    @Req() request: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Param('characterId') characterId: string,
+    @Query('chapterId') chapterId?: string
+  ) {
+    return ok(
+      request,
+      await this.relations.listTemporal(request.author.id, workId, characterId, chapterId)
+    );
+  }
+
+  @Post('works/:workId/characters/:characterId/relations')
+  @HttpCode(HttpStatus.CREATED)
+  @UseGuards(CsrfGuard)
+  async createTemporalRelation(
+    @Req() request: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Param('characterId') characterId: string,
+    @Body(new ZodValidationPipe(createTemporalRelationRequestSchema))
+    input: CreateTemporalRelationRequest
+  ) {
+    const payload: TemporalRelationInput = {
+      target_id: input.target_id,
+      type_id: input.type_id,
+      ...(input.label !== undefined ? { label: input.label } : {}),
+      ...(input.reverse_label !== undefined ? { reverse_label: input.reverse_label } : {}),
+      ...(input.valid_from_position !== undefined
+        ? { valid_from_position: input.valid_from_position }
+        : {}),
+      ...(input.valid_to_position !== undefined ? { valid_to_position: input.valid_to_position } : {}),
+      ...(input.change_reason !== undefined ? { change_reason: input.change_reason } : {})
+    };
+    const result = await this.relations.createTemporal(
+      request.author.id,
+      workId,
+      characterId,
+      payload
+    );
+    return ok(request, result);
+  }
+
+  @Patch('works/:workId/characters/:characterId/relations/:relationId')
+  @UseGuards(CsrfGuard)
+  async patchTemporalRelation(
+    @Req() request: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Param('characterId') characterId: string,
+    @Param('relationId') relationId: string,
+    @Body(new ZodValidationPipe(relationTemporalPatchSchema)) input: RelationTemporalPatch
+  ) {
+    return ok(
+      request,
+      await this.relations.patchTemporal(request.author.id, workId, characterId, relationId, {
+        ...(input.valid_to_position !== undefined
+          ? { valid_to_position: input.valid_to_position }
+          : {}),
+        ...(input.change_reason !== undefined ? { change_reason: input.change_reason } : {})
+      })
+    );
   }
 }

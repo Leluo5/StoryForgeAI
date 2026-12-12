@@ -1,5 +1,5 @@
 import type { Chapter, ChapterSummary, TreeResponse, Volume } from '@storyforge/contracts';
-import { Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { Inject, Injectable, BadRequestException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { canonicalizeContent, createEmptyDocument } from '@storyforge/editor-schema';
@@ -133,6 +133,18 @@ export class StructureService {
     return this.dataSource.transaction(async (manager) => {
       await assertOwnedWork(manager, workId, authorId, true);
       await ownedVolume(manager, workId, volumeId);
+      // RA-4 T06：存在时序关系时禁止章节重排——重排会改变 chapters.position，
+      // 使 relation valid_range 失准；首版直接拒绝（400），重建留作后续。
+      const [temporal] = (await manager.query(
+        'SELECT count(*)::int AS total FROM character_relations WHERE work_id = $1 AND valid_range IS NOT NULL',
+        [workId]
+      )) as Array<{ total: number }>;
+      if ((temporal?.total ?? 0) > 0) {
+        throw new BadRequestException({
+          code: 'TEMPORAL_RELATIONS_LOCK_REORDER',
+          message: '存在时序关系时禁止章节重排'
+        });
+      }
       const repository = manager.getRepository(ChapterEntity);
       const chapters = await repository.find({ where: { volume_id: volumeId, work_id: workId }, order: { position: 'ASC' } });
       assertCompleteOrder(chapters, orderedIds);

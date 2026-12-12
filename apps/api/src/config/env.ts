@@ -93,6 +93,14 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // CHARACTER_TEMPORAL_RELATIONS：RA-4 关系时序开关（技术方案 §3.2/§七）。
+  // false（默认，生产灰度关闭）：读路径忽略区间（返回全书视图），写路径不校验时序；
+  // true：按 valid_range 生效区间过滤，写入前应用层校验 + DB 排他约束兜底。
+  CHARACTER_TEMPORAL_RELATIONS: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
