@@ -1,12 +1,25 @@
-import { Inject, Injectable, NotFoundException, ConflictException, UnprocessableEntityException } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  NotFoundException,
+  ConflictException,
+  Optional,
+  UnprocessableEntityException,
+  forwardRef
+} from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
-import type {
-  AiTask,
-  AiTaskStatus,
-  CreateAiTaskRequest,
-  ListAiTasksQuery,
-  ListAiTasksResponse
+import {
+  SUBGRAPH_CONTEXT_VERSION,
+  subgraphContextSchema,
+  subgraphRequestSchema,
+  type AiTask,
+  type AiTaskStatus,
+  type CreateAiTaskRequest,
+  type ListAiTasksQuery,
+  type ListAiTasksResponse,
+  type SubgraphContext,
+  type SubgraphRequest
 } from '@storyforge/contracts';
 import { AiTaskEntity } from '../database/ai-task.entity';
 import { AiTaskEventEntity } from '../database/ai-task-event.entity';
@@ -14,6 +27,8 @@ import { WorkEntity } from '../database/work.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { AuditService } from '../revision/audit.service';
 import { AgentService } from '../agent/agent.service';
+import { env } from '../config/env';
+import { SubgraphService } from '../character/subgraph/subgraph.service';
 import { AiTaskEventBus, AI_TASK_EVENT_BUS } from './ai-task.sse';
 
 // ───────────────────────────── 队列端口（A5 实现，避免 A4↔A5 循环依赖） ─────────────────────────────
@@ -118,6 +133,31 @@ async function appendEvent(
   });
 }
 
+/** 子图请求：章节创作固定 scene_write；焦点复用 input_summary.character_ids（RA-2 同源），场景节点取 scene_node_ids */
+function parseSubgraphRequest(summary: Record<string, unknown> | null | undefined): SubgraphRequest {
+  const parsed = subgraphRequestSchema.safeParse({
+    task_type: 'scene_write',
+    focus_character_ids: stringIds(summary?.character_ids),
+    scene_node_ids: stringIds(summary?.scene_node_ids)
+  });
+  // 输入形态不合法（非 uuid 等）时按无种子处理，不阻断任务创建（D07）
+  return parsed.success
+    ? parsed.data
+    : { task_type: 'scene_write', focus_character_ids: [], scene_node_ids: [], two_hop: false };
+}
+
+/** 宽松解析 id 数组：非数组/非字符串元素一律跳过 */
+function stringIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string');
+}
+
+/** 子图注入结果：任务上下文快照 + 进度事件 payload（技术方案 §7.2） */
+interface SubgraphInjection {
+  context: SubgraphContext;
+  event: Record<string, unknown>;
+}
+
 @Injectable()
 export class AiTaskService {
   constructor(
@@ -125,7 +165,11 @@ export class AiTaskService {
     @Inject(AuditService) private readonly auditService: AuditService,
     @Inject(AI_TASK_QUEUE) private readonly queue: AiTaskQueuePort,
     @Inject(AI_TASK_EVENT_BUS) private readonly eventBus: AiTaskEventBus,
-    @Inject(AgentService) private readonly agentService: AgentService
+    @Inject(AgentService) private readonly agentService: AgentService,
+    // M3c-7 T08：子图注入（CharacterModule 导出；两模块已 forwardRef，单测可省略）
+    @Optional()
+    @Inject(forwardRef(() => SubgraphService))
+    private readonly subgraph?: SubgraphService
   ) {}
 
   /**
@@ -173,7 +217,11 @@ export class AiTaskService {
       task.tool = input.tool;
       // 步骤 2.5（M3b）：工具绑定 Agent 优先，否则回退作者默认 Agent
       task.agent_id = agentId ?? defaultAgent.id;
-      task.input_summary = input.input_summary ?? {};
+      // M3c-7 T08：子图注入上下文随任务落库（开关关闭/异常时为 null，保持原输入形状）
+      const subgraph = await this.buildSubgraphInjection(authorId, workId, chapterId, input.input_summary);
+      task.input_summary = subgraph
+        ? { ...(input.input_summary ?? {}), subgraph: subgraph.context }
+        : input.input_summary ?? {};
       task.base_version = chapter.version;
       task.status = 'queued';
       task.event_seq = 0;
@@ -188,6 +236,11 @@ export class AiTaskService {
         base_version: task.base_version
       });
 
+      // M3c-7 T08：写 progress 事件回答「用了哪些种子/边」（D10）；不扩展事件类型 CHECK
+      if (subgraph) {
+        await appendEvent(manager, task, this.eventBus, 'progress', subgraph.event);
+      }
+
       await this.auditService.record(authorId, 'ai_task_create', 'ai_task', task.id, {
         chapter_id: chapterId,
         tool: task.tool,
@@ -200,6 +253,50 @@ export class AiTaskService {
       if (result.created) await this.queue.enqueue(result.task.id).catch(() => undefined);
       return { task: toAiTask(result.task), created: result.created };
     });
+  }
+
+  /**
+   * M3c-7 T08：构建子图上下文（技术方案 §7.2）。
+   * - 开关关闭 → null：不写输入、不写事件，行为与注入前一致（D14）
+   * - 无种子 → 仍写快照（rendered 为空 + reasons=[no_seed]），生成继续（D07）
+   * - 异常 → null：fail-open，不阻断任务创建（D08）
+   */
+  private async buildSubgraphInjection(
+    authorId: string,
+    workId: string,
+    chapterId: string,
+    summary: Record<string, unknown> | null | undefined
+  ): Promise<SubgraphInjection | null> {
+    const service = this.subgraph;
+    if (!service || !env.AI_SUBGRAPH_INJECTION) return null;
+    try {
+      const result = await service.build(authorId, workId, parseSubgraphRequest(summary), { chapterId });
+      const context = subgraphContextSchema.parse({
+        version: SUBGRAPH_CONTEXT_VERSION,
+        rendered: result.rendered,
+        node_ids: result.nodes.map((node) => node.character_id),
+        edge_ids: result.edges.map((edge) => edge.id),
+        seed_ids: result.meta.seed_ids,
+        budget: result.meta.budget,
+        used: result.meta.used,
+        degraded: result.meta.degraded,
+        reasons: result.meta.reasons
+      });
+      return {
+        context,
+        event: {
+          kind: 'subgraph_built',
+          seeds: result.meta.seed_ids,
+          nodeCount: result.meta.node_count,
+          edgeCount: result.meta.edge_count,
+          budget: result.meta.budget,
+          degraded: result.meta.degraded,
+          reasons: result.meta.reasons
+        }
+      };
+    } catch {
+      return null;
+    }
   }
 
   /**

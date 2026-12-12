@@ -3,7 +3,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { Job, Worker, UnrecoverableError } from 'bullmq';
 import type { AiTaskEvent, KnowledgeInjection, PlotTreeDraftPayload, ProseMirrorNode, CharacterMemoryInjection } from '@storyforge/contracts';
-import { knowledgeInjectionSchema } from '@storyforge/contracts';
+import { knowledgeInjectionSchema, subgraphContextSchema } from '@storyforge/contracts';
 import { AiTaskEntity } from '../database/ai-task.entity';
 import { emptyKnowledgeInjection, renderKnowledgePromptBlock } from '../knowledge/knowledge-injection.service';
 import { CharacterMemoryInjectionService, renderCharacterMemoryPromptBlock } from '../character/character-memory-injection.service';
@@ -149,6 +149,15 @@ interface ChapterProcessContext extends BaseProcessContext {
 function parseKnowledgeInjection(summary: Record<string, unknown> | null | undefined): KnowledgeInjection {
   const parsed = knowledgeInjectionSchema.safeParse(summary?.knowledge_injection);
   return parsed.success ? parsed.data : emptyKnowledgeInjection();
+}
+
+/**
+ * M3c-7 T08：从 input_summary.subgraph 取渲染块（创建任务时已按契约校验并落库）。
+ * 缺失或畸形一律按空块处理，编排模板据此不插入标题；不重复构建子图（§7.2）。
+ */
+function parseSubgraphBlock(summary: Record<string, unknown> | null | undefined): string {
+  const parsed = subgraphContextSchema.safeParse(summary?.subgraph);
+  return parsed.success ? parsed.data.rendered : '';
 }
 
 
@@ -376,7 +385,9 @@ export class AiTaskProcessor {
       const candidate = await this.model.generate({
         ...started.context,
         knowledgePromptBlock: renderKnowledgePromptBlock(started.context.knowledgeInjection),
-        memoryPromptBlock: renderCharacterMemoryPromptBlock(started.context.memoryInjection)
+        memoryPromptBlock: renderCharacterMemoryPromptBlock(started.context.memoryInjection),
+        // M3c-7 T08：子图渲染块填入 {{relation_subgraph}}；空串不插入标题
+        subgraphPromptBlock: parseSubgraphBlock(started.context.inputSummary)
       });
       const outcome = await this.finishSucceeded(started.context, candidate.candidateDocument);
       if (outcome.skipped) return; // 执行期间被取消

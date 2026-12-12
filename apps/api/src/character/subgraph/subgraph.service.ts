@@ -32,10 +32,14 @@ export class SubgraphService {
     @Inject(SubgraphSourceLoader) private readonly loader: SubgraphSourceLoader
   ) {}
 
+  /**
+   * @param options.chapterId 章节 id：T08 任务接入时传入，用于 scene_write 种子取章节出场（T03）
+   */
   async build(
     authorId: string,
     workId: string,
-    request: SubgraphRequest
+    request: SubgraphRequest,
+    options?: { chapterId?: string | null }
   ): Promise<SubgraphPreviewResponse> {
     await this.assertWorkOwned(authorId, workId);
     const budget = resolveSubgraphBudget(request.task_type, request.budget);
@@ -46,7 +50,7 @@ export class SubgraphService {
     }
 
     try {
-      const source = await this.loader.load(authorId, workId);
+      const source = await this.loader.load(authorId, workId, { chapterId: options?.chapterId ?? null });
       const selection = selectSeeds(source, request);
       const draft = expandSubgraph(source, request, selection);
       const tagged = applyTagFilter({

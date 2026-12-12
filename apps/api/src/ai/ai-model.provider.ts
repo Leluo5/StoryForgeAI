@@ -26,6 +26,12 @@ export interface AiModelContext {
    * Mock 忽略该字段。空注入（开关关闭 / 无记忆）为空串。
    */
   memoryPromptBlock?: string;
+  /**
+   * 图谱子图渲染块（「【在场角色人设】【关系约束】【硬禁止】」段落，M3c-7 T08）。
+   * 由 processor 从 input_summary.subgraph.rendered 取出后传入，直接替换编排模板的
+   * {{relation_subgraph}}；空串表示不插入标题（无种子 / 开关关闭 / 注入失败）。
+   */
+  subgraphPromptBlock?: string;
 }
 
 /**

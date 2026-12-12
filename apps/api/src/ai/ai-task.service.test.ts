@@ -8,6 +8,7 @@ import { AgentService } from '../agent/agent.service';
 import { AiTaskEntity } from '../database/ai-task.entity';
 import { AiTaskEventEntity } from '../database/ai-task-event.entity';
 import { RevisionSetEntity } from '../database/revision-set.entity';
+import { env } from '../config/env';
 
 let fixture: WritingFixture;
 let service: AiTaskService;
@@ -247,5 +248,162 @@ describe('AiTaskService', () => {
 
     await expect(service.cancelTask(fixture.authorId, fixture.workId, task.id))
       .rejects.toMatchObject({ response: { details: { current_status: 'succeeded' } } });
+  });
+});
+
+// ───────────────────────────── M3c-7 T08 子图注入 ─────────────────────────────
+
+function subgraphService(
+  build: (...args: unknown[]) => Promise<unknown>
+): AiTaskService {
+  return new AiTaskService(fixture.dataSource, {
+    record: vi.fn(async () => ({ id: randomUUID() }))
+  } as never, queue, new AiTaskEventBus(),
+  new AgentService(fixture.dataSource, { record: vi.fn() } as never, {} as never, {} as never, {} as never, {} as never),
+  { build } as never);
+}
+
+function subgraphPreview(seedId: string, edgeId: string, otherId: string) {
+  return {
+    nodes: [
+      {
+        character_id: seedId,
+        name: '林川',
+        identity: '外卖员',
+        personality: '冷静',
+        speech_style: '短句',
+        tags: [],
+        is_seed: true,
+        profile_missing: false
+      }
+    ],
+    edges: [
+      {
+        id: edgeId,
+        source_id: seedId,
+        target_id: otherId,
+        relation_type: 'enemy',
+        label: '宿敌',
+        reverse_label: '宿敌',
+        priority: 'P1',
+        directed: true,
+        score: 3005
+      }
+    ],
+    rendered: '【在场角色人设】\n- 林川｜外卖员｜冷静｜短句',
+    meta: {
+      task_type: 'scene_write',
+      strategy: 'E',
+      seed_ids: [seedId],
+      node_count: 1,
+      edge_count: 1,
+      budget: 600,
+      used: 18,
+      truncated: false,
+      degraded: false,
+      reasons: [],
+      tag_hits: [],
+      merged_edges: [],
+      missing_relations: [],
+      unresolved_targets: []
+    }
+  };
+}
+
+describe('AiTaskService · M3c-7 T08 子图注入', () => {
+  const original = env.AI_SUBGRAPH_INJECTION;
+
+  afterEach(() => {
+    env.AI_SUBGRAPH_INJECTION = original;
+  });
+
+  it('writes input_summary.subgraph and a progress{subgraph_built} event when the switch is on (D09/D10)', async () => {
+    env.AI_SUBGRAPH_INJECTION = true;
+    const seedId = randomUUID();
+    const edgeId = randomUUID();
+    const otherId = randomUUID();
+    const build = vi.fn(async () => subgraphPreview(seedId, edgeId, otherId));
+    const svc = subgraphService(build);
+
+    const { task } = await svc.createTask(fixture.authorId, fixture.workId, fixture.chapterId, {
+      tool: 'continue',
+      input_summary: { character_ids: [seedId], scene_node_ids: [] },
+      idempotency_key: idempotencyKey()
+    });
+
+    // 请求按 scene_write 组装，并带上章节 id 供出处种子使用
+    expect(build).toHaveBeenCalledWith(
+      fixture.authorId,
+      fixture.workId,
+      expect.objectContaining({ task_type: 'scene_write', focus_character_ids: [seedId] }),
+      { chapterId: fixture.chapterId }
+    );
+
+    const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
+    expect(stored.input_summary.subgraph).toEqual({
+      version: 1,
+      rendered: '【在场角色人设】\n- 林川｜外卖员｜冷静｜短句',
+      node_ids: [seedId],
+      edge_ids: [edgeId],
+      seed_ids: [seedId],
+      budget: 600,
+      used: 18,
+      degraded: false,
+      reasons: []
+    });
+
+    const events = await fixture.dataSource.getRepository(AiTaskEventEntity).findBy({ task_id: task.id });
+    expect(events.map((event) => event.type)).toEqual(['queued', 'progress']);
+    const progress = events[1]!;
+    expect(progress.event_seq).toBe(2);
+    expect(progress.payload).toEqual({
+      kind: 'subgraph_built',
+      seeds: [seedId],
+      nodeCount: 1,
+      edgeCount: 1,
+      budget: 600,
+      degraded: false,
+      reasons: []
+    });
+  });
+
+  it('keeps task creation identical when the switch is off (D14)', async () => {
+    env.AI_SUBGRAPH_INJECTION = false;
+    const build = vi.fn(async () => subgraphPreview(randomUUID(), randomUUID(), randomUUID()));
+    const svc = subgraphService(build);
+
+    const { task } = await svc.createTask(fixture.authorId, fixture.workId, fixture.chapterId, {
+      tool: 'continue',
+      input_summary: { character_ids: [randomUUID()] },
+      idempotency_key: idempotencyKey()
+    });
+
+    expect(build).not.toHaveBeenCalled();
+    const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
+    expect(stored.input_summary).not.toHaveProperty('subgraph');
+    const events = await fixture.dataSource.getRepository(AiTaskEventEntity).findBy({ task_id: task.id });
+    expect(events.map((event) => event.type)).toEqual(['queued']);
+  });
+
+  it('still creates the task when subgraph building throws (D08 fail-open)', async () => {
+    env.AI_SUBGRAPH_INJECTION = true;
+    const build = vi.fn(async () => {
+      throw new Error('graph database unavailable');
+    });
+    const svc = subgraphService(build);
+
+    const { task, created } = await svc.createTask(fixture.authorId, fixture.workId, fixture.chapterId, {
+      tool: 'continue',
+      input_summary: {},
+      idempotency_key: idempotencyKey()
+    });
+
+    expect(created).toBe(true);
+    expect(task.status).toBe('queued');
+    expect(enqueued).toContain(task.id);
+    const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
+    expect(stored.input_summary).toEqual({});
+    const events = await fixture.dataSource.getRepository(AiTaskEventEntity).findBy({ task_id: task.id });
+    expect(events.map((event) => event.type)).toEqual(['queued']);
   });
 });

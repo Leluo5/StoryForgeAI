@@ -170,6 +170,52 @@ describe('AiTaskProcessor', () => {
     });
   });
 
+  it('passes input_summary.subgraph.rendered to the provider as subgraphPromptBlock (M3c-7 T08)', async () => {
+    const seedId = randomUUID();
+    const task = await createQueuedTask();
+    const repo = fixture.dataSource.getRepository(AiTaskEntity);
+    const stored = await repo.findOneByOrFail({ id: task.id });
+    stored.input_summary = {
+      ...stored.input_summary,
+      subgraph: {
+        version: 1,
+        rendered: '【关系约束】\n- 林川 —[宿敌]→ 陈默',
+        node_ids: [seedId],
+        edge_ids: [],
+        seed_ids: [seedId],
+        budget: 600,
+        used: 20,
+        degraded: false,
+        reasons: []
+      }
+    };
+    await repo.save(stored);
+    const model = new MockAiModelProvider();
+    const generateSpy = vi.spyOn(model, 'generate');
+    processor = new AiTaskProcessor(fixture.dataSource, {
+      record: vi.fn(async () => ({ id: randomUUID() }))
+    } as never, model, makeMapper(), new AiTaskEventBus());
+
+    await processor.process(makeJob(task.id, 0));
+
+    const contextArg = generateSpy.mock.calls[0]?.[0];
+    expect(contextArg?.subgraphPromptBlock).toContain('【关系约束】');
+    expect(contextArg?.subgraphPromptBlock).toContain('宿敌');
+  });
+
+  it('treats malformed input_summary.subgraph as an empty block (M3c-7 T08 fallback)', async () => {
+    const task = await createQueuedTask('continue', { subgraph: { version: 2, rendered: 42 } });
+    const model = new MockAiModelProvider();
+    const generateSpy = vi.spyOn(model, 'generate');
+    processor = new AiTaskProcessor(fixture.dataSource, {
+      record: vi.fn(async () => ({ id: randomUUID() }))
+    } as never, model, makeMapper(), new AiTaskEventBus());
+
+    await processor.process(makeJob(task.id, 0));
+
+    expect(generateSpy.mock.calls[0]?.[0]?.subgraphPromptBlock).toBe('');
+  });
+
   it('marks stale when the mapper reports a stale result', async () => {
     const task = await createQueuedTask();
     mapperStale = true;
