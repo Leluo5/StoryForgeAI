@@ -227,7 +227,7 @@ T01 ──► T02 ──► T03 ──► T04 ──┐
 
 ## 十、实施状态
 
-> 状态表按任务卡逐项记录；G 门禁与 DoD 见 §五/§六。T01–T08 已完成。
+> 状态表按任务卡逐项记录；G 门禁与 DoD 见 §五/§六。T01–T09 已完成。
 
 | 任务 | 状态 | 说明 |
 | --- | --- | --- |
@@ -239,6 +239,6 @@ T01 ──► T02 ──► T03 ──► T04 ──┐
 | T06 | 已完成 | 关系时序：`createTemporal` / `listTemporal` / `patchTemporal`（区间归一化、应用层重叠 409 附既有 id、23P01 兜底）、`CHARACTER_TEMPORAL_RELATIONS` 开关（写接口 404）、存在时序关系时禁止跨卷重排（400 `TEMPORAL_RELATIONS_LOCK_REORDER`）。G3 通过：单测 6 + e2e 7 全绿 |
 | T07 | 已完成 | 出场表与 `cast`：`chapter_character_appearances` 联合唯一去重 409、软失效行复活、手动来源 `confidence=1`；`GET works/:workId/chapters/:chapterId/cast` 按 `confidence` 倒序再按姓名稳定排序；删除章节软失效不静默丢失。G3 通过：单测 5 + e2e 5 全绿 |
 | T08 | 已完成 | RA-3 / RA-4 测试与回归。新增集成 e2e `character-ra3-ra4-integration.e2e-spec.ts`：提升 A → 出场建档 B → 档案绑定 → 合并视图 → 关系时序（区间重叠 409）→ cast 排序全链路；跨作品 404；开关关闭写端点 404、读端点可用、数据保留；未登录 401。修复 `listTemporal` 未校验角色归属导致跨作品读返回 200 空列表（现 404）。全量回归 36 文件 / 341 用例全绿（含 character-map、character-memory、ai-task、profile-card、character-anchor、dedup-union 等 RA-0/1/2 套件）；CI typecheck / lint / build 全绿。G4 通过。备注：开关矩阵按 T06/T07 任务卡口径（`cast` 读取未挂 `temporalRelations` 开关），与技术方案 §一「cast 端点 404」表述不一致，留待 T11 回滚演练确认 |
-| T09 | 未开始 | 任务组与并行运行时 |
+| T09 | 已完成 | 任务组与并行运行时：新增 `character-duet.service.ts` / `character-duet.controller.ts` 并注册进 `CharacterModule`，`CHARACTER_DUET` 开关（默认关闭时两端点 404）。`createGroup` 校验 2 人上限（第三人 / 单人 / 同角色重复 400，归档角色 409，跨作品 404）、写 `duet_groups`（`graph_version` 由作品 / 章节位置与正文版本 / 两名角色资料版本派生）与两条 `ai_tasks`；关联三字段 `duetGroupId` / `characterId` / `graphVersion` 一律写 `input_summary`，不写 `context`。每条任务复用 RA-2 `resolveForGeneration` 单独解析自身记忆、人设压缩卡与当前章节生效关系边，快照存 `input_summary.duet_injection`，两名角色不共享注入结果；`GET /works/:workId/duet/groups/:id` 按 `character_ids` 顺序返回任务并按 `characterId` 标注结果。G5 通过：e2e 6/6（401、开关关闭 404、第三人/单人/同角色 400、跨作品 404、`graph_version` 与两条任务一致、无 `context`、记忆/卡片互不串、关系只带当前章节生效边）；角色域 e2e 回归 29/29 全绿；typecheck / lint / build 全绿。备注：本卡只建组与注入快照，任务保持 `queued`；实际并行执行、失败隔离、重试与作者确认合并由 T10 接入 |
 | T10 | 未开始 | 合并、失败隔离与重试 |
 | T11 | 未开始 | 测试矩阵、性能与文档回滚演练 |
