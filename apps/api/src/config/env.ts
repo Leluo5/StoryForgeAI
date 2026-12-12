@@ -118,6 +118,14 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // RECOMMENDATION_V1：M-Rec-1 工作台智能推荐开关（技术方案 §八、任务规划 T01）。
+  // false（默认，生产灰度关闭）：recommend / recommend/events 端点 404，前端不请求、不显示面板（D12）；
+  // true：候选召回、行为事件与理由展开可用。同 DUET：显式 'true'/'false' 转布尔。
+  RECOMMENDATION_V1: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

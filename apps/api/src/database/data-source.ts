@@ -121,6 +121,8 @@ import { CharacterRelationTemporal1762600000100 } from './migrations/17626000001
 import { ChapterCharacterAppearance1762600000200 } from './migrations/1762600000200-chapter-character-appearance';
 import { CharacterDuetGroup1762600000300 } from './migrations/1762600000300-character-duet-group';
 import { WorkCharacterBindingSnapshot1762600000400 } from './migrations/1762600000400-work-character-binding-snapshot';
+import { RecommendationEventEntity } from './recommendation-event.entity';
+import { RecommendationEvents1762700000000 } from './migrations/1762700000000-recommendation-events';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -177,6 +179,7 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       WorkCharacterBindingEntity,
       ChapterCharacterAppearanceEntity,
       CharacterDuetGroupEntity,
+      RecommendationEventEntity,
       PlotNodeCharacterOwnerEntity,
       CollabSettingEntity,
       RoleProfileWritebackEntity,
@@ -248,7 +251,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       CharacterRelationTemporal1762600000100,
       ChapterCharacterAppearance1762600000200,
       CharacterDuetGroup1762600000300,
-      WorkCharacterBindingSnapshot1762600000400
+      WorkCharacterBindingSnapshot1762600000400,
+      RecommendationEvents1762700000000
     ],
     migrationsTableName: 'migrations',
     synchronize: false,
