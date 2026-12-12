@@ -5,12 +5,14 @@ import {
   SUBGRAPH_DEFAULT_BUDGET,
   SUBGRAPH_MAX_EDGES,
   SUBGRAPH_MAX_NODES,
+  SUBGRAPH_TAG_BOOST_DEFAULT,
   SUBGRAPH_TASK_TYPES,
   resolveSubgraphBudget,
   subgraphBudgetSchema,
   subgraphContextSchema,
   subgraphRequestSchema,
-  subgraphResultSchema
+  subgraphResultSchema,
+  subgraphTagFilterSchema
 } from './subgraph';
 
 const uuid = () => crypto.randomUUID();
@@ -101,6 +103,28 @@ describe('subgraph contracts', () => {
     expect(subgraphRequestSchema.safeParse({ task_type: 'scene_write', focus_character_ids: ids.slice(0, 9) }).success).toBe(false);
     expect(subgraphRequestSchema.safeParse({ task_type: 'scene_write', scene_node_ids: ids.slice(0, 50) }).success).toBe(true);
     expect(subgraphRequestSchema.safeParse({ task_type: 'scene_write', scene_node_ids: ids }).success).toBe(false);
+  });
+
+  it('标签过滤缺省不启用；tags 与 context_tags 分离、模式与 boost 分值受限', () => {
+    const bare = subgraphRequestSchema.parse({ task_type: 'scene_write' });
+    expect(bare.tag_filter).toBeUndefined();
+
+    const filter = subgraphRequestSchema.parse({
+      task_type: 'scene_write',
+      tag_filter: { tags: ['玄幻'], context_tags: ['权谋'] }
+    }).tag_filter;
+    expect(filter).toEqual({
+      tags: ['玄幻'],
+      context_tags: ['权谋'],
+      protect_hard_neighbors: true,
+      boost_score: 50
+    });
+    expect(SUBGRAPH_TAG_BOOST_DEFAULT).toBe(50);
+    expect(subgraphTagFilterSchema.safeParse({ mode: 'boost' }).success).toBe(false);
+    expect(subgraphTagFilterSchema.safeParse({ boost_score: 201 }).success).toBe(false);
+    expect(
+      subgraphTagFilterSchema.safeParse({ tags: Array.from({ length: 21 }, (_, index) => `t${index}`) }).success
+    ).toBe(false);
   });
 
   it('结果节点上限 8、边上限 12，meta 原因受枚举约束', () => {

@@ -83,10 +83,11 @@ interface FrontierResult {
 
 /**
  * 边打分（技术方案 §5）。
+ * @param relation 只需两端 id：T04 传关系行，T05 重算时传已构建的边
  * @param tagBoostSum tagBoost(source) + tagBoost(target)，T04 传 0，T05 传入标签加成
  */
 export function scoreRelation(params: {
-  relation: SubgraphRelationSource;
+  relation: Pick<SubgraphRelationSource, 'source_id' | 'target_id'>;
   priority: SubgraphRelationPriority;
   focusCharacterIds: ReadonlySet<string>;
   tagBoostSum?: number;

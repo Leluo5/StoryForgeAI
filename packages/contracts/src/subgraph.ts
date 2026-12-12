@@ -49,6 +49,35 @@ export function resolveSubgraphBudget(
   return requested ?? SUBGRAPH_DEFAULT_BUDGET[taskType];
 }
 
+// ───────────────────────────── 标签过滤 ─────────────────────────────
+
+/** 标签过滤模式（设计：图谱子图的标签过滤设计 §三） */
+export const SUBGRAPH_TAG_MODES = ['none', 'any', 'all', 'boost_only'] as const;
+export const subgraphTagModeSchema = z.enum(SUBGRAPH_TAG_MODES);
+export type SubgraphTagMode = z.infer<typeof subgraphTagModeSchema>;
+
+/** 标签 boost 默认分与标签数上限（设计 §3.2：boostScore 默认 50） */
+export const SUBGRAPH_TAG_BOOST_DEFAULT = 50;
+export const SUBGRAPH_TAG_LIMIT = 20;
+
+/**
+ * 标签过滤请求（设计 §3.2 TagFilterSpec，字段转 snake_case 与其余契约一致）。
+ * - tags 与 context_tags 合并去重为 effectiveTags
+ * - mode 缺省：tags 空 → none，非空 → boost_only（注入路径软加权，不删节点）
+ * - protect_hard_neighbors 仅在 any/all 硬过滤时生效，默认 true（种子豁免见设计 §3.1）
+ */
+export const subgraphTagFilterSchema = z
+  .object({
+    tags: z.array(z.string().trim().min(1).max(40)).max(SUBGRAPH_TAG_LIMIT).default([]),
+    context_tags: z.array(z.string().trim().min(1).max(40)).max(SUBGRAPH_TAG_LIMIT).default([]),
+    mode: subgraphTagModeSchema.optional(),
+    protect_hard_neighbors: z.boolean().default(true),
+    boost_score: z.number().int().min(0).max(200).default(SUBGRAPH_TAG_BOOST_DEFAULT)
+  })
+  .strict();
+export type SubgraphTagFilter = z.infer<typeof subgraphTagFilterSchema>;
+export type SubgraphTagFilterInput = z.input<typeof subgraphTagFilterSchema>;
+
 // ───────────────────────────── 请求 ─────────────────────────────
 
 /**
@@ -62,7 +91,9 @@ export const subgraphRequestSchema = z
     // 场景节点上限按单次请求约束，避免超大 payload；实际入图仍受 maxNodes 截断
     scene_node_ids: z.array(id).max(50).default([]),
     budget: subgraphBudgetSchema.optional(),
-    two_hop: z.boolean().default(false)
+    two_hop: z.boolean().default(false),
+    // 标签过滤：缺省即不启用（mode=none），不写默认对象以保持请求形状稳定
+    tag_filter: subgraphTagFilterSchema.optional()
   })
   .strict();
 export type SubgraphRequest = z.infer<typeof subgraphRequestSchema>;
