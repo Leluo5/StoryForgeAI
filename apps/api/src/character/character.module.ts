@@ -59,6 +59,7 @@ import { CharacterMemoryController } from './character-memory.controller';
 import { CharacterProfileBindingService } from './character-profile-binding.service';
 import { CharacterProfileBindingController } from './character-profile-binding.controller';
 import { CharacterAppearanceService } from './character-appearance.service';
+import { CharacterPromotionService } from './character-promotion.service';
 import { CharacterAppearanceController } from './character-appearance.controller';
 import {
   CHARACTER_MAP_MODEL_PROVIDER,
@@ -126,6 +127,8 @@ import { env } from '../config/env';
     CharacterProfileBindingService,
     // RA-4 T07：章节出场表与 cast 投影（去重 / 软失效 / 稳定排序）
     CharacterAppearanceService,
+    // RA-4 T05：流程 B 出场建档（建 characters 行 + 可选出场记录，不写 linked_character_id）
+    CharacterPromotionService,
     // M4-T8 AI 建图模型 Provider：Mock 占位（与 PlotModelProvider/AiModelProvider 同模式）
     // E2E（NODE_ENV=test）加延迟制造「发起→消费」窗口；生产/开发 0 延迟
     { provide: CHARACTER_MAP_MODEL_PROVIDER, useFactory: () => new MockCharacterMapModelProvider({ latencyMs: env.NODE_ENV === 'test' ? 200 : 0 }) },

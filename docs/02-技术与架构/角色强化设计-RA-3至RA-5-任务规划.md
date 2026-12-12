@@ -227,7 +227,7 @@ T01 ──► T02 ──► T03 ──► T04 ──┐
 
 ## 十、实施状态
 
-> 状态表按任务卡逐项记录；G 门禁与 DoD 见 §五/§六。尚未开始。
+> 状态表按任务卡逐项记录；G 门禁与 DoD 见 §五/§六。T01–T07 已完成。
 
 | 任务 | 状态 | 说明 |
 | --- | --- | --- |
@@ -235,9 +235,9 @@ T01 ──► T02 ──► T03 ──► T04 ──┐
 | T02 | 已完成 | 合并视图服务（`character-profile-binding.service.ts` + `CHARACTER_BINDING_V2` 开关）。G1 通过：单测 14/14（合并优先级、空值不覆盖、只读字段、三种 binding_mode、无绑定行、归属校验 404、开关关闭退化只读全局）；契约单测 7/7；既有角色 e2e 35/35 全绿（开关默认关闭行为一致）；typecheck / lint 全绿 |
 | T03 | 已完成 | 差异报告（`getProfileDiff` 七字段 global/instance/effective/source 四值可解释）、来源切换（`setBinding` 记审计 `binding_mode_changed`、写 `previous_snapshot` 快照、merged→instance 不删覆盖）、回滚（`rollbackBinding` 幂等写回并再记审计）。G2 通过：单测 32/32（三态 source、三读取口径、空值不覆盖、切换审计 from/to、覆盖与 clear_overrides、切换幂等、新建绑定 from=null、开关关闭写 404、跨作品 404、回滚对称与幂等）；T03 迁移 e2e 2/2（`previous_snapshot` jsonb 可空、undoLastMigration down 删列 / runMigrations up 恢复对称）；既有角色 e2e 78/78 全绿；typecheck / lint / build 全绿 |
 | T04 | 已完成 | F11 写回保持既有行为（`characters.update` linked 分支已只写 `characters.profile_overrides`，不写全局 `knowledge_entries`，故不动）；新建 `character-profile-binding.controller` 四端点（GET profile / GET profile-diff / PUT profile-binding / POST rollback）并注册进 `CharacterModule`。G2 通过：四端点 e2e 7/7（401、写端点开关关闭 404、读端点不受开关影响、合并视图、差异逐字段、切换+回滚、422 校验、跨作品 404）；`character.e2e` 35/35 全绿（F11 回归 + 路由注册无冲突）；契约测试 7/7；typecheck / lint / build 全绿 |
-| T05 | 未开始 | 提升流程 A/B 与查重合并 |
-| T06 | 未开始 | 关系时序与排他约束 |
-| T07 | 未开始 | 出场表与 `cast` 投影 |
+| T05 | 已完成 | 提升流程 A/B 与查重合并。契约 `novelCharacterSchema` 加可选 `linked_character_id` / `promoted_at`，新增 `character-promotion.ts`（预览/确认、create / link_existing / merge、重名候选、流程 B 请求）；`POST /knowledge/novels/:novelId/characters/promote` 预览返回将创建字段与缺失项、确认在单事务内建档或关联/合并并回写 `linked_character_id` / `promoted_at`（幂等）；`POST /works/:workId/characters/appearances` 建 detached 角色行（不写 `linked_character_id`）并可选同批写出场；删除角色档案（软删 / 彻底删 / 旧删）清空 novel 快照链接。G3 通过：单测 15/15、e2e 5/5、契约单测 12/12；回归 `entries.service` / `trash.service` / `character.service` 70/70；typecheck / lint / build 全绿 |
+| T06 | 已完成 | 关系时序：`createTemporal` / `listTemporal` / `patchTemporal`（区间归一化、应用层重叠 409 附既有 id、23P01 兜底）、`CHARACTER_TEMPORAL_RELATIONS` 开关（写接口 404）、存在时序关系时禁止跨卷重排（400 `TEMPORAL_RELATIONS_LOCK_REORDER`）。G3 通过：单测 6 + e2e 7 全绿 |
+| T07 | 已完成 | 出场表与 `cast`：`chapter_character_appearances` 联合唯一去重 409、软失效行复活、手动来源 `confidence=1`；`GET works/:workId/chapters/:chapterId/cast` 按 `confidence` 倒序再按姓名稳定排序；删除章节软失效不静默丢失。G3 通过：单测 5 + e2e 5 全绿 |
 | T08 | 未开始 | RA-3 / RA-4 测试与回归 |
 | T09 | 未开始 | 任务组与并行运行时 |
 | T10 | 未开始 | 合并、失败隔离与重试 |
