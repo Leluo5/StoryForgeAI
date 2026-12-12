@@ -15,6 +15,7 @@ import { CharacterTextAnchorEntity } from '../database/character-text-anchor.ent
 import { CharacterArchiveScanEntity } from '../database/character-archive-scan.entity';
 import { CharacterMemoryEventEntity } from '../database/character-memory-event.entity';
 import { CharacterMemorySummaryEntity } from '../database/character-memory-summary.entity';
+import { CharacterDuetGroupEntity } from '../database/character-duet-group.entity';
 import { WorkCharacterBindingEntity } from '../database/work-character-binding.entity';
 import { ChapterCharacterAppearanceEntity } from '../database/chapter-character-appearance.entity';
 import { PlotNodeCharacterOwnerEntity } from '../database/plot-node-character-owner.entity';
@@ -61,6 +62,9 @@ import { CharacterProfileBindingController } from './character-profile-binding.c
 import { CharacterAppearanceService } from './character-appearance.service';
 import { CharacterPromotionService } from './character-promotion.service';
 import { CharacterAppearanceController } from './character-appearance.controller';
+import { CharacterMemoryInjectionService } from './character-memory-injection.service';
+import { CharacterDuetService } from './character-duet.service';
+import { CharacterDuetController } from './character-duet.controller';
 import {
   CHARACTER_MAP_MODEL_PROVIDER,
   MockCharacterMapModelProvider
@@ -87,6 +91,7 @@ import { env } from '../config/env';
       CharacterArchiveScanEntity,
       CharacterMemoryEventEntity,
       CharacterMemorySummaryEntity,
+      CharacterDuetGroupEntity,
       WorkCharacterBindingEntity,
       ChapterCharacterAppearanceEntity,
       PlotNodeCharacterOwnerEntity,
@@ -129,6 +134,9 @@ import { env } from '../config/env';
     CharacterAppearanceService,
     // RA-4 T05：流程 B 出场建档（建 characters 行 + 可选出场记录，不写 linked_character_id）
     CharacterPromotionService,
+    // RA-5 T09：同场任务组（逐角色注入记忆 / 卡片 / 当前章节关系边）
+    CharacterMemoryInjectionService,
+    CharacterDuetService,
     // M4-T8 AI 建图模型 Provider：Mock 占位（与 PlotModelProvider/AiModelProvider 同模式）
     // E2E（NODE_ENV=test）加延迟制造「发起→消费」窗口；生产/开发 0 延迟
     { provide: CHARACTER_MAP_MODEL_PROVIDER, useFactory: () => new MockCharacterMapModelProvider({ latencyMs: env.NODE_ENV === 'test' ? 200 : 0 }) },
@@ -150,7 +158,9 @@ import { env } from '../config/env';
     // RA-3 T04：角色档案绑定四端点（合并视图 / 差异报告 / 来源切换 / 回滚）
     CharacterProfileBindingController,
     // RA-4 T07：章节 cast 投影端点
-    CharacterAppearanceController
+    CharacterAppearanceController,
+    // RA-5 T09：同场编排端点（创建任务组 / 查询任务组）
+    CharacterDuetController
   ],
   exports: [
     CharacterService,

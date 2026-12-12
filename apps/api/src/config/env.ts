@@ -101,6 +101,15 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // CHARACTER_DUET：RA-5 同场编排开关（技术方案 §4）。
+  // false（默认，生产灰度关闭）：duet 端点全部 404，生成链路不创建 duet_groups；
+  // true：可创建 2 人对峙任务组（每角色一条任务，各自注入记忆/卡片/关系）。
+  // 同 TEMPORAL：显式 'true'/'false' 转布尔。
+  CHARACTER_DUET: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
