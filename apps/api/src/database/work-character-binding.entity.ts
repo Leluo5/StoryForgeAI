@@ -16,6 +16,11 @@ export class WorkCharacterBindingEntity {
   @Column({ type: 'varchar', length: 8, default: 'merged' }) binding_mode!: string;
   // 显式覆盖白名单（name/identity/background/personality/speech_style/abilities/notes）
   @Column({ type: 'jsonb', default: '{}' }) overrides!: Record<string, unknown>;
+  // T03：上一版 (binding_mode, overrides) 快照，切换/覆盖变更时写入，回滚即写回（独立列，非覆盖内嵌）
+  @Column({ type: 'jsonb', nullable: true }) previous_snapshot!: {
+    binding_mode: string;
+    overrides: Record<string, unknown>;
+  } | null;
   @CreateDateColumn({ type: 'timestamptz' }) created_at!: Date;
   @UpdateDateColumn({ type: 'timestamptz' }) updated_at!: Date;
 }

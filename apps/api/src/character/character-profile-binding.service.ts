@@ -1,10 +1,13 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
+import { randomUUID } from 'node:crypto';
 import type { Character, CharacterProfileSource } from '@storyforge/contracts';
-import type { DataSource } from 'typeorm';
+import type { ProfileDiffEntry, SetProfileBinding } from '@storyforge/contracts';
+import type { DataSource, EntityManager } from 'typeorm';
 import { env } from '../config/env';
 import { CharacterEntity } from '../database/character.entity';
 import { WorkCharacterBindingEntity } from '../database/work-character-binding.entity';
+import { AuditService } from '../revision/audit.service';
 
 // RA-3 T02 合并视图服务（技术方案 §2.2~§2.4、任务规划 T02、门禁 G1）。
 // 双层来源：全局档案（knowledge_entries entry_type='character'）+ 作品覆盖（work_character_bindings.overrides）。
@@ -63,7 +66,10 @@ export interface MergedProfileResult {
 
 @Injectable()
 export class CharacterProfileBindingService {
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    @Inject(AuditService) private readonly audit: AuditService
+  ) {}
 
   /**
    * 合并视图：返回「全局档案 + 作品覆盖」合并结果。
@@ -112,6 +118,246 @@ export class CharacterProfileBindingService {
       profile_source: this.buildProfileSource(binding, base, sourceId, truncatedFields),
       merged
     };
+  }
+
+  /**
+   * T03 差异报告（GET profile-diff）：逐字段返回 global / instance / effective / source。
+   * source 三态：override（覆盖生效）/ global（回退全局）/ absent（无覆盖且无全局来源，回退实例列）。
+   * 七字段全覆盖；跨作品 404；开关关闭时退化为只读全局（source 按 global 解释）。
+   */
+  async getProfileDiff(
+    authorId: string,
+    workId: string,
+    characterId: string
+  ): Promise<ProfileDiffEntry[]> {
+    await this.assertOwnedWork(authorId, workId);
+    const character = await this.requireCharacter(workId, characterId);
+
+    const binding = await this.dataSource
+      .getRepository(WorkCharacterBindingEntity)
+      .createQueryBuilder('b')
+      .where('b.work_id = :workId AND b.character_id = :characterId', { workId, characterId })
+      .getOne();
+
+    const effectiveMode: 'global' | 'instance' | 'merged' = !env.CHARACTER_BINDING_V2
+      ? 'global'
+      : binding
+        ? (binding.binding_mode as 'global' | 'instance' | 'merged')
+        : 'merged';
+
+    const sourceId = binding?.source_character_id ?? null;
+    const base = sourceId ? await this.loadGlobalBase(authorId, workId, sourceId) : null;
+    const ov = binding?.overrides ?? {};
+    const instance = character as unknown as Record<string, unknown>;
+
+    // 全局字段值（原始形态）：personality 是 string[]，其余 string|undefined
+    const globalValueOf = (key: string): string | string[] | null => {
+      if (!base) return null;
+      const v = base[key];
+      if (v === undefined || v === null) return null;
+      return v as string | string[];
+    };
+
+    // 覆盖非空值（null/'' 视为无覆盖）
+    const overrideValue = (key: string): unknown => {
+      if (effectiveMode === 'global') return undefined;
+      const v = ov[key];
+      return v !== undefined && v !== null && v !== '' ? v : undefined;
+    };
+
+    // 全局值是否参与生效（instance 模式忽略全局）
+    const globalActive = (key: string): boolean => {
+      if (effectiveMode === 'instance') return false;
+      const v = globalValueOf(key);
+      return v !== null;
+    };
+
+    return OVERRIDE_FIELDS.map((key) => {
+      const globalValue = globalValueOf(key);
+      const instValue = instance[key] as string | string[] | null | undefined;
+      const ovValue = overrideValue(key);
+
+      // effective：覆盖生效 > 全局生效 > 实例列 > null
+      let effectiveValue: string | string[] | null;
+      let source: 'global' | 'override' | 'absent';
+
+      if (ovValue !== undefined) {
+        effectiveValue = ovValue as string | string[];
+        source = 'override';
+      } else if (globalActive(key) && globalValue !== null) {
+        // personality：全局 string[] 按「、」拼接为生效字符串
+        effectiveValue =
+          key === 'personality' && Array.isArray(globalValue)
+            ? globalValue.join('、')
+            : globalValue;
+        source = 'global';
+      } else if (instValue !== undefined && instValue !== null && instValue !== '') {
+        effectiveValue = instValue;
+        source = 'absent';
+      } else {
+        effectiveValue = null;
+        source = 'absent';
+      }
+
+      return {
+        field: key,
+        global_value: globalValue,
+        instance_value: instValue ?? null,
+        effective_value: effectiveValue,
+        source
+      } as ProfileDiffEntry;
+    });
+  }
+
+  /**
+   * T03 来源切换与覆盖设置（PUT profile-binding）：
+   * 写入前把上一版 (binding_mode, overrides) 快照到 previous_snapshot；
+   * merged → instance 不删除覆盖，只改读取口径；可回滚。
+   * 切换 binding_mode 记审计 binding_mode_changed（含 work_id / character_id / from / to）。
+   * 开关关闭时写端点 404；跨作品 404。切换与设置同事务，失败整体回滚。
+   */
+  async setBinding(
+    authorId: string,
+    workId: string,
+    characterId: string,
+    input: SetProfileBinding
+  ): Promise<WorkCharacterBindingEntity> {
+    if (!env.CHARACTER_BINDING_V2) {
+      throw new NotFoundException('角色档案绑定功能未启用');
+    }
+    await this.assertOwnedWork(authorId, workId);
+    await this.requireCharacter(workId, characterId);
+
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(WorkCharacterBindingEntity);
+      let binding = await repo
+        .createQueryBuilder('b')
+        .where('b.work_id = :workId AND b.character_id = :characterId', { workId, characterId })
+        .setLock('pessimistic_write')
+        .getOne();
+
+      const nextMode = input.binding_mode ?? 'merged';
+      const previousMode = binding?.binding_mode ?? null;
+      const modeChanged = binding !== null && previousMode !== nextMode;
+
+      // 快照：任何变更前先保存上一版 (binding_mode, overrides)（幂等：相同模式 + 无覆盖变更时不覆盖快照）
+      const prevSnapshot = binding
+        ? { binding_mode: binding.binding_mode, overrides: binding.overrides }
+        : null;
+
+      const overrides = binding ? { ...binding.overrides } : {};
+      if (input.overrides) {
+        for (const [k, v] of Object.entries(input.overrides)) {
+          if (v !== undefined && v !== null) overrides[k] = v;
+        }
+      }
+      for (const key of input.clear_overrides ?? []) {
+        delete overrides[key];
+      }
+
+      if (!binding) {
+        binding = repo.create({
+          id: randomUUID(),
+          work_id: workId,
+          character_id: characterId,
+          source_character_id: input.source_character_id ?? null,
+          binding_mode: nextMode,
+          overrides,
+          previous_snapshot: null
+        });
+      } else {
+        binding.source_character_id =
+          input.source_character_id === undefined
+            ? binding.source_character_id
+            : input.source_character_id;
+        binding.binding_mode = nextMode;
+        binding.overrides = overrides;
+        // 写快照（幂等：无实际变更时保持原有快照）
+        if (modeChanged || JSON.stringify(binding.overrides) !== JSON.stringify(prevSnapshot?.overrides)) {
+          binding.previous_snapshot = prevSnapshot;
+        }
+      }
+      const saved = await repo.save(binding);
+
+      // 切换（含新建 from=null）记审计
+      if (modeChanged || previousMode === null) {
+        await this.audit.record(
+          authorId,
+          'binding_mode_changed',
+          'work_character_binding',
+          saved.id,
+          {
+            character_id: characterId,
+            from: previousMode,
+            to: nextMode,
+            has_overrides: Object.keys(overrides).length > 0
+          },
+          workId,
+          manager
+        );
+      }
+
+      return saved;
+    });
+  }
+
+  /**
+   * T03 回滚（POST profile-binding/rollback）：把 previous_snapshot 写回 binding_mode 与 overrides，
+   * 并再记审计 binding_mode_changed（from=当前, to=快照模式）。无快照时幂等（不改变、不报错、不审计）。
+   * 开关关闭时 404；跨作品 404。同事务，失败整体回滚。
+   */
+  async rollbackBinding(
+    authorId: string,
+    workId: string,
+    characterId: string
+  ): Promise<WorkCharacterBindingEntity> {
+    if (!env.CHARACTER_BINDING_V2) {
+      throw new NotFoundException('角色档案绑定功能未启用');
+    }
+    await this.assertOwnedWork(authorId, workId);
+    await this.requireCharacter(workId, characterId);
+
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(WorkCharacterBindingEntity);
+      const binding = await repo
+        .createQueryBuilder('b')
+        .where('b.work_id = :workId AND b.character_id = :characterId', { workId, characterId })
+        .setLock('pessimistic_write')
+        .getOne();
+
+      // 无绑定行或无快照：幂等，不报错、不审计
+      if (!binding || !binding.previous_snapshot) {
+        if (!binding) {
+          throw new NotFoundException('角色不存在或不属于该作品');
+        }
+        return binding;
+      }
+
+      const snapshot = binding.previous_snapshot;
+      const fromMode = binding.binding_mode;
+      binding.binding_mode = snapshot.binding_mode;
+      binding.overrides = snapshot.overrides;
+      binding.previous_snapshot = null;
+      const saved = await repo.save(binding);
+
+      await this.audit.record(
+        authorId,
+        'binding_mode_changed',
+        'work_character_binding',
+        saved.id,
+        {
+          character_id: characterId,
+          from: fromMode,
+          to: saved.binding_mode,
+          rolled_back: true,
+          has_overrides: Object.keys(saved.overrides).length > 0
+        },
+        workId,
+        manager
+      );
+
+      return saved;
+    });
   }
 
   /** 读取全局档案 structured 基准；来源指向他人条目 / 软删 / 非 character 类型时 404 */

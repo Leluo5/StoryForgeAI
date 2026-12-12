@@ -120,6 +120,7 @@ import { WorkCharacterBinding1762600000000 } from './migrations/1762600000000-wo
 import { CharacterRelationTemporal1762600000100 } from './migrations/1762600000100-character-relation-temporal';
 import { ChapterCharacterAppearance1762600000200 } from './migrations/1762600000200-chapter-character-appearance';
 import { CharacterDuetGroup1762600000300 } from './migrations/1762600000300-character-duet-group';
+import { WorkCharacterBindingSnapshot1762600000400 } from './migrations/1762600000400-work-character-binding-snapshot';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -246,7 +247,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       WorkCharacterBinding1762600000000,
       CharacterRelationTemporal1762600000100,
       ChapterCharacterAppearance1762600000200,
-      CharacterDuetGroup1762600000300
+      CharacterDuetGroup1762600000300,
+      WorkCharacterBindingSnapshot1762600000400
     ],
     migrationsTableName: 'migrations',
     synchronize: false,
