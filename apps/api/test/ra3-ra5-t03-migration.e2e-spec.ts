@@ -1,5 +1,6 @@
 import type { DataSource } from 'typeorm';
 import { createDataSource } from '../src/database/data-source';
+import { WorkCharacterBindingSnapshot1762600000400 } from '../src/database/migrations/1762600000400-work-character-binding-snapshot';
 import {
   clearAuthTables,
   createIsolatedTestDatabase,
@@ -43,8 +44,18 @@ describe('RA-3 to RA-5 T03 migration gate (G2)', () => {
   });
 
   it('up/down symmetric: rollback drops the column, re-run restores it', async () => {
-    // down（回滚最近一次迁移）
-    await dataSource.undoLastMigration();
+    // down（只回滚被测迁移）
+    // 不能再用 undoLastMigration：后续功能域会继续追加迁移，最后一条已不是本迁移。
+    // 直接执行该迁移的 down() 并删除其迁移记录，效果等价于 undoLastMigration 作用于本迁移。
+    const [migration] = [new WorkCharacterBindingSnapshot1762600000400()];
+    const runner = dataSource.createQueryRunner();
+    await runner.connect();
+    try {
+      await migration.down(runner);
+      await dataSource.query('DELETE FROM migrations WHERE name = $1', [migration.name]);
+    } finally {
+      await runner.release();
+    }
     let after = await dataSource.query(
       `SELECT column_name FROM information_schema.columns
        WHERE table_name = 'work_character_bindings' AND column_name = 'previous_snapshot'`
