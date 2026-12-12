@@ -415,15 +415,17 @@ export function rankRecommendations(
   return picked.slice(0, limit).sort((a, b) => b.score - a.score);
 }
 
-/** 冷启动：忽略 minScore，优先近更新 + 可引用 */
+/** 冷启动：忽略 minScore，优先近更新 + 可引用；dismiss 屏蔽仍生效 */
 export function coldStartRank(
   candidates: ScoringCandidate[],
   ctx: ScoringContext,
-  limit = RECOMMEND_DISPLAY_DEFAULT
+  limit = RECOMMEND_DISPLAY_DEFAULT,
+  signals?: RecommendationSignals
 ): ScoredRecommendation[] {
   const ctx2: ScoringContext = { ...ctx, recentRefIds: [] };
   return candidates
-    .map((c) => scoreCandidate(c, ctx2))
+    .map((c) => scoreCandidate(c, ctx2, signals))
+    .filter((s) => s.score > 0) // dismiss 屏蔽 score=0 被排除
     .sort((a, b) => {
       const ua = USAGE_BOOST.has(norm((a.breakdown as ScoreBreakdown & { tags?: string[] }).tags?.[0] ?? '')) ? 1 : 0;
       const ub = USAGE_BOOST.has(norm((b.breakdown as ScoreBreakdown & { tags?: string[] }).tags?.[0] ?? '')) ? 1 : 0;
@@ -500,9 +502,10 @@ export class ScoringService {
   coldStart(
     candidates: ScoringCandidate[],
     ctx: ScoringContext,
-    limit?: number
+    limit?: number,
+    signals?: RecommendationSignals
   ): ScoredRecommendation[] {
-    return coldStartRank(candidates, ctx, limit);
+    return coldStartRank(candidates, ctx, limit, signals);
   }
 
   /** 单个候选打分 */
