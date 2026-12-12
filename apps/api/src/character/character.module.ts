@@ -65,6 +65,7 @@ import { CharacterAppearanceController } from './character-appearance.controller
 import { CharacterMemoryInjectionService } from './character-memory-injection.service';
 import { CharacterDuetService } from './character-duet.service';
 import { CharacterDuetController } from './character-duet.controller';
+import { SubgraphSourceLoader } from './subgraph/source-loader.service';
 import {
   CHARACTER_MAP_MODEL_PROVIDER,
   MockCharacterMapModelProvider
@@ -137,6 +138,8 @@ import { env } from '../config/env';
     // RA-5 T09：同场任务组（逐角色注入记忆 / 卡片 / 当前章节关系边）
     CharacterMemoryInjectionService,
     CharacterDuetService,
+    // M3c-7 T02：子图数据源只读快照（角色 / 关系 / 节点 / 归属 / 标签，批量查询无 N+1）
+    SubgraphSourceLoader,
     // M4-T8 AI 建图模型 Provider：Mock 占位（与 PlotModelProvider/AiModelProvider 同模式）
     // E2E（NODE_ENV=test）加延迟制造「发起→消费」窗口；生产/开发 0 延迟
     { provide: CHARACTER_MAP_MODEL_PROVIDER, useFactory: () => new MockCharacterMapModelProvider({ latencyMs: env.NODE_ENV === 'test' ? 200 : 0 }) },
@@ -181,7 +184,9 @@ import { env } from '../config/env';
     CharacterMemorySummaryService,
     CharacterProfileBindingService,
     // RA-4 T07：出场服务导出，供 T05 流程 B 建角色行后写入出场记录
-    CharacterAppearanceService
+    CharacterAppearanceService,
+    // M3c-7 T02：子图数据源（T03–T06 与 T07/T08 复用）
+    SubgraphSourceLoader
   ]
 })
 export class CharacterModule {}
