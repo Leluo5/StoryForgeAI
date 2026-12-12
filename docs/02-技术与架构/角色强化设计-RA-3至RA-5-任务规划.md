@@ -227,7 +227,7 @@ T01 ──► T02 ──► T03 ──► T04 ──┐
 
 ## 十、实施状态
 
-> 状态表按任务卡逐项记录；G 门禁与 DoD 见 §五/§六。T01–T10 已完成。
+> 状态表按任务卡逐项记录；G 门禁与 DoD 见 §五/§六。T01–T11 已完成，G0–G6 全部通过。
 
 | 任务 | 状态 | 说明 |
 | --- | --- | --- |
@@ -241,4 +241,4 @@ T01 ──► T02 ──► T03 ──► T04 ──┐
 | T08 | 已完成 | RA-3 / RA-4 测试与回归。新增集成 e2e `character-ra3-ra4-integration.e2e-spec.ts`：提升 A → 出场建档 B → 档案绑定 → 合并视图 → 关系时序（区间重叠 409）→ cast 排序全链路；跨作品 404；开关关闭写端点 404、读端点可用、数据保留；未登录 401。修复 `listTemporal` 未校验角色归属导致跨作品读返回 200 空列表（现 404）。全量回归 36 文件 / 341 用例全绿（含 character-map、character-memory、ai-task、profile-card、character-anchor、dedup-union 等 RA-0/1/2 套件）；CI typecheck / lint / build 全绿。G4 通过。备注：开关矩阵按 T06/T07 任务卡口径（`cast` 读取未挂 `temporalRelations` 开关），与技术方案 §一「cast 端点 404」表述不一致，留待 T11 回滚演练确认 |
 | T09 | 已完成 | 任务组与并行运行时：新增 `character-duet.service.ts` / `character-duet.controller.ts` 并注册进 `CharacterModule`，`CHARACTER_DUET` 开关（默认关闭时两端点 404）。`createGroup` 校验 2 人上限（第三人 / 单人 / 同角色重复 400，归档角色 409，跨作品 404）、写 `duet_groups`（`graph_version` 由作品 / 章节位置与正文版本 / 两名角色资料版本派生）与两条 `ai_tasks`；关联三字段 `duetGroupId` / `characterId` / `graphVersion` 一律写 `input_summary`，不写 `context`。每条任务复用 RA-2 `resolveForGeneration` 单独解析自身记忆、人设压缩卡与当前章节生效关系边，快照存 `input_summary.duet_injection`，两名角色不共享注入结果；`GET /works/:workId/duet/groups/:id` 按 `character_ids` 顺序返回任务并按 `characterId` 标注结果。G5 通过：e2e 6/6（401、开关关闭 404、第三人/单人/同角色 400、跨作品 404、`graph_version` 与两条任务一致、无 `context`、记忆/卡片互不串、关系只带当前章节生效边）；角色域 e2e 回归 29/29 全绿；typecheck / lint / build 全绿。备注：本卡只建组与注入快照，任务保持 `queued`；实际并行执行、失败隔离、重试与作者确认合并由 T10 接入 |
 | T10 | 已完成 | 合并、失败隔离与重试。运行时回写钩子 `recordTaskResult` / `recordTaskFailure`（结果按 `characterId` 与来源任务标注，写 `input_summary.duet_result`），任务组状态机 `running → partial / failed`（一方失败另一方结果保留，不自动合并）；`retryFailed` 只重建失败方任务（复用同一 `duetGroupId` / `graphVersion` 与注入快照，成功方结果不动）；`POST /works/:workId/duet/groups/:id/merge` 要求 `confirmed=true`，锁任务组行 + 章节行（作品写入路径锁）后建 AI 修订集（`ai_set=true`、单操作已接受）并写回正文，合并结果标 `characterId` 与来源任务；同一非空 `anchor_pid` 两角色都有结果时返回 409 冲突清单，契约新增可选 `selected_character_ids` 由作者选择（不自动取舍）；合并后重复合并 409。G5 通过：e2e 7/7（401、开关关闭 404、未确认 400、无结果 409、partial 保留成功方、只重试失败方、合并写回版本 +1 与修订集、冲突清单 + 作者选择、跨作品 404）；契约单测 5/5；T09 e2e 6/6 与 RA-3/RA-4 集成 4/4 回归全绿；typecheck / lint / build 全绿 |
-| T11 | 未开始 | 测试矩阵、性能与文档回滚演练 |
+| T11 | 已完成 | 测试矩阵、性能与文档回滚演练。新增 `bench/character-binding-search.bench.ts`（固定 id 先清理再插入，幂等可重复）：200 角色 / 500 关系 / 1,000 出场下 `cast` P95=12.6ms、合并视图 P95=7.9ms（门禁 ≤ 100ms，PASS）；全量 API e2e 41 文件 / 343 用例全绿（含 M3a / M3b / M3c-2 生成与角色版图链路、RA-0/1/2 既有套件）；三个开关逐个关闭演练留痕见 [RA-3 至 RA-5 回滚演练记录](../07-上线与运维/RA-3至RA-5-回滚演练记录.md)（绑定退化只读全局、关系写 404 且区间忽略、同场三端点 404，数据均保留；已知偏差 D1：`cast` 未挂 `temporalRelations` 开关，待维护人确认）；docs/README 与 02 索引同步为「已交付」。G6 通过：链接可解析、演练留痕、CI typecheck / lint / build 全绿 |
