@@ -26,6 +26,7 @@ import { KnowledgeJobEntity } from '../database/knowledge-job.entity';
 import { KnowledgeTagEntity } from '../database/knowledge-tag.entity';
 import { KnowledgeWorkRefEntity } from '../database/knowledge-work-ref.entity';
 import { WorkEntity } from '../database/work.entity';
+import { clearNovelCharacterLinks } from './novel-character-links';
 
 // 契约未定义 CONFIRM_REQUIRED（F3 T17 完成标准要求 422），按 T12 先例以本地常量补充
 const CONFIRM_REQUIRED = 'CONFIRM_REQUIRED';
@@ -171,6 +172,10 @@ export class KnowledgeTrashService {
       );
       // 物理删除条目
       await manager.getRepository(KnowledgeEntryEntity).delete({ id: entryId });
+      // RA-4 T05：彻底删除角色档案 → 清空 novel 快照 linked_character_id（回到未建档）
+      if (entity.entry_type === 'character') {
+        await clearNovelCharacterLinks(manager, authorId, entryId);
+      }
 
       return { id: entryId, purged_at: new Date().toISOString(), referenced_by };
     });

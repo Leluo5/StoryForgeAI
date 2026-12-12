@@ -31,6 +31,9 @@ import { KnowledgeJobsSseController } from './jobs-sse.controller';
 import { KnowledgePortabilityController } from './portability.controller';
 import { KnowledgeBackupController } from './backup.controller';
 import { KnowledgeToolsController } from './knowledge-tools.controller';
+// RA-4 T05：小说快照角色提升（流程 A）
+import { NovelCharacterController } from './novel-character.controller';
+import { NovelCharacterPromoteService } from './novel-character-promote.service';
 // 旧端点兼容别名（T27）
 import { KnowledgeLegacyAliasController } from './legacy-alias.controller';
 // Service
@@ -128,6 +131,8 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgePortabilityController,
     KnowledgeBackupController,
     KnowledgeToolsController,
+    // RA-4 T05：小说快照角色提升（流程 A）
+    NovelCharacterController,
     // 旧端点兼容别名（T27）
     KnowledgeLegacyAliasController
   ],
@@ -147,6 +152,8 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgePortabilityService,
     KnowledgeBackupService,
     KnowledgeToolsService,
+    // RA-4 T05：快照提升（流程 A，预览 + 确认落库 + 回写链接）
+    NovelCharacterPromoteService,
     KnowledgeStructureHandler,
     KnowledgeJobWorker,
     KnowledgeJobEventBus,

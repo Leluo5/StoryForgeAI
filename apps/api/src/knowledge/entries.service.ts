@@ -31,6 +31,7 @@ import { KnowledgeWorkRefEntity } from '../database/knowledge-work-ref.entity';
 import { WorkEntity } from '../database/work.entity';
 import { classifyEntryType } from './classify';
 import { normalizeTitleKey } from './knowledge.service';
+import { clearNovelCharacterLinks } from './novel-character-links';
 import { toTagDomainScope } from './tag-domain';
 import { decodeCursor, encodeCursor, KNOWLEDGE_EXCERPT_MAX } from '@storyforge/contracts';
 import {
@@ -661,6 +662,11 @@ export class KnowledgeEntriesService {
       entity.deleted_at = new Date();
       entity.deleted_by = authorId;
       await manager.save(entity);
+
+      // RA-4 T05：软删全局角色档案 → 清空 novel 快照 linked_character_id（回到未建档）
+      if (entity.entry_type === 'character') {
+        await clearNovelCharacterLinks(manager, authorId, entryId);
+      }
 
       // 统计引用作品（T21 软删响应要求返回引用作品列表）
       const refs = await manager.getRepository(KnowledgeWorkRefEntity).find({ where: { entry_id: entryId } });

@@ -18,6 +18,7 @@ import type {
   UpdateKnowledgeEntryRequest
 } from '@storyforge/contracts';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
+import { clearNovelCharacterLinks } from './novel-character-links';
 
 // 内容哈希：sha256(原文) 十六进制，用于同作者查重
 export function hashContent(rawContent: string): string {
@@ -218,6 +219,10 @@ export class KnowledgeService {
     return this.dataSource.transaction(async (manager) => {
       const entity = await this.mustFindIn(manager, authorId, entryId);
       await manager.remove(entity);
+      // RA-4 T05：删除全局角色档案 → 清空 novel 快照 linked_character_id（回到未建档）
+      if (entity.entry_type === 'character') {
+        await clearNovelCharacterLinks(manager, authorId, entryId);
+      }
       return { ok: true };
     });
   }
