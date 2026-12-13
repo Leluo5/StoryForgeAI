@@ -1,0 +1,281 @@
+/* ============================================================================
+ * M-Rec-1 T05 · 推荐面板与卡片样式
+ * 依据：docs/01-产品与设计/工作台推荐候选集与面板状态机.md §五 组件树 §六 状态机
+ * 视觉：与工作台右侧栏一致的密度；角标用强调色；卡片操作态用弱化/标记色。
+ * ============================================================================ */
+
+/* 折叠条带：条带 + 角标 */
+.recommend-panel.is-collapsed {
+  padding: 8px 12px;
+}
+.recommend-panel__trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border-weak, #e2e5ea);
+  border-radius: 8px;
+  background: var(--bg-subtle, #f7f8fa);
+  cursor: pointer;
+  font: inherit;
+  color: var(--text, #1f2937);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.recommend-panel__trigger:hover {
+  border-color: var(--accent-strong, #3b82f6);
+  background: var(--bg-hover, #eef2ff);
+}
+.recommend-panel__trigger-label {
+  font-weight: 600;
+  font-size: 13px;
+}
+.recommend-panel__badge {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--accent-strong, #3b82f6);
+  color: #fff;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 展开面板 */
+.recommend-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.recommend-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.recommend-panel__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text, #1f2937);
+}
+.recommend-panel__toolbar {
+  display: flex;
+  gap: 4px;
+}
+.recommend-panel__notice {
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--bg-warn, #fef9c3);
+  color: var(--text-warn, #854d0e);
+  font-size: 12px;
+}
+.recommend-panel__cite-error {
+  margin: 4px 0 0;
+  color: var(--danger, #b91c1c);
+  font-size: 12px;
+}
+
+/* 骨架：3 条（§6.1） */
+.recommend-panel__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.recommend-panel__skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-weak, #e2e5ea);
+  border-radius: 8px;
+}
+.recommend-panel__skeleton-line {
+  height: 10px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #eef0f3 25%, #f5f6f8 50%, #eef0f3 75%);
+  background-size: 200% 100%;
+  animation: recommend-skeleton 1.2s ease-in-out infinite;
+}
+.recommend-panel__skeleton-line--title {
+  width: 60%;
+  height: 12px;
+}
+.recommend-panel__skeleton-line--short {
+  width: 40%;
+}
+@keyframes recommend-skeleton {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* 空态：冷启动 / 无命中 */
+.recommend-panel__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 24px 12px;
+  text-align: center;
+}
+.recommend-panel__empty-icon {
+  margin: 0;
+  font-size: 28px;
+  color: var(--accent-strong, #3b82f6);
+}
+.recommend-panel__empty-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text, #1f2937);
+}
+.recommend-panel__empty-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted, #6b7280);
+}
+
+/* 卡片列表 */
+.recommend-panel__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 卡片 */
+.recommend-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-weak, #e2e5ea);
+  border-radius: 8px;
+  background: var(--bg, #fff);
+  transition: border-color 0.15s ease;
+}
+.recommend-card:hover {
+  border-color: var(--accent-strong, #3b82f6);
+}
+.recommend-card.is-cited {
+  border-color: var(--success, #16a34a);
+  background: var(--bg-success-subtle, #f0fdf4);
+}
+.recommend-card.is-added {
+  border-color: var(--accent-strong, #3b82f6);
+  background: var(--bg-subtle, #f7f8fa);
+}
+.recommend-card.is-citing {
+  opacity: 0.75;
+}
+.recommend-card__header {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.recommend-card__type {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-chip, #f3f4f6);
+  color: var(--text-muted, #6b7280);
+  font-size: 11px;
+  font-weight: 500;
+}
+.recommend-card__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text, #1f2937);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.recommend-card__preview {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted, #6b7280);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 主理由行：点击展开（不跳页） */
+.recommend-card__reason-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 0;
+  border: none;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text, #1f2937);
+}
+.recommend-card__reason-primary-line {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted, #6b7280);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.recommend-card__chevron {
+  flex-shrink: 0;
+  color: var(--text-muted, #6b7280);
+  font-size: 11px;
+}
+
+/* 理由详情：主理由 + ≤3 条次要信号 */
+.recommend-card__reason {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-subtle, #f7f8fa);
+}
+.recommend-card__reason-primary {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text, #1f2937);
+}
+.recommend-card__signals {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.recommend-card__signal {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted, #6b7280);
+}
+.recommend-card__signal-label {
+  color: var(--text, #1f2937);
+}
+.recommend-card__signal-weight {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted, #6b7280);
+}
+
+/* 操作区 */
+.recommend-card__actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
