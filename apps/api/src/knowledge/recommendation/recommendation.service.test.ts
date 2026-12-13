@@ -237,4 +237,50 @@ describe('RecommendationService', () => {
     expect(item.actions).toContain('open');
     expect(item.in_generation).toBe(false);
   });
+
+  it('T07 池拆分：work 查询 LIMIT 56（80×70%）、global 查询 LIMIT 24（80-56）', async () => {
+    // 按 SQL 内容区分 work/global 两个查询，断言各自 LIMIT 参数（池软上限 80、work 占比 70%）
+    const ds = mockDataSource(vi.fn(async (sql: string, params: unknown[]) => {
+      if (sql.includes("e.library_scope = 'work'")) {
+        expect(params[1]).toBe(56); // Math.floor(80 * 0.7)
+        return [];
+      }
+      if (sql.includes("e.library_scope = 'global'")) {
+        expect(params[1]).toBe(24); // 80 - 56
+        return [];
+      }
+      return [];
+    }));
+    const oneHop = mockOneHopRecall({ candidates: [] });
+    const events = mockEvents();
+    const scoring = realScoring();
+
+    const service = new RecommendationService(ds, oneHop, scoring, events);
+    const result = await service.recommend('author1', 'work1', BASE_CTX);
+
+    expect(result.pool_size).toBe(0);
+    expect(result.items).toEqual([]);
+  });
+
+  it('T07 work 与 global 候选合并后参与打分（去重后 pool_size 正确）', async () => {
+    const workEntry = { id: 'w1', type: 'setting', title: 'W', preview: '', updated_at: new Date().toISOString(), library_scope: 'work', tags: ['玄幻'] };
+    const globalEntry = { id: 'g1', type: 'plot', title: 'G', preview: '', updated_at: new Date().toISOString(), library_scope: 'global', tags: ['玄幻'] };
+    const ds = mockDataSource(vi.fn(async (sql: string) => {
+      if (sql.includes("e.library_scope = 'work'")) return [workEntry];
+      if (sql.includes("e.library_scope = 'global'")) return [globalEntry];
+      return [];
+    }));
+    const oneHop = mockOneHopRecall({ candidates: [] });
+    const events = mockEvents();
+    const scoring = realScoring();
+
+    const service = new RecommendationService(ds, oneHop, scoring, events);
+    const result = await service.recommend('author1', 'work1', BASE_CTX);
+
+    // 两池候选合并：pool_size 含 work + global（去重后 2）
+    expect(result.pool_size).toBe(2);
+    const ids = result.items.map((i) => i.id);
+    expect(ids).toContain('w1');
+    expect(ids).toContain('g1');
+  });
 });

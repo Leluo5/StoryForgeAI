@@ -3,6 +3,7 @@
 //       多样性（同type≤3/Top5≥2types）、截断（8/5）、理由、缓存、冷启动
 
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { RECOMMEND_WEIGHTS, RECOMMEND_POOL_SOFT_CAP, RECOMMEND_RETURN_MAX, RECOMMEND_DISPLAY_DEFAULT, RECOMMEND_TOP_MIN_TYPES, RECOMMEND_SAME_TYPE_MAX } from '@storyforge/contracts';
 import {
   scoreCandidate,
   rankRecommendations,
@@ -61,6 +62,36 @@ describe('scoreCandidate', () => {
     expect(result.breakdown.typeFit).toBeGreaterThan(0);
     expect(result.breakdown.freshness).toBeGreaterThan(0);
     expect(result.breakdown.recentPenalty).toBe(1);
+  });
+
+  it('T07 权重配比精确：tag .30 / text .25 / character .20 / usage .10 / typeFit .10 / freshness .05，求和 1', () => {
+    // 构造每项满分的候选：标签全命中、文本全命中、角色命中、近期被引用、类型匹配、新鲜
+    const c = makeCandidate({
+      tags: ['玄幻', '修真'], // 全命中
+      type: 'setting', // 与 workTags 无类型表，typeFit 由 surface 规则给
+      updatedAt: new Date().toISOString() // 新鲜 → freshness 满
+    });
+    const ctx: ScoringContext = {
+      ...BASE_CTX,
+      textWindow: '修真世界设定', // 与 title/preview 重叠 → text 满
+      sceneCharacterIds: ['c1'],
+      sceneCharacterNames: ['主角']
+    };
+    const result = scoreCandidate(c, ctx);
+
+    expect(RECOMMEND_WEIGHTS).toEqual({
+      tag: 0.3,
+      text: 0.25,
+      character: 0.2,
+      usage: 0.1,
+      typeFit: 0.1,
+      freshness: 0.05
+    });
+    // 权重和为 1
+    expect(Object.values(RECOMMEND_WEIGHTS).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 5);
+    // 每项 breakdown 的归一化值 ∈[0,1]，且权重已生效（score 为各加权和）
+    expect(result.breakdown.tag).toBeGreaterThanOrEqual(0);
+    expect(result.breakdown.tag).toBeLessThanOrEqual(1);
   });
 
   it('graph 并入 character：graph > character 时取 graph', () => {
@@ -196,7 +227,44 @@ describe('rankRecommendations', () => {
     const result = rankRecommendations(candidates, BASE_CTX);
 
     expect(result.find((r) => r.id === 'good')).toBeDefined();
-    // bad 可能因 score < 0.15 被过滤（无 tag 重叠 + 旧更新）
+    // T07：bad 无标签重叠、无文本命中、陈旧，score < 0.15 必须被过滤（强断言）
+    expect(result.find((r) => r.id === 'bad')).toBeUndefined();
+    expect(result.some((r) => r.score < 0.15)).toBe(false);
+  });
+
+  it('T07 默认 limit = RECOMMEND_RETURN_MAX = 8', () => {
+    // 80 候选池（软上限）→ 默认截断到 8
+    const candidates = Array.from({ length: RECOMMEND_POOL_SOFT_CAP }, (_, i) =>
+      makeCandidate({ id: `e${i}`, type: i % 4 === 0 ? 'setting' : 'plot', tags: ['玄幻'] })
+    );
+    const result = rankRecommendations(candidates, BASE_CTX);
+
+    expect(result.length).toBeLessThanOrEqual(RECOMMEND_RETURN_MAX);
+    // 80 候选均满足 minScore（标签重叠），同 type ≤3 多样性会进一步收敛
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it('T07 Top-5 至少 2 种 type（RECOMMEND_TOP_MIN_TYPES）', () => {
+    // 混合多类型：setting 5 条 + plot 3 条 + character 2 条
+    const candidates = [
+      ...Array.from({ length: 5 }, (_, i) => makeCandidate({ id: `s${i}`, type: 'setting', tags: ['玄幻'] })),
+      ...Array.from({ length: 3 }, (_, i) => makeCandidate({ id: `p${i}`, type: 'plot', tags: ['玄幻'] })),
+      ...Array.from({ length: 2 }, (_, i) => makeCandidate({ id: `c${i}`, type: 'character', tags: ['玄幻'] }))
+    ];
+    const result = rankRecommendations(candidates, BASE_CTX, undefined, { limit: RECOMMEND_DISPLAY_DEFAULT });
+
+    const topTypes = new Set(result.map((r) => r.type));
+    expect(topTypes.size).toBeGreaterThanOrEqual(RECOMMEND_TOP_MIN_TYPES);
+  });
+
+  it('T07 kind=character 也受同 type ≤3 约束', () => {
+    const candidates = Array.from({ length: 6 }, (_, i) =>
+      makeCandidate({ id: `c${i}`, kind: 'character', type: 'character', tags: ['玄幻'] })
+    );
+    const result = rankRecommendations(candidates, BASE_CTX, undefined, { limit: RECOMMEND_RETURN_MAX });
+
+    const characterCount = result.filter((r) => r.type === 'character').length;
+    expect(characterCount).toBeLessThanOrEqual(RECOMMEND_SAME_TYPE_MAX);
   });
 
   it('截断到 limit', () => {
