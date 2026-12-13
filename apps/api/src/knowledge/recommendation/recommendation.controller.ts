@@ -8,6 +8,7 @@ import {
   Controller,
   HttpCode,
   HttpStatus,
+  Inject,
   NotFoundException,
   Param,
   Post,
@@ -48,12 +49,14 @@ export function clearRateLimit(): void {
   rateLimitMap.clear();
 }
 
-@Controller('api/v1/works')
+// 全局前缀由 configureApp 的 setGlobalPrefix('api/v1') 提供，controller 只写相对路径
+//（否则实际路由变成 /api/v1/api/v1/works/...，接口整体 404）。全库仅此约定，勿重复加前缀。
+@Controller('works')
 export class RecommendationController {
   constructor(
-    private readonly recommendation: RecommendationService,
-    private readonly events: RecommendationEventsService,
-    private readonly dataSource: DataSource
+    @Inject(RecommendationService) private readonly recommendation: RecommendationService,
+    @Inject(RecommendationEventsService) private readonly events: RecommendationEventsService,
+    @Inject(DataSource) private readonly dataSource: DataSource
   ) {}
 
   /**

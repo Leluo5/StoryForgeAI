@@ -3,7 +3,7 @@
 // 流程：组装上下文 → 召回池合并（hard + work + global）→ 打分排序截断 → 缓存 → 响应
 // fail-open：一跳/事件失败不阻断推荐主路径（D02）
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   RECOMMEND_RETURN_MAX,
@@ -26,10 +26,10 @@ export class RecommendationService {
   private readonly logger = new Logger(RecommendationService.name);
 
   constructor(
-    private readonly dataSource: DataSource,
-    private readonly oneHopRecall: OneHopRecallService,
-    private readonly scoring: ScoringService,
-    private readonly events: RecommendationEventsService
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    @Inject(OneHopRecallService) private readonly oneHopRecall: OneHopRecallService,
+    @Inject(ScoringService) private readonly scoring: ScoringService,
+    @Inject(RecommendationEventsService) private readonly events: RecommendationEventsService
   ) {}
 
   /**

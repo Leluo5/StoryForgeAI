@@ -24,6 +24,7 @@ import { knowledgeClient } from '../../knowledge/knowledge-client';
 import { fetchRecommend, reportEvents } from './recommendation-client';
 import {
   CHARACTER_DEBOUNCE_MS,
+  NEXT_BATCH_CLEAR_THRESHOLD,
   TEXT_DEBOUNCE_MS,
   cardStatusOf,
   createRecommendationPanelState,
@@ -100,6 +101,9 @@ export function RecommendationPanel({
   // 最新上下文与 reqId（请求发起时的快照，供竞态与 exclude 使用）
   const contextRef = useRef<RecommendationContextSource>(context);
   contextRef.current = context;
+  // 上一次渲染的上下文：判断「仅文本变化」需与旧值比较，
+  // contextRef.current 在渲染时已同步为最新值，直接比较会恒为文本未变。
+  const prevContextRef = useRef<RecommendationContextSource>(context);
   const stateRef = useRef(state);
   stateRef.current = state;
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -112,7 +116,7 @@ export function RecommendationPanel({
     return next;
   }, []);
 
-  const runFetch = useCallback((): void => {
+  const runFetch = useCallback((excludeOverride?: string[]): void => {
     const reqId = latestReqId();
     const { textWindow, sceneCharacterIds, sceneCharacterNames, workTags, chapterTags, recentRefIds } = contextRef.current;
     const body: RecommendContextInput = {
@@ -123,7 +127,9 @@ export function RecommendationPanel({
       work_tags: workTags ?? [],
       chapter_tags: chapterTags ?? [],
       recent_ref_ids: recentRefIds ?? [],
-      exclude_ids: stateRef.current.excludeIds,
+      // 换一批：dispatch(NEXT_BATCH) 在批处理内不会同步更新 stateRef，
+      // 故由调用方预计算 exclude 传入，避免读取到滞后的旧值（G2 竞态口径）
+      exclude_ids: excludeOverride ?? stateRef.current.excludeIds,
       surface,
       limit: RECOMMEND_RETURN_MAX,
       req_id: reqId
@@ -168,9 +174,12 @@ export function RecommendationPanel({
   useEffect(() => {
     if (!inited.current) return;
     if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    const prev = prevContextRef.current;
     const isTextOnly =
-      (contextRef.current.textWindow ?? '') !== context.textWindow &&
-      (contextRef.current.sceneCharacterIds ?? []).join(',') === (context.sceneCharacterIds ?? []).join(',');
+      (prev.textWindow ?? '') !== (context.textWindow ?? '') &&
+      (prev.sceneCharacterIds ?? []).join(',') === (context.sceneCharacterIds ?? []).join(',');
+    // 记录本次为下一次的「旧上下文」
+    prevContextRef.current = context;
     // 角色变化用短防抖，文本变化用长防抖
     const delay = isTextOnly ? TEXT_DEBOUNCE_MS : CHARACTER_DEBOUNCE_MS;
     dispatch({ type: 'CONTEXT_CHANGED' });
@@ -256,7 +265,20 @@ export function RecommendationPanel({
             </Button>
           )}
           {state.status === 'ready' && (
-            <Button variant="ghost" size="sm" onClick={() => { dispatch({ type: 'NEXT_BATCH' }); runFetch(); }}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                // 与 reducer NEXT_BATCH 同口径预计算：当前展示 ∪ 本批；连续 3 次清空防挖空
+                const nextCount = state.nextBatchCount + 1;
+                const reached = nextCount >= NEXT_BATCH_CLEAR_THRESHOLD;
+                const exclude = reached
+                  ? []
+                  : [...state.excludeIds, ...state.items.map((item) => item.id)];
+                dispatch({ type: 'NEXT_BATCH' });
+                runFetch(exclude);
+              }}
+            >
               换一批
             </Button>
           )}
