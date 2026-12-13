@@ -6,6 +6,7 @@ import { RecommendationController, clearRateLimit } from './recommendation.contr
 import type { RecommendationService } from './recommendation.service';
 import type { RecommendationEventsService } from './recommendation-events.service';
 import type { DataSource } from 'typeorm';
+import { env } from '../../config/env';
 
 function makeReq(authorId = 'author1') {
   return { author: { id: authorId } } as unknown as import('../../common/http').AuthenticatedRequest;
@@ -44,8 +45,15 @@ const baseCtx = {
 };
 
 describe('RecommendationController', () => {
-  beforeEach(() => clearRateLimit());
-  afterEach(() => clearRateLimit());
+  const originalSwitch = env.RECOMMENDATION_V1;
+  beforeEach(() => {
+    clearRateLimit();
+    env.RECOMMENDATION_V1 = true;
+  });
+  afterEach(() => {
+    clearRateLimit();
+    env.RECOMMENDATION_V1 = originalSwitch;
+  });
 
   it('跨作品：作品不属于当前作者 → 404（NotFound）', async () => {
     const ds = mockDataSource([]); // 作品归属查询返回空
@@ -106,5 +114,17 @@ describe('RecommendationController', () => {
     const ds = mockDataSource([]);
     const ctrl = new RecommendationController(mockService(), mockEventsService(), ds);
     await expect(ctrl.reportEvents(makeReq(), 'work-x', { events: [] })).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('开关关闭：recommend → 404（D12）', async () => {
+    env.RECOMMENDATION_V1 = false;
+    const ctrl = new RecommendationController(mockService(), mockEventsService(), mockDataSource([{ id: 'work1' }]));
+    await expect(ctrl.getRecommendations(makeReq(), 'work1', baseCtx)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('开关关闭：events → 404（D12）', async () => {
+    env.RECOMMENDATION_V1 = false;
+    const ctrl = new RecommendationController(mockService(), mockEventsService(), mockDataSource([{ id: 'work1' }]));
+    await expect(ctrl.reportEvents(makeReq(), 'work1', { events: [] })).rejects.toBeInstanceOf(NotFoundException);
   });
 });

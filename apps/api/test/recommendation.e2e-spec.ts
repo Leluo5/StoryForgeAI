@@ -56,15 +56,17 @@ describe('recommendation integration (real PostgreSQL)', () => {
   let A: Principal;
 
   beforeAll(async () => {
-    const [{ AppModule }, { configureApp }, { createDataSource }, recommendationMod, eventsMod] = await Promise.all([
+    const [{ AppModule }, { configureApp }, { createDataSource }, recommendationMod, eventsMod, envMod] = await Promise.all([
       import('../src/app.module'),
       import('../src/app.setup'),
       import('../src/database/data-source'),
       import('../src/knowledge/recommendation/recommendation.service'),
-      import('../src/knowledge/recommendation/recommendation-events.service')
+      import('../src/knowledge/recommendation/recommendation-events.service'),
+      import('../src/config/env')
     ]);
     RecommendationServiceCls = recommendationMod.RecommendationService;
     RecommendationEventsServiceCls = eventsMod.RecommendationEventsService;
+    envMod.env.RECOMMENDATION_V1 = true; // 开关默认 false，主路径用例需显式开启（D12）
     migrationDataSource = createDataSource(databaseUrl);
     if (!migrationDataSource.isInitialized) await migrationDataSource.initialize();
     await migrationDataSource.runMigrations();
@@ -83,6 +85,8 @@ describe('recommendation integration (real PostgreSQL)', () => {
   });
 
   afterAll(async () => {
+    const { env } = await import('../src/config/env');
+    env.RECOMMENDATION_V1 = false;
     if (app) await app.close();
     if (migrationDataSource) await destroyTestDatabase(migrationDataSource);
   });
@@ -213,6 +217,22 @@ describe('recommendation integration (real PostgreSQL)', () => {
     await post(`/api/v1/works/${randomUUID()}/recommend/events`, {
       events: [{ type: 'impress', entry_id: randomUUID() }]
     }).expect(404);
+  });
+
+  it('开关关闭：recommend / events 均 404（D12 回滚口径）', async () => {
+    const { env } = await import('../src/config/env');
+    const saved = env.RECOMMENDATION_V1;
+    env.RECOMMENDATION_V1 = false;
+    try {
+      const { post } = withSession(app, A);
+      const r = await post(`/api/v1/works/${A.workId}/recommend`, { text_window: '御剑飞行' }).expect(404);
+      expect(r.body.error.details.code).toBe('RECOMMENDATION_DISABLED');
+      await post(`/api/v1/works/${A.workId}/recommend/events`, {
+        events: [{ type: 'impress', entry_id: randomUUID() }]
+      }).expect(404);
+    } finally {
+      env.RECOMMENDATION_V1 = saved;
+    }
   });
 
   it('事件存储不可用 → HTTP 200 + degraded=true（fail-open，D10）', async () => {

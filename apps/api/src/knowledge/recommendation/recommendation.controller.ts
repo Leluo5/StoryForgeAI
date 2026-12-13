@@ -29,9 +29,13 @@ import { SessionGuard } from '../../auth/session.guard';
 import { CsrfGuard } from '../../auth/csrf.guard';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../../common/http';
+import { env } from '../../config/env';
 import { RecommendationService } from './recommendation.service';
 import { RecommendationEventsService } from './recommendation-events.service';
 import { DataSource } from 'typeorm';
+
+/** 开关关闭时端点 404（同 CHARACTER_DUET 口径，技术方案 §八、D12） */
+export const RECOMMENDATION_DISABLED = 'RECOMMENDATION_DISABLED';
 
 /** 简单内存限流：同作者 1 req/s（技术方案 §四） */
 const rateLimitMap = new Map<string, number>();
@@ -59,6 +63,15 @@ export class RecommendationController {
     @Inject(DataSource) private readonly dataSource: DataSource
   ) {}
 
+  private assertEnabled(): void {
+    if (!env.RECOMMENDATION_V1) {
+      throw new NotFoundException({
+        code: RECOMMENDATION_DISABLED,
+        message: '智能推荐未启用'
+      });
+    }
+  }
+
   /**
    * 获取推荐候选列表
    * POST /api/v1/works/:workId/recommend
@@ -71,6 +84,7 @@ export class RecommendationController {
     @Param('workId') workId: string,
     @Body(new ZodValidationPipe(recommendContextSchema)) body: RecommendContext
   ): Promise<RecommendResponse> {
+    this.assertEnabled();
     const authorId = req.author.id;
 
     // 验证作品归属（跨作品 404）
@@ -113,6 +127,7 @@ export class RecommendationController {
     @Param('workId') workId: string,
     @Body(new ZodValidationPipe(recommendEventsRequestSchema)) body: RecommendEventsRequest
   ): Promise<RecommendEventsResponse> {
+    this.assertEnabled();
     const authorId = req.author.id;
 
     // 验证作品归属
