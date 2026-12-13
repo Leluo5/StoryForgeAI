@@ -35,6 +35,7 @@ import { AiTaskPanel } from '../ai/ai-task-panel';
 import { createAiTask } from '../ai/ai-client';
 import { GenerationBar } from './generation-bar';
 import { generationSelectionStore } from './generation-selection';
+import { RecommendationPanel } from './recommendation/recommendation-panel';
 import { AgentPanel } from '../agent/agent-panel';
 import { PlotWorkspace, PlotStoreProvider } from '../plot/plot-workspace';
 import { PlotInspector } from '../plot/plot-inspector';
@@ -219,6 +220,17 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const perfDecorationsEnabled = readFeatureFlag('editor.perfDecorations');
   // M3c-5 T10：生成前知识注入开关；关闭时不渲染生成前确认条（D18：行为与改造前一致）
   const injectionEnabled = readAllFeatureFlags()['knowledge-injection'];
+  // M-Rec-1 T01：智能推荐开关（recommendation.v1 默认关闭，灰度按作者开启，T08）
+  const recommendEnabled = readFeatureFlag('knowledge.recommend');
+  // 推荐上下文版本号：章节切换即触发面板防抖刷新（T06 将补全 work/chapter tags 与出场角色采集）
+  const recommendContextVersion = useMemo(() => {
+    let hash = 0;
+    const key = `${workId}:${chapterId}`;
+    for (let index = 0; index < key.length; index += 1) {
+      hash = (hash * 31 + key.charCodeAt(index)) >>> 0;
+    }
+    return hash;
+  }, [workId, chapterId]);
   // 本轮「已选待带入条目」store 订阅（跨抽屉与工作台的共享单例）
   const generationSelection = useSyncExternalStore(
     useCallback((listener) => generationSelectionStore.subscribe(listener), []),
@@ -670,7 +682,26 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         <Button variant="ghost" size="sm" block onClick={() => updatePanels({ rightCollapsed: !panels.rightCollapsed })}>
           {panels.rightCollapsed ? '展开右侧栏' : '折叠右侧栏'}
         </Button>
-        {!panels.rightCollapsed && context('desktop')}
+        {!panels.rightCollapsed && (
+          <>
+            {/* M-Rec-1 T05：智能推荐面板 —— 八态状态机 + 卡片 + 换一批 + 角标；开关关闭时不渲染 */}
+            <RecommendationPanel
+              workId={workId}
+              chapterId={chapterId || null}
+              surface="editor"
+              enabled={recommendEnabled}
+              context={{
+                // T06 将补全 work/chapter tags 与出场角色（scene_character_ids）采集；
+                // T05 仅保证面板八态自洽，不传语义错误的锚点 id
+                sceneCharacterIds: []
+              }}
+              contextVersion={recommendContextVersion}
+              onOpen={(entryId) => knowledgeDrawer.current?.open(entryId)}
+              onEnterContent={() => knowledgeDrawer.current?.open()}
+            />
+            {context('desktop')}
+          </>
+        )}
       </aside>
     </div>
     <dialog ref={leftDialog} className="workbench-dialog left-dialog" aria-labelledby="left-dialog-title" onClose={restoreDialogFocus}>

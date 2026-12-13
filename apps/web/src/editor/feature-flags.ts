@@ -21,7 +21,9 @@ export type FeatureFlagKey =
   // M3c-5 T10：生成前知识注入（抽屉「加入生成」+ 生成前确认条）
   | 'knowledge-injection'
   // M3c-5 T13：引用展示（卡片/详情引用信息 + 删除前引用预检）
-  | 'knowledge-refs';
+  | 'knowledge-refs'
+  // M-Rec-1 T01：智能推荐（recommendation.v1 默认关闭，灰度按作者开启）
+  | 'knowledge.recommend';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -33,6 +35,7 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'knowledge-tag-v2': false,
   'knowledge-injection': false,
   'knowledge-refs': false,
+  'knowledge.recommend': false,
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -67,5 +70,6 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'knowledge-tag-v2': readFeatureFlag('knowledge-tag-v2', storage),
     'knowledge-injection': readFeatureFlag('knowledge-injection', storage),
     'knowledge-refs': readFeatureFlag('knowledge-refs', storage),
+    'knowledge.recommend': readFeatureFlag('knowledge.recommend', storage),
   };
 }

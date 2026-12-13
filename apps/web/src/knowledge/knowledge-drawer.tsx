@@ -77,7 +77,8 @@ type PanelMode = 'create' | 'import';
 
 /** 命令式句柄：工作台顶部「知识库」按钮用 ref.open() 滑出抽屉 */
 export interface KnowledgeDrawerHandle {
-  open: () => void;
+  /** 打开抽屉；可选 entryId 定位到该条目（推荐面板「查看」用） */
+  open: (entryId?: string) => void;
   close: () => void;
 }
 
@@ -165,11 +166,22 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
   const debounceTimer = useRef<number | null>(null);
   const toastTimer = useRef<number | null>(null);
   const highlightTimer = useRef<number | null>(null);
+  // 推荐面板「查看」：打开后要定位的条目 id（列表加载完成后消费）
+  const pendingFocusId = useRef<string | null>(null);
 
   useImperativeHandle(ref, () => ({
-    open() {
+    open(entryId?: string) {
       const dialog = dialogRef.current;
-      if (!dialog || dialog.open) return;
+      if (!dialog) return;
+      // 已打开且再次 open(entryId) 时直接定位
+      if (dialog.open) {
+        if (entryId) {
+          pendingFocusId.current = entryId;
+          setFilters((prev) => ({ ...prev, keyword: '', types: [], tagIds: [] }));
+        }
+        return;
+      }
+      if (entryId) pendingFocusId.current = entryId;
       dialog.showModal();
       setOpened(true);
     },
@@ -262,6 +274,23 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
     if (opened) loadList();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, activeScope, workId, filters.keyword, filters.types.join(','), filters.tagIds.join(',')]);
+
+  // 推荐面板「查看」定位：拿到目标条目后按标题检索，再选中并加载详情
+  useEffect(() => {
+    const focusId = pendingFocusId.current;
+    if (!focusId) return;
+    pendingFocusId.current = null;
+    void knowledgeClient.fetchEntry(focusId, workId ? { workId } : {}).then((detail) => {
+      if (detail.title) {
+        setFilters((prev) => ({ ...prev, keyword: detail.title, types: [], tagIds: [] }));
+      }
+      setSelectedId(focusId);
+      loadDetail(focusId);
+    }).catch(() => {
+      // 定位失败不阻断抽屉打开
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened]);
 
   // 标签云（Chip 行数据源；失败不阻断检索）
   useEffect(() => {
