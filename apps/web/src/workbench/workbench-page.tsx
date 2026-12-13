@@ -35,6 +35,8 @@ import { AiTaskPanel } from '../ai/ai-task-panel';
 import { createAiTask } from '../ai/ai-client';
 import { GenerationBar } from './generation-bar';
 import { generationSelectionStore } from './generation-selection';
+import { buildKnowledgePack } from './knowledge-pack';
+import { generationExtrasStore } from './recommendation/generation-extras-store';
 import { RecommendationPanel } from './recommendation/recommendation-panel';
 import { AgentPanel } from '../agent/agent-panel';
 import { PlotWorkspace, PlotStoreProvider } from '../plot/plot-workspace';
@@ -280,11 +282,21 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       tool: 'continue',
       input_summary: {
         entry_ids: entryIds,
+        // M-Rec-1 T06：任务创建快照。extras 是「将带入生成」的唯一事实来源（确认条为视图），
+        // 快照同时记录 extras 的推荐条目与展示文案，供审计/重放追溯本任务实际带入了什么。
+        knowledgePack: buildKnowledgePack(items, injection),
         // 空对象表示无注入，与「校验失败按空注入处理」同一口径
         ...(injection ? { knowledge_injection: injection } : {})
       },
       idempotency_key: crypto.randomUUID()
     });
+  }
+
+  // M-Rec-1 T06：确认条逐条移除 —— 双向同步。extras 是事实来源，确认条是视图：
+  // 同时从两个 store 移除，保证「推荐条目经面板加入生成 → 确认条移除 → 面板已加入态解除」闭环。
+  function handleRemoveSelection(entryId: string): void {
+    generationSelectionStore.dispatch({ type: 'REMOVE', entryId });
+    generationExtrasStore.dispatch({ type: 'REMOVE', id: entryId });
   }
 
   // 探测是否存在剧情树：决定锚点命令是否渲染；失败按无树处理（不渲染）
@@ -627,6 +639,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
               onGenerate={startGeneration}
               onOpenDrawer={() => knowledgeDrawer.current?.open()}
               onClear={() => generationSelectionStore.dispatch({ type: 'CLEAR' })}
+              onRemove={handleRemoveSelection}
               onGenerateStarted={() => undefined}
               onGenerateSuccess={() => generationSelectionStore.dispatch({ type: 'CLEAR' })}
             />
