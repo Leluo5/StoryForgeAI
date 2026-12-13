@@ -29,15 +29,38 @@ interface Props {
   onGenerate: () => void | Promise<void>;
   onOpenDrawer: () => void;
   onClear: () => void;
+  /** M-Rec-1 T06：逐条移除（确认条 chip 的 ×）；父级同步清 extras 与确认条 */
+  onRemove: (entryId: string) => void;
   /** 生成提交失败：父级据此保留本轮选择，便于重试 */
   onGenerateStarted: () => void;
   /** 生成成功：父级清空本轮选择 */
   onGenerateSuccess: () => void;
 }
 
-/** 待带入条目文案：`${title}（${entry_type}）`，多个用「、」连接 */
-function formatSelection(selection: GenerationSelectionItem[]): string {
-  return selection.map((entry) => `${entry.title}（${entry.entry_type}）`).join('、');
+/** 待带入条目 chip：标题（类型）+ 逐条移除按钮 */
+function SelectionChip({
+  entry,
+  onRemove
+}: {
+  entry: GenerationSelectionItem;
+  onRemove: (entryId: string) => void;
+}) {
+  return (
+    <span className="generation-bar__chip" data-testid={`generation-bar-chip-${entry.entry_id}`}>
+      <span className="generation-bar__chip-label">
+        {entry.title}（{entry.entry_type}）
+      </span>
+      <button
+        type="button"
+        className="generation-bar__chip-remove"
+        aria-label={`移除 ${entry.title}`}
+        title={`移除 ${entry.title}`}
+        onClick={() => onRemove(entry.entry_id)}
+      >
+        ×
+      </button>
+    </span>
+  );
 }
 
 /** 生成前确认条：展示将带入条目 + 生成/更改/清空；注入包解析失败静默降级 */
@@ -48,6 +71,7 @@ export function GenerationBar({
   onGenerate,
   onOpenDrawer,
   onClear,
+  onRemove,
   onGenerateStarted,
   onGenerateSuccess
 }: Props) {
@@ -96,9 +120,12 @@ export function GenerationBar({
 
   return (
     <div className="generation-bar" data-testid="generation-bar">
-      <p className="generation-bar__list" data-testid="generation-bar-list">
-        将带入：{formatSelection(selection)}
-      </p>
+      <div className="generation-bar__list" data-testid="generation-bar-list">
+        <span className="generation-bar__list-label">将带入：</span>
+        {selection.map((entry) => (
+          <SelectionChip key={entry.entry_id} entry={entry} onRemove={onRemove} />
+        ))}
+      </div>
       {refs.length > 0 ? (
         <p className="generation-bar__refs" aria-hidden="true">
           {refs.length} 条已解析

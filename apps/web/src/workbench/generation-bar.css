@@ -19,6 +19,49 @@
   font-size: var(--fs-small);
   color: var(--text-primary);
   word-break: break-all;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  align-items: center;
+}
+
+.generation-bar__list-label {
+  color: var(--text-tertiary);
+  flex: none;
+}
+
+/* M-Rec-1 T06：逐条 chip（标题（类型）+ 移除 ×），可移除推荐条目与手动条目 */
+.generation-bar__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  font-size: var(--fs-small);
+  color: var(--text-primary);
+}
+
+.generation-bar__chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.generation-bar__chip-remove:hover {
+  background: var(--danger-100, rgba(220, 38, 38, 0.1));
+  color: var(--danger-500);
 }
 
 .generation-bar__refs {

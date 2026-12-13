@@ -57,6 +57,7 @@ function renderBar(overrides: Record<string, unknown> = {}) {
     onGenerate: vi.fn().mockResolvedValue(undefined),
     onOpenDrawer: vi.fn(),
     onClear: vi.fn(),
+    onRemove: vi.fn(),
     onGenerateStarted: vi.fn(),
     onGenerateSuccess: vi.fn(),
     ...overrides
@@ -79,10 +80,21 @@ describe('GenerationBar', () => {
   it('挂载后解析注入包并展示将带入条目文案', async () => {
     renderBar();
     const list = screen.getByTestId('generation-bar-list');
-    expect(list).toHaveTextContent('将带入：世界观设定（article）、主角动机（character）');
+    // M-Rec-1 T06：逐条 chip 渲染（标题（类型）），不再用「、」拼接
+    expect(screen.getByText('世界观设定（article）')).toBeInTheDocument();
+    expect(screen.getByText('主角动机（character）')).toBeInTheDocument();
 
     await waitFor(() => expect(fetchKnowledgeInjection).toHaveBeenCalledWith(WORK_ID, [SEED_ID, MOTIVE_ID]));
     await waitFor(() => expect(screen.getByText('1 条已解析')).toBeInTheDocument());
+  });
+
+  it('chip 的移除按钮逐条触发 onRemove', async () => {
+    const user = userEvent.setup();
+    const { props } = renderBar();
+    await user.click(screen.getByRole('button', { name: '移除 世界观设定' }));
+    expect(props.onRemove).toHaveBeenCalledWith(SEED_ID);
+    await user.click(screen.getByRole('button', { name: '移除 主角动机' }));
+    expect(props.onRemove).toHaveBeenCalledWith(MOTIVE_ID);
   });
 
   it('注入包请求失败时静默降级：仍显示条目标题，不展示错误', async () => {
