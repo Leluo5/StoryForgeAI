@@ -1,0 +1,86 @@
+{
+  "capturedAt": "2026-12-13T19:11:43.546Z",
+  "windowDays": 7,
+  "databaseUrl": "postgresql://storyforge:***@127.0.0.1:54333/storyforge_test",
+  "apiUrl": "http://127.0.0.1:3009",
+  "channels": {
+    "db": true,
+    "api": true
+  },
+  "db": {
+    "totalEvents": 0,
+    "windowStart": "2026-12-06T19:11:43.547Z",
+    "eventTypes": {},
+    "topWorks": [],
+    "topAuthors": [],
+    "anomalies": [],
+    "recent": [],
+    "health": {
+      "hasWrites": false,
+      "impressIsLargest": false,
+      "anomalyCount": 0
+    }
+  },
+  "api": {
+    "workId": "f6bd1613-959a-4f63-a7fe-aaeec7d2c8d2",
+    "chapterId": "33bb2193-3a0e-4191-a8e0-30920b1cd9bc",
+    "samples": [
+      {
+        "status": 200,
+        "degraded": false,
+        "reasons": [],
+        "poolSize": 0,
+        "itemCount": 0,
+        "emptyReason": "no_hint"
+      },
+      {
+        "status": 200,
+        "degraded": false,
+        "reasons": [],
+        "poolSize": 0,
+        "itemCount": 0,
+        "emptyReason": "no_hint"
+      },
+      {
+        "status": 200,
+        "degraded": false,
+        "reasons": [],
+        "poolSize": 0,
+        "itemCount": 0,
+        "emptyReason": "no_hint"
+      },
+      {
+        "status": 200,
+        "degraded": false,
+        "reasons": [],
+        "poolSize": 0,
+        "itemCount": 0,
+        "emptyReason": "no_hint"
+      },
+      {
+        "status": 200,
+        "degraded": false,
+        "reasons": [],
+        "poolSize": 0,
+        "itemCount": 0,
+        "emptyReason": "no_hint"
+      }
+    ],
+    "health": {
+      "http200": true,
+      "notDegraded": true,
+      "degradedCount": 0,
+      "reasons": [],
+      "poolSizeMin": 0,
+      "poolSizeMax": 0
+    }
+  },
+  "errors": [],
+  "verdict": {
+    "overallHealthy": true,
+    "dbState": "no-data",
+    "apiState": "healthy",
+    "degradedChannels": [],
+    "note": "开关开启后建议观察：degraded 稳定为 false、reasons 无 one_hop_failed、pool_size 接近 80、events 持续落库（impress 为漏斗起点）；no-data 表示灰度尚未产生流量"
+  }
+}
