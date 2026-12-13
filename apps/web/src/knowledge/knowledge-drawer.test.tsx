@@ -277,4 +277,50 @@ describe('KnowledgeDrawer（方案 D）', () => {
     const { items } = generationSelectionStore.getState();
     expect(items).toEqual([{ entry_id: 'e1', title: '世界观速记', entry_type: 'article' }]);
   });
+
+  // M-Rec-1 T06：抽屉保活 —— 关闭再打开保留列表与滚动位置（组件不卸载，列表/筛选本就保留）
+  it('T06 关闭再打开保留列表状态并恢复滚动位置', async () => {
+    const ref = createRef<KnowledgeDrawerHandle>();
+    render(
+      <MemoryRouter>
+        <KnowledgeDrawer ref={ref} workId="w1" />
+      </MemoryRouter>
+    );
+    ref.current!.open();
+    await waitFor(() => expect(screen.getAllByText('世界观速记').length).toBeGreaterThan(0));
+
+    // 滚动到某位置后关闭
+    const dialog = document.querySelector('dialog.kb-drawer') as HTMLDialogElement;
+    const list = document.querySelector('.kb-drawer__list') as HTMLElement;
+    expect(list).not.toBeNull();
+    list.scrollTop = 120;
+    ref.current!.close();
+    await waitFor(() => expect(dialog.open).toBe(false));
+
+    // 重开：滚动恢复，且列表未重新请求（组件未卸载，走缓存）
+    const callsBefore = listEntries.mock.calls.length;
+    ref.current!.open();
+    await waitFor(() => expect(dialog.open).toBe(true));
+    const listAgain = document.querySelector('.kb-drawer__list') as HTMLElement;
+    expect(listAgain.scrollTop).toBe(120);
+    // 列表保留：条目仍在，未触发新的服务端检索（缓存命中）
+    expect(screen.getAllByText('世界观速记').length).toBeGreaterThan(0);
+    expect(listEntries.mock.calls.length).toBe(callsBefore);
+  });
+
+  // M-Rec-1 T06：查看定位（open(entryId)）会检索该条目并选中
+  it('T06 open(entryId) 定位条目：按标题检索并选中', async () => {
+    const ref = createRef<KnowledgeDrawerHandle>();
+    render(
+      <MemoryRouter>
+        <KnowledgeDrawer ref={ref} workId="w1" />
+      </MemoryRouter>
+    );
+    ref.current!.open('e2');
+    await waitFor(() => expect(screen.getAllByText('人物小传').length).toBeGreaterThan(0));
+    // 定位后 fetchEntry 被调用（loadDetail），且条目处于选中态
+    expect(fetchEntry).toHaveBeenCalledWith('e2', { workId: 'w1' });
+    const selected = screen.getByText('人物小传').closest('[data-entry-id="e2"]');
+    expect(selected).toHaveAttribute('aria-current', 'true');
+  });
 });

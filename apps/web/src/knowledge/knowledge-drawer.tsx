@@ -168,6 +168,9 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
   const highlightTimer = useRef<number | null>(null);
   // 推荐面板「查看」：打开后要定位的条目 id（列表加载完成后消费）
   const pendingFocusId = useRef<string | null>(null);
+  // M-Rec-1 T06：抽屉保活 —— 关闭时保存列表滚动位置，下次打开恢复（组件不卸载，列表/筛选本就保留）
+  const listScrollRef = useRef<HTMLDivElement>(null);
+  const listScrollTopRef = useRef(0);
 
   useImperativeHandle(ref, () => ({
     open(entryId?: string) {
@@ -184,6 +187,10 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
       if (entryId) pendingFocusId.current = entryId;
       dialog.showModal();
       setOpened(true);
+      // M-Rec-1 T06：恢复上次滚动位置（组件不卸载，列表/筛选保留；仅恢复滚动）
+      requestAnimationFrame(() => {
+        if (listScrollRef.current) listScrollRef.current.scrollTop = listScrollTopRef.current;
+      });
     },
     close() {
       dialogRef.current?.close();
@@ -191,6 +198,8 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
   }), []);
 
   const handleDialogClose = useCallback(() => {
+    // M-Rec-1 T06：关闭时保存滚动位置（列表仍挂载，滚动值此刻有效）
+    if (listScrollRef.current) listScrollTopRef.current = listScrollRef.current.scrollTop;
     setOpened(false);
     onClose?.();
   }, [onClose]);
@@ -528,7 +537,7 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
         </div>
 
         {/* 紧凑卡片列表 */}
-        <div className="kb-drawer__list" data-work-id={workId ?? ''}>
+        <div ref={listScrollRef} className="kb-drawer__list" data-work-id={workId ?? ''}>
           {state.loading ? (
             <>
               <div className="kb-drawer__skeleton" aria-hidden="true" />
