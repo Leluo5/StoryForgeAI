@@ -48,6 +48,8 @@ describe('readFeatureFlag', () => {
     expect(readFeatureFlag('knowledge-injection', storage({}))).toBe(false);
     // M3c-5 T13：引用展示开关缺省关（关时不显示引用、删除不预检）
     expect(readFeatureFlag('knowledge-refs', storage({}))).toBe(false);
+    // M-Rec-1 T01：智能推荐开关缺省关（recommendation.v1 灰度默认关闭）
+    expect(readFeatureFlag('knowledge.recommend', storage({}))).toBe(false);
   });
 
   it('honors explicit on/off values for the tag governance flag', () => {
@@ -63,6 +65,11 @@ describe('readFeatureFlag', () => {
   it('honors explicit on/off values for the knowledge references flag', () => {
     expect(readFeatureFlag('knowledge-refs', storage({ 'knowledge-refs': '1' }))).toBe(true);
     expect(readFeatureFlag('knowledge-refs', storage({ 'knowledge-refs': '0' }))).toBe(false);
+  });
+
+  it('honors explicit on/off values for the knowledge recommendation flag', () => {
+    expect(readFeatureFlag('knowledge.recommend', storage({ 'knowledge.recommend': '1' }))).toBe(true);
+    expect(readFeatureFlag('knowledge.recommend', storage({ 'knowledge.recommend': '0' }))).toBe(false);
   });
 
   it('uses defaults when no storage is available', () => {
@@ -91,6 +98,8 @@ describe('readAllFeatureFlags', () => {
       'knowledge-injection': false,
       // M3c-5 T13：引用展示开关默认关
       'knowledge-refs': false,
+      // M-Rec-1 T01：智能推荐开关默认关（recommendation.v1 灰度）
+      'knowledge.recommend': false,
     });
   });
 
@@ -105,5 +114,12 @@ describe('readAllFeatureFlags', () => {
     const all = readAllFeatureFlags(storage({}));
     expect(all['knowledge-injection']).toBe(false);
     expect(readAllFeatureFlags(storage({ 'knowledge-injection': '1' }))['knowledge-injection']).toBe(true);
+  });
+
+  it('M-Rec-1 T01：knowledge.recommend 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['knowledge.recommend']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['knowledge.recommend']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'knowledge.recommend': '1' }))['knowledge.recommend']).toBe(true);
   });
 });
