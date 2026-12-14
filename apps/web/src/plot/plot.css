@@ -421,3 +421,109 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
   border-radius: 2px;
 }
 [data-theme='dark'] .editor-pid-highlight { background: rgba(52, 211, 153, 0.18); }
+
+/* ────────────────────────────────────────────────────────────────────────────
+   M3c-6 T03 章末钩子（章节树徽标 / 编辑器本章钩子面板 / 作品级钩子视图）
+   展示常量见 plot-hooks-shared.tsx；状态/类型语义见 docs 设计 §3.2。
+──────────────────────────────────────────────────────────────────────────── */
+
+/* 徽标：类型缩写 + 强度点；仅在有钩子时渲染（chapter-tree / 面板共用） */
+.hook-badge {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 0 4px; border-radius: 3px;
+  font-size: var(--fs-caption); line-height: 1.5; white-space: nowrap;
+  background: var(--brand-100); color: var(--brand-600);
+  border: 1px solid var(--brand-200, var(--border-color));
+}
+[data-theme='dark'] .hook-badge { color: var(--brand-400); }
+.hook-badge[data-hook-status='paid'] { background: var(--success-100, #d1fae5); color: var(--success-700, #047857); }
+.hook-badge[data-hook-status='dropped'] { opacity: 0.55; text-decoration: line-through; }
+.hook-badge__abbr { font-weight: 600; }
+.hook-badge__dots { display: inline-flex; gap: 2px; }
+.hook-badge__dot {
+  width: 4px; height: 4px; border-radius: 50%;
+  background: currentColor; opacity: 0.85;
+}
+
+/* 章节树徽标容器：与字数并排，徽标在前、字数右对齐 */
+.tree-hook-badges { display: inline-flex; gap: 2px; flex-wrap: wrap; max-width: 120px; }
+
+/* 编辑器「本章钩子」折叠面板 */
+.plot-chapter-hooks {
+  border-top: 1px solid var(--border-color);
+  padding: var(--sp-1) var(--sp-2);
+}
+.plot-chapter-hooks__toggle {
+  display: flex; align-items: center; gap: var(--sp-2);
+  width: 100%; padding: var(--sp-1) 0;
+  background: none; border: 0; color: var(--text-primary);
+  font-size: var(--fs-body); cursor: pointer; text-align: left;
+}
+.plot-chapter-hooks__toggle:hover { color: var(--brand-600); }
+.plot-chapter-hooks__count { color: var(--text-secondary); font-size: var(--fs-caption); }
+.plot-chapter-hooks__body {
+  display: flex; flex-direction: column; gap: var(--sp-2);
+  padding: var(--sp-1) 0 var(--sp-2);
+}
+.hook-chapter-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.hook-chapter-item {
+  display: flex; flex-direction: column; gap: var(--sp-1);
+  padding: var(--sp-1); background: var(--bg-secondary);
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+}
+.hook-chapter-item.is-dropped { opacity: 0.6; }
+.hook-chapter-item__head { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+.hook-chapter-item__slot,
+.hook-chapter-item__label,
+.hook-chapter-item__status { font-size: var(--fs-caption); color: var(--text-secondary); }
+.hook-chapter-item__payoff { font-size: var(--fs-caption); color: var(--text-secondary); }
+.hook-chapter-item__note { margin: 0; font-size: var(--fs-caption); color: var(--text-primary); }
+.hook-chapter-item__actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.hook-chapter-item__actions button {
+  min-height: 24px; padding: 2px var(--sp-2); font-size: var(--fs-caption);
+}
+.hook-create { display: flex; flex-direction: column; gap: var(--sp-1); }
+.hook-create__row { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.hook-create__row label { flex: 1 1 140px; }
+
+/* 作品级钩子视图（右侧面板） */
+.plot-hooks-panel { display: flex; flex-direction: column; gap: var(--sp-2); }
+.hook-checkup { display: flex; flex-wrap: wrap; gap: var(--sp-2); font-size: var(--fs-caption); }
+.hook-checkup__count { padding: 2px 6px; border-radius: 3px; }
+.hook-checkup__count.is-error { background: var(--danger-100, #fee2e2); color: var(--danger-600, #dc2626); }
+.hook-checkup__count.is-warning { background: var(--warning-100, #fef3c7); color: var(--warning-600, #d97706); }
+.hook-checkup__count.is-info { background: var(--brand-100); color: var(--brand-600); }
+.hook-checkup__ok { color: var(--success-700, #047857); }
+.hook-checkup-issues { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.hook-checkup-issues li {
+  display: flex; gap: var(--sp-1); align-items: baseline; flex-wrap: wrap;
+  font-size: var(--fs-caption); padding: var(--sp-1);
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+}
+.hook-checkup-issues li.is-error { border-left: 3px solid var(--danger-600, #dc2626); }
+.hook-checkup-issues li.is-warning { border-left: 3px solid var(--warning-600, #d97706); }
+.hook-checkup-issues li.is-info { border-left: 3px solid var(--brand-500); }
+.hook-issue-severity { font-weight: 600; }
+.hook-issue-code { color: var(--text-secondary); font-family: var(--font-mono, monospace); }
+.hook-issue-message { flex: 1 1 140px; color: var(--text-primary); }
+.hook-issue-jump { min-height: 22px; padding: 1px var(--sp-2); font-size: var(--fs-caption); }
+.hook-filters { flex-direction: row; flex-wrap: wrap; }
+.hook-filters label { flex: 1 1 96px; font-size: var(--fs-caption); }
+.hook-filters select { min-height: 28px; }
+.hook-work-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.hook-work-group { display: flex; flex-direction: column; gap: var(--sp-1); }
+.hook-work-chapter { display: flex; justify-content: space-between; align-items: baseline; }
+.hook-work-chapter__title { font-weight: 600; color: var(--text-primary); }
+.hook-work-chapter__count { font-size: var(--fs-caption); color: var(--text-secondary); }
+.hook-work-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.hook-work-item {
+  display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center;
+  padding: var(--sp-1); background: var(--bg-secondary);
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+  font-size: var(--fs-caption);
+}
+.hook-work-item.is-dropped { opacity: 0.6; }
+.hook-work-item__label, .hook-work-item__strength, .hook-work-item__status { color: var(--text-secondary); }
+.hook-work-item__payoff, .hook-work-item__note { color: var(--text-primary); }
+.hook-work-item__note { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hook-work-item__time { margin-left: auto; color: var(--text-secondary); }

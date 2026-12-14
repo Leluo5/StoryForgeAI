@@ -1,7 +1,8 @@
 import { useState, type KeyboardEvent, type MouseEvent } from 'react';
-import type { TreeResponse } from '@storyforge/contracts';
+import type { ChapterHook, TreeResponse } from '@storyforge/contracts';
 import { Button } from '@storyforge/ui';
 import { chapterUrl } from './chapter-url';
+import { HookBadge } from '../plot/plot-hooks-shared';
 
 export type TreeAction =
   | { type: 'create_volume'; title: string }
@@ -16,6 +17,8 @@ interface Props {
   currentChapterId: string;
   onOpen(chapterId: string): void;
   onAction(action: TreeAction): Promise<string | undefined>;
+  /** 章节钩子（M3c-6 T03）：chapterId → 钩子数组，用于徽标展示；不传时不渲染（向后兼容） */
+  hooksByChapter?: ReadonlyMap<string, ChapterHook[]> | Record<string, ChapterHook[]> | undefined;
 }
 
 /** 新建章节图标（加号） */
@@ -49,10 +52,16 @@ function clampPosition(x: number, y: number): { left: number; top: number } {
   };
 }
 
-export function ChapterTree({ tree, currentChapterId, onOpen, onAction }: Props) {
+export function ChapterTree({ tree, currentChapterId, onOpen, onAction, hooksByChapter }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [menu, setMenu] = useState<{ left: number; top: number; items: MenuItem[] } | undefined>(undefined);
+
+  // M3c-6 T03：把 hooksByChapter 归一化为 Map 读取（可选 props 向后兼容）
+  const hookMap = (() => {
+    if (!hooksByChapter) return undefined;
+    return hooksByChapter instanceof Map ? hooksByChapter : new Map(Object.entries(hooksByChapter));
+  })();
 
   async function run(action: TreeAction, navigate = false): Promise<void> {
     if (busy) return;
@@ -126,7 +135,10 @@ export function ChapterTree({ tree, currentChapterId, onOpen, onAction }: Props)
               disabled={busy} onClick={() => createChapter(volume.id)}>{PLUS_ICON}</Button>
           </div>
           <ul role="group">
-            {chapters.map((chapter, chapterIndex) => <li role="treeitem" className="chapter-item"
+            {chapters.map((chapter, chapterIndex) => {
+              // M3c-6 T03：本章钩子（可选 props，缺失或关闭时不渲染徽标）
+              const chapterHookList: ChapterHook[] = hookMap?.get(chapter.id) ?? [];
+              return <li role="treeitem" className="chapter-item"
               aria-selected={chapter.id === currentChapterId} key={chapter.id}
               onContextMenu={(event) => openMenu(event, [
                 { label: '重命名章节', run: () => renameChapter(chapter.id, chapter.title) },
@@ -141,9 +153,16 @@ export function ChapterTree({ tree, currentChapterId, onOpen, onAction }: Props)
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault(); onOpen(chapter.id);
                 }}>{chapter.title}</a>
+              {/* M3c-6 T03：章末钩子徽标（有钩子才显示；无钩子保持原布局） */}
+              {chapterHookList && chapterHookList.length > 0 ? (
+                <span className="tree-hook-badges" aria-label={`本章 ${chapterHookList.length} 个钩子`}>
+                  {chapterHookList.map((hook) => <HookBadge hook={hook} key={hook.id} />)}
+                </span>
+              ) : null}
               {/* 需求7：章节字数，右对齐，宽度不足时章名渐隐截断、字数保证全显 */}
               <span className="tree-word-count" title={`本章 ${formatWords(chapter.word_count)}`}>{formatWords(chapter.word_count)}</span>
-            </li>)}
+            </li>;
+            })}
           </ul>
         </li>;
       })}

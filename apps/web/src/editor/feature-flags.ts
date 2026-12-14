@@ -26,7 +26,9 @@ export type FeatureFlagKey =
   // M3c-5 T13：引用展示（卡片/详情引用信息 + 删除前引用预检）
   | 'knowledge-refs'
   // M-Rec-1 T01：智能推荐（recommendation.v1 默认关闭，灰度按作者开启）
-  | 'knowledge.recommend';
+  | 'knowledge.recommend'
+  // M3c-6 T03：章末钩子（默认关闭，按作者开启；关闭时三入口不渲染、API 404 优雅降级）
+  | 'plot.hooks';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -40,6 +42,7 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'knowledge-injection': false,
   'knowledge-refs': false,
   'knowledge.recommend': false,
+  'plot.hooks': false,
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -76,5 +79,6 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'knowledge-injection': readFeatureFlag('knowledge-injection', storage),
     'knowledge-refs': readFeatureFlag('knowledge-refs', storage),
     'knowledge.recommend': readFeatureFlag('knowledge.recommend', storage),
+    'plot.hooks': readFeatureFlag('plot.hooks', storage),
   };
 }

@@ -52,6 +52,9 @@ import { PlotAnchorComposer } from '../plot/plot-anchor-composer';
 import { PlotNodeRefs } from '../plot/plot-node-refs';
 import { PlotDerivationPanel } from '../plot/plot-derivation-panel';
 import { PlotVersionPanel } from '../plot/plot-version-panel';
+import { PlotHooksPanel } from '../plot/plot-hooks-panel';
+import { plotHooksClient } from '../plot/plot-hooks-client';
+import type { ChapterHook } from '@storyforge/contracts';
 import { plotClient, type PlotClient } from '../plot/plot-client';
 import { CharacterWorkspace } from '../character/character-workspace';
 import { CharacterRolePanel } from '../character/character-role-panel';
@@ -73,6 +76,8 @@ export interface WorkbenchClient {
   saveChange: (workId: string, chapterId: string, input: SaveChangeRequest) => ReturnType<typeof saveChange>;
   /** 剧情页签客户端（测试可注入） */
   plot?: PlotClient;
+  /** 钩子客户端（M3c-6 T03，测试可注入） */
+  plotHooks?: typeof plotHooksClient;
 }
 
 // Esc 链当前无其它浮层（菜单/子菜单各自的 Esc 在组件内消费），保持稳定引用
@@ -165,6 +170,8 @@ interface WorkbenchChapterViewProps {
   isTypewriter: boolean;
   /** 是否加载完成（决定 EditorPane 是否渲染；未加载时显示加载态） */
   loaded: boolean;
+  /** 本章钩子回收章节候选（M3c-6 T03 §6.2）：同作品章节 {id,title} */
+  hookChapterOptions: ReadonlyArray<{ id: string; title: string }>;
 }
 
 /** 生成选择条目（与 GenerationBar 输入一致） */
@@ -187,7 +194,8 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     aiMenuEnabled, selectionBarEnabled, linkageEnabled, perfDecorationsEnabled,
     plotTreeExists, setComposer, setAnchorComposer, setNodeRefs,
     injectionEnabled, generationSelection, startGeneration, handleRemoveSelection,
-    knowledgeDrawer, currentChapter, renameCurrentChapter, isFocus, isTypewriter, loaded
+    knowledgeDrawer, currentChapter, renameCurrentChapter, isFocus, isTypewriter, loaded,
+    hookChapterOptions
   } = props;
 
   // writer：key={chapterId} 保证每次激活章节都重建（lease 绑定首次 chapterId，硬约束）
@@ -359,6 +367,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
         onDocument={(operations, next) => { void writer.append(operations, next); }}
         onMarkdownDraft={writer.saveMarkdownDraft}
         editorHandleRef={editorHandleRef}
+        hookChapterOptions={hookChapterOptions}
       />
     </>
   );
@@ -466,6 +475,32 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     }
   }, [client, workId]);
   useEffect(() => { void loadTree(); }, [loadTree]);
+
+  // M3c-6 T03：章末钩子数据（章节树徽标 + 作品级钩子面板共用）。
+  // 开关关闭或 API 404（PLOT_HOOKS 关）时静默降级为空，不报错、不阻塞树展示。
+  const [chapterHooks, setChapterHooks] = useState<Record<string, ChapterHook[]>>({});
+  const hookApi = client.plotHooks ?? plotHooksClient;
+  useEffect(() => {
+    if (!readFeatureFlag('plot.hooks') || !tree) return;
+    let cancelled = false;
+    async function loadHooks(): Promise<void> {
+      try {
+        const result = await hookApi.listWorkHooks(workId);
+        if (cancelled) return;
+        const byChapter: Record<string, ChapterHook[]> = {};
+        for (const hook of result.hooks) {
+          (byChapter[hook.chapter_id] ??= []).push(hook);
+        }
+        setChapterHooks(byChapter);
+      } catch (cause) {
+        if (cancelled) return;
+        if (cause instanceof ApiError && cause.code === 'PLOT_HOOKS_DISABLED') return;
+        // 钩子加载失败静默降级（徽标/面板各自也有 catch），不污染树
+      }
+    }
+    void loadHooks();
+    return () => { cancelled = true; };
+  }, [workId, tree, hookApi]);
 
   // M-Ed-5 T05（D07）：tree 就绪后恢复 sessionStorage['editor.tabs'] 页签列表与活动页签。
   //   恢复出的活动页签与 URL :chapterId 不一致时导航替换（硬约束：:chapterId 恒等于 active 页签）。
@@ -631,8 +666,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   }, [plotApi, workId]);
 
   // 合法右侧面板：chapter（章节信息）/ revision（修订）/ version（版本）/ comment（评论）/ todo（待办）/
-  // ai（AI 创作）/ agent（Agent 管理）/ plot（剧情）/ plot-version（剧情版本）/ role（角色版图）
-  const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role'];
+  // ai（AI 创作）/ agent（Agent 管理）/ plot（剧情）/ plot-version（剧情版本）/ role（角色版图）/ hooks（章末钩子）
+  const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role', 'hooks'];
   const currentPanel = PANELS.includes(searchParams.get('panel') ?? '') ? (searchParams.get('panel') as string) : 'chapter';
   // 中央页签：写作 / 剧情 / 角色版图 / 创作工具；非法深链参数就地归一化
   const currentTab = searchParams.get('tab') === 'plot' ? 'plot'
@@ -749,6 +784,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   }
 
   const navigation = tree ? <ChapterTree tree={tree} currentChapterId={activeChapterId}
+    hooksByChapter={readFeatureFlag('plot.hooks') ? chapterHooks : undefined}
     onOpen={(id) => {
       // M-Ed-5 T03：多页签 → 打开/激活页签（满则提示上限）；单页签 → 深链导航（行为与改造前一致）
       if (multiTab) {
@@ -819,6 +855,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         { key: 'plot', label: '剧情' },
         { key: 'plot-version', label: '剧情版本' },
         { key: 'role', label: '角色' },
+        { key: 'hooks', label: '钩子' },
       ]}
       activeKey={currentPanel}
       onChange={(key) => switchPanel(key)}
@@ -853,6 +890,24 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     } else if (currentPanel === 'plot-version') {
       body = <section role="tabpanel" aria-label="剧情版本" className="plot-side">
         <PlotVersionPanel />
+      </section>;
+    } else if (currentPanel === 'hooks') {
+      body = <section role="tabpanel" aria-label="章末钩子" className="plot-side">
+        <PlotHooksPanel
+          workId={workId}
+          client={client.plotHooks ?? plotHooksClient}
+          chapters={Object.fromEntries((tree?.chapters ?? []).map((chapter) => [chapter.id, chapter.title]))}
+          onOpenChapter={(targetChapterId) => {
+            if (multiTab) {
+              const result = editorTabs.open(targetChapterId);
+              if (!result.ok && result.reason === 'limit_reached') {
+                showToast(`最多同时打开 ${editorTabs.MAX_TABS} 个页签`, { durationMs: 3000 });
+              }
+            } else {
+              navigate(chapterUrl(workId, targetChapterId));
+            }
+          }}
+        />
       </section>;
     } else if (currentPanel === 'role') {
       body = (
@@ -1032,6 +1087,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             isFocus={mode.isFocus}
             isTypewriter={mode.isTypewriter}
             loaded={Boolean(writerView.chapterTitle)}
+            hookChapterOptions={characterChapters ?? []}
           />
         </div>
         <div hidden={currentTab !== 'plot'}>

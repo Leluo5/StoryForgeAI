@@ -102,6 +102,8 @@ describe('readAllFeatureFlags', () => {
       'knowledge.recommend': false,
       // M-Ed-5 T01：多页签编辑开关默认关（D08 灰度）
       'editor.multiTab': false,
+      // M3c-6 T03：章末钩子开关默认关（plot.hooks 灰度）
+      'plot.hooks': false,
     });
   });
 
@@ -130,5 +132,12 @@ describe('readAllFeatureFlags', () => {
     const all = readAllFeatureFlags(storage({}));
     expect(all['editor.multiTab']).toBe(false);
     expect(readAllFeatureFlags(storage({ 'editor.multiTab': '1' }))['editor.multiTab']).toBe(true);
+  });
+
+  it('M3c-6 T03：plot.hooks 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['plot.hooks']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['plot.hooks']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'plot.hooks': '1' }))['plot.hooks']).toBe(true);
   });
 });

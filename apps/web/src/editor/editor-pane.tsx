@@ -27,6 +27,7 @@ import type { DecorationTier } from './decorations/tier';
 import { getLinkageBus } from './linkage/linkage-bus';
 import type { SelectionContext } from './linkage/types';
 import { EditorStatusBar } from './status-bar/editor-status-bar';
+import { PlotChapterHooks } from '../plot/plot-chapter-hooks';
 import { useShortcuts } from './shortcuts/use-shortcuts';
 import { createShortcutPersistence } from './shortcuts/persistence';
 import { ShortcutsSettingsModal } from './shortcuts/shortcuts-settings';
@@ -77,13 +78,15 @@ export interface EditorPaneProps {
    * 切回时据此恢复；不传时行为与当前完全一致。
    */
   editorHandleRef?: MutableRefObject<ProseMirrorEditorHandle | null> | undefined;
+  /** 本章钩子回收章节候选（M3c-6 T03 §6.2）：同作品章节 {id,title}，来自 tree.chapters */
+  hookChapterOptions?: ReadonlyArray<{ id: string; title: string }> | undefined;
 }
 
 export function EditorPane({
   initialDocument, readOnly, onDocument, onMarkdownDraft, roleMarks, chapterMarks, onDismissMark,
   menu, contextMenuEnabled = true, linkageEnabled = false, chapterId, isFocus = false, typewriter = false, onAiAccepted,
   documentVersion, hasPendingWrites = false, selectionBar = false, highlightPid, commentAnchors, onOpenComment,
-  perfDecorationsEnabled = true, editorHandleRef
+  perfDecorationsEnabled = true, editorHandleRef, hookChapterOptions
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
   const [document, setDocument] = useState(initialDocument);
@@ -373,6 +376,10 @@ export function EditorPane({
         }} />
       : <MarkdownEditor source={source} readOnly={readOnly} error={error} onChange={changeSource}
           roleMarks={roleMarks} chapterMarks={chapterMarks} onDismissMark={onDismissMark} />}
+    {/* M3c-6 T03：本章钩子折叠面板（§6.2）。菜单提供 workId/chapterId；开关关闭时组件返回 null。
+        保存只写 chapter_hooks，绝不触发 writer/saveChange（完成标准：保存不触发章节版本）。 */}
+    {menu ? <PlotChapterHooks workId={menu.workId} chapterId={menu.chapterId}
+      chapterOptions={hookChapterOptions ?? []} onNotify={(message, kind) => menu.showToast(message, { durationMs: kind === 'error' ? 0 : 3000 })} /> : null}
     {/* 底栏（T13）：本章字数 / 今日新增 / 目标进度（§3.11 + D10）；T08：装饰档位与手动控制 */}
     <EditorStatusBar chars={count.chars} todayChars={count.todayChars} isFocus={isFocus}
       decorationTier={decorationTier}
