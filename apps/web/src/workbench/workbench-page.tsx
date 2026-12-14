@@ -1,11 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type JSX, type MutableRefObject, type RefObject } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { createPortal } from 'react-dom';
+import { TextSelection } from 'prosemirror-state';
 import { Button, Tabs } from '@storyforge/ui';
-import type { Comment, KnowledgeInjection, SaveChangeRequest, TreeResponse } from '@storyforge/contracts';
+import { parseDocument } from '@storyforge/editor-schema';
+import type { Chapter, Comment, EditorTabState, KnowledgeInjection, ProseMirrorNode, SaveChangeRequest, TreeResponse } from '@storyforge/contracts';
+import type { ProseMirrorEditorHandle } from '../editor/prosemirror-editor';
+import { EditorTabsBar } from '../editor/editor-tabs-bar';
+import { useEditorTabs, SWITCH_FLUSH_TIMEOUT_MS, type TabViewState } from '../editor/use-editor-tabs';
 import { ConflictDialog } from '../editor/conflict-dialog';
 import { EditorPane } from '../editor/editor-pane';
 import { SaveStatusView } from '../editor/save-status';
-import { useChapterWriter } from '../editor/use-chapter-writer';
+import { useChapterWriter, type SaveStatus, type WriterConflict } from '../editor/use-chapter-writer';
 import type { EditorMenuHostDeps } from '../editor/context-menu/context-menu-host';
 import { readAllFeatureFlags, readFeatureFlag } from '../editor/feature-flags';
 import { showToast } from '../editor/lib/toast';
@@ -35,6 +41,7 @@ import { AiTaskPanel } from '../ai/ai-task-panel';
 import { createAiTask } from '../ai/ai-client';
 import { GenerationBar } from './generation-bar';
 import { generationSelectionStore } from './generation-selection';
+import type { GenerationSelectionItem } from './generation-selection';
 import { buildKnowledgePack } from './knowledge-pack';
 import { generationExtrasStore } from './recommendation/generation-extras-store';
 import { RecommendationPanel } from './recommendation/recommendation-panel';
@@ -76,6 +83,287 @@ const defaultClient: WorkbenchClient = {
   reorderChapters, getChapter, saveChange, plot: plotClient
 };
 
+// ────────────────────────────────────────────────────────────────────────────
+// M-Ed-5 T03 · 单视图内层组件（key={activeChapterId}）
+// 依据：docs/04-功能交付档案/M-Ed-5-多页签编辑/02-技术方案.md §三 §四 §六
+//   架构硬约束：useChapterWriter 内部 lease = useRef(options.lease ?? new WriteLease(chapterId, clientId))，
+//   useRef 首建即绑定首次 chapterId，故 writer 必须在 key={activeChapterId} 的内层组件中重建，
+//   仅改 chapterId prop 无法重建 lease（否则多页签互相覆盖租约）。
+//   本组件承载：useChapterWriter + 右键菜单 deps + chapter-info-bar + GenerationBar + EditorPane +
+//   selection/scrollTop 快照与恢复（D02/D04/D10）。仅 activeId 页签挂载本组件（D04 单视图）。
+//   writer 的 status / conflict / chapter 元数据经 onWriterSync 提升到外层供页头 SaveStatusView /
+//   ConflictDialog / 右侧「章节信息」使用；flush/takeover/restoreFromServer/exportRecovery/
+//   resolveConflict 经 writerApiRef 外抛。
+// ────────────────────────────────────────────────────────────────────────────
+/** 提升到外层的 writer 视图状态（不含正文，只含页头/右侧栏需要的元数据） */
+export interface WriterViewState {
+  status: SaveStatus;
+  conflict: WriterConflict | undefined;
+  chapterTitle: string | undefined;
+  chapterVersion: number;
+  readOnly: boolean;
+}
+/** 外抛给外层的 writer 操作（仅命令，不携带状态） */
+export interface WriterApi {
+  flush: () => Promise<boolean>;
+  takeover: () => Promise<void>;
+  restoreFromServer: () => Promise<void>;
+  exportRecovery: () => Promise<string>;
+  resolveConflict: (doc: ProseMirrorNode) => Promise<void>;
+}
+
+interface WorkbenchChapterViewProps {
+  workId: string;
+  /** 当前激活章节 id（= URL :chapterId，D02 硬约束） */
+  chapterId: string;
+  client: WorkbenchClient;
+  clientId: string;
+  /** 切回时恢复的页签快照（docJSON/selection/scrollTop） */
+  snapshot: TabViewState | undefined;
+  /** 切换前从 editorHandleRef.getView() 读取 docJSON/selection/scrollTop 写回页签 */
+  onSaveSnapshot: (snapshot: TabViewState) => void;
+  /** 正文变更 → 页签脏标记 */
+  onDocumentChange: (dirty: boolean) => void;
+  /** 提升 writer.status/conflict/chapter 元数据到外层 */
+  onWriterSync: (state: WriterViewState) => void;
+  /** 外抛 writer 操作 */
+  writerApiRef: MutableRefObject<WriterApi | null>;
+  /** 实时快照读取（切换前由外层调用，从 editorHandleRef 读 docJSON/selection/scrollTop） */
+  liveSnapshotRef: MutableRefObject<TabViewState | null>;
+  /** 页头富文本/Markdown 模式槽容器（EditorModeSlotContext 由外层提供） */
+  modeSlotEl: HTMLDivElement | null;
+  /** 正文装饰/锚点等 EditorPane 输入 */
+  roleMarks: RoleMark[];
+  chapterMarks: ChapterRoleMarkNotice[];
+  commentAnchors: Comment[];
+  highlightPid: string | undefined;
+  onDismissMark: (mark: RoleMark) => void;
+  onOpenComment: (commentId: string) => void;
+  switchPanel: (panel: string) => void;
+  /** 功能开关 */
+  contextMenuEnabled: boolean;
+  aiMenuEnabled: boolean;
+  selectionBarEnabled: boolean;
+  linkageEnabled: boolean;
+  perfDecorationsEnabled: boolean;
+  /** 剧情锚点可用（决定命令是否渲染） */
+  plotTreeExists: boolean;
+  setComposer: (payload: CommentComposerPayload | null) => void;
+  setAnchorComposer: (payload: PlotAnchorSelectionPayload | null) => void;
+  setNodeRefs: (payload: PlotNodeRefsSelectionPayload | null) => void;
+  /** 生成前确认条 */
+  injectionEnabled: boolean;
+  generationSelection: { items: GenerationSelectionItem[]; rejected: GenerationSelectionItem[] };
+  startGeneration: () => Promise<void>;
+  handleRemoveSelection: (entryId: string) => void;
+  knowledgeDrawer: RefObject<KnowledgeDrawerHandle | null>;
+  /** 章节信息条（章名/字数）—— 树节点不含正文，用轻量 Chapter 摘要 */
+  currentChapter: ChapterSummary | undefined;
+  renameCurrentChapter: () => void;
+  /** 焦点/打字机模式 */
+  isFocus: boolean;
+  isTypewriter: boolean;
+  /** 是否加载完成（决定 EditorPane 是否渲染；未加载时显示加载态） */
+  loaded: boolean;
+}
+
+/** 生成选择条目（与 GenerationBar 输入一致） */
+interface GenerationEntry {
+  entry_id: string;
+}
+
+/** 章节信息条所需的轻量章节摘要（树节点形态，无正文 document） */
+interface ChapterSummary {
+  id: string;
+  title: string;
+  word_count?: number | undefined;
+}
+
+function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
+  const {
+    workId, chapterId, client, clientId, snapshot, onSaveSnapshot, onDocumentChange,
+    onWriterSync, writerApiRef, liveSnapshotRef, modeSlotEl, roleMarks, chapterMarks, commentAnchors,
+    highlightPid, onDismissMark, onOpenComment, switchPanel, contextMenuEnabled,
+    aiMenuEnabled, selectionBarEnabled, linkageEnabled, perfDecorationsEnabled,
+    plotTreeExists, setComposer, setAnchorComposer, setNodeRefs,
+    injectionEnabled, generationSelection, startGeneration, handleRemoveSelection,
+    knowledgeDrawer, currentChapter, renameCurrentChapter, isFocus, isTypewriter, loaded
+  } = props;
+
+  // writer：key={chapterId} 保证每次激活章节都重建（lease 绑定首次 chapterId，硬约束）
+  const writer = useChapterWriter({
+    workId, chapterId, clientId,
+    loadChapter: () => client.getChapter(workId, chapterId),
+    saveChange: client.saveChange
+  });
+
+  // 页签脏标记（T04 对接；EditorPane onDocument 每帧触发，用是否「有未落盘写入」判定）
+  const hasPendingWrites =
+    writer.status === 'local_saving' || writer.status === 'syncing'
+    || writer.status === 'offline_pending' || writer.status === 'save_failed';
+  useEffect(() => { onDocumentChange(hasPendingWrites); }, [hasPendingWrites, onDocumentChange]);
+
+  // 提升 writer 视图状态到外层（页头 SaveStatusView / ConflictDialog / 右侧章节信息）
+  useEffect(() => {
+    onWriterSync({
+      status: writer.status,
+      conflict: writer.conflict,
+      chapterTitle: writer.chapter?.title,
+      chapterVersion: writer.chapter?.version ?? 0,
+      readOnly: writer.readOnly
+    });
+  }, [writer.status, writer.conflict, writer.chapter?.title, writer.chapter?.version, writer.readOnly, onWriterSync]);
+
+  // 外抛 writer 操作命令（flush 包装为 boolean，供页签切换/关闭门禁；takeover/restore/export/resolve 原样）
+  useEffect(() => {
+    writerApiRef.current = {
+      flush: () => writer.flushAndWait({ timeoutMs: SWITCH_FLUSH_TIMEOUT_MS })
+        .then((result) => result.status === 'confirmed')
+        .catch(() => false),
+      takeover: () => writer.takeover(),
+      restoreFromServer: () => writer.restoreFromServer(),
+      exportRecovery: () => writer.exportRecovery(),
+      resolveConflict: (doc) => writer.resolveConflict(doc)
+    };
+    return () => { writerApiRef.current = null; };
+  }, [writer, writerApiRef]);
+
+  // 编辑器句柄：切换前读 selection/scrollTop/docJSON 写回页签快照
+  const editorHandleRef = useRef<ProseMirrorEditorHandle>(null);
+
+  // 切回恢复的 initialDocument：优先页签快照 docJSON，回退 writer.document（首载）
+  const initialDocument = useMemo(() => {
+    if (snapshot?.docJSON !== undefined) {
+      try { return parseDocument(snapshot.docJSON) as unknown as ProseMirrorNode; } catch { /* 快照损坏回退权威 */ }
+    }
+    return writer.document;
+  }, [snapshot?.docJSON, writer.document]);
+
+  // 选区/滚动恢复（D02）：view 就绪后按快照设置 selection + scrollTop。
+  // 在 useEffect 里读 editorHandleRef.current（ProseMirrorEditor 挂载后才赋值），
+  // 用 rAF 等一轮确保 view 已建立；恢复后清理引用，避免重复触发。
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (!snapshot || restoredRef.current) return;
+    const frame = requestAnimationFrame(() => {
+      const view = editorHandleRef.current?.getView();
+      if (!view) return;
+      restoredRef.current = true;
+      const { from, to } = snapshot.selection ?? { from: 1, to: 1 };
+      try {
+        const sel = TextSelection.create(view.state.doc, Math.max(0, from), Math.min(to, view.state.doc.content.size));
+        view.dispatch(view.state.tr.setSelection(sel));
+      } catch { /* 选区越界回退默认（光标置顶） */ }
+      // 滚动容器：ProseMirror 编辑区外层 overflow 容器（workbench.css .workbench-center 滚动），
+      // 直接找 .ProseMirror 的最近可滚动祖先；找不到则回退 scrollDOM。
+      let scroller: HTMLElement | null = view.dom as HTMLElement;
+      while (scroller && scroller.scrollHeight <= scroller.clientHeight) {
+        const parent: HTMLElement | null = scroller.parentElement;
+        if (!parent) break;
+        scroller = parent;
+      }
+      if (scroller && snapshot.scrollTop > 0) scroller.scrollTop = snapshot.scrollTop;
+      onSaveSnapshot({
+        docJSON: snapshot.docJSON, selection: snapshot.selection, scrollTop: snapshot.scrollTop
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [snapshot, onSaveSnapshot, editorHandleRef]);
+
+  // 实时快照：EditorPane 每次视图更新后写入 liveSnapshotRef，供外层切换前同步读取（D02/D03）。
+  useEffect(() => {
+    const view = editorHandleRef.current?.getView();
+    if (!view) return;
+    const { from, to } = view.state.selection;
+    let scroller: HTMLElement | null = view.dom as HTMLElement;
+    while (scroller && scroller.scrollHeight <= scroller.clientHeight) {
+      const parent: HTMLElement | null = scroller.parentElement;
+      if (!parent) break;
+      scroller = parent;
+    }
+    liveSnapshotRef.current = {
+      docJSON: view.state.doc.toJSON(),
+      selection: { from, to },
+      scrollTop: scroller?.scrollTop ?? 0
+    };
+  }, [editorHandleRef, liveSnapshotRef, writer.document]);
+  // 卸载时清空，避免切走页签后外层读到陈旧快照
+  useEffect(() => () => { liveSnapshotRef.current = null; }, [liveSnapshotRef]);
+
+  // 右键菜单依赖（T08/T09/T10）：打开瞬间读取版本号作为快照 baseVersion（C8）
+  const versionRef = useRef(0);
+  versionRef.current = writer.chapter?.version ?? 0;
+  const menuSaveState: SaveState = writer.status === 'conflict' ? 'conflict'
+    : writer.status === 'recovering' ? 'recovering'
+      : writer.status === 'local_saving' || writer.status === 'syncing' ? 'saving'
+        : 'saved';
+  const menuDeps = useMemo<EditorMenuHostDeps>(() => ({
+    workId,
+    chapterId,
+    readonly: writer.readOnly,
+    saveState: menuSaveState,
+    aiTaskRunning: false,
+    capabilities: { knowledge: false, recommend: false, roleMarks: roleMarks.length > 0, aiMenu: aiMenuEnabled },
+    getBaseVersion: () => versionRef.current,
+    openCommentComposer: (payload) => setComposer(payload),
+    showToast,
+    showUndoBar,
+    // 剧情锚点命令（T15）：无树时 hidden（D22）
+    plotAnchorAvailable: plotTreeExists,
+    openPlotAnchorComposer: (payload) => setAnchorComposer(payload),
+    openPlotNodeRefs: (payload) => setNodeRefs(payload)
+    // startAiTask 由 EditorPane 用 useSelectionTask 包装（T24/T25），此处不直接发任务
+  }), [workId, chapterId, writer.readOnly, menuSaveState, roleMarks.length, aiMenuEnabled, plotTreeExists]);
+
+  // 未加载完成：显示加载态（EditorPane 需要 writer.document 有效才渲染）
+  if (!loaded) {
+    return <p role="status" className="chapter-view-loading">正在加载章节…</p>;
+  }
+
+  return (
+    <>
+      {/* M3c-5 T10：生成前确认条 —— 本轮从知识库抽屉「加入生成」的条目；开关关闭或无选择时不渲染 */}
+      {injectionEnabled && generationSelection.items.length > 0 && (
+        <GenerationBar
+          workId={workId}
+          selection={generationSelection.items}
+          rejectedCount={generationSelection.rejected.length}
+          onGenerate={startGeneration}
+          onOpenDrawer={() => knowledgeDrawer.current?.open()}
+          onClear={() => generationSelectionStore.dispatch({ type: 'CLEAR' })}
+          onRemove={handleRemoveSelection}
+          onGenerateStarted={() => undefined}
+          onGenerateSuccess={() => generationSelectionStore.dispatch({ type: 'CLEAR' })}
+        />
+      )}
+      {/* 需求4：正文区章节信息模块 —— 章名（视觉强调，双击重命名）+ 本章字数，左对齐 */}
+      <div className="chapter-info-bar" aria-label="章节信息">
+        <h2 className="chapter-info-bar__title" title={currentChapter?.title ?? ''}
+          onDoubleClick={renameCurrentChapter}>{currentChapter?.title ?? '正在读取章节'}</h2>
+        <span className="chapter-info-bar__words">本章 {currentChapter?.word_count ?? 0} 字</span>
+      </div>
+      <EditorPane
+        key={chapterId}
+        initialDocument={initialDocument} readOnly={writer.readOnly}
+        chapterId={chapterId} menu={menuDeps} contextMenuEnabled={contextMenuEnabled}
+        isFocus={isFocus} typewriter={isTypewriter} selectionBar={selectionBarEnabled}
+        linkageEnabled={linkageEnabled} perfDecorationsEnabled={perfDecorationsEnabled}
+        highlightPid={highlightPid}
+        documentVersion={writer.chapter?.version ?? 0}
+        hasPendingWrites={hasPendingWrites}
+        onAiAccepted={async () => { await writer.restoreFromServer(); }}
+        roleMarks={roleMarks} chapterMarks={chapterMarks}
+        onDismissMark={onDismissMark}
+        commentAnchors={commentAnchors}
+        onOpenComment={onOpenComment}
+        onDocument={(operations, next) => { void writer.append(operations, next); }}
+        onMarkdownDraft={writer.saveMarkdownDraft}
+        editorHandleRef={editorHandleRef}
+      />
+    </>
+  );
+}
+
 interface PanelState {
   leftWidth: number;
   rightWidth: number;
@@ -101,7 +389,7 @@ interface Props { client?: WorkbenchClient }
 // key 让章节切换时旧 hook 先完成卸载 flush，再为新章节建租约与恢复状态
 export function WorkbenchRoute({ client = defaultClient }: Props) {
   const { workId = '', chapterId = '' } = useParams();
-  return <WorkbenchPage key={`${workId}:${chapterId}`} client={client} />;
+  return <WorkbenchPage key={workId} client={client} />;
 }
 
 export function WorkbenchPage({ client = defaultClient }: Props) {
@@ -126,11 +414,47 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const panelFrame = useRef<number | undefined>(undefined);
   const persistTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const writer = useChapterWriter({
-    workId, chapterId, clientId,
-    loadChapter: () => client.getChapter(workId, chapterId),
-    saveChange: client.saveChange
+  const writerApiRef = useRef<WriterApi | null>(null);
+  // M-Ed-5 T03：writer 视图状态提升（页头 SaveStatusView / ConflictDialog / 右侧章节信息共用）
+  const [writerView, setWriterView] = useState<WriterViewState>({
+    status: 'local_saving', conflict: undefined, chapterTitle: undefined, chapterVersion: 0, readOnly: false
   });
+  const writerStatus: SaveStatus = writerView.status;
+  const writerConflict = writerView.conflict;
+
+  // M-Ed-5 T03：多页签开关（D08 默认关；关时行为与单页签完全一致）
+  const multiTab = readFeatureFlag('editor.multiTab');
+
+  // 章节标题解析（页签打开/恢复用）：优先已加载树，回退「章节 N」占位
+  const getChapterTitle = useCallback((chapterId: string): string => {
+    return tree?.chapters.find((c) => c.id === chapterId)?.title ?? '章节';
+  }, [tree]);
+
+  // 切换前 flush 当前激活页签（D03）：writer.flushAndWait({timeoutMs:2000}) 成功才切。
+  // 由内层 writerApiRef 提供；未挂载（如首载中）视为可切。
+  const flushActive = useCallback(async (): Promise<boolean> => {
+    const api = writerApiRef.current;
+    if (!api) return true;
+    return api.flush();
+  }, []);
+
+  const editorTabs = useEditorTabs({
+    workId,
+    activeChapterId: chapterId,
+    initialChapterId: chapterId,
+    getChapterTitle,
+    flushActive
+  });
+  const tabsActiveId = editorTabs.activeId;
+  const activeChapterId = multiTab ? (tabsActiveId ?? chapterId) : chapterId;
+
+  // M-Ed-5 T03：切换前从活跃 EditorPane 读取 docJSON/selection/scrollTop 写回页签快照。
+  // liveSnapshotRef 由内层 WorkbenchChapterView 在 EditorPane 就绪后挂载（读 editorHandleRef）。
+  const liveSnapshotRef = useRef<TabViewState | null>(null);
+  const snapshotActive = useCallback(() => {
+    const snap = liveSnapshotRef.current;
+    if (snap) editorTabs.saveSnapshot(activeChapterId, snap);
+  }, [editorTabs, activeChapterId]);
 
   const loadTree = useCallback(async () => {
     try { setTree(await client.getTree(workId)); setError(''); }
@@ -143,17 +467,29 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   }, [client, workId]);
   useEffect(() => { void loadTree(); }, [loadTree]);
 
+  // M-Ed-5 T05（D07）：tree 就绪后恢复 sessionStorage['editor.tabs'] 页签列表与活动页签。
+  //   恢复出的活动页签与 URL :chapterId 不一致时导航替换（硬约束：:chapterId 恒等于 active 页签）。
+  //   multiTab 关闭时不恢复（D08 关时行为与单页签一致）。
+  useEffect(() => {
+    if (!tree || !multiTab) return;
+    const restoredActive = editorTabs.restore();
+    if (restoredActive && restoredActive !== chapterId) {
+      navigate(chapterUrl(workId, restoredActive), { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tree, multiTab, chapterId, workId, navigate]);
+
   // 角色归档段落标记（T39）：按章节读取命中段落，作为编辑器装饰层数据源；失败静默降级为无标记
   const [roleMarks, setRoleMarks] = useState<RoleMark[]>([]);
   const [chapterMarks, setChapterMarks] = useState<ChapterRoleMarkNotice[]>([]);
   const loadRoleMarks = useCallback(async () => {
-    if (!workId || !chapterId) {
+    if (!workId || !activeChapterId) {
       setRoleMarks([]);
       setChapterMarks([]);
       return;
     }
     try {
-      const marks = await characterClient.getChapterRoleMarks(workId, chapterId);
+      const marks = await characterClient.getChapterRoleMarks(workId, activeChapterId);
       setRoleMarks(
         marks.paragraph_marks
           .filter((mark) => mark.status === 'active')
@@ -164,29 +500,29 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       setRoleMarks([]);
       setChapterMarks([]);
     }
-  }, [workId, chapterId]);
+  }, [workId, activeChapterId]);
   useEffect(() => { void loadRoleMarks(); }, [loadRoleMarks]);
 
   // 评论锚点内联装饰（T05）：与右侧评论面板共用同一份数据源。
   // 首次进入工作台即拉取，正文标记与评论面板无需重复请求；失败静默降级为无标记。
   const [commentAnchors, setCommentAnchors] = useState<Comment[]>([]);
   const loadComments = useCallback(async () => {
-    if (!workId || !chapterId) {
+    if (!workId || !activeChapterId) {
       setCommentAnchors([]);
       return;
     }
     try {
-      const result = await listComments(workId, chapterId);
+      const result = await listComments(workId, activeChapterId);
       setCommentAnchors(result.comments);
     } catch {
       setCommentAnchors([]);
     }
-  }, [workId, chapterId]);
+  }, [workId, activeChapterId]);
   useEffect(() => { void loadComments(); }, [loadComments]);
 
   // 焦点/打字机模式（T11/T12）：根节点挂 class，Ctrl+\ / Ctrl+Shift+\ 切换，Esc 链退出
   const mode = useWorkbenchMode({
-    saveState: writer.status,
+    saveState: writerStatus,
     leftExpanded: !panels.leftCollapsed,
     rightExpanded: !panels.rightCollapsed,
     escStack: EMPTY_ESC_STACK
@@ -202,9 +538,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mode.toggleFocus, mode.toggleTypewriter]);
 
-  // 右键菜单依赖（T08/T09/T10）：打开瞬间读取版本号作为快照 baseVersion（C8）
-  const versionRef = useRef(0);
-  versionRef.current = writer.chapter?.version ?? 0;
+  // 评论输入浮层（T09 §3.7）：菜单「添加评论」锚定快照后弹出
   const [composer, setComposer] = useState<CommentComposerPayload | null>(null);
   // 剧情锚点（T15）：无剧情树时命令不渲染；命令触发后由浮层完成关联 / 反查
   const [plotTreeExists, setPlotTreeExists] = useState(false);
@@ -238,29 +572,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     useCallback((listener) => generationSelectionStore.subscribe(listener), []),
     () => generationSelectionStore.getState()
   );
-  // 仅冲突/恢复中映射到禁用态；本地保存中视作已保存快照（禁用矩阵只看冲突）
-  const menuSaveState: SaveState = writer.status === 'conflict' ? 'conflict'
-    : writer.status === 'recovering' ? 'recovering'
-      : writer.status === 'local_saving' || writer.status === 'syncing' ? 'saving'
-        : 'saved';
-  // 依赖始终提供（工具栏与菜单共用）；是否装右键插件由 editor.contextMenu 开关决定
-  const menuDeps = useMemo<EditorMenuHostDeps>(() => ({
-    workId,
-    chapterId,
-    readonly: writer.readOnly,
-    saveState: menuSaveState,
-    aiTaskRunning: false,
-    capabilities: { knowledge: false, recommend: false, roleMarks: roleMarks.length > 0, aiMenu: aiMenuEnabled },
-    getBaseVersion: () => versionRef.current,
-    openCommentComposer: (payload) => setComposer(payload),
-    showToast,
-    showUndoBar,
-    // 剧情锚点命令（T15）：无树时 hidden（D22）
-    plotAnchorAvailable: plotTreeExists,
-    openPlotAnchorComposer: (payload) => setAnchorComposer(payload),
-    openPlotNodeRefs: (payload) => setNodeRefs(payload)
-    // startAiTask 由 EditorPane 用 useSelectionTask 包装（T24/T25），此处不直接发任务
-  }), [workId, chapterId, writer.readOnly, menuSaveState, roleMarks.length, aiMenuEnabled, plotTreeExists]);
+  // 右键菜单依赖（T08/T09/T10）与 menuSaveState 已随 M-Ed-5 T03 移入内层 WorkbenchChapterView
 
   // M3c-5 T10：确认条「生成」——复用创作工具同一通路 createAiTask。
   // 落点：契约 createAiTaskRequestSchema 的 input_summary 为 z.record(z.unknown())，
@@ -424,24 +736,36 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     if (exporting) return;
     setExporting(true); setError('');
     try {
-      const blob = new Blob([await writer.exportRecovery()], { type: 'application/json' });
+      const api = writerApiRef.current;
+      if (!api) return;
+      const blob = new Blob([await api.exportRecovery()], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const anchor = window.document.createElement('a');
-      anchor.href = url; anchor.download = `chapter-${chapterId}-recovery.json`; anchor.click();
+      anchor.href = url; anchor.download = `chapter-${activeChapterId}-recovery.json`; anchor.click();
       setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '恢复数据导出失败');
     } finally { setExporting(false); }
   }
 
-  const navigation = tree ? <ChapterTree tree={tree} currentChapterId={chapterId}
-    onOpen={(id) => navigate(chapterUrl(workId, id))} onAction={performAction} /> : <p role="status">正在加载章节</p>;
+  const navigation = tree ? <ChapterTree tree={tree} currentChapterId={activeChapterId}
+    onOpen={(id) => {
+      // M-Ed-5 T03：多页签 → 打开/激活页签（满则提示上限）；单页签 → 深链导航（行为与改造前一致）
+      if (multiTab) {
+        const result = editorTabs.open(id);
+        if (!result.ok && result.reason === 'limit_reached') {
+          showToast(`最多同时打开 ${editorTabs.MAX_TABS} 个页签`, { durationMs: 3000 });
+        }
+      } else {
+        navigate(chapterUrl(workId, id));
+      }
+    }} onAction={performAction} /> : <p role="status">正在加载章节</p>;
   // 当前章节信息（需求4）：章名 + 字数，正文区左侧展示；章名双击可重命名（复用现有 prompt 编辑规范）
-  const currentChapter = tree?.chapters.find((chapter) => chapter.id === chapterId);
+  const currentChapter = tree?.chapters.find((chapter) => chapter.id === activeChapterId);
   function renameCurrentChapter(): void {
     if (!currentChapter) return;
     const title = window.prompt('章节名称', currentChapter.title)?.trim();
-    if (title && title !== currentChapter.title) void performAction({ type: 'rename_chapter', chapterId, title });
+    if (title && title !== currentChapter.title) void performAction({ type: 'rename_chapter', chapterId: activeChapterId, title });
   }
   // 切换右侧面板：持久化到 ?panel= 查询参数，刷新/深链不丢
   function switchPanel(panel: string): void {
@@ -551,8 +875,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         <h2>章节信息</h2>
         {/* 联动订阅（T04，editor.linkage）：右栏只读展示选区上下文，不抢焦点（D10）；开关关闭时不渲染 */}
         {linkageEnabled ? <LinkageSelectionCard /> : null}
-        <p>章节：{writer.chapter?.title ?? '正在读取'}</p>
-        <p>服务端版本：{writer.chapter?.version ?? 0}</p>
+        <p>章节：{writerView.chapterTitle ?? '正在读取'}</p>
+        <p>服务端版本：{writerView.chapterVersion ?? 0}</p>
         <p>客户端 ID：{clientId}</p>
         <label htmlFor={widthId}>右侧栏宽度</label>
         <input id={widthId} aria-label="右侧栏宽度" type="range" min="220" max="420" step="8"
@@ -582,18 +906,17 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       {/* 第一行：最左作品名称 + 保存状态（小字淡灰，紧跟），占满整宽 */}
       <div className="workbench-header-row">
         <h1>{tree?.work.title ?? '正在加载作品'}</h1>
-        <SaveStatusView status={writer.status} onRetry={() => void writer.flush()} onTakeover={() => void writer.takeover()}
-          onRestore={() => {
-            void writer.restoreFromServer().catch((cause) => {
-              setError(cause instanceof Error ? cause.message : '服务端恢复失败');
-            });
-          }} />
+        <SaveStatusView status={writerStatus}
+          onRetry={() => void writerApiRef.current?.flush()}
+          onTakeover={() => writerApiRef.current?.takeover()}
+          onRestore={() => writerApiRef.current?.restoreFromServer()
+            ?.catch((cause) => { setError(cause instanceof Error ? cause.message : '服务端恢复失败'); })} />
       </div>
       {/* 第二行：左侧数据动作（接管写入 / 导出恢复数据 / 打开章节导航 / 打开章节信息）→ 中间空白 →
           功能区（写作 / 角色版图 / 剧情树 / 创作工具）+ 返回作品库（强调色）。所有按钮统一 ghost 视觉，
           仅返回作品库用 --btn-accent-bg 强调，语义为「离开当前作品」。 */}
       <div className="workbench-header-row workbench-header-actions">
-        {writer.readOnly && <Button variant="ghost" size="sm" onClick={() => void writer.takeover()}>接管写入</Button>}
+        {writerView.readOnly && <Button variant="ghost" size="sm" onClick={() => writerApiRef.current?.takeover()}>接管写入</Button>}
         <Button variant="primary" size="sm" disabled={exporting} onClick={() => void downloadRecovery()}>{exporting ? '导出中' : '导出恢复数据'}</Button>
         <Button variant="ghost" size="sm" className="panel-trigger left-trigger" onClick={() => openDialog(leftDialog.current)}>打开章节导航</Button>
         <Button variant="ghost" size="sm" className="panel-trigger knowledge-trigger" onClick={() => knowledgeDrawer.current?.open()}>知识库</Button>
@@ -628,50 +951,88 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         {!panels.leftCollapsed && navigation}
       </aside>
       <main className="workbench-center" aria-label="正文工作区">
+        {/* M-Ed-5 T02/T03：多页签编辑页签栏 —— 仅在开启时渲染；关时行为与单页签完全一致（D08） */}
+        {multiTab && (
+          <EditorTabsBar
+            tabs={editorTabs.tabs}
+            activeId={editorTabs.activeId}
+            onActivate={(chapterId) => {
+              snapshotActive();
+              return editorTabs.activate(chapterId);
+            }}
+            onClose={(chapterId) => {
+              snapshotActive();
+              return editorTabs.close(chapterId);
+            }}
+            onCloseOthers={(keepChapterId) => {
+              snapshotActive();
+              return editorTabs.closeOthers(keepChapterId);
+            }}
+            onCloseToRight={(chapterId) => {
+              snapshotActive();
+              return editorTabs.closeToRight(chapterId);
+            }}
+            titleOf={(tab) => tab.title}
+            limitReached={editorTabs.tabs.length >= editorTabs.MAX_TABS}
+            onFlushFailed={(reason) => {
+              showToast(
+                reason === 'activate'
+                  ? '当前章节仍在保存，请稍后再切换'
+                  : '当前章节仍在保存，请稍后再关闭',
+                { durationMs: 3000 }
+              );
+            }}
+          />
+        )}
         {/* 用 hidden 而不是卸载：切页签不能丢掉正文编辑器的未保存状态；角色版图未来也保持挂载以保留筛选状态 */}
         <div hidden={currentTab !== 'manuscript'}>
-          {/* M3c-5 T10：生成前确认条 —— 本轮从知识库抽屉「加入生成」的条目；开关关闭或无选择时不渲染 */}
-          {injectionEnabled && generationSelection.items.length > 0 && (
-            <GenerationBar
-              workId={workId}
-              selection={generationSelection.items}
-              rejectedCount={generationSelection.rejected.length}
-              onGenerate={startGeneration}
-              onOpenDrawer={() => knowledgeDrawer.current?.open()}
-              onClear={() => generationSelectionStore.dispatch({ type: 'CLEAR' })}
-              onRemove={handleRemoveSelection}
-              onGenerateStarted={() => undefined}
-              onGenerateSuccess={() => generationSelectionStore.dispatch({ type: 'CLEAR' })}
-            />
-          )}
-          {/* 需求4：正文区章节信息模块 —— 章名（视觉强调，双击重命名）+ 本章字数，左对齐 */}
-          <div className="chapter-info-bar" aria-label="章节信息">
-            <h2 className="chapter-info-bar__title" title={currentChapter?.title ?? ''}
-              onDoubleClick={renameCurrentChapter}>{currentChapter?.title ?? '正在读取章节'}</h2>
-            <span className="chapter-info-bar__words">本章 {currentChapter?.word_count ?? 0} 字</span>
-          </div>
-          <EditorPane initialDocument={writer.document} readOnly={writer.readOnly}
-            chapterId={chapterId} menu={menuDeps} contextMenuEnabled={contextMenuEnabled}
-            isFocus={mode.isFocus} typewriter={mode.isTypewriter} selectionBar={selectionBarEnabled}
-            linkageEnabled={linkageEnabled} perfDecorationsEnabled={perfDecorationsEnabled}
+          {/* M-Ed-5 T03：单视图内层组件 —— 仅 activeId 页签挂载 writer + EditorPane（D04），
+              key={activeChapterId} 保证 lease 随章节重建（架构硬约束）。 */}
+          <WorkbenchChapterView
+            key={activeChapterId}
+            workId={workId}
+            chapterId={activeChapterId}
+            client={client}
+            clientId={clientId}
+            snapshot={multiTab ? editorTabs.getSnapshot(activeChapterId) : undefined}
+            onSaveSnapshot={(snap) => { if (multiTab) editorTabs.saveSnapshot(activeChapterId, snap); }}
+            onDocumentChange={(dirty) => { if (multiTab) editorTabs.markDirty(activeChapterId, dirty); }}
+            onWriterSync={setWriterView}
+            writerApiRef={writerApiRef}
+            liveSnapshotRef={liveSnapshotRef}
+            modeSlotEl={modeSlotEl}
+            roleMarks={roleMarks}
+            chapterMarks={chapterMarks}
+            commentAnchors={commentAnchors}
             highlightPid={searchParams.get('pid') ?? undefined}
-            documentVersion={writer.chapter?.version ?? 0}
-            hasPendingWrites={
-              writer.status === 'local_saving' || writer.status === 'syncing'
-              || writer.status === 'offline_pending' || writer.status === 'save_failed'
-            }
-            onAiAccepted={async () => { await writer.restoreFromServer(); }}
-            roleMarks={roleMarks} chapterMarks={chapterMarks}
             onDismissMark={(mark) => {
               if (!mark.anchorId) return;
-              void characterClient.dismissAnchor(workId, chapterId, mark.anchorId)
+              void characterClient.dismissAnchor(workId, activeChapterId, mark.anchorId)
                 .then(() => loadRoleMarks())
                 .catch(() => {});
             }}
-            commentAnchors={commentAnchors}
             onOpenComment={() => switchPanel('comment')}
-            onDocument={(operations, next) => { void writer.append(operations, next); }}
-            onMarkdownDraft={writer.saveMarkdownDraft} />
+            switchPanel={switchPanel}
+            contextMenuEnabled={contextMenuEnabled}
+            aiMenuEnabled={aiMenuEnabled}
+            selectionBarEnabled={selectionBarEnabled}
+            linkageEnabled={linkageEnabled}
+            perfDecorationsEnabled={perfDecorationsEnabled}
+            plotTreeExists={plotTreeExists}
+            setComposer={setComposer}
+            setAnchorComposer={setAnchorComposer}
+            setNodeRefs={setNodeRefs}
+            injectionEnabled={injectionEnabled}
+            generationSelection={generationSelection}
+            startGeneration={startGeneration}
+            handleRemoveSelection={handleRemoveSelection}
+            knowledgeDrawer={knowledgeDrawer}
+            currentChapter={currentChapter}
+            renameCurrentChapter={renameCurrentChapter}
+            isFocus={mode.isFocus}
+            isTypewriter={mode.isTypewriter}
+            loaded={Boolean(writerView.chapterTitle)}
+          />
         </div>
         <div hidden={currentTab !== 'plot'}>
           <PlotWorkspace focusNodeId={searchParams.get('plotNode')} />
@@ -734,8 +1095,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         const trigger = window.document.querySelector<HTMLElement>('.knowledge-trigger');
         trigger?.focus();
       }} />
-    <ConflictDialog conflict={writer.conflict} onResolve={writer.resolveConflict}
-      onRestore={writer.restoreFromServer} onExport={writer.exportRecovery} />
+    <ConflictDialog conflict={writerView.conflict}
+      onResolve={(doc) => writerApiRef.current?.resolveConflict(doc) ?? Promise.resolve()}
+      onRestore={() => writerApiRef.current?.restoreFromServer() ?? Promise.resolve()}
+      onExport={() => writerApiRef.current?.exportRecovery() ?? Promise.resolve('')} />
     {/* 评论输入浮层（T09 §3.7）：菜单「添加评论」锚定快照后弹出 */}
     {composer ? (
       <CommentComposer workId={workId} chapterId={chapterId} payload={composer}

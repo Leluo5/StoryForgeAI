@@ -8,7 +8,7 @@ import {
   replaceDocumentOperations
 } from '@storyforge/editor-schema';
 import { Button } from '@storyforge/ui';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { useSelectionTask, type StartSelectionTaskInput } from './ai/use-selection-task';
 import { buildCommandContext } from './commands/context';
 import { createEditCommands } from './commands/edit';
@@ -72,13 +72,18 @@ export interface EditorPaneProps {
   commentAnchors?: Comment[] | undefined;
   /** 点击评论锚点标记（T05）：由工作台打开评论面板 */
   onOpenComment?: ((commentId: string) => void) | undefined;
+  /**
+   * 编辑器句柄外抛（M-Ed-5 T03）：多页签切换前从 getView() 读取 selection / scrollTop，
+   * 切回时据此恢复；不传时行为与当前完全一致。
+   */
+  editorHandleRef?: MutableRefObject<ProseMirrorEditorHandle | null> | undefined;
 }
 
 export function EditorPane({
   initialDocument, readOnly, onDocument, onMarkdownDraft, roleMarks, chapterMarks, onDismissMark,
   menu, contextMenuEnabled = true, linkageEnabled = false, chapterId, isFocus = false, typewriter = false, onAiAccepted,
   documentVersion, hasPendingWrites = false, selectionBar = false, highlightPid, commentAnchors, onOpenComment,
-  perfDecorationsEnabled = true
+  perfDecorationsEnabled = true, editorHandleRef
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
   const [document, setDocument] = useState(initialDocument);
@@ -100,6 +105,13 @@ export function EditorPane({
   // 状态栏展示 + 手动控制（性能模式/恢复装饰）经 editorRef 转发回编辑器。
   const [decorationTier, setDecorationTier] = useState<DecorationTier>('L0');
   const editorRef = useRef<ProseMirrorEditorHandle>(null);
+  // M-Ed-5 T03：把内部编辑器句柄同步给外层（多页签切换前读 selection/scrollTop）。
+  // editorRef.current 在 ProseMirrorEditor 挂载后才被赋值，这里用 effect 在每次渲染后同步；
+  // 卸载时置 null，避免外层持用已销毁的视图。
+  useEffect(() => {
+    if (editorHandleRef) editorHandleRef.current = editorRef.current;
+    return () => { if (editorHandleRef) editorHandleRef.current = null; };
+  }, [editorHandleRef]);
   const toolbar = useToolbarCollapse({ isFocus });
   // 三入口共用注册表（D12）：工具栏只暴露编辑组的格式动作
   const toolbarRegistry = useMemo(() => createCommandRegistry(createEditCommands()), []);

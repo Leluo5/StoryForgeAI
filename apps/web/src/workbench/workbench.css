@@ -256,3 +256,57 @@
 }
 .linkage-selection__kind { font-size: var(--fs-small); color: var(--text-tertiary); }
 .linkage-selection__text { font-size: var(--fs-small); color: var(--text-primary); word-break: break-all; }
+
+/* M-Ed-5 多页签编辑（T02/T03）：页签栏横向排列，超出可滚动；脏页签圆点提示未落盘 */
+.editor-tabs-bar {
+  display: flex; align-items: stretch; gap: var(--sp-1);
+  overflow-x: auto; overflow-y: hidden;
+  padding: 0 var(--sp-3); margin-bottom: var(--sp-3);
+  border-bottom: 1px solid var(--border-color);
+  scrollbar-width: thin;
+}
+.editor-tabs-bar__tab {
+  display: inline-flex; align-items: center; gap: var(--sp-1);
+  max-width: 240px; padding: var(--sp-2) var(--sp-3);
+  font: var(--fw-regular) var(--fs-small)/1.2 var(--font-sans);
+  color: var(--text-secondary); background: transparent;
+  border: 0; border-top: 2px solid transparent; border-radius: var(--radius-sm);
+  cursor: pointer; white-space: nowrap;
+}
+.editor-tabs-bar__tab:hover { background: var(--bg-secondary); color: var(--text-primary); }
+.editor-tabs-bar__tab--active {
+  color: var(--text-primary); border-top-color: var(--brand-500);
+  background: var(--bg-secondary); font-weight: var(--fw-medium);
+}
+.editor-tabs-bar__title { overflow: hidden; text-overflow: ellipsis; }
+/* 脏标记：未落盘的小圆点 */
+.editor-tabs-bar__dot { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--brand-500); flex: none; }
+.editor-tabs-bar__close {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; margin-left: var(--sp-1);
+  font-size: var(--fs-small); line-height: 1; color: var(--text-tertiary);
+  border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer; flex: none;
+}
+.editor-tabs-bar__close:hover { color: var(--text-primary); background: var(--border-color); }
+.editor-tabs-bar__more {
+  display: inline-flex; align-items: center; flex: none;
+  padding: var(--sp-2) var(--sp-3);
+  font: var(--fw-regular) var(--fs-small)/1.2 var(--font-sans);
+  color: var(--text-secondary); background: transparent;
+  border: 0; border-radius: var(--radius-sm); cursor: pointer;
+}
+.editor-tabs-bar__more:hover { background: var(--bg-secondary); color: var(--text-primary); }
+.editor-tabs-bar__menu {
+  position: absolute; z-index: var(--z-dropdown, 30); min-width: 160px;
+  padding: var(--sp-1); display: flex; flex-direction: column; gap: 2px;
+  background: var(--bg-primary); border: 1px solid var(--border-color);
+  border-radius: var(--radius-md); box-shadow: var(--shadow-md);
+}
+.editor-tabs-bar__menu-item {
+  padding: var(--sp-2) var(--sp-3); text-align: left;
+  font: var(--fw-regular) var(--fs-small)/1.2 var(--font-sans); color: var(--text-primary);
+  border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer;
+}
+.editor-tabs-bar__menu-item:hover { background: var(--bg-secondary); }
+/* 单视图加载态（T03） */
+.chapter-view-loading { width: min(100%, 720px); margin: 0 auto; color: var(--text-tertiary); font-size: var(--fs-small); }
