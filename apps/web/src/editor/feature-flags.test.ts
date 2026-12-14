@@ -100,6 +100,8 @@ describe('readAllFeatureFlags', () => {
       'knowledge-refs': false,
       // M-Rec-1 T01：智能推荐开关默认关（recommendation.v1 灰度）
       'knowledge.recommend': false,
+      // M-Ed-5 T01：多页签编辑开关默认关（D08 灰度）
+      'editor.multiTab': false,
     });
   });
 
@@ -121,5 +123,12 @@ describe('readAllFeatureFlags', () => {
     const all = readAllFeatureFlags(storage({}));
     expect(all['knowledge.recommend']).toBe(false);
     expect(readAllFeatureFlags(storage({ 'knowledge.recommend': '1' }))['knowledge.recommend']).toBe(true);
+  });
+
+  it('M-Ed-5 T01：editor.multiTab 默认关（D08），开时行为与单页签一致', () => {
+    expect(DEFAULT_FEATURE_FLAGS['editor.multiTab']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['editor.multiTab']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'editor.multiTab': '1' }))['editor.multiTab']).toBe(true);
   });
 });
