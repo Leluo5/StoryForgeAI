@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  chapterHookCheckupIssueSchema,
+  chapterHookCheckupResponseSchema,
   chapterHookCreateRequestSchema,
+  chapterHookListQuerySchema,
   chapterHookPatchRequestSchema,
   chapterHookSchema,
+  chapterHookSeveritySchema,
   chapterHookStrengthSchema,
   chapterHookStatusSchema,
   chapterHookTypeSchema
@@ -106,5 +110,41 @@ describe('chapter-hook contracts', () => {
     ).toBeTruthy();
     // confirm 单独存在即视为至少一项
     expect(chapterHookPatchRequestSchema.parse({ confirm: true })).toEqual({ confirm: true });
+  });
+
+  it('体检问题项：合法通过，多余字段与非法严重度被拒绝', () => {
+    const issue = {
+      code: 'HK-01',
+      severity: 'warning',
+      chapter_id: uuid(),
+      hook_id: null,
+      message: '连续 3 章强钩'
+    };
+    expect(chapterHookCheckupIssueSchema.parse(issue)).toBeTruthy();
+    expect(chapterHookCheckupIssueSchema.safeParse({ ...issue, extra: 1 }).success).toBe(false);
+    expect(chapterHookCheckupIssueSchema.safeParse({ ...issue, severity: 'warn' }).success).toBe(false);
+    expect(chapterHookCheckupIssueSchema.safeParse({ ...issue, chapter_id: null }).success).toBe(true);
+    expect(chapterHookSeveritySchema.safeParse('error').success).toBe(true);
+    expect(chapterHookSeveritySchema.safeParse('high').success).toBe(false);
+  });
+
+  it('体检响应：合法通过，extra 字段被拒绝', () => {
+    const response = {
+      issues: [
+        { code: 'HK-01', severity: 'warning', chapter_id: uuid(), hook_id: null, message: '强钩疲劳' }
+      ],
+      summary: { total: 1, errors: 0, warnings: 1, infos: 0 }
+    };
+    expect(chapterHookCheckupResponseSchema.parse(response)).toBeTruthy();
+    expect(chapterHookCheckupResponseSchema.safeParse({ ...response, extra: 1 }).success).toBe(false);
+    expect(chapterHookCheckupResponseSchema.parse({ issues: [], summary: { total: 0, errors: 0, warnings: 0, infos: 0 } })).toBeTruthy();
+  });
+
+  it('作品级列表查询：过滤字段合法，未传与非法值分别处理', () => {
+    expect(chapterHookListQuerySchema.parse({})).toEqual({});
+    expect(chapterHookListQuerySchema.parse({ status: 'planted', type: 'crisis', strength: 3 })).toBeTruthy();
+    expect(chapterHookListQuerySchema.safeParse({ status: 'planted', strength: 0 }).success).toBe(false);
+    expect(chapterHookListQuerySchema.safeParse({ status: 'nope' }).success).toBe(false);
+    expect(chapterHookListQuerySchema.safeParse({ extra: 1 }).success).toBe(false);
   });
 });

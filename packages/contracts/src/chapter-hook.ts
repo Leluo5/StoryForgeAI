@@ -83,3 +83,62 @@ export const chapterHookPatchRequestSchema = z
     message: '至少修改一项'
   });
 export type ChapterHookPatchRequest = z.infer<typeof chapterHookPatchRequestSchema>;
+
+// ───────────────────────────── 体检 ─────────────────────────────
+
+/** 体检严重度：错误 / 警告 / 提示（设计 §5.2，技术方案 §5.3） */
+export const chapterHookSeveritySchema = z.enum(['error', 'warning', 'info']);
+export type ChapterHookSeverity = z.infer<typeof chapterHookSeveritySchema>;
+
+/**
+ * 体检问题项（设计 §4.1 / §5.2）。
+ * code 前缀 HK-01–HK-06；chapter_id / hook_id 按规则携带，供前端跳转。
+ */
+export const chapterHookCheckupIssueSchema = z
+  .object({
+    code: z.string().min(1),
+    severity: chapterHookSeveritySchema,
+    chapter_id: z.string().uuid().nullable(),
+    hook_id: z.string().uuid().nullable(),
+    message: z.string().min(1)
+  })
+  .strict();
+export type ChapterHookCheckupIssue = z.infer<typeof chapterHookCheckupIssueSchema>;
+
+/** 体检汇总：问题总数与各级别计数（设计 §5.2，体检只读不改数据） */
+export const chapterHookCheckupSummarySchema = z
+  .object({
+    total: z.number().int().min(0),
+    errors: z.number().int().min(0),
+    warnings: z.number().int().min(0),
+    infos: z.number().int().min(0)
+  })
+  .strict();
+export type ChapterHookCheckupSummary = z.infer<typeof chapterHookCheckupSummarySchema>;
+
+/**
+ * 节奏与回收体检响应（GET /works/:workId/hooks/checkup）。
+ * issues 按章序升序；planned / dropped 不参与 HK-01 / HK-02，缺章序章不参与连续判断（设计 §5.3）。
+ */
+export const chapterHookCheckupResponseSchema = z
+  .object({
+    issues: z.array(chapterHookCheckupIssueSchema),
+    summary: chapterHookCheckupSummarySchema
+  })
+  .strict();
+export type ChapterHookCheckupResponse = z.infer<typeof chapterHookCheckupResponseSchema>;
+
+// ───────────────────────────── 列表查询 ─────────────────────────────
+
+/**
+ * 作品级钩子列表查询（GET /works/:workId/hooks）。
+ * status / type / strength 均为可选过滤；不传返回全部。
+ */
+export const chapterHookListQuerySchema = z
+  .object({
+    status: chapterHookStatusSchema.optional(),
+    type: chapterHookTypeSchema.optional(),
+    strength: chapterHookStrengthSchema.optional()
+  })
+  .strict();
+export type ChapterHookListQuery = z.infer<typeof chapterHookListQuerySchema>;
