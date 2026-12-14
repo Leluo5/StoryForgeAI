@@ -18,6 +18,7 @@ import { WorkEntity } from '../database/work.entity';
 import { CharacterEntity } from '../database/character.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { PlotGenerationDraftEntity } from '../database/plot-generation-draft.entity';
+import { ChapterHookEntity } from '../database/chapter-hook.entity';
 import { AuditService } from '../revision/audit.service';
 import { AuthModule } from '../auth/auth.module';
 import { AgentModule } from '../agent/agent.module';
@@ -37,6 +38,8 @@ import { PlotOwnerController } from './plot-owner.controller';
 import { PlotBranchController } from './plot-branch.controller';
 import { PlotVersionController } from './plot-version.controller';
 import { PlotAnchorController } from './plot-anchor.controller';
+import { PlotHooksController } from './plot-hooks.controller';
+import { PlotHooksService } from './plot-hooks.service';
 
 // M3c-1/M3c-2 剧情模块：剧情树 + 归属 + 推衍 + 自动建树草稿
 @Module({
@@ -59,7 +62,8 @@ import { PlotAnchorController } from './plot-anchor.controller';
       CharacterEntity,
       ChapterEntity,
       PlotGenerationDraftEntity,
-      AuditLogEntity
+      AuditLogEntity,
+      ChapterHookEntity
     ]),
     AuthModule,
     AgentModule,
@@ -75,6 +79,7 @@ import { PlotAnchorController } from './plot-anchor.controller';
     PlotRoomSyncService,
     PlotOwnerService,
     PlotGenerationService,
+    PlotHooksService,
     AuditService
   ],
   controllers: [
@@ -83,8 +88,9 @@ import { PlotAnchorController } from './plot-anchor.controller';
     PlotOwnerController,
     PlotBranchController,
     PlotVersionController,
-    PlotAnchorController
+    PlotAnchorController,
+    PlotHooksController
   ],
-  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService]
+  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService]
 })
 export class PlotModule {}

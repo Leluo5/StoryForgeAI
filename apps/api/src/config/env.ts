@@ -126,6 +126,14 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // PLOT_HOOKS：M3c-6 章末钩子开关（02 §1.3 A 组 / 任务规划 G1 汇合点）。
+  // false（默认，生产灰度关闭）：hooks 端点全部 404（02 §1.3），旧路径不变；
+  // true：章节钩子 CRUD 与节奏体检可用。同 DUET：显式 'true'/'false' 转布尔。
+  PLOT_HOOKS: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
