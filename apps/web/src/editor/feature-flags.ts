@@ -5,6 +5,7 @@
 //   editor.selectionBar 关   —— 划词浮条（M-Ed-2）
 //   editor.perfDecorations 开 —— 装饰层（M-Ed-3）：关时行为与当前一致（D12）
 //   editor.linkage        开 —— 选区联动（M-Ed-4）：关时行为与当前一致（D12）
+//   editor.multiTab     关 —— 多页签编辑（M-Ed-5）：关时不渲染页签栏、不恢复页签，行为与单页签完全一致（D08）
 //   knowledge-tag-v2  关 —— 标签治理（管理页分类/搜索/合并/禁用 + 建议区）：关时隐藏治理入口与建议区，保持旧行为
 //   knowledge-injection 关 —— M3c-5 T10 生成前知识注入：关时抽屉不渲染「加入生成」、不渲染生成前确认条（D18）
 //   knowledge-refs      关 —— M3c-5 T13 引用展示：关时卡片/详情不显示引用信息，删除不预检引用（与改造前一致，D18）
@@ -16,6 +17,8 @@ export type FeatureFlagKey =
   | 'editor.selectionBar'
   | 'editor.perfDecorations'
   | 'editor.linkage'
+  // M-Ed-5 T01：多页签编辑（默认关闭，D08 关时行为与单页签一致）
+  | 'editor.multiTab'
   // M3c-5 T08：知识库标签治理
   | 'knowledge-tag-v2'
   // M3c-5 T10：生成前知识注入（抽屉「加入生成」+ 生成前确认条）
@@ -25,13 +28,14 @@ export type FeatureFlagKey =
   // M-Rec-1 T01：智能推荐（recommendation.v1 默认关闭，灰度按作者开启）
   | 'knowledge.recommend';
 
-/** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
+/** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'editor.contextMenu': true,
   'editor.aiMenu': false,
   'editor.selectionBar': false,
   'editor.perfDecorations': true,
   'editor.linkage': true,
+  'editor.multiTab': false,
   'knowledge-tag-v2': false,
   'knowledge-injection': false,
   'knowledge-refs': false,
@@ -67,6 +71,7 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'editor.selectionBar': readFeatureFlag('editor.selectionBar', storage),
     'editor.perfDecorations': readFeatureFlag('editor.perfDecorations', storage),
     'editor.linkage': readFeatureFlag('editor.linkage', storage),
+    'editor.multiTab': readFeatureFlag('editor.multiTab', storage),
     'knowledge-tag-v2': readFeatureFlag('knowledge-tag-v2', storage),
     'knowledge-injection': readFeatureFlag('knowledge-injection', storage),
     'knowledge-refs': readFeatureFlag('knowledge-refs', storage),

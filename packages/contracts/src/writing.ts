@@ -104,6 +104,25 @@ export const versionConflictDetailsSchema = z.object({
   server_content_hash: contentHash
 });
 
+// ────────────────────────────────────────────────────────────────────────────
+// M-Ed-5 多页签编辑 · 页签状态契约（T01）
+// 依据：docs/04-功能交付档案/M-Ed-5-多页签编辑/02-技术方案.md §五
+// 页签是纯前端状态，不新增后端表；本契约只做「可选类型，旧客户端忽略」的
+// 版本化声明，不参与服务端校验，也不进任何 z 运行时 schema。
+// ────────────────────────────────────────────────────────────────────────────
+export interface EditorTabState {
+  /** 页签唯一标识（chapterId 命名空间，跨作品不混排） */
+  id: string;
+  /** 页签绑定的章节 id */
+  chapterId: string;
+  /** 页签标题（章节名） */
+  title: string;
+  /** 最近一次激活时间戳（用于上限淘汰「最久未活跃」） */
+  lastActiveAt: number;
+  /** 是否有未保存改动（脏页签） */
+  dirty: boolean;
+}
+
 export type Work = z.infer<typeof workSchema>;
 export type Volume = z.infer<typeof volumeSchema>;
 export type ChapterSummary = z.infer<typeof chapterSummarySchema>;
