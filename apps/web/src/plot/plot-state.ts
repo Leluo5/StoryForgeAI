@@ -303,7 +303,8 @@ export const ORIGIN_LABEL: Record<PlotNodeOrigin, string> = {
   derivation: '推衍',
   outline: '大纲',
   novel_text: '章节文本',
-  import: '导入'
+  import: '导入',
+  template: '模板'
 };
 
 export const LINK_TYPE_LABEL: Record<PlotLink['type'], string> = {

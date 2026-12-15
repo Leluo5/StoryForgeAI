@@ -9,7 +9,7 @@ const timestamp = z.string().datetime();
 
 // ───────────────────────────── 枚举 ─────────────────────────────
 
-export const plotNodeOriginSchema = z.enum(['manual', 'derivation', 'outline', 'novel_text', 'import']);
+export const plotNodeOriginSchema = z.enum(['manual', 'derivation', 'outline', 'novel_text', 'import', 'template']);
 export const plotLinkTypeSchema = z.enum(['linear', 'non_linear']);
 // M3c-6 T10 因果链（因果链体检设计 §3.1/§3.2）：连线因果类型与节点因果角色。
 // 与 linear / non_linear 正交；不标注（null）的连线不参与因果体检。
@@ -20,7 +20,7 @@ export const plotTreeSourceSchema = z.enum(['manual', 'outline', 'novel_text', '
 export const derivationStatusSchema = z.enum(['idle', 'running', 'paused', 'finished', 'failed']);
 export const candidateStatusSchema = z.enum(['pending', 'confirmed', 'rejected']);
 export const placementSchema = z.enum(['child', 'sibling']);
-export const plotGenerationSourceSchema = z.enum(['outline', 'novel_text']);
+export const plotGenerationSourceSchema = z.enum(['outline', 'novel_text', 'template']);
 export const plotGenerationStatusSchema = z.enum(['pending', 'succeeded', 'failed', 'committed', 'discarded']);
 
 export type PlotNodeOrigin = z.infer<typeof plotNodeOriginSchema>;
@@ -49,7 +49,10 @@ export const plotNodeAttributesSchema = z
     status: z.string().trim().max(40).optional(),
     sync_room_origin: z.string().trim().max(200).optional(),
     // M3c-6 T10：节点因果角色（设计 §4.2，复用 attributes JSONB，不加列）；缺省按 none
-    causal_role: plotNodeCausalRoleSchema.optional()
+    causal_role: plotNodeCausalRoleSchema.optional(),
+    // M3c-6 T18：模板落树来源（节拍表落树设计 §4.2，复用 attributes JSONB，不加列）
+    template_entry_id: z.string().uuid().optional(),
+    beat_order: z.number().int().positive().optional()
   })
   .strict();
 
@@ -731,6 +734,101 @@ export const updatePlotGenerationDraftRequestSchema = z.object({
   payload: plotTreeDraftPayloadSchema
 });
 
+// ───────────────────────────── 模板落树（M3c-6 T18，节拍表落树设计 §4.1 / §5.1） ─────────────────────────────
+
+export const PLOT_TEMPLATE_MAX_BEATS = 60;
+export const PLOT_TEMPLATE_DRAFT_TTL_DAYS = 7;
+
+export const plotTemplateDraftStatusSchema = z.enum(['pending', 'committed', 'discarded']);
+
+export const plotTemplateTargetSchema = z.discriminatedUnion('mode', [
+  z
+    .object({
+      mode: z.literal('branch'),
+      root_node_id: id,
+      branch_name: z.string().trim().min(1).max(120)
+    })
+    .strict(),
+  z.object({ mode: z.literal('tree') }).strict()
+]);
+
+export const plotTemplateBeatSnapshotSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    order: z.number().int().positive(),
+    description: z.string().max(4000),
+    purpose: z.string().max(120).optional()
+  })
+  .strict();
+
+export const plotTemplatePreviewNodeSchema = z
+  .object({
+    temp_id: z.string().min(1).max(40),
+    title: z.string().trim().min(1).max(120),
+    parent_temp_id: z.string().nullable(),
+    summary: z.string().max(255)
+  })
+  .strict();
+
+export const plotTemplateDraftPayloadSchema = z
+  .object({
+    template_entry_id: id,
+    structure_name: z.string().trim().min(1).max(120),
+    beats: z.array(plotTemplateBeatSnapshotSchema).min(1).max(PLOT_TEMPLATE_MAX_BEATS),
+    target: plotTemplateTargetSchema,
+    skipped_orders: z.array(z.number().int().positive()),
+    preview: z.array(plotTemplatePreviewNodeSchema).min(1).max(PLOT_TEMPLATE_MAX_BEATS),
+    // 提交结果：branch 模式有 branch_id，tree 模式为 null
+    committed: z
+      .object({
+        branch_id: id.nullable(),
+        node_ids: z.array(id),
+        version: z.number().int().positive()
+      })
+      .strict()
+      .optional()
+  })
+  .strict();
+
+export const plotTemplatePreviewRequestSchema = z
+  .object({
+    entry_id: id,
+    target: z.discriminatedUnion('mode', [
+      z
+        .object({
+          mode: z.literal('branch'),
+          root_node_id: id,
+          branch_name: z.string().trim().min(1).max(120).optional()
+        })
+        .strict(),
+      z.object({ mode: z.literal('tree') }).strict()
+    ]),
+    // 只应用这些 order；空表示全部。设计 §6.1 第 3 条
+    beat_orders: z.array(z.number().int().positive()).max(PLOT_TEMPLATE_MAX_BEATS).optional()
+  })
+  .strict();
+
+export const plotTemplateDraftSchema = z.object({
+  id,
+  work_id: id,
+  source: z.literal('template'),
+  input_text: z.string(),
+  status: plotTemplateDraftStatusSchema,
+  payload: plotTemplateDraftPayloadSchema,
+  created_at: timestamp,
+  updated_at: timestamp,
+  // 创建时间 + 7 天；过期后读取与提交均 410（设计 §6.3）
+  expires_at: timestamp
+});
+
+export const plotTemplateCommitResponseSchema = z.object({
+  draft_id: id,
+  branch_id: id.nullable(),
+  node_ids: z.array(id),
+  skipped_orders: z.array(z.number().int().positive()),
+  version: z.number().int().positive()
+});
+
 export const commitPlotGenerationRequestSchema = z
   .object({
     mode: z.enum(['replace', 'append']),
@@ -766,6 +864,13 @@ export type DerivationStep = z.infer<typeof derivationStepSchema>;
 export type DerivationCandidate = z.infer<typeof derivationCandidateSchema>;
 export type PlotGenerationSource = z.infer<typeof plotGenerationSourceSchema>;
 export type PlotGenerationDraft = z.infer<typeof plotGenerationDraftSchema>;
+export type PlotTemplateTarget = z.infer<typeof plotTemplateTargetSchema>;
+export type PlotTemplateBeatSnapshot = z.infer<typeof plotTemplateBeatSnapshotSchema>;
+export type PlotTemplatePreviewNode = z.infer<typeof plotTemplatePreviewNodeSchema>;
+export type PlotTemplateDraftPayload = z.infer<typeof plotTemplateDraftPayloadSchema>;
+export type PlotTemplatePreviewRequest = z.infer<typeof plotTemplatePreviewRequestSchema>;
+export type PlotTemplateDraft = z.infer<typeof plotTemplateDraftSchema>;
+export type PlotTemplateCommitResponse = z.infer<typeof plotTemplateCommitResponseSchema>;
 export type SyncRoomAction = z.infer<typeof syncRoomActionSchema>;
 export type SyncRoomInput = z.input<typeof syncRoomSchema>;
 export type PlotBranch = z.infer<typeof plotBranchSchema>;

@@ -45,6 +45,8 @@ import { PlotHooksService } from './plot-hooks.service';
 import { PlotFactsController } from './plot-facts.controller';
 import { PlotFactsService } from './plot-facts.service';
 import { PlotCausalController } from './plot-causal.controller';
+import { PlotTemplateController } from './plot-template.controller';
+import { PlotTemplateService } from './plot-template.service';
 
 // M3c-1/M3c-2 剧情模块：剧情树 + 归属 + 推衍 + 自动建树草稿
 @Module({
@@ -88,6 +90,7 @@ import { PlotCausalController } from './plot-causal.controller';
     PlotGenerationService,
     PlotHooksService,
     PlotFactsService,
+    PlotTemplateService,
     AuditService
   ],
   controllers: [
@@ -99,8 +102,9 @@ import { PlotCausalController } from './plot-causal.controller';
     PlotAnchorController,
     PlotHooksController,
     PlotFactsController,
-    PlotCausalController
+    PlotCausalController,
+    PlotTemplateController
   ],
-  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService]
+  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService, PlotTemplateService]
 })
 export class PlotModule {}

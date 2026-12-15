@@ -105,6 +105,50 @@ export class PlotBranchService {
     );
   }
 
+  /**
+   * M3c-6 T18 模板落树复用：在调用方事务内建分支，不推进树版本（版本由调用方统一 bump）。
+   * 校验与 createBranch 完全一致：上限 / 父分支 / 挂载点归属。
+   */
+  async createBranchInTransaction(
+    manager: EntityManager,
+    tree: PlotTreeEntity,
+    input: CreatePlotBranchInput
+  ): Promise<PlotBranchEntity> {
+    const branches = await this.listBranches(manager, tree.id);
+    if (branches.length >= PLOT_BRANCH_MAX) {
+      throw new UnprocessableEntityException({ code: 'PLOT_BRANCH_LIMIT' });
+    }
+
+    const parentBranchId = input.parent_branch_id ?? null;
+    if (parentBranchId) {
+      const parentBranch = branches.find((branch) => branch.id === parentBranchId);
+      if (!parentBranch) throw new NotFoundException('父分支不存在');
+      if (parentBranch.parent_branch_id !== null) {
+        throw new UnprocessableEntityException({ code: 'PLOT_BRANCH_DEPTH_EXCEEDED' });
+      }
+    }
+
+    const mount = await manager
+      .getRepository(PlotNodeEntity)
+      .findOneBy({ id: input.parent_node_id, tree_id: tree.id });
+    if (!mount) throw new ConflictException({ code: 'PLOT_BRANCH_MOUNT_MISSING' });
+    if (mount.branch_id !== parentBranchId) {
+      throw new UnprocessableEntityException({ code: 'PLOT_BRANCH_MOUNT_MISMATCH' });
+    }
+
+    const repository = manager.getRepository(PlotBranchEntity);
+    return repository.save(
+      repository.create({
+        id: randomUUID(),
+        tree_id: tree.id,
+        parent_branch_id: parentBranchId,
+        parent_node_id: input.parent_node_id,
+        name: input.name,
+        sort_order: input.sort_order ?? this.nextSortOrder(branches, parentBranchId)
+      })
+    );
+  }
+
   /** 建分支：一级挂主线节点，子分支挂父分支内节点；最多一层 */
   async createBranch(
     authorId: string,
@@ -112,43 +156,7 @@ export class PlotBranchService {
     input: CreatePlotBranchInput
   ): Promise<PlotBranchListResult> {
     const result = await this.withLockedTree(authorId, workId, input.expected_version, async (manager, tree) => {
-      const branches = await this.listBranches(manager, tree.id);
-      if (branches.length >= PLOT_BRANCH_MAX) {
-        throw new UnprocessableEntityException({ code: 'PLOT_BRANCH_LIMIT' });
-      }
-
-      const parentBranchId = input.parent_branch_id ?? null;
-      let parentBranch: PlotBranchEntity | null = null;
-      if (parentBranchId) {
-        parentBranch = branches.find((branch) => branch.id === parentBranchId) ?? null;
-        if (!parentBranch) throw new NotFoundException('父分支不存在');
-        // 只允许嵌套一层：父分支自身必须是一级分支
-        if (parentBranch.parent_branch_id !== null) {
-          throw new UnprocessableEntityException({ code: 'PLOT_BRANCH_DEPTH_EXCEEDED' });
-        }
-      }
-
-      const mount = await manager
-        .getRepository(PlotNodeEntity)
-        .findOneBy({ id: input.parent_node_id, tree_id: tree.id });
-      if (!mount) throw new ConflictException({ code: 'PLOT_BRANCH_MOUNT_MISSING' });
-
-      const expectedMountBranchId = parentBranch ? parentBranch.id : null;
-      if (mount.branch_id !== expectedMountBranchId) {
-        throw new UnprocessableEntityException({ code: 'PLOT_BRANCH_MOUNT_MISMATCH' });
-      }
-
-      const repository = manager.getRepository(PlotBranchEntity);
-      const saved = await repository.save(
-        repository.create({
-          id: randomUUID(),
-          tree_id: tree.id,
-          parent_branch_id: parentBranchId,
-          parent_node_id: input.parent_node_id,
-          name: input.name,
-          sort_order: input.sort_order ?? this.nextSortOrder(branches, parentBranchId)
-        })
-      );
+      const saved = await this.createBranchInTransaction(manager, tree, input);
       const version = await this.bumpVersion(manager, tree);
       const refreshed = await this.listBranches(manager, tree.id);
       return { createdId: saved.id, branches: refreshed.map(mapPlotBranch), version };

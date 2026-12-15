@@ -110,6 +110,8 @@ describe('readAllFeatureFlags', () => {
       'plot.causal': false,
       // M3c-6 T16：角色弧光开关默认关（character.arc 灰度）
       'character.arc': false,
+      // M3c-6 T19：节拍模板开关默认关（plot.template 灰度）
+      'plot.template': false,
     });
   });
 
@@ -166,5 +168,12 @@ describe('readAllFeatureFlags', () => {
     const all = readAllFeatureFlags(storage({}));
     expect(all['character.arc']).toBe(false);
     expect(readAllFeatureFlags(storage({ 'character.arc': '1' }))['character.arc']).toBe(true);
+  });
+
+  it('M3c-6 T19：plot.template 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['plot.template']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['plot.template']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'plot.template': '1' }))['plot.template']).toBe(true);
   });
 });

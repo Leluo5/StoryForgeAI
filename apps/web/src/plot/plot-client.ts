@@ -24,6 +24,9 @@ import {
   plotAnchorStatusSchema,
   plotBranchSchema,
   plotGenerationDraftSchema,
+  plotTemplateCommitResponseSchema,
+  plotTemplateDraftSchema,
+  plotTemplatePreviewRequestSchema,
   plotGroupSchema,
   plotLinkSchema,
   plotNodeSchema,
@@ -88,6 +91,7 @@ const stepResultSchema = z.object({ step: derivationStepSchema });
 const candidateResultSchema = z.object({ candidate: derivationCandidateSchema });
 const confirmResultSchema = z.object({ nodes: z.array(plotNodeSchema), version: z.number().int() });
 const generationDraftResultSchema = z.object({ draft: plotGenerationDraftSchema });
+const templateDraftResultSchema = z.object({ draft: plotTemplateDraftSchema });
 const generationCommitResultSchema = z.object({ draft: plotGenerationDraftSchema, version: z.number().int() });
 const versionListResultSchema = z.object({ versions: z.array(plotVersionSchema) });
 const versionCreateResultSchema = z.object({ version: plotVersionSchema });
@@ -241,6 +245,14 @@ export interface PlotClient {
   deleteAnchor(workId: string, nodeId: string, anchorId: string): Promise<{ deleted: boolean }>;
   /** 章节反查：该章各段落被哪些剧情节点引用 */
   listChapterRefs(workId: string, chapterId: string): Promise<PlotChapterPlotNodeRefs>;
+  // M3c-6 T19：模板草稿（节拍表落树）
+  previewTemplateDraft(
+    workId: string,
+    input: z.input<typeof plotTemplatePreviewRequestSchema>
+  ): Promise<{ draft: z.output<typeof plotTemplateDraftSchema> }>;
+  getTemplateDraft(workId: string, draftId: string): Promise<{ draft: z.output<typeof plotTemplateDraftSchema> }>;
+  commitTemplateDraft(workId: string, draftId: string): Promise<z.output<typeof plotTemplateCommitResponseSchema>>;
+  discardTemplateDraft(workId: string, draftId: string): Promise<{ draft: z.output<typeof plotTemplateDraftSchema> }>;
   createDerivation(
     workId: string,
     input: z.input<typeof createDerivationSessionRequestSchema>
@@ -530,6 +542,30 @@ export const plotClient: PlotClient = {
     return apiRequest(
       `${root(workId)}/generations/${part(draftId)}/discard`,
       generationDraftResultSchema,
+      { method: 'POST' }
+    );
+  },
+  previewTemplateDraft(workId, input) {
+    return apiRequest(
+      `${root(workId)}/template-drafts`,
+      templateDraftResultSchema,
+      json('POST', plotTemplatePreviewRequestSchema.parse(input))
+    );
+  },
+  getTemplateDraft(workId, draftId) {
+    return apiRequest(`${root(workId)}/template-drafts/${part(draftId)}`, templateDraftResultSchema);
+  },
+  commitTemplateDraft(workId, draftId) {
+    return apiRequest(
+      `${root(workId)}/template-drafts/${part(draftId)}/commit`,
+      plotTemplateCommitResponseSchema,
+      { method: 'POST' }
+    );
+  },
+  discardTemplateDraft(workId, draftId) {
+    return apiRequest(
+      `${root(workId)}/template-drafts/${part(draftId)}/discard`,
+      templateDraftResultSchema,
       { method: 'POST' }
     );
   }

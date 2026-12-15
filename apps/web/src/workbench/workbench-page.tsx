@@ -56,6 +56,7 @@ import { PlotHooksPanel } from '../plot/plot-hooks-panel';
 import { plotHooksClient } from '../plot/plot-hooks-client';
 import { PlotFactsPanel } from '../plot/plot-facts-panel';
 import { PlotCausalPanel } from '../plot/plot-causal-panel';
+import { PlotTemplatePanel } from '../plot/plot-template-panel';
 import { plotFactsClient } from '../plot/plot-facts-client';
 import type { ChapterHook } from '@storyforge/contracts';
 import { plotClient, type PlotClient } from '../plot/plot-client';
@@ -672,7 +673,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
 
   // 合法右侧面板：chapter（章节信息）/ revision（修订）/ version（版本）/ comment（评论）/ todo（待办）/
   // ai（AI 创作）/ agent（Agent 管理）/ plot（剧情）/ plot-version（剧情版本）/ role（角色版图）/ hooks（章末钩子）
-  const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role', 'hooks', 'facts'];
+  const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role', 'hooks', 'facts', 'causal', 'template'];
+  const templatePanelEnabled = readFeatureFlag('plot.template');
   const currentPanel = PANELS.includes(searchParams.get('panel') ?? '') ? (searchParams.get('panel') as string) : 'chapter';
   // 中央页签：写作 / 剧情 / 角色版图 / 创作工具；非法深链参数就地归一化
   const currentTab = searchParams.get('tab') === 'plot' ? 'plot'
@@ -877,6 +879,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         { key: 'hooks', label: '钩子' },
         { key: 'facts', label: '信息差' },
         { key: 'causal', label: '因果' },
+        ...(templatePanelEnabled ? [{ key: 'template', label: '模板' }] : []),
       ]}
       activeKey={currentPanel}
       onChange={(key) => switchPanel(key)}
@@ -955,6 +958,20 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           workId={workId}
           client={client.plot ?? plotClient}
           onFocusNode={openPlotNode}
+        />
+      </section>;
+    } else if (currentPanel === 'template' && templatePanelEnabled) {
+      body = <section role="tabpanel" aria-label="节拍模板" className="plot-side">
+        <PlotTemplatePanel
+          workId={workId}
+          client={client.plot ?? plotClient}
+          onCommitted={(result) => {
+            showToast(`已创建 ${result.node_ids.length} 个节拍节点`, { durationMs: 3000 });
+            const next = new URLSearchParams(searchParams);
+            next.set('tab', 'plot');
+            next.set('panel', 'plot');
+            setSearchParams(next);
+          }}
         />
       </section>;
     } else if (currentPanel === 'role') {

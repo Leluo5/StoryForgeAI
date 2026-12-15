@@ -176,6 +176,14 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // PLOT_TEMPLATE_APPLY：M3c-6 节拍表落树开关（节拍表落树设计 §5.2 / 任务规划 G5 汇合点）。
+  // false（默认）：模板草稿四端点 404，旧 /generations 路径不变；
+  // true：预览 / 读取 / 提交 / 丢弃可用。同 DUET：显式 'true'/'false' 转布尔。
+  PLOT_TEMPLATE_APPLY: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
