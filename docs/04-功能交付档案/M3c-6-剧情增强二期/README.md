@@ -1,6 +1,6 @@
 # 《M3c-6-剧情增强二期》功能交付档案
 
-> 状态：进行中（L0 章末钩子 T01–T04 已交付；L1 读者信息差 T05–T06 已交付，2026-12-16） · 评审：A/B/C/D/E/F 复审通过（维护人已确认，2026-12-02）
+> 状态：进行中（L0 章末钩子 T01–T04 已交付；L1 读者信息差 T05–T07 已交付，2026-12-16） · 评审：A/B/C/D/E/F 复审通过（维护人已确认，2026-12-02）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 类型：功能交付档案分册索引
 > 所属：[功能交付档案总索引](../README.md)
@@ -86,3 +86,4 @@ A–C 为 P1，D–F 为 P2；六项都不并入已冻结的 M3c-1，也不改 M
 | 2026-12-15 | 实施 | L0 章末钩子 T04 完成：API 集成测试 `plot-hooks.e2e-spec.ts` 11/11（端点/鉴权/开关/状态机/D1 上限 409/D2 体检 HK-01–03/D3 列表过滤）；修复 `chapterHookListQuerySchema.strength` 字符串参数被拒（改 `z.coerce.number()`）；contracts 重建 + typecheck/lint 全绿；03 回写实施状态 |
 | 2026-12-15 | 实施 | L1 读者信息差 T05 完成：迁移 `1762800000100-plot-facts`（`plot_facts` + `plot_fact_events`，全部 FK/CHECK + 3 索引）+ `PlotFactEntity`/`PlotFactEventEntity` + `plot-fact.ts` 契约（事件类型/知识状态/状态枚举、事实与事件、建改与追加请求、矩阵、地图、列表查询 schema，上限 50）；契约单测 15/15、迁移隔离库 12/12 全绿，typecheck/lint/build 全绿；03 补 L1 实施状态段 |
 | 2026-12-16 | 实施 | L1 读者信息差 T06 完成：`plot-facts-replay.ts`（按章序重放事件 → 角色/读者状态，含矩阵截断）+ `plot-facts-checkup.ts`（F-01–05 体检）+ `plot-facts.service.ts`（矩阵/体检/地图编排）；契约补体检 issue/汇总/响应/查询与矩阵列表 schema；单测 55/55（契约 19 + 重放 10 + 体检 16 + 服务 10），typecheck/lint/build 全绿；03 更新实施状态 |
+| 2026-12-16 | 实施 | L1 读者信息差 T07 完成：`plot-facts.controller.ts`（11 端点，静态段 overview/matrix/checkup 先于 `:factId`）+ 服务层补 9 方法（事实 CRUD + 事件追加/列表/删除 + overview，注入 `@Optional() AuditService`）+ 契约补 `plotFactOverviewListSchema` + `PLOT_INFO_GAP` 开关；单测 36/36 + API 集成测试 15/15（真实 PostgreSQL，覆盖 I-01/I-06/I-08/I-13），typecheck/lint/build 全绿；03 更新实施状态 |
