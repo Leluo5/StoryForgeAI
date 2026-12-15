@@ -109,13 +109,13 @@ describe('M3c-6 T01 章末钩子迁移 1762800000000', () => {
     workId = await insertWork(authorId, 'M3c-6 T01 测试作品');
     chapterId = await insertChapter(workId, '第一章');
     payoffChapterId = await insertChapter(workId, '第二章');
-  }, 120_000);
+  }, 300_000);
 
   afterAll(async () => {
     if (qr) await qr.release();
     if (source?.isInitialized) await source.destroy();
     await dropIsolatedTestDatabase(ISOLATED_DB_NAME);
-  });
+  }, 300_000);
 
   it('up：表与 3 个索引均已建立', async () => {
     expect(await tableExists('chapter_hooks')).toBe(true);

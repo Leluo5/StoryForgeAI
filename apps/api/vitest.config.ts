@@ -7,7 +7,14 @@ export default defineConfig({
     globalSetup: ['./test/global-setup.ts'],
     include: ['src/**/*.test.ts', 'test/**/*.e2e-spec.ts'],
     testTimeout: 30_000,
-    hookTimeout: 30_000,
+    // hookTimeout 必须覆盖「等待数据库锁」的场景：多个分片 job（独立进程）并行的
+    // 隔离库 DDL（CREATE/DROP DATABASE 在 pg_database 系统表上持全局排他锁）在
+    // advisory lock 串行化后仍会排队，加上 4 分片并行时 PG 本身负载高导致
+    // runMigrations/resetTestDatabase 变慢，30s/120s 都不足以让最慢分片的隔离库文件
+    // 完成，导致 beforeAll/afterAll "Hook timed out"。300s 给足环境性等待余量。
+    // 真实逻辑错误仍由 testTimeout（30s）兜底，hook 超时只针对「建库/迁移/清库」这类
+    // 依赖外部资源的操作。
+    hookTimeout: 300_000,
     pool: 'forks',
     // 绝大多数 src/**/*.test.ts 通过 writing-fixture 直连真实 PostgreSQL（drop + runMigrations），
     // 与 e2e 共用同一个测试库：必须串行执行，避免并发 reset/truncate 互相破坏。

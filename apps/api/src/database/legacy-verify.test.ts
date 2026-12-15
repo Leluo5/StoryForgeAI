@@ -43,14 +43,15 @@ const ISOLATED_DB = 'storyforge_legacy_verify_test';
 let isolatedUrl: string;
 
 // 4 分片并行时 CREATE/DROP 隔离库要与另外 3 个分片抢同一 PG 实例，
-// 实测在负载窗口可超默认 hookTimeout(30s)（Hook timed out in 30000ms），故显式抬到 120s。
+// advisory lock 已串行化 DDL，但排队 + 高负载下 runMigrations 仍可能很慢，
+// 实测曾超 30s/120s，故显式抬到 300s（与 vitest.config.ts 全局 hookTimeout 一致）。
 beforeAll(async () => {
   isolatedUrl = await createIsolatedTestDatabase(ISOLATED_DB);
-}, 120_000);
+}, 300_000);
 
 afterAll(async () => {
   await dropIsolatedTestDatabase(ISOLATED_DB);
-}, 120_000);
+}, 300_000);
 
 async function writeJson(rel: string, data: unknown): Promise<void> {
   const full = path.join(ctx.sourceDir, rel);

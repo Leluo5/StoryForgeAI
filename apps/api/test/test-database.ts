@@ -7,6 +7,13 @@ config({ path: resolve(__dirname, '../../../.env') });
 
 export const DEFAULT_TEST_DATABASE_URL = 'postgresql://storyforge:storyforge@127.0.0.1:5433/storyforge_test';
 export const TEST_DATABASE_ADVISORY_LOCK_KEY = [0x53544f52, 0x54455354] as const;
+// 隔离测试库 DDL（CREATE/DROP DATABASE）的跨进程串行化锁 key。PostgreSQL 的这些 DDL
+// 需要在 pg_database 系统表上持有全局排他锁，多个分片 job（独立进程）同时创建/删除各自
+// 的隔离测试库时会互相阻塞，导致 beforeAll "Hook timed out"。此锁在 /postgres 管理员会话
+// 上串行化所有隔离库 DDL。注意：advisory lock 是数据库实例级共享资源，key 必须区别于
+// TEST_DATABASE_ADVISORY_LOCK_KEY（后者在分片库会话上持有），否则会与 global-setup 的
+// 分片库锁互相冲突。两值均 < 2^31-1，落在 pg_advisory_lock(int,int) 重载范围内。
+export const ISOLATED_DATABASE_DDL_LOCK_KEY = [0x53544f52, 0x4444534c] as const;
 
 // CI 分片（方案 A）：由 CI 注入的稳定环境变量决定库名，不再依赖 VITEST_POOL_ID。
 // VITEST_POOL_ID 是 Vitest 内部动态分配、可能复用的池内标识，把它当「全局资源路由」
@@ -83,17 +90,32 @@ function shardQualifiedName(name: string): string {
 // 与主库走 TRUNCATE 的其余文件天然互斥，绝不能共用同一库，否则分片并行时 DROP 与
 // TRUNCATE 并发抢锁导致 deadlock / "does not exist"）。
 // 返回 URL 满足 _test 后缀断言；调用方负责 afterAll 时删除（dropIsolatedTestDatabase）。
-export async function createIsolatedTestDatabase(name: string): Promise<string> {
-  const qualified = shardQualifiedName(name);
-  if (!qualified.endsWith('_test')) throw new Error(`Isolated test database name must end with _test: ${qualified}`);
+// 在 /postgres 管理员会话上执行数据库级 DDL（CREATE/DROP DATABASE），并用 advisory lock
+// 串行化。advisory lock 是会话绑定的，必须与 DDL 在同一连接上获取、执行与释放，否则锁无效。
+export async function runAdminDatabaseDdl(statements: string[]): Promise<void> {
   const admin = new Client({ connectionString: adminPostgresUrl() });
   await admin.connect();
   try {
-    await admin.query(`DROP DATABASE IF EXISTS ${qualified}`);
-    await admin.query(`CREATE DATABASE ${qualified}`);
-  } finally {
+    await admin.query('SELECT pg_advisory_lock($1, $2)', [...ISOLATED_DATABASE_DDL_LOCK_KEY]);
+  } catch (error) {
     await admin.end();
+    throw error;
   }
+  try {
+    for (const sql of statements) await admin.query(sql);
+  } finally {
+    try {
+      await admin.query('SELECT pg_advisory_unlock($1, $2)', [...ISOLATED_DATABASE_DDL_LOCK_KEY]);
+    } finally {
+      await admin.end();
+    }
+  }
+}
+
+export async function createIsolatedTestDatabase(name: string): Promise<string> {
+  const qualified = shardQualifiedName(name);
+  if (!qualified.endsWith('_test')) throw new Error(`Isolated test database name must end with _test: ${qualified}`);
+  await runAdminDatabaseDdl([`DROP DATABASE IF EXISTS ${qualified}`, `CREATE DATABASE ${qualified}`]);
   const url = new URL(testDatabaseUrl());
   url.pathname = `/${qualified}`;
   return url.toString();
@@ -101,13 +123,7 @@ export async function createIsolatedTestDatabase(name: string): Promise<string> 
 
 export async function dropIsolatedTestDatabase(name: string): Promise<void> {
   const qualified = shardQualifiedName(name);
-  const admin = new Client({ connectionString: adminPostgresUrl() });
-  await admin.connect();
-  try {
-    await admin.query(`DROP DATABASE IF EXISTS ${qualified}`);
-  } finally {
-    await admin.end();
-  }
+  await runAdminDatabaseDdl([`DROP DATABASE IF EXISTS ${qualified}`]);
 }
 
 function assertTestDataSource(dataSource: DataSource): void {

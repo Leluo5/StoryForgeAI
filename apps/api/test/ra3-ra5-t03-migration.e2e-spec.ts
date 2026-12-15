@@ -20,7 +20,7 @@ describe('RA-3 to RA-5 T03 migration gate (G2)', () => {
     isolatedUrl = await createIsolatedTestDatabase('storyforge_ra3_t03_migration_test');
     dataSource = createDataSource(isolatedUrl);
     await resetTestDatabase(dataSource);
-  });
+  }, 300_000);
 
   afterEach(async () => {
     await clearAuthTables(dataSource);
@@ -29,7 +29,7 @@ describe('RA-3 to RA-5 T03 migration gate (G2)', () => {
   afterAll(async () => {
     await destroyTestDatabase(dataSource);
     await dropIsolatedTestDatabase('storyforge_ra3_t03_migration_test');
-  });
+  }, 300_000);
 
   it('up: adds previous_snapshot jsonb nullable column to work_character_bindings', async () => {
     const columns: Array<{ column_name: string; data_type: string; is_nullable: string }> =

@@ -167,13 +167,13 @@ describe('RA-0 T02 角色身份迁移 1762200000000', () => {
     qr = source.createQueryRunner();
     authorId = await insertAuthor('ra0-t02-owner');
     workId = await insertWork(authorId, 'RA-0 T02 测试作品');
-  }, 120_000);
+  }, 300_000);
 
   afterAll(async () => {
     if (qr) await qr.release();
     if (source?.isInitialized) await source.destroy();
     await dropIsolatedTestDatabase(ISOLATED_DB_NAME);
-  });
+  }, 300_000);
 
   it('characters 新增 4 列，默认值与可空性符合方案 §4.1', async () => {
     const source_character_id = await columnInfo('characters', 'source_character_id');

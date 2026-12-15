@@ -47,11 +47,11 @@ let isolatedUrl: string;
 // 实测在负载窗口可超默认 hookTimeout(30s)（Hook timed out in 30000ms），故显式抬到 120s。
 beforeAll(async () => {
   isolatedUrl = await createIsolatedTestDatabase(ISOLATED_DB);
-}, 120_000);
+}, 300_000);
 
 afterAll(async () => {
   await dropIsolatedTestDatabase(ISOLATED_DB);
-}, 120_000);
+}, 300_000);
 
 async function writeJson(rel: string, data: unknown): Promise<void> {
   const full = path.join(ctx.sourceDir, rel);
