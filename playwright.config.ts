@@ -40,7 +40,9 @@ export default defineConfig({
         REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6380',
         PORT: '3002',
         WEB_ORIGIN: webOrigin,
-        SESSION_TTL_SECONDS: '604800'
+        SESSION_TTL_SECONDS: '604800',
+        // W28：设置页 e2e 需要面板开启；生产默认关闭，仅在验收环境打开
+        FEATURE_SETTINGS_PANEL: 'true'
       }
     },
     {

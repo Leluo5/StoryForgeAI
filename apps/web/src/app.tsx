@@ -7,6 +7,7 @@ import { getSession, loginOrRegister, logout } from './auth/auth-client';
 import { ModuleLayout } from './layout/module-layout';
 import { NotificationCenter } from './revision/notification-center';
 import { unreadCount } from './revision/collab-client';
+import { FeatureSettingsProvider } from './settings/feature-settings-context';
 import './app.css';
 
 // 路由级懒加载：作品库与工作台（含 ProseMirror 编辑器、剧情画布）按需加载，
@@ -20,6 +21,7 @@ const AgentDetailPage = lazy(() => import('./agent/agent-detail-page').then((mod
 const WorkflowsPage = lazy(() => import('./agent/workflows-page').then((mod) => ({ default: mod.WorkflowsPage })));
 const ModelsPage = lazy(() => import('./agent/models-page').then((mod) => ({ default: mod.ModelsPage })));
 const AdminPage = lazy(() => import('./agent/admin-page').then((mod) => ({ default: mod.AdminPage })));
+const SettingsPage = lazy(() => import('./settings/settings-page').then((mod) => ({ default: mod.SettingsPage })));
 const ExperiencePage = lazy(() => import('./experience/experience-page').then((mod) => ({ default: mod.ExperiencePage })));
 const ExperienceChatPage = lazy(() => import('./experience/experience-page').then((mod) => ({ default: mod.ExperienceChatPage })));
 
@@ -70,7 +72,8 @@ export function App() {
       <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>
   </BrowserRouter>;
-  return <BrowserRouter>
+  return <FeatureSettingsProvider>
+    <BrowserRouter>
     <header className="app-session">
       {/* 用户栏：用户名（最左）→ 主题切换 / 通知 纯图标 → 退出登录 */}
       <span>{session.author.display_name}</span>
@@ -114,6 +117,7 @@ export function App() {
         <Route path="/workflows" element={<Suspense fallback={<p role="status">正在加载工作流管理</p>}><WorkflowsPage /></Suspense>} />
         <Route path="/models" element={<Suspense fallback={<p role="status">正在加载模型</p>}><ModelsPage /></Suspense>} />
         <Route path="/admin" element={<Suspense fallback={<p role="status">正在加载后台</p>}><AdminPage /></Suspense>} />
+        <Route path="/settings" element={<Suspense fallback={<p role="status">正在加载设置</p>}><SettingsPage /></Suspense>} />
         {/* 写作工作台：纳入共享壳，常驻左侧侧边栏；「作品库」入口保持高亮（NavLink 子路径自动激活） */}
         <Route path="/works/:workId/write/:chapterId" element={<Suspense fallback={<p role="status">正在加载工作台</p>}><WorkbenchRoute /></Suspense>} />
       </Route>
@@ -124,5 +128,6 @@ export function App() {
       <Route path="/experience/works/:workId" element={<Suspense fallback={<p role="status">正在加载体验聊天</p>}><ExperienceChatPage /></Suspense>} />
       <Route path="*" element={<Navigate to="/works" replace />} />
     </Routes>
-  </BrowserRouter>;
+    </BrowserRouter>
+  </FeatureSettingsProvider>;
 }

@@ -9,6 +9,7 @@ import {
 import { canonicalizeContent, createEmptyDocument } from '@storyforge/editor-schema';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
+import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 import { WalStore } from '../persistence/wal';
 import { WriteLease } from '../persistence/write-lease';
 import { saveChange as defaultSave } from '../works/writing-client';
@@ -75,6 +76,8 @@ export function useChapterWriter(options: Options) {
   const store = useRef(options.store ?? new WalStore());
   const lease = useRef<WriterLease>(options.lease ?? new WriteLease(chapterId, clientId));
   const save = useRef(options.saveChange ?? defaultSave);
+  // W28 T06：自动保存延迟由设置面板控制（writing.autosave_delay_ms），缺省 300ms
+  const autosaveDelayMs = useFeatureSettingNumber('writing.autosave_delay_ms', 300);
   const [chapter, setChapter] = useState<Chapter>();
   const [document, setDocument] = useState<ProseMirrorNode>(createEmptyDocument());
   const [status, setStatus] = useState<SaveStatus>('recovering');
@@ -283,9 +286,9 @@ export function useChapterWriter(options: Options) {
         const recovered = await store.current.recover(workId, chapterId);
         if (canonicalizeContent(recovered.document) !== canonicalizeContent(nextDocument)) throw new Error('Recovered document differs from editor');
         setDocument(recovered.document); setStatus('local_saved');
-        // 300ms 空闲后才触发云端同步
+        // 停止输入后按设置的延迟触发云端同步（默认 300ms）
         if (autoSave.current) clearTimeout(autoSave.current);
-        autoSave.current = setTimeout(() => void flush(), 300);
+        autoSave.current = setTimeout(() => void flush(), autosaveDelayMs);
       } catch { setStatus('save_failed'); }
     });
     queue.current = task.catch(() => undefined);

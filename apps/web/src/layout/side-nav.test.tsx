@@ -3,15 +3,15 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { SideNav } from './side-nav';
 
-const EXPECTED_LABELS = ['作品库', '知识库', '智能体', '工作流', '模型', '后台'];
+const EXPECTED_LABELS = ['作品库', '知识库', '智能体', '工作流', '模型', '设置', '后台'];
 
 describe('SideNav', () => {
-  it('renders the six module entries in order', () => {
+  it('renders the seven module entries in order', () => {
     render(<MemoryRouter><SideNav expanded={false} onToggle={() => {}} /></MemoryRouter>);
     // aside 带 aria-label 被映射为 complementary role（非 navigation），按容器内链接查询
     const nav = screen.getByRole('complementary', { name: '功能导航' });
     const links = Array.from(nav.querySelectorAll('a'));
-    expect(links).toHaveLength(6);
+    expect(links).toHaveLength(7);
     links.forEach((link, index) => {
       expect(link).toHaveAttribute('aria-label', EXPECTED_LABELS[index]);
     });
@@ -20,7 +20,8 @@ describe('SideNav', () => {
     expect(links[2]).toHaveAttribute('href', '/agents');
     expect(links[3]).toHaveAttribute('href', '/workflows');
     expect(links[4]).toHaveAttribute('href', '/models');
-    expect(links[5]).toHaveAttribute('href', '/admin');
+    expect(links[5]).toHaveAttribute('href', '/settings');
+    expect(links[6]).toHaveAttribute('href', '/admin');
   });
 
   it('reflects collapsed state with aria-expanded false and no visible labels', () => {
