@@ -1,8 +1,9 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v3.92 · 状态：生效（2026-12-16）
+> 版本：v3.93 · 状态：生效（2026-12-16）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：单一架构 —— M4（2026-11-28）后旧 Flask 链路已退场，现网为 NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / Vitest / Zod 3 / ProseMirror + PostgreSQL 16 / IndexedDB WAL / BullMQ / Node.js 22 / pnpm 10 / Playwright；旧 Flask 2.x / 原生 JS IIFE SPA / JSON 文件存储仅作历史记录
+> 变更：v3.93（2026-12-16）[AI 模型接入](./02-技术与架构/AI模型接入.md) 升 v1.1：新增 §七 FreeCN LLM Router 接入示例（本机环境变量模板、同机与容器网络、`GET /v1/models` 与 `model=auto` 最小对话验证、失败保留 `request_id` / `X-Routed-Via`、Mock 回退边界）；[环境与依赖部署手册](./07-上线与运维/环境与依赖部署手册.md) 升 v1.3 同步 §4.3.4，`.env.example` 增加示例注释。
 > 变更：v3.92（2026-12-16）B1 章节与剧情真实模型接入：新增 OpenAI 兼容客户端（`/v1/chat/completions` + 超时中断 + 指数退避重试 + 401/429/5xx/超时/空响应/解析错误分类）与 `RealAiModelProvider`（提示词注入防护、三块注入、Markdown → ProseMirror）及 `RealPlotModelProvider`（步骤 / 建树 JSON 解析、分支 2–4 归一、契约校验）；`AI_MODEL_PROVIDER` / `PLOT_MODEL_PROVIDER` 改由 `AI_LLM_PROVIDER` / `PLOT_LLM_PROVIDER` + `AI_OPENAI_*` 装配，测试环境与凭据缺失一律回退 Mock，灰度开关与失败重试语义不变；`.env.example` 与[环境与依赖部署手册](./07-上线与运维/环境与依赖部署手册.md)同步变量清单，新增 [AI 模型接入](./02-技术与架构/AI模型接入.md)。
 > 变更：v3.91（2026-12-12）M3c-7 子图注入交付（T01–T10 全部完成，门禁 G0–G4 全过）：契约 `packages/contracts/src/subgraph.ts`（四任务类型 / 预算 300–800 / maxNodes 8 / maxEdges 12 / `subgraphContextSchema` v1）+ `AI_SUBGRAPH_INJECTION` 默认关；数据源快照固定 6 次批量查询无 N+1；四类种子（含 RA-4 章节出场）、P0/P1 硬关系 1 跳与 P0–P3 打分稳定排序、标签 boost 50 不压硬关系、8/12 截断与 7 步降级三块模板；预览接口 `POST /works/:workId/subgraph/preview`；任务接入写 `input_summary.subgraph` 与 `progress{subgraph_built}` 并由编排层填 `{{relation_subgraph}}`；性能 100 角色 / 150 关系 `build` P95 < 150ms，里程碑回归 76 文件 / 801 用例全绿；新增 [04-实施记录](./04-功能交付档案/M3c-7-子图注入/04-实施记录.md)、[05-验证结论](./04-功能交付档案/M3c-7-子图注入/05-验证结论.md)，[功能交付档案索引](./04-功能交付档案/README.md) 升 v2.51，[未开始任务实施顺序](./03-规划与路线/未开始任务实施顺序-2026-11-29.md) 升 v4.7（W13 移出剩余、W29/W30 状态回写为已完成）。
 > 变更：v3.90（2026-12-12）本轮收尾：[未开始任务实施顺序](./03-规划与路线/未开始任务实施顺序-2026-11-29.md) 升 v4.6，W23（RA-2）、W24（RA-3/4/5）移出剩余，剩余总量 410.5 → 370.5、波次 2 小计 228.0、关键路径 70.15 不变；修复「文档合并记录」失效链接（工作稿已不在仓库，改为文字留痕）。

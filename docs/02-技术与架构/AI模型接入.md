@@ -1,6 +1,7 @@
 # 章节与剧情真实模型接入
 
-> 版本：v1.0 · 状态：生效（2026-12-16）
+> 版本：v1.1 · 状态：生效（2026-12-16）
+> 变更：v1.1（2026-12-16）新增 §七 FreeCN LLM Router 接入示例（环境变量、同机 / 容器网络、连通与最小对话验证、失败取证）。v1.0（2026-12-16）首版。
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 类型：技术文档（AI 模型接入）
 > 适用范围：章节 AI 创作（`AI_MODEL_PROVIDER`）与剧情推衍 / 自动建树（`PLOT_MODEL_PROVIDER`）的真实模型装配、提示词、超时重试与错误映射
@@ -86,14 +87,92 @@ Provider 将上述错误映射为 `AiModelError` / `PlotModelError`，保留 `re
 | `PLOT_LLM_PROVIDER` | 否 | `auto` | 剧情模型开关：`auto` / `openai` / `mock` |
 | `AI_OPENAI_BASE_URL` | 真实模型时必填 | 无 | OpenAI 兼容服务地址，可带或不带 `/v1` |
 | `AI_OPENAI_API_KEY` | 真实模型时必填 | 无 | API Key，仅通过环境变量注入 |
-| `AI_OPENAI_MODEL` | 真实模型时必填 | 无 | 对话模型名 |
+| `AI_OPENAI_MODEL` | 真实模型时必填 | 无 | 对话模型名；FreeCN 路由器可填 `auto` 由路由服务选模型 |
 | `AI_OPENAI_TIMEOUT_MS` | 否 | `120000` | 单次请求超时，上限 600000 |
 | `AI_OPENAI_MAX_RETRIES` | 否 | `2` | 可重试错误的额外重试次数，上限 5 |
 | `PLOT_OPENAI_MODEL` | 否 | 复用 `AI_OPENAI_MODEL` | 剧情任务模型名覆盖 |
 
 > 【禁止】不要把真实 `API Key` 写入 `.env.example`、代码或文档；仓库只保留变量名与空值模板。
 
-## 七、验证与回归
+## 七、FreeCN LLM Router 接入示例
+
+FreeCN LLM Router 在本机提供 OpenAI 兼容接口，`model=auto` 时由路由服务自动选择模型。该方式只改环境变量，不改代码。
+
+### 7.1 后端环境变量
+
+仓库根目录 `.env` 或部署环境注入以下变量；真实 key 只放本地 `.env` 或密钥管理系统，`<FREECN_API_KEY>` 为占位符，禁止把真实值写进仓库。
+
+```bash
+AI_LLM_PROVIDER=openai
+PLOT_LLM_PROVIDER=openai
+AI_OPENAI_BASE_URL=http://127.0.0.1:8787/v1
+AI_OPENAI_API_KEY=<FREECN_API_KEY>
+AI_OPENAI_MODEL=auto
+# 可选：剧情模型同样交给路由服务自动选择
+PLOT_OPENAI_MODEL=auto
+```
+
+> 【注意】若路由器未启用鉴权，`AI_OPENAI_API_KEY` 也必须填一个非空占位值（如 `local-dev`）。凭据完整性判定要求 baseUrl、apiKey、model 三者齐全，任一为空会回退 Mock。
+
+可选调优：`AI_OPENAI_TIMEOUT_MS`（默认 `120000`）、`AI_OPENAI_MAX_RETRIES`（默认 `2`）。
+
+> 【禁止】不要把真实 `API Key` 写入 `.env.example`、代码、文档或 Git；本仓库只保留占位符。
+
+### 7.2 同机与容器网络
+
+| API 运行位置 | 建议地址 | 说明 |
+| --- | --- | --- |
+| 与 router 同一台宿主机（非容器） | `http://127.0.0.1:8787/v1` | 本机回环直接可用 |
+| 容器内（Docker Desktop） | `http://host.docker.internal:8787/v1` | `127.0.0.1` 指向容器自身，必须换成宿主机别名 |
+| 容器内（Linux host 网络） | `http://127.0.0.1:8787/v1` | 容器使用 host 网络后共享宿主机回环 |
+| 与 router 同一 compose 网络 | `http://<router-service>:8787/v1` | 用服务名访问，需显式暴露端口 |
+
+容器方案落地要点：
+
+- Docker Desktop：`host.docker.internal` 默认可用；Linux 上部分环境需在 `docker run` 加 `--add-host=host.docker.internal:host-gateway`，或在 compose 中配置 `extra_hosts: ["host.docker.internal:host-gateway"]`。
+- host 网络：`docker run --network host ...` 或 compose 的 `network_mode: host`（Linux 支持，Docker Desktop 不支持）。
+- 无论采用哪种方式，router 必须监听 `0.0.0.0`（或宿主机网卡地址），只监听 `127.0.0.1` 时容器侧不可达。
+
+### 7.3 验证步骤
+
+以下命令在 API 所在环境执行；容器内验证时把地址替换为 §7.2 对应地址。命令中的 `$AI_OPENAI_API_KEY` 需先导出到当前 shell（如 `set -a; source .env; set +a`）。
+
+1. 连通性：`curl -sS http://127.0.0.1:8787/v1/models`，返回模型列表即通；401 时先检查 key 与鉴权头。
+
+```bash
+curl -sS http://127.0.0.1:8787/v1/models
+```
+
+2. 最小对话：`model=auto`，确认返回内容非空。
+
+```bash
+curl -sS http://127.0.0.1:8787/v1/chat/completions \
+  -H "Authorization: Bearer $AI_OPENAI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"auto","messages":[{"role":"user","content":"只回复 ok"}]}'
+```
+
+3. 失败取证：保存响应体与响应头，记录 `request_id` 与 `X-Routed-Via`，用于向路由服务维护方定位。
+
+```bash
+curl -sS -D /tmp/freecn-headers.txt \
+  -H "Authorization: Bearer $AI_OPENAI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"auto","messages":[{"role":"user","content":"只回复 ok"}]}' \
+  http://127.0.0.1:8787/v1/chat/completions -o /tmp/freecn-body.json
+grep -i "x-routed-via\|x-request-id" /tmp/freecn-headers.txt
+cat /tmp/freecn-body.json
+```
+
+响应体中的 `request_id` 字段与响应头 `X-Routed-Via` 必须一并保留；若响应头同时给出 `X-Request-Id`，也一并记录。
+
+4. 服务内验证：发起一次章节 AI 任务，成功时生成待审修订集；失败时查看 `ai_tasks.error` 的 `code`（`AUTH` / `UPSTREAM` / `TIMEOUT` 等）与 `ai_task_events` 的 `failed` 事件。
+
+### 7.4 回退提醒
+
+> 【注意】Mock 回退仍生效：`AI_OPENAI_BASE_URL` / `AI_OPENAI_API_KEY` / `AI_OPENAI_MODEL` 任一缺失时，装配层回退 Mock，服务照常启动。若凭据已配置但 router 运行中不可用，任务按 `AUTH` / `UPSTREAM` / `TIMEOUT` 重试或标 `failed`，不会静默改走 Mock；需要临时回到 Mock 时，把 `AI_LLM_PROVIDER` / `PLOT_LLM_PROVIDER` 设为 `mock` 并重启 API。
+
+## 八、验证与回归
 
 | 层 | 用例 |
 | --- | --- |
@@ -102,7 +181,7 @@ Provider 将上述错误映射为 `AiModelError` / `PlotModelError`，保留 `re
 | 剧情单测 | JSON 容错解析、分支归一与去重、事件与角色归一、契约校验失败、错误映射、装配回退 |
 | 回归 | 测试环境仍为 Mock，AI 任务状态机、e2e 与全量 `pnpm ci` 行为不变 |
 
-## 八、关联文件
+## 九、关联文件
 
 | 文件 | 职责 |
 | --- | --- |
