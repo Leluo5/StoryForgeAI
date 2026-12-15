@@ -41,6 +41,24 @@ const envSchema = z.object({
   KNOWLEDGE_OPENAI_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   KNOWLEDGE_OPENAI_EMBED_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   KNOWLEDGE_OPENAI_EMBED_DIM: z.coerce.number().int().positive().max(8192).default(1024),
+  // ── B1 章节 / 剧情真实模型（OpenAI 兼容；未配置凭据时装配层回退 Mock） ──
+  // auto：有凭据走真实、缺失回退 Mock；openai：声明走真实（凭据缺失仍回退 Mock 并告警）；mock：强制 Mock。
+  // 测试环境（NODE_ENV=test）装配层固定 Mock，保证 CI 不调用外部服务。
+  AI_LLM_PROVIDER: z.preprocess(
+    (value) => value === '' ? undefined : value,
+    z.enum(['auto', 'openai', 'mock']).default('auto')
+  ),
+  PLOT_LLM_PROVIDER: z.preprocess(
+    (value) => value === '' ? undefined : value,
+    z.enum(['auto', 'openai', 'mock']).default('auto')
+  ),
+  AI_OPENAI_BASE_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
+  AI_OPENAI_API_KEY: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
+  AI_OPENAI_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
+  AI_OPENAI_TIMEOUT_MS: z.coerce.number().int().positive().max(600_000).default(120_000),
+  AI_OPENAI_MAX_RETRIES: z.coerce.number().int().nonnegative().max(5).default(2),
+  // 剧情模型名可选覆盖；未配置时复用 AI_OPENAI_MODEL。
+  PLOT_OPENAI_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   // ── M3c-5 知识库增强开关 ──
   // KNOWLEDGE_TAG_V2：双域标签新端点（POST 分域 / PATCH 治理 / merge）。
   // 生产默认关闭（按 02 §7 灰度）；测试环境默认开启以便覆盖新端点，旧端点行为不受开关影响。
