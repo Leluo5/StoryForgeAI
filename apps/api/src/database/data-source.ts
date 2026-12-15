@@ -134,6 +134,7 @@ import { PlotLinkCausal1762800000200 } from './migrations/1762800000200-plot-lin
 import { CharacterArcs1762800000300 } from './migrations/1762800000300-character-arcs';
 import { PlotTemplateApply1762800000400 } from './migrations/1762800000400-plot-template-apply';
 import { ReaderFeedbackLinks1762800000500 } from './migrations/1762800000500-reader-feedback-links';
+import { FeatureSettings1762800000600 } from './migrations/1762800000600-feature-settings';
 import { ReaderFeedbackLinkEntity } from './reader-feedback-link.entity';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
@@ -276,7 +277,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       PlotLinkCausal1762800000200,
       CharacterArcs1762800000300,
       PlotTemplateApply1762800000400,
-      ReaderFeedbackLinks1762800000500
+      ReaderFeedbackLinks1762800000500,
+      FeatureSettings1762800000600
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

@@ -23,6 +23,7 @@ export * from './recommendation';
 export * from './chapter-hook';
 export * from './plot-fact';
 export * from './reader-feedback-link';
+export * from './feature-settings';
 export * from './arkclaw';
 export * from './collab';
 export * from './knowledge';
