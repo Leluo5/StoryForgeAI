@@ -685,7 +685,8 @@ export class PlotTreeService {
       const source = await this.requireNode(manager, tree.id, input.source_id);
       const target = await this.requireNode(manager, tree.id, input.target_id);
       this.assertCausalBranchMatch(source, target, input.causal_type ?? null);
-      if (input.type === 'linear') {
+      // 结构连线保持无环；带因果类型的连线允许成环，由 C-01 因果环体检暴露（因果链设计 §6.2）。
+      if (input.type === 'linear' && !input.causal_type) {
         const links = await manager.getRepository(PlotLinkEntity).find({
           where: { tree_id: tree.id, type: 'linear' }
         });

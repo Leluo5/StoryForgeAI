@@ -37,11 +37,13 @@ async function insertWork(): Promise<{ authorId: string; workId: string }> {
 
 async function insertEntry(authorId: string, entryType = 'reader_feedback'): Promise<string> {
   const id = randomUUID();
+  // content_hash 在全局库按 (owner_id, content_hash) 唯一，必须逐条不同
+  const contentHash = id.replace(/-/g, '').padEnd(64, '0');
   await queryRows(
     `INSERT INTO knowledge_entries
        (id, owner_id, library_scope, entry_type, title, title_key, original_text, content_hash)
      VALUES ($1, $2, 'global', $3, '读者反馈', $4, '第 3 章追读下滑', $5)`,
-    [id, authorId, entryType, `读者反馈-${id}`, 'b'.repeat(64)]
+    [id, authorId, entryType, `读者反馈-${id}`, contentHash]
   );
   return id;
 }

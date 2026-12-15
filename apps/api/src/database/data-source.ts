@@ -134,6 +134,7 @@ import { PlotLinkCausal1762800000200 } from './migrations/1762800000200-plot-lin
 import { CharacterArcs1762800000300 } from './migrations/1762800000300-character-arcs';
 import { PlotTemplateApply1762800000400 } from './migrations/1762800000400-plot-template-apply';
 import { ReaderFeedbackLinks1762800000500 } from './migrations/1762800000500-reader-feedback-links';
+import { ReaderFeedbackLinkEntity } from './reader-feedback-link.entity';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -163,6 +164,7 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       PlotBranchEntity,
       PlotVersionEntity,
       PlotNodeTextAnchorEntity,
+      ReaderFeedbackLinkEntity,
       DerivationSessionEntity,
       DerivationStepEntity,
       DerivationCandidateEntity,

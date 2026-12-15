@@ -111,8 +111,10 @@ describe('plot template drafts (M3c-6 T19, real PostgreSQL)', () => {
     const { KnowledgeEntryEntity } = await import('../src/database/knowledge-entry.entity');
     const repository = dataSource.getRepository(KnowledgeEntryEntity);
     const title = `英雄之旅-${randomUUID()}`;
+    const id = randomUUID();
     const entry = await repository.save(
       repository.create({
+        id,
         owner_id: options.ownerId ?? authorId,
         library_scope: 'global',
         work_id: null,
@@ -121,7 +123,8 @@ describe('plot template drafts (M3c-6 T19, real PostgreSQL)', () => {
         title,
         title_key: title.toLowerCase(),
         original_text: '',
-        content_hash: 'a'.repeat(64),
+        // 全局库按 (owner_id, content_hash) 唯一，逐条生成不同哈希
+        content_hash: id.replace(/-/g, '').padEnd(64, '0'),
         search_text: '',
         structured: {
           structure_name: '英雄之旅',
@@ -151,7 +154,7 @@ describe('plot template drafts (M3c-6 T19, real PostgreSQL)', () => {
     const entryId = await createEntry();
     env.PLOT_TEMPLATE_APPLY = false;
     const disabled = await post(draftsUrl(), { entry_id: entryId, target: { mode: 'tree' } }).expect(404);
-    expect(disabled.body.error.code).toBe('PLOT_TEMPLATE_DISABLED');
+    expect(disabled.body.error.details.code).toBe('PLOT_TEMPLATE_DISABLED');
     await get(draftsUrl() + '/00000000-0000-4000-8000-000000000000').expect(404);
     env.PLOT_TEMPLATE_APPLY = true;
 
@@ -169,9 +172,16 @@ describe('plot template drafts (M3c-6 T19, real PostgreSQL)', () => {
   it('B-04/B-14：非模板条目 400，其他作者条目 404', async () => {
     const characterEntry = await createEntry({ type: 'character' });
     const badType = await post(draftsUrl(), { entry_id: characterEntry, target: { mode: 'tree' } }).expect(400);
-    expect(badType.body.error.code).toBe('PLOT_TEMPLATE_ENTRY_TYPE');
+    expect(badType.body.error.details.code).toBe('PLOT_TEMPLATE_ENTRY_TYPE');
 
-    const foreignEntry = await createEntry({ ownerId: randomUUID() });
+    // 其他作者：先建真实作者行，避免 owner_id 外键失败
+    const { AuthorEntity } = await import('../src/database/author.entity');
+    const stranger = await dataSource.getRepository(AuthorEntity).save({
+      email: `template-stranger-${randomUUID()}@example.com`,
+      display_name: 'Stranger',
+      password_hash: 'x'
+    });
+    const foreignEntry = await createEntry({ ownerId: stranger.id });
     await post(draftsUrl(), { entry_id: foreignEntry, target: { mode: 'tree' } }).expect(404);
   });
 
@@ -183,14 +193,14 @@ describe('plot template drafts (M3c-6 T19, real PostgreSQL)', () => {
     }));
     const entryId = await createEntry({ beats: many });
     const response = await post(draftsUrl(), { entry_id: entryId, target: { mode: 'tree' } }).expect(400);
-    expect(response.body.error.code).toBe('PLOT_TEMPLATE_BEAT_LIMIT');
+    expect(response.body.error.details.code).toBe('PLOT_TEMPLATE_BEAT_LIMIT');
   });
 
   it('B-03：已有树再选新建树 409，不写草稿', async () => {
     const entryId = await createEntry();
     await createTreeAndRoot();
     const response = await post(draftsUrl(), { entry_id: entryId, target: { mode: 'tree' } }).expect(409);
-    expect(response.body.error.code).toBe('PLOT_TREE_EXISTS');
+    expect(response.body.error.details.code).toBe('PLOT_TREE_EXISTS');
     const drafts = await dataSource.query(
       `SELECT count(*)::int AS count FROM plot_generation_drafts WHERE work_id = $1 AND source = 'template'`,
       [workId]
@@ -304,7 +314,7 @@ describe('plot template drafts (M3c-6 T19, real PostgreSQL)', () => {
     );
     await get(`${draftsUrl()}/${draftId}`).expect(410);
     const expired = await post(`${draftsUrl()}/${draftId}/commit`).expect(410);
-    expect(expired.body.error.code).toBe('PLOT_TEMPLATE_DRAFT_EXPIRED');
+    expect(expired.body.error.details.code).toBe('PLOT_TEMPLATE_DRAFT_EXPIRED');
   });
 
   it('B-11：旧 /generations 路径不处理模板草稿', async () => {

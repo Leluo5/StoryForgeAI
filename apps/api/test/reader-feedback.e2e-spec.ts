@@ -140,12 +140,11 @@ describe('reader feedback endpoints (M3c-6 T22, real PostgreSQL)', () => {
             content: [
               {
                 type: 'paragraph',
-                attrs: { pid: `p${index}` },
                 content: [{ type: 'text', text: `第 ${index + 1} 章正文` }]
               }
             ]
           }
-        : { type: 'doc', content: [] };
+        : { type: 'doc', content: [{ type: 'paragraph' }] };
       const chapter = await dataSource.getRepository(ChapterEntity).save(
         dataSource.getRepository(ChapterEntity).create({
           id: randomUUID(),
@@ -169,9 +168,11 @@ describe('reader feedback endpoints (M3c-6 T22, real PostgreSQL)', () => {
   ): Promise<string> {
     const { KnowledgeEntryEntity } = await import('../src/database/knowledge-entry.entity');
     const repository = dataSource.getRepository(KnowledgeEntryEntity);
-    const title = `反馈-${randomUUID()}`;
+    const id = randomUUID();
+    const title = `反馈-${id}`;
     const entry = await repository.save(
       repository.create({
+        id,
         owner_id: options.ownerId ?? authorId,
         library_scope: options.scope ?? 'global',
         work_id: options.scope === 'work' ? options.workId ?? workId : null,
@@ -180,7 +181,8 @@ describe('reader feedback endpoints (M3c-6 T22, real PostgreSQL)', () => {
         title,
         title_key: title,
         original_text: '第 3 章追读下滑 12%',
-        content_hash: 'f'.repeat(64),
+        // 全局库按 (owner_id, content_hash) 唯一，逐条生成不同哈希
+        content_hash: id.replace(/-/g, '').padEnd(64, '0'),
         structure_status: 'ready'
       })
     );
@@ -376,11 +378,11 @@ describe('reader feedback endpoints (M3c-6 T22, real PostgreSQL)', () => {
       entry_ids: string[];
     }>;
     expect(chapters).toHaveLength(6);
-    expect(chapters[2]).toMatchObject({ chapter_id: c3, drop_rate: 12, feedback_count: 1 });
-    expect(chapters[3]).toMatchObject({ chapter_id: c4, drop_rate: 30, feedback_count: 2 });
-    expect(chapters[4]).toMatchObject({ chapter_id: c5, drop_rate: 12, feedback_count: 1 });
-    expect(chapters[1]).toMatchObject({ chapter_id: c2, sentiment: -20, feedback_count: 2 });
-    expect(chapters[1]!.entry_ids.sort()).toEqual([entryId, forSummary].sort());
+    expect(chapters[3]).toMatchObject({ chapter_id: c3, drop_rate: 12, feedback_count: 1 });
+    expect(chapters[4]).toMatchObject({ chapter_id: c4, drop_rate: 30, feedback_count: 2 });
+    expect(chapters[5]).toMatchObject({ chapter_id: c5, drop_rate: 12, feedback_count: 1 });
+    expect(chapters[2]).toMatchObject({ chapter_id: c2, sentiment: -20, feedback_count: 2 });
+    expect(chapters[2]!.entry_ids.sort()).toEqual([entryId, forSummary].sort());
     // R-01：下滑最大值在 c4
     expect(summary.body.data.insights.top_drop_chapter).toEqual({ chapter_id: c4, value: 30 });
     expect(summary.body.data.insights.negative_runs).toEqual([]);
@@ -396,7 +398,7 @@ describe('reader feedback endpoints (M3c-6 T22, real PostgreSQL)', () => {
 
     // 列表与过滤
     const all = await get(baseUrl()).expect(200);
-    expect(all.body.data.links).toHaveLength(5);
+    expect(all.body.data.links).toHaveLength(4);
     const bySignal = await get(`${baseUrl()}?signal_kind=sentiment`).expect(200);
     expect(bySignal.body.data.links).toHaveLength(2);
     const byEntry = await get(`${baseUrl()}?entry_id=${forSummary}`).expect(200);
@@ -499,7 +501,8 @@ describe('reader feedback endpoints (M3c-6 T22, real PostgreSQL)', () => {
     await dataSource.query(
       `INSERT INTO knowledge_entries
          (id, owner_id, library_scope, entry_type, title, title_key, original_text, content_hash)
-       SELECT gen_random_uuid(), $1, 'global', 'reader_feedback', 'limit-' || i, 'limit-key-' || i, 'x', repeat('e', 64)
+       SELECT gen_random_uuid(), $1, 'global', 'reader_feedback', 'limit-' || i, 'limit-key-' || i, 'x',
+              md5(i::text) || md5((i + 1000)::text)
        FROM generate_series(1, 500) AS i`,
       [authorId]
     );

@@ -168,6 +168,11 @@ export async function dropWritingAndAuthTables(dataSource: DataSource): Promise<
   await dataSource.query('DROP TABLE IF EXISTS character_ai_candidate_items CASCADE');
   await dataSource.query('DROP TABLE IF EXISTS character_ai_drafts CASCADE');
   await dataSource.query('DROP TABLE IF EXISTS character_avatar_assets CASCADE');
+  // M3c-6 T14 角色弧光：阶段表引用弧光表，弧光表引用 works / characters，必须在两者之前删除。
+  // 漏列会导致 resetTestDatabase 清掉 migrations 记录但表残留，下次 runMigrations 报
+  // "character_arcs already exists" 并整批回滚（同 recommendation_events 的历史缺陷）。
+  await dataSource.query('DROP TABLE IF EXISTS character_arc_stages CASCADE');
+  await dataSource.query('DROP TABLE IF EXISTS character_arcs CASCADE');
   await dataSource.query('DROP TABLE IF EXISTS character_growth_events CASCADE');
   await dataSource.query('DROP TABLE IF EXISTS character_view_nodes CASCADE');
   await dataSource.query('DROP TABLE IF EXISTS character_views CASCADE');

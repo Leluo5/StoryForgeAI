@@ -168,13 +168,17 @@ describe('plot causal endpoints (M3c-6 T12, real PostgreSQL)', () => {
       expected_version: version
     }).expect(201);
     version = branch.body.data.version as number;
-    const branchNodeId = await addNode('A-支线', '支线正文', {}, branch.body.data.createdId as string);
+    // 分支创建响应只返回 branches + version，createdId 仅用于审计；按名称取新分支 id
+    const branchId = (branch.body.data.branches as Array<{ id: string; name: string }>).find(
+      (item) => item.name === '支线甲'
+    )!.id;
+    const branchNodeId = await addNode('A-支线', '支线正文', {}, branchId);
 
     return {
       treeVersion: version,
       nodes: { A, B, C },
       links: { ab: ab.body.data.link.id as string, ba: ba.body.data.link.id as string },
-      branchId: branch.body.data.createdId as string,
+      branchId,
       branchNodeId
     };
   }
@@ -184,9 +188,9 @@ describe('plot causal endpoints (M3c-6 T12, real PostgreSQL)', () => {
     env.PLOT_CAUSAL = false;
     const seeded = await seedTree();
     const offPatch = await patch(linkUrl(seeded.links.ab), { causal_type: 'block' }).expect(404);
-    expect(offPatch.body.code).toBe('PLOT_CAUSAL_DISABLED');
+    expect(offPatch.body.error.details.code).toBe('PLOT_CAUSAL_DISABLED');
     const offCheckup = await get(checkupUrl()).expect(404);
-    expect(offCheckup.body.code).toBe('PLOT_CAUSAL_DISABLED');
+    expect(offCheckup.body.error.details.code).toBe('PLOT_CAUSAL_DISABLED');
   });
 
   it('未登录 401，写入缺 CSRF 403', async () => {
@@ -228,7 +232,7 @@ describe('plot causal endpoints (M3c-6 T12, real PostgreSQL)', () => {
       causal_type: 'cause',
       expected_version: seeded.treeVersion
     }).expect(409);
-    expect(response.body.code).toBe('PLOT_CAUSAL_BRANCH_MISMATCH');
+    expect(response.body.error.details.code).toBe('PLOT_CAUSAL_BRANCH_MISMATCH');
 
     const after = await get(treeUrl()).expect(200);
     expect((after.body.data.links as Array<{ id: string }>).length).toBe(beforeLinks);

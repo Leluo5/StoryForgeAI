@@ -166,7 +166,7 @@ describe('character arc endpoints (M3c-6 T16, real PostgreSQL)', () => {
     const characterId = await createCharacter('开关角色');
     env.CHARACTER_ARC = false;
     const disabled = await get(arcsUrl(characterId)).expect(404);
-    expect(disabled.body.error.code).toBe('CHARACTER_ARC_DISABLED');
+    expect(disabled.body.error.details.code).toBe('CHARACTER_ARC_DISABLED');
     await post(arcsUrl(characterId), { name: '主弧光' }).expect(404);
     await get(checkupUrl()).expect(404);
     env.CHARACTER_ARC = true;
@@ -189,7 +189,7 @@ describe('character arc endpoints (M3c-6 T16, real PostgreSQL)', () => {
     expect(created.body.data.stages.map((item: { position: number }) => item.position)).toEqual([1, 2, 3, 4, 5]);
 
     const conflict = await post(arcsUrl(characterId), { name: '第二条' }).expect(409);
-    expect(conflict.body.error.code).toBe('CHARACTER_ARC_ALREADY_ACTIVE');
+    expect(conflict.body.error.details.code).toBe('CHARACTER_ARC_ALREADY_ACTIVE');
   });
 
   it('A-03：成长事件不能绑定其他角色的阶段', async () => {
@@ -201,7 +201,7 @@ describe('character arc endpoints (M3c-6 T16, real PostgreSQL)', () => {
     const secondArcResponse = await get(arcsUrl(second)).expect(200);
     const stageId = secondArcResponse.body.data[0].stages[0].id as string;
     const rejected = await post(growthUrl(first), { title: '越界绑定', arc_stage_id: stageId }).expect(400);
-    expect(rejected.body.error.code).toBe('ARC_STAGE_NOT_FOUND');
+    expect(rejected.body.error.details.code).toBe('ARC_STAGE_NOT_FOUND');
   });
 
   it('A-04：删除被 active 事件引用的阶段返回 409，需先改绑', async () => {
@@ -211,7 +211,7 @@ describe('character arc endpoints (M3c-6 T16, real PostgreSQL)', () => {
 
     const stages = arc.stages.slice(1).map((stage) => ({ id: stage.id, name: stage.name, description: '' }));
     const rejected = await put(`${arcUrl(arc.id)}/stages`, { stages }).expect(409);
-    expect(rejected.body.error.code).toBe('ARC_STAGE_IN_USE');
+    expect(rejected.body.error.details.code).toBe('ARC_STAGE_IN_USE');
 
     await patch(growthUrl(characterId) + `/${eventId}`, { arc_stage_id: null }).expect(200);
     const accepted = await put(`${arcUrl(arc.id)}/stages`, { stages }).expect(200);

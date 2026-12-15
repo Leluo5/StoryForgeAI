@@ -153,7 +153,8 @@ function assertParentKeysAcyclic(nodes: ImportNodeEntry[]): void {
   }
 }
 
-// 线性关联用 Kahn 拓扑排序检测环；非线性关联允许成环，不参与判定
+// 线性关联用 Kahn 拓扑排序检测环；非线性关联与带因果类型的连线允许成环，不参与判定
+// （因果环由 C-01 体检暴露，导入不应拒绝合法的因果数据，G-08）
 function assertLinkKeysAcyclic(nodes: ImportNodeEntry[], links: ImportLinkEntry[]): void {
   const adjacency = new Map<string, Set<string>>();
   const indegree = new Map<string, number>();
@@ -162,7 +163,7 @@ function assertLinkKeysAcyclic(nodes: ImportNodeEntry[], links: ImportLinkEntry[
     indegree.set(node.key, 0);
   }
   for (const link of links) {
-    if (link.input.type !== 'linear') continue;
+    if (link.input.type !== 'linear' || link.input.causal_type) continue;
     const targets = adjacency.get(link.sourceKey);
     if (!targets || targets.has(link.targetKey)) continue;
     targets.add(link.targetKey);

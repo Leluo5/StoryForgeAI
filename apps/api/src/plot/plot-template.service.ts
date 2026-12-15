@@ -6,7 +6,7 @@ import {
   Injectable,
   NotFoundException,
   Optional,
-  UnprocessableEntityException
+  BadRequestException
 } from '@nestjs/common';
 import { DataSource, QueryFailedError, type EntityManager } from 'typeorm';
 import {
@@ -59,7 +59,7 @@ function mapDraft(draft: PlotGenerationDraftEntity): PlotTemplateDraft {
 
 function ruleError(error: unknown): never {
   if (error instanceof PlotTemplateRuleError) {
-    throw new UnprocessableEntityException({ code: error.code, message: error.message });
+    throw new BadRequestException({ code: error.code, message: error.message });
   }
   throw error;
 }
@@ -97,17 +97,17 @@ export class PlotTemplateService {
     // 跨作者 / 跨作品一律 404，不泄露存在性（B-14）
     if (!entry) throw new NotFoundException('模板条目不存在');
     if (entry.entry_type !== 'plot_template') {
-      throw new UnprocessableEntityException({ code: 'PLOT_TEMPLATE_ENTRY_TYPE', message: '条目不是情节模板' });
+      throw new BadRequestException({ code: 'PLOT_TEMPLATE_ENTRY_TYPE', message: '条目不是情节模板' });
     }
     if (entry.structure_status !== 'ready' || !entry.structured) {
-      throw new UnprocessableEntityException({
+      throw new BadRequestException({
         code: 'PLOT_TEMPLATE_NOT_READY',
         message: '模板结构化尚未完成'
       });
     }
     const parsed = plotTemplateStructuredSchema.safeParse(entry.structured);
     if (!parsed.success) {
-      throw new UnprocessableEntityException({
+      throw new BadRequestException({
         code: 'PLOT_TEMPLATE_STRUCTURED_INVALID',
         message: '模板结构化字段不合法'
       });
