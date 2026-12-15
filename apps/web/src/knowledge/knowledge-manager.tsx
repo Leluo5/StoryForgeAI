@@ -360,7 +360,7 @@ function EntryCard({ item, selected, checked, onSelect, onToggleCheck }: {
     <article
       className={`kb-mgr__card${selected ? ' kb-mgr__card--selected' : ''}${checked ? ' kb-mgr__card--checked' : ''}`}
       onClick={onSelect}
-      aria-selected={selected}
+      aria-current={selected ? 'true' : undefined}
     >
       <div className="kb-mgr__card-top">
         <input

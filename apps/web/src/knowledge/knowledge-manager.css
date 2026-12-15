@@ -6,6 +6,8 @@
 
 .kb-mgr {
   --kb-cyan: var(--cyan-500, #0891b2);
+  /* M5 T05：cyan-500 作小字前景/白字底色时对比度不足 4.5:1，派生出加深变体用于文本与激活态 */
+  --kb-cyan-strong: color-mix(in srgb, var(--kb-cyan) 72%, #0f172a);
   display: flex;
   flex-direction: column;
   height: calc(100vh - 56px); /* Header 56px，与 ModuleLayout 壳对齐 */
@@ -48,7 +50,7 @@
   transition: background 0.15s ease, color 0.15s ease;
 }
 .kb-mgr__scope-btn--active {
-  background: var(--kb-cyan);
+  background: var(--kb-cyan-strong);
   color: #fff;
 }
 .kb-mgr__scope-btn:disabled {
@@ -114,7 +116,7 @@
 .kb-mgr__type-item:hover { background: var(--bg-hover, #f8fafc); }
 .kb-mgr__type-item--active {
   background: color-mix(in srgb, var(--kb-cyan) 12%, transparent);
-  color: var(--kb-cyan);
+  color: var(--kb-cyan-strong);
   font-weight: var(--fw-medium, 500);
 }
 .kb-mgr__type-count {
@@ -138,7 +140,7 @@
   transition: all 0.15s ease;
 }
 .kb-mgr__tag-chip:hover { border-color: var(--kb-cyan); color: var(--kb-cyan); }
-.kb-mgr__tag-chip--active { background: var(--kb-cyan); border-color: var(--kb-cyan); color: #fff; }
+.kb-mgr__tag-chip--active { background: var(--kb-cyan-strong); border-color: var(--kb-cyan-strong); color: #fff; }
 .kb-mgr__tag-clear {
   margin-top: var(--sp-1, 4px);
   border: none;

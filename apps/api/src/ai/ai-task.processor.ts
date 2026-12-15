@@ -229,6 +229,17 @@ interface EditorProcessContext extends BaseProcessContext {
 type ProcessContext = ChapterProcessContext | PlotProcessContext | CharacterProcessContext | RoleProfileProcessContext | WorkflowRunProcessContext | CharacterMapProcessContext | EditorProcessContext;
 
 /**
+ * M5 T04 / PF-04：AI 队列并发上限。
+ * 默认 8（M5 验收「同时运行 ≤8，第 9 个排队且可查询」）；AI_TASK_QUEUE_CONCURRENCY 可覆盖，
+ * 用于压测与预发降载；非法值回落默认，范围收敛到 1–32，避免误配打满数据库连接。
+ */
+export function aiTaskQueueConcurrency(raw: string | undefined = process.env.AI_TASK_QUEUE_CONCURRENCY): number {
+  const parsed = Number(raw);
+  if (raw == null || raw.trim() === '' || !Number.isFinite(parsed)) return 8;
+  return Math.min(32, Math.max(1, Math.floor(parsed)));
+}
+
+/**
  * AI 任务处理器：消费 BullMQ 队列，执行一次 AI 创作任务。
  * 状态流：queued → running → succeeded / failed；被取消（cancelled）时检查点退出。
  * 失败语义：retryable 模型错误按 BullMQ 退避重试（共 attempts 次）；超限/不可重试标 failed。
@@ -285,7 +296,7 @@ export class AiTaskProcessor {
       (job) => this.process(job),
       {
         connection: { url: this.redisUrl(), maxRetriesPerRequest: null },
-        concurrency: 4
+        concurrency: aiTaskQueueConcurrency()
       }
     );
     // 兜底：最终失败但 DB 任务仍非终态 → 标 failed（process 内已处理，此处仅防进程异常遗漏）

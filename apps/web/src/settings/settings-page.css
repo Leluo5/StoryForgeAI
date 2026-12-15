@@ -272,13 +272,24 @@
 }
 
 .settings-badge--basic {
-  color: var(--success, #16a34a);
-  border-color: var(--success, #16a34a);
+  /* M5 T05：success-500 作 12px 前景对比度不足；浅色主题用更深的 600 档 */
+  color: var(--success-600, #047857);
+  border-color: var(--success-600, #047857);
 }
 
 .settings-badge--advanced {
-  color: var(--warning, #d97706);
-  border-color: var(--warning, #d97706);
+  color: var(--warning-600, #B45309);
+  border-color: var(--warning-600, #B45309);
+}
+
+/* 深色主题反转为浅色语义色，保证深底上的可读性 */
+[data-theme='dark'] .settings-badge--basic {
+  color: var(--success-500, #4ADE80);
+  border-color: var(--success-500, #4ADE80);
+}
+[data-theme='dark'] .settings-badge--advanced {
+  color: var(--warning-500, #FBBF24);
+  border-color: var(--warning-500, #FBBF24);
 }
 
 .settings-badge--locked {
