@@ -4,12 +4,17 @@ import {
   PLOT_FACT_KNOWLEDGE_STATES,
   PLOT_FACT_LIMIT,
   PLOT_FACT_STATUSES,
+  plotFactCheckupIssueSchema,
+  plotFactCheckupQuerySchema,
+  plotFactCheckupResponseSchema,
+  plotFactCheckupSummarySchema,
   plotFactCreateRequestSchema,
   plotFactEventCreateRequestSchema,
   plotFactEventSchema,
   plotFactKnowledgeStateSchema,
   plotFactListQuerySchema,
   plotFactMatrixQuerySchema,
+  plotFactMatrixListSchema,
   plotFactMatrixSchema,
   plotFactOverviewSchema,
   plotFactPatchRequestSchema,
@@ -177,6 +182,21 @@ describe('plot-fact contracts', () => {
     ).toBe(false);
   });
 
+  it('知情矩阵列表：作品级返回每条事实的矩阵数组', () => {
+    const single = {
+      fact_id: uuid(),
+      chapter_id: uuid(),
+      reader_knows: false,
+      characters: [{ character_id: uuid(), name: '柳如烟', state: 'knows' }]
+    };
+    expect(plotFactMatrixListSchema.parse([single])).toEqual([single]);
+    expect(plotFactMatrixListSchema.parse([])).toEqual([]);
+    // 非法项被拒
+    expect(
+      plotFactMatrixListSchema.safeParse([{ ...single, reader_knows: 'yes' }]).success
+    ).toBe(false);
+  });
+
   it('地图数据：合法通过，known_character_ids / issue_codes 为数组', () => {
     expect(
       plotFactOverviewSchema.parse({
@@ -217,5 +237,57 @@ describe('plot-fact contracts', () => {
     expect(plotFactKnowledgeStateSchema.parse('false_belief')).toBe('false_belief');
     expect(plotFactKnowledgeStateSchema.safeParse('half').success).toBe(false);
     expect(plotFactStatusSchema.safeParse('done').success).toBe(false);
+  });
+
+  it('体检 issue：F-01 携带 knowledge_state，其余为 null，字段受约束', () => {
+    const issue = {
+      code: 'F-01',
+      severity: 'error',
+      fact_id: uuid(),
+      chapter_id: uuid(),
+      character_id: uuid(),
+      knowledge_state: 'unaware',
+      message: '角色使用未知事实'
+    };
+    expect(plotFactCheckupIssueSchema.parse(issue)).toEqual(issue);
+    // 非法 severity / code / knowledge_state 被拒
+    expect(
+      plotFactCheckupIssueSchema.safeParse({ ...issue, severity: 'fatal' }).success
+    ).toBe(false);
+    expect(
+      plotFactCheckupIssueSchema.safeParse({ ...issue, knowledge_state: 'half' }).success
+    ).toBe(false);
+    // strict：多余字段被拒
+    expect(plotFactCheckupIssueSchema.safeParse({ ...issue, extra: 1 }).success).toBe(false);
+  });
+
+  it('体检汇总与响应：合法通过，响应含 issues + summary', () => {
+    expect(
+      plotFactCheckupSummarySchema.parse({ total: 1, errors: 1, warnings: 0, infos: 0 })
+    ).toEqual({ total: 1, errors: 1, warnings: 0, infos: 0 });
+    expect(
+      plotFactCheckupResponseSchema.parse({
+        issues: [
+          {
+            code: 'F-05',
+            severity: 'info',
+            fact_id: uuid(),
+            chapter_id: null,
+            character_id: null,
+            knowledge_state: null,
+            message: '戏剧反讽'
+          }
+        ],
+        summary: { total: 1, errors: 0, warnings: 0, infos: 1 }
+      })
+    ).toBeTruthy();
+    expect(plotFactCheckupSummarySchema.safeParse({ total: -1 }).success).toBe(false);
+  });
+
+  it('体检查询：无参数或 fact_id 过滤均可，非法 fact_id 被拒', () => {
+    expect(plotFactCheckupQuerySchema.parse({})).toEqual({});
+    expect(plotFactCheckupQuerySchema.parse({ fact_id: uuid() })).toBeTruthy();
+    expect(plotFactCheckupQuerySchema.safeParse({ fact_id: '不是uuid' }).success).toBe(false);
+    expect(plotFactCheckupQuerySchema.safeParse({ extra: 1 }).success).toBe(false);
   });
 });

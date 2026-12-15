@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-// M3c-6 T05 读者信息差地图契约（设计见 docs/01-产品与设计/读者信息差地图设计.md §4.1/§4.2/§5.1）
-// 覆盖：事件类型 / 知识状态枚举、事实响应形状、事件 / 矩阵 / 地图 schema。
-// 只定义形状与取值区间；状态推导、体检规则（F-01–F-05）、路由顺序在 apps/api 侧（T06 及以后）。
+// M3c-6 T05/T06 读者信息差地图契约（设计见 docs/01-产品与设计/读者信息差地图设计.md §4.1/§4.2/§5.1/§6.2）
+// 覆盖：事件类型 / 知识状态枚举、事实响应形状、事件 / 矩阵 / 地图 schema、体检 schema。
+// 只定义形状与取值区间；状态推导、体检规则（F-01–F-05）实现、路由顺序在 apps/api 侧。
 
 const id = z.string().uuid();
 const timestamp = z.string().datetime();
@@ -152,6 +152,13 @@ export const plotFactMatrixSchema = z
   .strict();
 export type PlotFactMatrix = z.infer<typeof plotFactMatrixSchema>;
 
+/**
+ * 知情矩阵列表（GET /works/:workId/plot-facts/matrix?chapter_id=）。
+ * 作品级：按目标章节截断，返回该作品每条事实的矩阵（含已归档，设计 §4.3）。
+ */
+export const plotFactMatrixListSchema = z.array(plotFactMatrixSchema);
+export type PlotFactMatrixList = z.infer<typeof plotFactMatrixListSchema>;
+
 // ───────────────────────────── 地图 ─────────────────────────────
 
 /**
@@ -189,3 +196,60 @@ export const plotFactMatrixQuerySchema = z
   })
   .strict();
 export type PlotFactMatrixQuery = z.infer<typeof plotFactMatrixQuerySchema>;
+
+// ───────────────────────────── 体检 ─────────────────────────────
+
+/** 体检严重度：error / warning / info（与钩子体检同构，设计 §6.2） */
+export const PLOT_FACT_CHECKUP_SEVERITIES = ['error', 'warning', 'info'] as const;
+export const plotFactCheckupSeveritySchema = z.enum(PLOT_FACT_CHECKUP_SEVERITIES);
+export type PlotFactCheckupSeverity = z.infer<typeof plotFactCheckupSeveritySchema>;
+
+/**
+ * 体检问题（GET /works/:workId/plot-facts/checkup，设计 §6.2）。
+ * - code：F-01–F-05
+ * - knowledge_state：F-01 区分「未知 / 误信」（unaware / false_belief），其余为 null
+ * - chapter_id：F-01 事件所在章 / F-02 计划揭示章 / F-05 角色未知章；缺章序事件为 null
+ */
+export const plotFactCheckupIssueSchema = z
+  .object({
+    code: z.string().min(1),
+    severity: plotFactCheckupSeveritySchema,
+    fact_id: id,
+    chapter_id: id.nullable(),
+    character_id: id.nullable(),
+    knowledge_state: plotFactKnowledgeStateSchema.nullable(),
+    message: z.string().min(1)
+  })
+  .strict();
+export type PlotFactCheckupIssue = z.infer<typeof plotFactCheckupIssueSchema>;
+
+/** 体检汇总：问题总数与各级别计数（与钩子体检同构） */
+export const plotFactCheckupSummarySchema = z
+  .object({
+    total: z.number().int().min(0),
+    errors: z.number().int().min(0),
+    warnings: z.number().int().min(0),
+    infos: z.number().int().min(0)
+  })
+  .strict();
+export type PlotFactCheckupSummary = z.infer<typeof plotFactCheckupSummarySchema>;
+
+/**
+ * 信息差体检响应（GET /works/:workId/plot-facts/checkup）。
+ * issues 按事实、章序升序；缺章序事件只报 F-05，不参与 F-01 / F-02 跨章判断（设计 §6.2）。
+ */
+export const plotFactCheckupResponseSchema = z
+  .object({
+    issues: z.array(plotFactCheckupIssueSchema),
+    summary: plotFactCheckupSummarySchema
+  })
+  .strict();
+export type PlotFactCheckupResponse = z.infer<typeof plotFactCheckupResponseSchema>;
+
+/** 体检查询（GET .../plot-facts/checkup）：fact_id 可选，不传查全部（设计 §5.2） */
+export const plotFactCheckupQuerySchema = z
+  .object({
+    fact_id: id.optional()
+  })
+  .strict();
+export type PlotFactCheckupQuery = z.infer<typeof plotFactCheckupQuerySchema>;
