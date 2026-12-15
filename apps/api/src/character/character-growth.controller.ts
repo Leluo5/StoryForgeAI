@@ -59,7 +59,8 @@ export class CharacterGrowthController {
       content: input.content,
       ...(input.event_time !== undefined ? { event_time: input.event_time } : {}),
       ...(input.plot_node_id !== undefined ? { plot_node_id: input.plot_node_id } : {}),
-      ...(input.chapter_id !== undefined ? { chapter_id: input.chapter_id } : {})
+      ...(input.chapter_id !== undefined ? { chapter_id: input.chapter_id } : {}),
+      ...(input.arc_stage_id !== undefined ? { arc_stage_id: input.arc_stage_id } : {})
     });
     return ok(request, {
       event: result.event,
@@ -81,7 +82,8 @@ export class CharacterGrowthController {
       ...(input.content !== undefined ? { content: input.content } : {}),
       ...(input.event_time !== undefined ? { event_time: input.event_time } : {}),
       ...(input.plot_node_id !== undefined ? { plot_node_id: input.plot_node_id } : {}),
-      ...(input.chapter_id !== undefined ? { chapter_id: input.chapter_id } : {})
+      ...(input.chapter_id !== undefined ? { chapter_id: input.chapter_id } : {}),
+      ...(input.arc_stage_id !== undefined ? { arc_stage_id: input.arc_stage_id } : {})
     });
     if (event.character_id !== characterId) throw new NotFoundException('成长事件不存在');
     return ok(request, { event });

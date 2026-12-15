@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useId, useState, type FormEvent, type JSX } from 'react';
-import type { CharacterGrowthEvent } from '@storyforge/contracts';
+import type { CharacterArc, CharacterGrowthEvent } from '@storyforge/contracts';
 import { characterClient, type CharacterClient } from './character-client';
+import { characterArcClient, type CharacterArcClient } from './character-arc-client';
 import { characterErrorMessage } from './character-state';
+import { readFeatureFlag } from '../editor/feature-flags';
 import './character-growth-panel.css';
 
 // T36 成长线面板：时间序列表 + 新增/编辑（关联剧情节点与章节）+ 章节深链跳转
@@ -16,6 +18,7 @@ interface GrowthFormState {
   eventTime: string;
   plotNodeId: string;
   chapterId: string;
+  arcStageId: string;
 }
 
 const EMPTY_FORM: GrowthFormState = {
@@ -23,7 +26,8 @@ const EMPTY_FORM: GrowthFormState = {
   content: '',
   eventTime: '',
   plotNodeId: '',
-  chapterId: ''
+  chapterId: '',
+  arcStageId: ''
 };
 
 /** 时间升序；event_time 为空的排最后（字符串比较，不解析日期） */
@@ -46,18 +50,22 @@ export interface CharacterGrowthPanelProps {
   workId: string;
   characterId: string;
   client?: CharacterClient;
+  /** M3c-6 T16：弧光阶段下拉的数据源；character.arc 关闭时不请求 */
+  arcClient?: CharacterArcClient;
   /** 主控接入 navigate('/works/:workId/write/:chapterId?tab=roles&panel=role&characterId=...') */
   onOpenChapter?: ((chapterId: string, characterId: string) => void) | undefined;
 }
 
 export function CharacterGrowthPanel(props: CharacterGrowthPanelProps): JSX.Element {
-  const { workId, characterId, client = characterClient, onOpenChapter } = props;
+  const { workId, characterId, client = characterClient, arcClient = characterArcClient, onOpenChapter } = props;
+  const arcEnabled = readFeatureFlag('character.arc');
   const rawId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const titleFieldId = `growth-title-${rawId}`;
   const contentFieldId = `growth-content-${rawId}`;
   const timeFieldId = `growth-time-${rawId}`;
   const plotFieldId = `growth-plot-${rawId}`;
   const chapterFieldId = `growth-chapter-${rawId}`;
+  const arcFieldId = `growth-arc-${rawId}`;
   const deleteTextId = `growth-delete-${rawId}`;
 
   const [events, setEvents] = useState<CharacterGrowthEvent[]>([]);
@@ -69,6 +77,28 @@ export function CharacterGrowthPanel(props: CharacterGrowthPanelProps): JSX.Elem
   const [form, setForm] = useState<GrowthFormState>(EMPTY_FORM);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<CharacterGrowthEvent | null>(null);
+  const [activeArc, setActiveArc] = useState<CharacterArc | null>(null);
+
+  // M3c-6 T16：弧光阶段下拉（只列当前角色 active 弧光的阶段；开关关闭或未建弧光时不渲染）
+  useEffect(() => {
+    if (!arcEnabled) {
+      setActiveArc(null);
+      return;
+    }
+    let cancelled = false;
+    arcClient
+      .listArcs(workId, characterId)
+      .then((arcs) => {
+        if (!cancelled) setActiveArc(arcs.find((arc) => arc.status === 'active') ?? null);
+      })
+      .catch(() => {
+        // 弧光服务未就绪时静默降级，不影响成长事件主流程
+        if (!cancelled) setActiveArc(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [arcEnabled, arcClient, workId, characterId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -107,7 +137,8 @@ export function CharacterGrowthPanel(props: CharacterGrowthPanelProps): JSX.Elem
       content: event.content,
       eventTime: event.event_time ?? '',
       plotNodeId: event.plot_node_id ?? '',
-      chapterId: event.chapter_id ?? ''
+      chapterId: event.chapter_id ?? '',
+      arcStageId: event.arc_stage_id ?? ''
     });
     setError('');
     setWarnings([]);
@@ -145,7 +176,9 @@ export function CharacterGrowthPanel(props: CharacterGrowthPanelProps): JSX.Elem
         content: form.content,
         event_time: form.eventTime.trim() ? form.eventTime.trim() : null,
         plot_node_id: plotNodeId ? plotNodeId : null,
-        chapter_id: chapterId ? chapterId : null
+        chapter_id: chapterId ? chapterId : null,
+        // 开关关闭或未建弧光时不带该字段，保持旧请求体不变
+        ...(arcEnabled && activeArc ? { arc_stage_id: form.arcStageId ? form.arcStageId : null } : {})
       };
 
       setBusy(true);
@@ -252,6 +285,13 @@ export function CharacterGrowthPanel(props: CharacterGrowthPanelProps): JSX.Elem
                 <span className="character-growth-item__chapter">
                   {event.chapter_id ? `章节：${shortenId(event.chapter_id)}` : '未关联章节'}
                 </span>
+                {event.arc_stage_id ? (
+                  <span className="character-growth-item__arc">
+                    弧光阶段：
+                    {activeArc?.stages.find((stage) => stage.id === event.arc_stage_id)?.name ??
+                      shortenId(event.arc_stage_id)}
+                  </span>
+                ) : null}
               </div>
               <div className="character-growth-item__actions">
                 <button type="button" onClick={() => beginEdit(event)} disabled={busy}>
@@ -323,6 +363,26 @@ export function CharacterGrowthPanel(props: CharacterGrowthPanelProps): JSX.Elem
             onChange={(changeEvent) => updateField({ chapterId: changeEvent.target.value })}
           />
         </div>
+        {arcEnabled && activeArc ? (
+          <div className="character-growth-form__row">
+            <label htmlFor={arcFieldId}>弧光阶段</label>
+            <select
+              id={arcFieldId}
+              value={form.arcStageId}
+              onChange={(changeEvent) => updateField({ arcStageId: changeEvent.target.value })}
+            >
+              <option value="">不绑定阶段</option>
+              {activeArc.stages.map((stage) => (
+                <option key={stage.id} value={stage.id}>
+                  {stage.position}. {stage.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+        {arcEnabled && !activeArc ? (
+          <p className="character-growth-form__note">该角色还没有 active 弧光，先在「弧光」页签创建后可绑定阶段。</p>
+        ) : null}
         <p className="character-growth-form__note">没有下拉数据源时手动填写 UUID；格式不合法会在保存前提示。</p>
         <div className="character-growth-form__actions">
           <button type="submit" disabled={busy}>

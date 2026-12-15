@@ -168,6 +168,14 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // CHARACTER_ARC：M3c-6 角色弧光绑定开关（角色弧光绑定设计 §5.2 / 任务规划 G4 汇合点）。
+  // false（默认，生产灰度关闭）：弧光七端点 404，旧路径不变；
+  // true：弧光 / 阶段 / 事件绑定 / 体检 / 节点反查可用。同 DUET：显式 'true'/'false' 转布尔。
+  CHARACTER_ARC: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

@@ -3,11 +3,13 @@ import { characterClient, type CharacterClient } from './character-client';
 import { CharacterInspector } from './character-inspector';
 import { CharacterRelationPanel } from './character-relation-panel';
 import { CharacterGrowthPanel } from './character-growth-panel';
+import { CharacterArcPanel } from './character-arc-panel';
 import { CharacterAiPreview } from './character-ai-preview';
 import { CharacterAnchorPanel } from './character-anchor-panel';
 import { CollabPanel } from '../collab/collab-panel';
+import { readFeatureFlag } from '../editor/feature-flags';
 
-type RoleTab = 'dossier' | 'relations' | 'growth' | 'ai' | 'anchor' | 'collab';
+type RoleTab = 'dossier' | 'relations' | 'growth' | 'arc' | 'ai' | 'anchor' | 'collab';
 
 const ROLE_TABS: { key: RoleTab; label: string }[] = [
   { key: 'dossier', label: '资料' },
@@ -30,6 +32,9 @@ interface Props {
 /** 右侧「角色」面板：资料 / 关系 / 成长线 / AI 候选 / 归档影响（T35~T38 集成） */
 export function CharacterRolePanel({ workId, characterId, chapters, client = characterClient, onOpenChapter }: Props): JSX.Element {
   const [tab, setTab] = useState<RoleTab>('dossier');
+  // M3c-6 T16：弧光页签随 character.arc 开关渲染，关闭时页签集合与旧行为一致
+  const arcEnabled = readFeatureFlag('character.arc');
+  const tabs = arcEnabled ? [...ROLE_TABS.slice(0, 3), { key: 'arc' as RoleTab, label: '弧光' }, ...ROLE_TABS.slice(3)] : ROLE_TABS;
 
   if (!characterId) {
     return (
@@ -42,7 +47,7 @@ export function CharacterRolePanel({ workId, characterId, chapters, client = cha
   return (
     <div className="character-role-panel" role="region" aria-label="角色面板">
       <div className="character-role-tabs" role="tablist" aria-label="角色面板页签">
-        {ROLE_TABS.map((item) => (
+        {tabs.map((item) => (
           <button key={item.key} type="button" role="tab" aria-selected={tab === item.key}
             className={tab === item.key ? 'is-active' : ''} onClick={() => setTab(item.key)}>
             {item.label}
@@ -56,6 +61,7 @@ export function CharacterRolePanel({ workId, characterId, chapters, client = cha
           <CharacterGrowthPanel workId={workId} characterId={characterId} client={client}
             onOpenChapter={onOpenChapter} />
         ) : null}
+        {tab === 'arc' ? <CharacterArcPanel workId={workId} characterId={characterId} /> : null}
         {tab === 'ai' ? <CharacterAiPreview workId={workId} client={client} /> : null}
         {tab === 'anchor' ? (
           <CharacterAnchorPanel workId={workId} characterId={characterId} client={client}

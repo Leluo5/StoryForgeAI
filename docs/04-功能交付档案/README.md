@@ -1,6 +1,7 @@
 # 功能交付档案 · 索引
 
-> 版本：v2.54 · 状态：生效（2026-12-16）
+> 版本：v2.55 · 状态：生效（2026-12-16）
+> 变更：v2.55（2026-12-16）M3c-6 剧情增强二期 L3 角色弧光 T14–T17 完成：迁移 `1762800000300-character-arcs`（`character_arcs` / `character_arc_stages` + `character_growth_events.arc_stage_id`，可延迟唯一约束）、契约 `character-arc.ts`（弧光 / 阶段 / 体检 / 节点反查）与成长事件绑定、`character-arc-checkup.ts`（A-01–A-05）、七端点与 `CHARACTER_ARC` 开关、角色面板「弧光」看板 / 成长事件阶段下拉 / 节点「角色推进」反查、角色包导入导出保留弧光；契约 336、弧光纯函数 12、web 弧光看板 6 通过，API e2e 与迁移测试待 CI；分册 03 与 README 同步实施状态，L3 改为「T14–T17 已交付」。
 > 变更：v2.54（2026-12-16）M3c-6 剧情增强二期 L2 因果链 T10–T13 完成：迁移 `1762800000200-plot-link-causal`（`plot_links.causal_type` + CHECK + 部分索引）、契约（因果类型 / 节点因果角色 / 连线 PATCH / 全分支体检 / 导入导出 v3）、`plot-causal-checkup.ts`（C-01–C-05、分支隔离、锚点优先与 `inferred`）、`PATCH links/:linkId` + `GET causal-checkup` 端点与 `PLOT_CAUSAL` 开关、前端因果检查器 / 只看因果 / 「因果」体检面板；契约 320、web 1354、因果纯函数 11 通过，API e2e 待 CI；分册 03 与 README 同步实施状态，L2 改为「T10–T13 已交付」。
 > 变更：v2.53（2026-12-16）M3c-6 剧情增强二期 L1 读者信息差 T07 完成：`plot-facts.controller.ts`（11 端点，静态段 overview/matrix/checkup 先于 `:factId`）+ 服务层补 9 方法（事实 CRUD + 事件追加/列表/删除 + overview，注入 `@Optional() AuditService`）+ 契约补 `plotFactOverviewListSchema` + `PLOT_INFO_GAP` 开关；单测 36/36 + API 集成测试 15/15（真实 PostgreSQL，覆盖 I-01/I-06/I-08/I-13），typecheck/lint/build 全绿；分册 03 与 README 同步实施状态，L1 改为「T05–T07 已交付」。
 > 变更：v2.52（2026-12-15）M3c-6 剧情增强二期 L0 章末钩子 T03 完成：钩子前端三入口（章节树徽标 + 编辑器「本章钩子」面板 + 作品级「钩子」视图）+ 6 方法 client 封装（`plot-hooks-client.ts` / `plot-hooks-shared.tsx` / `plot-chapter-hooks.tsx` / `plot-hooks-panel.tsx`），单测 26/26、受影响既有前端测试 35/35 无回归、typecheck/lint/build 全绿；保存只写 chapter_hooks 不触发章节版本；分册 03 与 README 同步实施状态，L0 改为「T01–T03 已交付」。
@@ -40,7 +41,7 @@
 | M4 | [迁移切换](./M4-迁移切换/README.md) | 已交付（T1~T15 全部完成，2026-11-28） | 规划 / 方案 / 评审 / 实施 / 交付小结 / 验收 |
 | M3c-4 | [剧情增强](./M3c-4-剧情增强/01-需求澄清.md) | 已交付（T01~T17 完成，D1–D26 通过；评审与复审已闭环，2026-12-02） | 需求 / 方案 / 任务 / 评审 / 复审 / 实施 / 验证 |
 | M3c-5 | [知识库增强](./M3c-5-知识库增强/README.md) | ✅ 已交付（T01–T15，2026-12-08） | 需求 / 方案 / 任务 / 评审 / 实施 |
-| M3c-6 | [剧情增强二期](./M3c-6-剧情增强二期/README.md) | 进行中（六设计复审通过；L0 章末钩子 T01–T04、L1 读者信息差 T05–T09、L2 因果链 T10–T13 已交付，2026-12-16） | 需求 / 方案 / 任务 / 评审 / 设计评审 |
+| M3c-6 | [剧情增强二期](./M3c-6-剧情增强二期/README.md) | 进行中（六设计复审通过；L0 章末钩子 T01–T04、L1 读者信息差 T05–T09、L2 因果链 T10–T13、L3 角色弧光 T14–T17 已交付，2026-12-16） | 需求 / 方案 / 任务 / 评审 / 设计评审 |
 | M3c-7 | [子图注入](./M3c-7-子图注入/README.md) | ✅ 已交付（T01–T10，2026-12-12；灰度默认关闭） | 需求 / 方案 / 任务 / 实施 / 验证 |
 | M5 | [发布加固](./M5-发布加固/README.md) | 01/02/03 已出，待评审（40 人日，W9） | 范围与验收 / 方案 / 任务 |
 | M-Ed-1/2 | [选区菜单与 AI 内联](./M-Ed-1-2-选区菜单与AI内联/README.md) | 已实现，待验收（评审已确认） | 需求 / 方案 / 任务 / 交互 / 接口 / 实施 / 验证 / 评审 / 复审 |

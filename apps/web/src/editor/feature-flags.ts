@@ -32,7 +32,9 @@ export type FeatureFlagKey =
   // M3c-6 T08：读者信息差（默认关闭，按作者开启；关闭时作品级「信息差」视图与编辑器侧栏不渲染）
   | 'plot.infoGap'
   // M3c-6 T12：因果链体检（默认关闭；关闭时「因果」面板不渲染，API 404 优雅降级）
-  | 'plot.causal';
+  | 'plot.causal'
+  // M3c-6 T16：角色弧光（默认关闭；关闭时角色面板「弧光」页签与成长事件阶段下拉不渲染）
+  | 'character.arc';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -49,6 +51,7 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'plot.hooks': false,
   'plot.infoGap': false,
   'plot.causal': false,
+  'character.arc': false,
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -88,5 +91,6 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'plot.hooks': readFeatureFlag('plot.hooks', storage),
     'plot.infoGap': readFeatureFlag('plot.infoGap', storage),
     'plot.causal': readFeatureFlag('plot.causal', storage),
+    'character.arc': readFeatureFlag('character.arc', storage),
   };
 }

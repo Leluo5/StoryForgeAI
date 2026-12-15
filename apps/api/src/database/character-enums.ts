@@ -21,6 +21,8 @@ export const PORTABILITY_MODES = ['merge', 'replace'] as const;
 export const ANCHOR_STATUSES = ['active', 'dismissed', 'invalid'] as const;
 export const ANCHOR_INVALID_REASONS = ['pid_missing', 'text_changed', 'character_restored'] as const;
 export const ARCHIVE_SCAN_STATUSES = ['pending', 'running', 'succeeded', 'failed'] as const;
+// M3c-6 T14：角色弧光状态（角色弧光绑定设计 §4.1）
+export const CHARACTER_ARC_STATUSES = ['active', 'archived'] as const;
 
 export type CharacterStatus = (typeof CHARACTER_STATUSES)[number];
 export type CharacterOrigin = (typeof CHARACTER_ORIGINS)[number];
@@ -43,6 +45,7 @@ export type PortabilityMode = (typeof PORTABILITY_MODES)[number];
 export type AnchorStatus = (typeof ANCHOR_STATUSES)[number];
 export type AnchorInvalidReason = (typeof ANCHOR_INVALID_REASONS)[number];
 export type ArchiveScanStatus = (typeof ARCHIVE_SCAN_STATUSES)[number];
+export type CharacterArcStatus = (typeof CHARACTER_ARC_STATUSES)[number];
 
 // 迁移 SQL 的 IN 列表：仅用于编译期常量，不接受外部输入
 export function sqlStringList(values: readonly string[]): string {

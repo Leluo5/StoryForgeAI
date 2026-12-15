@@ -15,6 +15,7 @@ import type {
   CharacterImportFile,
   CharacterImportConflict,
   CharacterImportProfileWarning,
+  CharacterImportArcWarning,
   CharacterImportSummary,
   CharacterImportCommitRequest
 } from '@storyforge/contracts';
@@ -24,6 +25,8 @@ import { ChapterEntity } from '../database/chapter.entity';
 import { CharacterAliasEntity } from '../database/character-alias.entity';
 import { CharacterEntity } from '../database/character.entity';
 import { CharacterGrowthEventEntity } from '../database/character-growth-event.entity';
+import { CharacterArcEntity } from '../database/character-arc.entity';
+import { CharacterArcStageEntity } from '../database/character-arc-stage.entity';
 import { CharacterPortabilityJobEntity } from '../database/character-portability-job.entity';
 import { CharacterRelationEntity } from '../database/character-relation.entity';
 import { CharacterRelationTypeEntity } from '../database/character-relation-type.entity';
@@ -172,6 +175,20 @@ export class CharacterPortabilityService {
     const growthRepo = manager.getRepository(CharacterGrowthEventEntity);
     const growths = await growthRepo.find({ where: { work_id: workId, character_id: In([...localIdMap.keys()]) } });
 
+    // M3c-6 T14：弧光与阶段（导出全部状态；阶段 local_id 供成长事件绑定引用）
+    const arcRepo = manager.getRepository(CharacterArcEntity);
+    const arcRows = await arcRepo.find({
+      where: { work_id: workId, character_id: In([...localIdMap.keys()]) },
+      order: { created_at: 'ASC' }
+    });
+    const arcStages = arcRows.length
+      ? await manager
+          .getRepository(CharacterArcStageEntity)
+          .find({ where: { arc_id: In(arcRows.map((arc) => arc.id)) }, order: { position: 'ASC' } })
+      : [];
+    const stageLocalId = new Map<string, string>();
+    arcStages.forEach((stage, index) => stageLocalId.set(stage.id, `stg_${index.toString(36)}`));
+
     // views + nodes（只导出有坐标 x/y 都非空的视图）
     const viewRepo = manager.getRepository(CharacterViewEntity);
     const nodeRepo = manager.getRepository(CharacterViewNodeEntity);
@@ -269,7 +286,25 @@ export class CharacterPortabilityService {
         event_time: g.event_time ?? undefined,
         plot_node_title: g.plot_node_title ?? undefined,
         chapter_title: null, // 旧版本事件 chapter_id 可能为空
+        ...(g.arc_stage_id && stageLocalId.has(g.arc_stage_id)
+          ? { arc_stage_local_id: stageLocalId.get(g.arc_stage_id) }
+          : {}),
         origin: g.origin
+      })),
+      arcs: arcRows.map((arc) => ({
+        character_local_id: localIdMap.get(arc.character_id)!,
+        name: arc.name,
+        description: arc.description,
+        status: arc.status,
+        stages: arcStages
+          .filter((stage) => stage.arc_id === arc.id)
+          .sort((a, b) => a.position - b.position)
+          .map((stage) => ({
+            local_id: stageLocalId.get(stage.id)!,
+            name: stage.name,
+            position: stage.position,
+            description: stage.description
+          }))
       })),
       views: exportedViews,
       anchors: anchors as never
@@ -307,7 +342,8 @@ export class CharacterPortabilityService {
             // preview 永不产生 warning；旧 job（v2 时代）缺字段时归一为 []
             summary: {
               ...(existing.summary as CharacterImportSummary),
-              profile_link_warnings: []
+              profile_link_warnings: [],
+              arc_warnings: []
             },
             conflicts: existing.conflicts as CharacterImportConflict[]
           };
@@ -326,7 +362,9 @@ export class CharacterPortabilityService {
         discarded_anchors: 0,
         skipped_relations: 0,
         conflicts: 0,
-        profile_link_warnings: []
+        arcs: input.file.arcs?.length ?? 0,
+        profile_link_warnings: [],
+        arc_warnings: []
       };
 
       const charRepo = manager.getRepository(CharacterEntity);
@@ -790,11 +828,61 @@ export class CharacterPortabilityService {
       relationCount++;
     }
 
-    // 5. 成长事件
+    // 5. 弧光 → 阶段（设计 §6.5 导入顺序）；仅 active 弧光的阶段可被事件绑定
+    const arcRepo = manager.getRepository(CharacterArcEntity);
+    const arcStageRepo = manager.getRepository(CharacterArcStageEntity);
+    const arcWarnings: CharacterImportArcWarning[] = [];
+    const stageLocalToTarget = new Map<string, string>();
+    let arcCount = 0;
+    for (const fa of f.arcs ?? []) {
+      const charId = localToTargetId.get(fa.character_local_id);
+      if (!charId) continue;
+      let status = fa.status;
+      if (status === 'active') {
+        const existingActive = await arcRepo.findOneBy({ character_id: charId, status: 'active' });
+        if (existingActive) {
+          // 合并导入：保留目标角色已有 active 弧光，源弧光按归档处理（不映射阶段绑定）
+          status = 'archived';
+          arcWarnings.push({
+            code: 'CHARACTER_ARC_ACTIVE_CONFLICT',
+            message: `角色 ${fa.character_local_id} 已有 active 弧光，导入弧光「${fa.name}」按归档处理，事件绑定不恢复`
+          });
+        }
+      }
+      const arc = await arcRepo.save(
+        arcRepo.create({
+          id: randomUUID(), work_id: workId, character_id: charId,
+          name: fa.name, description: fa.description, status,
+          created_by: authorId
+        })
+      );
+      for (const stage of [...fa.stages].sort((a, b) => a.position - b.position)) {
+        const savedStage = await arcStageRepo.save(
+          arcStageRepo.create({
+            id: randomUUID(), arc_id: arc.id,
+            name: stage.name, position: stage.position, description: stage.description
+          })
+        );
+        if (status === 'active') stageLocalToTarget.set(stage.local_id, savedStage.id);
+      }
+      arcCount++;
+    }
+
+    // 6. 成长事件（弧光阶段按 local_id 还原；缺失时记 warning 并置空，不静默丢绑定）
     let growthCount = 0;
     for (const g of f.growth_events) {
       const charId = localToTargetId.get(g.character_local_id);
       if (!charId) continue;
+      let arcStageId: string | null = null;
+      if (g.arc_stage_local_id) {
+        arcStageId = stageLocalToTarget.get(g.arc_stage_local_id) ?? null;
+        if (!arcStageId) {
+          arcWarnings.push({
+            code: 'CHARACTER_ARC_STAGE_MISSING',
+            message: `成长事件「${g.title}」引用的阶段 ${g.arc_stage_local_id} 未导入，绑定置空`
+          });
+        }
+      }
       await growthRepo.save(
         growthRepo.create({
           id: randomUUID(), work_id: workId, character_id: charId,
@@ -803,6 +891,7 @@ export class CharacterPortabilityService {
           plot_node_id: null,
           plot_node_title: g.plot_node_title ?? null,
           chapter_id: null,
+          arc_stage_id: arcStageId,
           status: 'active',
           archived_at: null,
           origin: g.origin ?? 'import'
@@ -811,7 +900,7 @@ export class CharacterPortabilityService {
       growthCount++;
     }
 
-    // 6. 视图（重名 → 改名 "原名 (导入)"）
+    // 7. 视图（重名 → 改名 "原名 (导入)"）
     let viewCount = 0;
     for (const fv of f.views) {
       let name = fv.name;
@@ -841,7 +930,7 @@ export class CharacterPortabilityService {
       viewCount++;
     }
 
-    // 7. 锚点
+    // 8. 锚点
     let anchorCount = 0;
     let restoredAnchors = 0;
     let discardedAnchors = 0;
@@ -911,7 +1000,9 @@ export class CharacterPortabilityService {
       discarded_anchors: discardedAnchors,
       skipped_relations: skippedRelations,
       conflicts: 0,
-      profile_link_warnings: profileLinkWarnings
+      arcs: arcCount,
+      profile_link_warnings: profileLinkWarnings,
+      arc_warnings: arcWarnings
     };
   }
 

@@ -71,7 +71,25 @@ const importGrowthEventSchema = z.object({
   event_time: z.string().trim().max(120).nullable().optional(),
   plot_node_title: z.string().trim().max(120).nullable().optional(),
   chapter_title: z.string().trim().max(200).nullable().optional(),
+  // M3c-6 T14：弧光阶段绑定按 local_id 引用同一文件里的 arcs[].stages[].local_id
+  arc_stage_local_id: localId.nullable().optional(),
   origin: z.enum(['manual', 'ai', 'import']).default('manual')
+});
+
+// M3c-6 T14：角色弧光与阶段（设计 §6.5 / §八）
+const importArcStageSchema = z.object({
+  local_id: localId,
+  name: z.string().trim().min(1).max(40),
+  position: z.number().int().min(1).max(7),
+  description: z.string().max(200).default('')
+});
+
+const importArcSchema = z.object({
+  character_local_id: localId,
+  name: z.string().trim().min(1).max(80),
+  description: z.string().max(500).default(''),
+  status: z.enum(['active', 'archived']).default('active'),
+  stages: z.array(importArcStageSchema).min(3).max(7)
 });
 
 const importViewLayoutItemSchema = z.object({
@@ -110,6 +128,8 @@ export const characterImportFileSchema = z
     characters: z.array(importCharacterSchema).max(500).default([]),
     relations: z.array(importRelationSchema).max(1500).default([]),
     growth_events: z.array(importGrowthEventSchema).max(2000).default([]),
+    // v1/v2 无弧光；v3 起携带（缺省按无弧光处理，设计 §九）
+    arcs: z.array(importArcSchema).max(500).optional(),
     views: z.array(importViewSchema).max(20).default([]),
     anchors: z.array(importAnchorSchema).max(5000).optional()
   })
@@ -172,6 +192,28 @@ export const characterImportFileSchema = z
           path: ['growth_events', index]
         });
       }
+    });
+
+    // M3c-6 T14：弧光阶段 local_id 全文件唯一；绑定引用不存在的阶段交由服务层记 warnings
+    const stageIds = new Set<string>();
+    (value.arcs ?? []).forEach((arc, arcIndex) => {
+      if (!characterIds.has(arc.character_local_id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'CHARACTER_IMPORT_DANGLING_REF',
+          path: ['arcs', arcIndex]
+        });
+      }
+      arc.stages.forEach((stage, stageIndex) => {
+        if (stageIds.has(stage.local_id)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `弧光阶段 local_id 重复：${stage.local_id}`,
+            path: ['arcs', arcIndex, 'stages', stageIndex, 'local_id']
+          });
+        }
+        stageIds.add(stage.local_id);
+      });
     });
 
     value.views.forEach((view, viewIndex) => {
@@ -241,6 +283,19 @@ export const characterImportProfileWarningSchema = z
   })
   .strict();
 
+// M3c-6 T14：弧光导入告警（不阻断导入，不静默丢绑定）
+export const characterImportArcWarningCodeSchema = z.enum([
+  'CHARACTER_ARC_ACTIVE_CONFLICT',
+  'CHARACTER_ARC_STAGE_MISSING'
+]);
+
+export const characterImportArcWarningSchema = z
+  .object({
+    code: characterImportArcWarningCodeSchema,
+    message: z.string().max(200)
+  })
+  .strict();
+
 export const characterImportSummarySchema = z.object({
   characters: z.number().int().nonnegative().default(0),
   relations: z.number().int().nonnegative().default(0),
@@ -252,7 +307,9 @@ export const characterImportSummarySchema = z.object({
   discarded_anchors: z.number().int().nonnegative().default(0),
   skipped_relations: z.number().int().nonnegative().default(0),
   conflicts: z.number().int().nonnegative().default(0),
-  profile_link_warnings: z.array(characterImportProfileWarningSchema).max(500).default([])
+  arcs: z.number().int().nonnegative().default(0),
+  profile_link_warnings: z.array(characterImportProfileWarningSchema).max(500).default([]),
+  arc_warnings: z.array(characterImportArcWarningSchema).max(500).default([])
 });
 
 export const characterImportResolutionSchema = z
@@ -334,5 +391,6 @@ export type CharacterExportFile = z.infer<typeof characterExportFileSchema>;
 export type CharacterImportConflict = z.infer<typeof characterImportConflictSchema>;
 export type CharacterImportSummary = z.infer<typeof characterImportSummarySchema>;
 export type CharacterImportProfileWarning = z.infer<typeof characterImportProfileWarningSchema>;
+export type CharacterImportArcWarning = z.infer<typeof characterImportArcWarningSchema>;
 export type CharacterImportCommitRequest = z.infer<typeof characterImportCommitRequestSchema>;
 export type CharacterPortabilityJob = z.infer<typeof characterPortabilityJobSchema>;

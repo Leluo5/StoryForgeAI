@@ -7,6 +7,8 @@ import { CharacterRelationEntity } from '../database/character-relation.entity';
 import { CharacterViewEntity } from '../database/character-view.entity';
 import { CharacterViewNodeEntity } from '../database/character-view-node.entity';
 import { CharacterGrowthEventEntity } from '../database/character-growth-event.entity';
+import { CharacterArcEntity } from '../database/character-arc.entity';
+import { CharacterArcStageEntity } from '../database/character-arc-stage.entity';
 import { CharacterAvatarAssetEntity } from '../database/character-avatar-asset.entity';
 import { CharacterAiDraftEntity } from '../database/character-ai-draft.entity';
 import { CharacterAiCandidateItemEntity } from '../database/character-ai-candidate-item.entity';
@@ -33,6 +35,7 @@ import { CharacterController } from './character.controller';
 import { CharacterRelationController } from './character-relation.controller';
 import { CharacterViewController } from './character-view.controller';
 import { CharacterGrowthController } from './character-growth.controller';
+import { CharacterArcController } from './character-arc.controller';
 import { CharacterAvatarController } from './character-avatar.controller';
 import { CharacterAiController } from './character-ai.controller';
 import { CharacterAnchorController } from './character-anchor.controller';
@@ -42,6 +45,7 @@ import { CharacterService } from './character.service';
 import { CharacterRelationService, CharacterRelationTypeService } from './character-relation.service';
 import { CharacterViewService } from './character-view.service';
 import { CharacterGrowthService } from './character-growth.service';
+import { CharacterArcService } from './character-arc.service';
 import { CharacterAvatarService } from './character-avatar.service';
 import { CharacterAiService } from './character-ai.service';
 import { CharacterPortabilityService } from './character-portability.service';
@@ -86,6 +90,8 @@ import { env } from '../config/env';
       CharacterViewEntity,
       CharacterViewNodeEntity,
       CharacterGrowthEventEntity,
+      CharacterArcEntity,
+      CharacterArcStageEntity,
       CharacterAvatarAssetEntity,
       CharacterAiDraftEntity,
       CharacterAiCandidateItemEntity,
@@ -115,6 +121,7 @@ import { env } from '../config/env';
     CharacterRelationService,
     CharacterViewService,
     CharacterGrowthService,
+    CharacterArcService,
     CharacterAvatarService,
     CharacterAiService,
     CharacterPortabilityService,
@@ -154,6 +161,8 @@ import { env } from '../config/env';
     CharacterRelationController,
     CharacterViewController,
     CharacterGrowthController,
+    // M3c-6 T16：角色弧光七端点（开关 CHARACTER_ARC 默认关）
+    CharacterArcController,
     CharacterAvatarController,
     CharacterAiController,
     CharacterAnchorController,
@@ -177,6 +186,7 @@ import { env } from '../config/env';
     CharacterRelationTypeService,
     CharacterViewService,
     CharacterGrowthService,
+    CharacterArcService,
     CharacterArchiveScanService,
     CharacterAnchorService,
     CharacterAiService,

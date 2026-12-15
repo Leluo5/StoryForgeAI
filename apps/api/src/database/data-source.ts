@@ -38,6 +38,8 @@ import { CharacterRelationEntity } from './character-relation.entity';
 import { CharacterViewEntity } from './character-view.entity';
 import { CharacterViewNodeEntity } from './character-view-node.entity';
 import { CharacterGrowthEventEntity } from './character-growth-event.entity';
+import { CharacterArcEntity } from './character-arc.entity';
+import { CharacterArcStageEntity } from './character-arc-stage.entity';
 import { CharacterAvatarAssetEntity } from './character-avatar-asset.entity';
 import { CharacterAiDraftEntity } from './character-ai-draft.entity';
 import { CharacterAiCandidateItemEntity } from './character-ai-candidate-item.entity';
@@ -129,6 +131,7 @@ import { PlotFactEntity } from './plot-fact.entity';
 import { PlotFactEventEntity } from './plot-fact-event.entity';
 import { PlotFacts1762800000100 } from './migrations/1762800000100-plot-facts';
 import { PlotLinkCausal1762800000200 } from './migrations/1762800000200-plot-link-causal';
+import { CharacterArcs1762800000300 } from './migrations/1762800000300-character-arcs';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -172,6 +175,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       CharacterViewEntity,
       CharacterViewNodeEntity,
       CharacterGrowthEventEntity,
+      CharacterArcEntity,
+      CharacterArcStageEntity,
       CharacterAvatarAssetEntity,
       CharacterAiDraftEntity,
       CharacterAiCandidateItemEntity,
@@ -264,7 +269,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       RecommendationEvents1762700000000,
       ChapterHooks1762800000000,
       PlotFacts1762800000100,
-      PlotLinkCausal1762800000200
+      PlotLinkCausal1762800000200,
+      CharacterArcs1762800000300
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

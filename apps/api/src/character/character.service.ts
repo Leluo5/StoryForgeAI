@@ -21,6 +21,8 @@ import { CharacterAliasEntity } from '../database/character-alias.entity';
 import { CharacterArchiveScanEntity } from '../database/character-archive-scan.entity';
 import { CharacterRelationEntity } from '../database/character-relation.entity';
 import { CharacterGrowthEventEntity } from '../database/character-growth-event.entity';
+import { CharacterArcEntity } from '../database/character-arc.entity';
+import { CharacterArcStageEntity } from '../database/character-arc-stage.entity';
 import { CharacterTextAnchorEntity } from '../database/character-text-anchor.entity';
 import { CharacterViewNodeEntity } from '../database/character-view-node.entity';
 import type { ArchiveScanStatus } from '../database/character-enums';
@@ -857,6 +859,31 @@ export class CharacterService {
       await aliasRepo.delete({ character_id: source.id });
 
       // Step 2: 转移成长事件（全部）
+      // M3c-6 T15：先归档源角色弧光并解绑事件（设计 §6.5 角色合并）——
+      // 阶段绑定必须属于同角色 active 弧光，跨角色转移后不能沿用源阶段。
+      const sourceArcRepo = manager.getRepository(CharacterArcEntity);
+      const sourceArcs = await sourceArcRepo.find({ where: { character_id: source.id } });
+      if (sourceArcs.length > 0) {
+        const sourceStageIds = (
+          await manager
+            .getRepository(CharacterArcStageEntity)
+            .find({ where: { arc_id: In(sourceArcs.map((arc) => arc.id)) } })
+        ).map((stage) => stage.id);
+        if (sourceStageIds.length > 0) {
+          await growthRepo
+            .createQueryBuilder()
+            .update()
+            .set({ arc_stage_id: null })
+            .where('arc_stage_id IN (:...stageIds)', { stageIds: sourceStageIds })
+            .execute();
+        }
+        await sourceArcRepo
+          .createQueryBuilder()
+          .update()
+          .set({ status: 'archived' })
+          .where('character_id = :source', { source: source.id })
+          .execute();
+      }
       const growthUpdate = await growthRepo
         .createQueryBuilder()
         .update()

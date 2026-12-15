@@ -11,6 +11,7 @@ import {
   usePlotStore
 } from './plot-state';
 import { PlotAnchorList } from './plot-anchor-list';
+import { PlotNodeCharacterProgress } from './plot-node-character-progress';
 import {
   MAX_NODE_OWNERS,
   ownersFromServer,
@@ -69,6 +70,7 @@ export function PlotInspector(props: PlotInspectorProps = {}): JSX.Element {
             chapters={props.chapters}
             onOpenChapter={props.onOpenChapter}
           />
+          <PlotNodeCharacterProgress key={`progress-${node.id}`} workId={store.workId} nodeId={node.id} />
         </>
       ) : (
         <p className="plot-hint">在画布或列表中选择节点后可编辑内容、层级与关联。</p>

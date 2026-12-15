@@ -108,6 +108,8 @@ describe('readAllFeatureFlags', () => {
       'plot.infoGap': false,
       // M3c-6 T12：因果链体检开关默认关（plot.causal 灰度）
       'plot.causal': false,
+      // M3c-6 T16：角色弧光开关默认关（character.arc 灰度）
+      'character.arc': false,
     });
   });
 
@@ -157,5 +159,12 @@ describe('readAllFeatureFlags', () => {
     const all = readAllFeatureFlags(storage({}));
     expect(all['plot.causal']).toBe(false);
     expect(readAllFeatureFlags(storage({ 'plot.causal': '1' }))['plot.causal']).toBe(true);
+  });
+
+  it('M3c-6 T16：character.arc 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['character.arc']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['character.arc']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'character.arc': '1' }))['character.arc']).toBe(true);
   });
 });
