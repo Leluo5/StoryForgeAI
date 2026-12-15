@@ -48,8 +48,18 @@ const KNOWLEDGE_TABLES = [
   'knowledge_job_events'
 ] as const;
 
-// 迁移注册顺序：base(7表+pg_trgm) → vector(embeddings+vector 扩展)
-const KNOWLEDGE_MIGRATION_NAMES = ['KnowledgeBase1760600000000', 'KnowledgeVector1760600001000'] as const;
+// 知识库相关迁移注册顺序（按时间戳升序）：
+//   base(7表+pg_trgm) → vector(embeddings+vector 扩展) → entry_type 扩容 → 标签表重建 v2 → 标签建议表
+// 存量库流程必须覆盖全部 5 项：仅删 base+vector 记录会让 tag-v2/suggestion/expand 记录残留在
+// migrations 表，runMigrations 判定已应用而跳过它们，导致 knowledge_tags 重建为旧结构旧索引、
+// 缺失 uq_knowledge_tag_author（存量库 up 断言 FAIL 的直接根因）。
+const KNOWLEDGE_MIGRATION_NAMES = [
+  'KnowledgeBase1760600000000',
+  'KnowledgeVector1760600001000',
+  'KnowledgeEntryTypeExpand1761700000000',
+  'KnowledgeTagV2Migration1762100000000',
+  'KnowledgeTagSuggestionMigration1762100001000'
+] as const;
 
 let failures = 0;
 
