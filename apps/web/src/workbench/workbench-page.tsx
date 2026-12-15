@@ -55,6 +55,7 @@ import { PlotVersionPanel } from '../plot/plot-version-panel';
 import { PlotHooksPanel } from '../plot/plot-hooks-panel';
 import { plotHooksClient } from '../plot/plot-hooks-client';
 import { PlotFactsPanel } from '../plot/plot-facts-panel';
+import { PlotCausalPanel } from '../plot/plot-causal-panel';
 import { plotFactsClient } from '../plot/plot-facts-client';
 import type { ChapterHook } from '@storyforge/contracts';
 import { plotClient, type PlotClient } from '../plot/plot-client';
@@ -875,6 +876,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         { key: 'role', label: '角色' },
         { key: 'hooks', label: '钩子' },
         { key: 'facts', label: '信息差' },
+        { key: 'causal', label: '因果' },
       ]}
       activeKey={currentPanel}
       onChange={(key) => switchPanel(key)}
@@ -945,6 +947,14 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
               navigate(chapterUrl(workId, targetChapterId));
             }
           }}
+        />
+      </section>;
+    } else if (currentPanel === 'causal') {
+      body = <section role="tabpanel" aria-label="因果体检" className="plot-side">
+        <PlotCausalPanel
+          workId={workId}
+          client={client.plot ?? plotClient}
+          onFocusNode={openPlotNode}
         />
       </section>;
     } else if (currentPanel === 'role') {

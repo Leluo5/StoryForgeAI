@@ -128,6 +128,7 @@ import { ChapterHooks1762800000000 } from './migrations/1762800000000-chapter-ho
 import { PlotFactEntity } from './plot-fact.entity';
 import { PlotFactEventEntity } from './plot-fact-event.entity';
 import { PlotFacts1762800000100 } from './migrations/1762800000100-plot-facts';
+import { PlotLinkCausal1762800000200 } from './migrations/1762800000200-plot-link-causal';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -262,7 +263,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       WorkCharacterBindingSnapshot1762600000400,
       RecommendationEvents1762700000000,
       ChapterHooks1762800000000,
-      PlotFacts1762800000100
+      PlotFacts1762800000100,
+      PlotLinkCausal1762800000200
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

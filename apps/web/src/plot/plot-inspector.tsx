@@ -1,7 +1,15 @@
 import { useEffect, useState, type FormEvent, type JSX } from 'react';
-import type { PlotGroup, PlotLink, PlotNode } from '@storyforge/contracts';
+import type { PlotGroup, PlotLink, PlotLinkCausalType, PlotNode, PlotNodeCausalRole } from '@storyforge/contracts';
 import { characterClient } from '../character/character-client';
-import { LINK_TYPE_LABEL, nextSiblingOrder, plotErrorMessage, subtreeIds, usePlotStore } from './plot-state';
+import {
+  CAUSAL_ROLE_LABEL,
+  CAUSAL_TYPE_LABEL,
+  LINK_TYPE_LABEL,
+  nextSiblingOrder,
+  plotErrorMessage,
+  subtreeIds,
+  usePlotStore
+} from './plot-state';
 import { PlotAnchorList } from './plot-anchor-list';
 import {
   MAX_NODE_OWNERS,
@@ -66,6 +74,7 @@ export function PlotInspector(props: PlotInspectorProps = {}): JSX.Element {
         <p className="plot-hint">在画布或列表中选择节点后可编辑内容、层级与关联。</p>
       )}
       <LinkSection node={node} />
+      <SelectedLinkSection />
       <GroupSection />
       {store.notice ? <p className="plot-notice" role="status">{store.notice}</p> : null}
       {store.error ? <p className="plot-error" role="alert">{store.error}</p> : null}
@@ -81,6 +90,8 @@ function NodeForm({ node }: { node: PlotNode }): JSX.Element {
   const [timePoint, setTimePoint] = useState(node.attributes.time_point ?? '');
   const [place, setPlace] = useState(node.attributes.place ?? '');
   const [status, setStatus] = useState(node.attributes.status ?? '');
+  // M3c-6 T12：节点因果角色（设计 §7.2），默认 none
+  const [causalRole, setCausalRole] = useState<PlotNodeCausalRole>(node.attributes.causal_role ?? 'none');
   const [confirming, setConfirming] = useState(false);
   const descendants = subtreeIds(store.data.nodes, node.id);
   const parentCandidates = store.data.nodes.filter((item) => !descendants.includes(item.id));
@@ -94,7 +105,8 @@ function NodeForm({ node }: { node: PlotNode }): JSX.Element {
       attributes: {
         time_point: timePoint.trim() || undefined,
         place: place.trim() || undefined,
-        status: status.trim() || undefined
+        status: status.trim() || undefined,
+        causal_role: causalRole
       }
     });
     if (ok) store.setNotice('节点已保存');
@@ -126,6 +138,14 @@ function NodeForm({ node }: { node: PlotNode }): JSX.Element {
         <label>
           状态
           <input value={status} maxLength={40} onChange={(event) => setStatus(event.target.value)} />
+        </label>
+        <label>
+          因果角色
+          <select value={causalRole} onChange={(event) => setCausalRole(event.target.value as PlotNodeCausalRole)}>
+            {(['none', 'cause', 'effect'] as const).map((role) => (
+              <option key={role} value={role}>{CAUSAL_ROLE_LABEL[role]}</option>
+            ))}
+          </select>
         </label>
       </div>
       <div className="plot-form-row">
@@ -293,6 +313,8 @@ function LinkSection({ node }: { node: PlotNode | null }): JSX.Element {
   const [targetId, setTargetId] = useState('');
   const [type, setType] = useState<PlotLink['type']>('linear');
   const [label, setLabel] = useState('');
+  // M3c-6 T12：建连线时可直接标注因果类型（设计 §7.1）
+  const [causalType, setCausalType] = useState<'' | PlotLinkCausalType>('');
 
   if (!node) return <section className="plot-subsection" aria-label="关联" />;
   const related = store.data.links.filter((link) => link.source_id === node.id || link.target_id === node.id);
@@ -301,7 +323,7 @@ function LinkSection({ node }: { node: PlotNode | null }): JSX.Element {
   async function create(event: FormEvent) {
     event.preventDefault();
     if (!targetId) return;
-    const ok = await store.addLink(node!.id, targetId, type, label.trim() || null);
+    const ok = await store.addLink(node!.id, targetId, type, label.trim() || null, causalType || null);
     if (ok) {
       setLabel('');
       setTargetId('');
@@ -321,6 +343,9 @@ function LinkSection({ node }: { node: PlotNode | null }): JSX.Element {
             <li key={link.id} className={store.selectedLinkId === link.id ? 'is-selected' : ''}>
               <span>{outgoing ? '→' : '←'} {other?.title ?? '已删除节点'}</span>
               <span className="plot-link-type">{LINK_TYPE_LABEL[link.type]}</span>
+              {link.causal_type ? (
+                <span className="plot-link-causal">{CAUSAL_TYPE_LABEL[link.causal_type]}</span>
+              ) : null}
               <button type="button" aria-label={`删除关联 ${other?.title ?? ''}`}
                 onClick={() => void store.removeLink(link.id)}>删除</button>
             </li>
@@ -343,11 +368,78 @@ function LinkSection({ node }: { node: PlotNode | null }): JSX.Element {
           </select>
         </label>
         <label>
+          因果
+          <select value={causalType} onChange={(event) => setCausalType(event.target.value as '' | PlotLinkCausalType)}>
+            <option value="">无</option>
+            {(['cause', 'precondition', 'block'] as const).map((item) => (
+              <option key={item} value={item}>{CAUSAL_TYPE_LABEL[item]}</option>
+            ))}
+          </select>
+        </label>
+        <label>
           备注
           <input value={label} maxLength={255} onChange={(event) => setLabel(event.target.value)} />
         </label>
         <button type="submit" disabled={store.busy || !targetId}>建立关联</button>
       </form>
+    </section>
+  );
+}
+
+/** M3c-6 T12：选中连线的检查器 —— 因果下拉 + 标签（设计 §7.1） */
+function SelectedLinkSection(): JSX.Element | null {
+  const store = usePlotStore();
+  const link = store.data.links.find((item) => item.id === store.selectedLinkId) ?? null;
+  const [label, setLabel] = useState(link?.label ?? '');
+
+  useEffect(() => {
+    setLabel(link?.label ?? '');
+  }, [link?.id, link?.label]);
+
+  if (!link) return null;
+  const source = store.data.nodes.find((node) => node.id === link.source_id);
+  const target = store.data.nodes.find((node) => node.id === link.target_id);
+
+  return (
+    <section className="plot-subsection" aria-label="选中的关联">
+      <h3>选中的关联</h3>
+      <p className="plot-hint">{source?.title ?? '已删除节点'} → {target?.title ?? '已删除节点'}</p>
+      <div className="plot-form">
+        <label>
+          因果
+          <select
+            aria-label="连线因果类型"
+            value={link.causal_type ?? ''}
+            disabled={store.busy}
+            onChange={(event) => {
+              const value = event.target.value as '' | PlotLinkCausalType;
+              void store.updateLink(link.id, { causal_type: value || null });
+            }}
+          >
+            <option value="">无</option>
+            {(['cause', 'precondition', 'block'] as const).map((item) => (
+              <option key={item} value={item}>{CAUSAL_TYPE_LABEL[item]}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          标签
+          <input value={label} maxLength={255} onChange={(event) => setLabel(event.target.value)} />
+        </label>
+        <div className="plot-form-actions">
+          <button
+            type="button"
+            disabled={store.busy}
+            onClick={() => {
+              void store.updateLink(link.id, { label: label.trim() || null }).then((ok) => {
+                if (ok) store.setNotice('关联已更新');
+              });
+            }}
+          >保存标签</button>
+          <button type="button" className="plot-danger" disabled={store.busy}
+            onClick={() => void store.removeLink(link.id)}>删除关联</button>
+        </div>
+      </div>
     </section>
   );
 }

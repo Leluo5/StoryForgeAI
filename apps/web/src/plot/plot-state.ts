@@ -5,6 +5,8 @@ import type {
   PlotBranchScope,
   PlotGroup,
   PlotLink,
+  PlotLinkCausalType,
+  PlotNodeCausalRole,
   PlotMountNode,
   PlotNode,
   PlotNodeAttributes,
@@ -124,7 +126,18 @@ export interface PlotStore {
   savePositions(updates: PositionUpdate[]): Promise<boolean>;
   applyLayout(positions: Record<string, { x: number; y: number }>): Promise<boolean>;
   undoLayout(): Promise<void>;
-  addLink(sourceId: string, targetId: string, type: PlotLink['type'], label?: string | null): Promise<boolean>;
+  addLink(
+    sourceId: string,
+    targetId: string,
+    type: PlotLink['type'],
+    label?: string | null,
+    causalType?: PlotLinkCausalType | null
+  ): Promise<boolean>;
+  /** M3c-6 T12：修改连线因果类型 / 标签 */
+  updateLink(
+    linkId: string,
+    patch: { causal_type?: PlotLinkCausalType | null; label?: string | null }
+  ): Promise<boolean>;
   removeLink(linkId: string): Promise<boolean>;
   addGroup(name: string, kind: PlotGroup['kind']): Promise<boolean>;
   renameGroup(groupId: string, name: string): Promise<boolean>;
@@ -250,6 +263,8 @@ const ERROR_LABEL: Record<string, string> = {
   PLOT_LINK_CYCLE: '该关联会形成循环，请调整',
   PLOT_LINK_SELF: '关联两端不能是同一节点',
   PLOT_LINK_EXISTS: '该关联已存在',
+  PLOT_CAUSAL_BRANCH_MISMATCH: '因果连线不能跨分支，请在同一分支内建立',
+  PLOT_CAUSAL_DISABLED: '因果链体检未开启',
   PLOT_GROUP_NAME_EXISTS: '分组名称已存在',
   PLOT_START_NODE_MISSING: '起点节点已被删除，请重新选择挂接位置',
   PLOT_SESSION_RUNNING: '推衍会话正在生成中，请稍后',
@@ -294,6 +309,19 @@ export const ORIGIN_LABEL: Record<PlotNodeOrigin, string> = {
 export const LINK_TYPE_LABEL: Record<PlotLink['type'], string> = {
   linear: '线性关联（必须先发生）',
   non_linear: '非线性关联（呼应）'
+};
+
+// M3c-6 T12 因果标注文案（因果链体检设计 §7.1/§7.2）
+export const CAUSAL_TYPE_LABEL: Record<PlotLinkCausalType, string> = {
+  cause: '导致',
+  precondition: '前提',
+  block: '阻断'
+};
+
+export const CAUSAL_ROLE_LABEL: Record<PlotNodeCausalRole, string> = {
+  none: '无',
+  cause: '前因',
+  effect: '后果'
 };
 
 export const VERSION_CHANGE_LABEL: Record<PlotVersion['change_type'], string> = {

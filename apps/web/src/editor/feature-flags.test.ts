@@ -106,6 +106,8 @@ describe('readAllFeatureFlags', () => {
       'plot.hooks': false,
       // M3c-6 T08：读者信息差开关默认关（plot.infoGap 灰度）
       'plot.infoGap': false,
+      // M3c-6 T12：因果链体检开关默认关（plot.causal 灰度）
+      'plot.causal': false,
     });
   });
 
@@ -148,5 +150,12 @@ describe('readAllFeatureFlags', () => {
     const all = readAllFeatureFlags(storage({}));
     expect(all['plot.infoGap']).toBe(false);
     expect(readAllFeatureFlags(storage({ 'plot.infoGap': '1' }))['plot.infoGap']).toBe(true);
+  });
+
+  it('M3c-6 T12：plot.causal 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['plot.causal']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['plot.causal']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'plot.causal': '1' }))['plot.causal']).toBe(true);
   });
 });

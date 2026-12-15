@@ -29,6 +29,9 @@ interface Props {
   /** 归档角色剧情开关（本地偏好，按作品持久化） */
   includeArchivedOwner: boolean;
   onIncludeArchivedOwner: (next: boolean) => void;
+  /** M3c-6 T12：只看因果连线（设计 §7.3） */
+  causalOnly: boolean;
+  onCausalOnly: (next: boolean) => void;
   busy: boolean;
 }
 
@@ -64,6 +67,11 @@ export function PlotToolbar(props: Props): JSX.Element {
           />
           <span>{props.includeArchivedOwner ? '隐藏归档角色剧情' : '显示归档角色剧情'}</span>
         </label>
+      </div>
+      <div className="plot-toolbar-group" role="group" aria-label="因果筛选">
+        <button type="button" aria-pressed={props.causalOnly} onClick={() => props.onCausalOnly(!props.causalOnly)}>
+          只看因果
+        </button>
       </div>
       <div className="plot-toolbar-group" role="group" aria-label="视图切换">
         <button type="button" aria-pressed={props.view === 'canvas'} onClick={() => props.onView('canvas')}>画布</button>

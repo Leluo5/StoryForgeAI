@@ -32,6 +32,7 @@ import {
   plotTreeSchema,
   plotVersionDiffSchema,
   plotVersionSchema,
+  plotCausalCheckupResponseSchema,
   reorderPlotBranchesRequestSchema,
   rollbackPlotVersionRequestSchema,
   updateDerivationSessionRequestSchema,
@@ -39,9 +40,11 @@ import {
   updatePlotBranchRequestSchema,
   updatePlotGenerationDraftRequestSchema,
   updatePlotGroupRequestSchema,
+  updatePlotLinkRequestSchema,
   updatePlotNodeRequestSchema,
   updatePlotPositionsRequestSchema,
   updatePlotTreeRequestSchema,
+  type PlotCausalCheckupResponse,
   type PlotBranch,
   type PlotBranchScope,
   type PlotGenerationDraft,
@@ -172,6 +175,15 @@ export interface PlotClient {
     input: z.input<typeof createPlotLinkRequestSchema>,
     expectedVersion?: number
   ): Promise<{ link: PlotLink; version: number }>;
+  /** M3c-6 T12：修改连线因果类型或标签 */
+  updateLink(
+    workId: string,
+    linkId: string,
+    patch: z.input<typeof updatePlotLinkRequestSchema>,
+    expectedVersion?: number
+  ): Promise<{ link: PlotLink; version: number }>;
+  /** M3c-6 T12：因果体检（branchId 省略覆盖全部分支） */
+  causalCheckup(workId: string, branchId?: string): Promise<PlotCausalCheckupResponse>;
   deleteLink(workId: string, linkId: string): Promise<{ version: number }>;
   createGroup(
     workId: string,
@@ -330,6 +342,17 @@ export const plotClient: PlotClient = {
     return apiRequest(`${root(workId)}/links`, linkResultSchema, json('POST', createPlotLinkRequestSchema.parse({
       ...input, expected_version: expectedVersion
     })));
+  },
+  updateLink(workId, linkId, patch, expectedVersion) {
+    return apiRequest(
+      `${root(workId)}/links/${part(linkId)}`,
+      linkResultSchema,
+      json('PATCH', updatePlotLinkRequestSchema.parse({ ...patch, expected_version: expectedVersion }))
+    );
+  },
+  causalCheckup(workId, branchId) {
+    const query = branchId ? `?branch_id=${part(branchId)}` : '';
+    return apiRequest(`${root(workId)}/causal-checkup${query}`, plotCausalCheckupResponseSchema);
   },
   deleteLink(workId, linkId) {
     return apiRequest(`${root(workId)}/links/${part(linkId)}`, versionResultSchema, { method: 'DELETE' });

@@ -9,6 +9,8 @@ export class PlotLinkEntity {
   @Column({ type: 'uuid' }) source_id!: string;
   @Column({ type: 'uuid' }) target_id!: string;
   @Column({ type: 'varchar', length: 16 }) type!: 'linear' | 'non_linear';
+  // M3c-6 T10 因果类型：cause / precondition / block，可空（不标注不参与体检）
+  @Column({ type: 'varchar', length: 16, nullable: true }) causal_type!: 'cause' | 'precondition' | 'block' | null;
   @Column({ type: 'varchar', length: 255, nullable: true }) label!: string | null;
   @CreateDateColumn({ type: 'timestamptz' }) created_at!: Date;
 }

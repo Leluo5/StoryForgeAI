@@ -46,6 +46,8 @@ function center(node: PlotNode): { x: number; y: number } {
 /** 剧情画布：只负责渲染与拖拽交互，状态由工作区持有 */
 export function PlotCanvas(props: Props): JSX.Element {
   const markerId = `plot-arrow-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  // M3c-6 T12：因果连线使用独立箭头，阻断用断头线（设计 §7.1）
+  const causalMarkerId = `${markerId}-causal`;
   const containerRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   const nodeMap = new Map(props.nodes.map((node) => [node.id, node]));
@@ -123,6 +125,9 @@ export function PlotCanvas(props: Props): JSX.Element {
             <marker id={markerId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M 0 0 L 10 5 L 0 10 z" className="plot-arrow-head" />
             </marker>
+            <marker id={causalMarkerId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" className="plot-arrow-head plot-arrow-head-causal" />
+            </marker>
           </defs>
           {props.nodes.map((node) => {
             const parent = node.parent_id ? nodeMap.get(node.parent_id) : undefined;
@@ -176,9 +181,23 @@ export function PlotCanvas(props: Props): JSX.Element {
                 key={link.id}
                 data-plot-edge={link.type}
                 data-link-id={link.id}
-                className={`plot-edge plot-edge-${link.type === 'linear' ? 'linear' : 'nonlinear'}${props.selectedLinkId === link.id ? ' is-selected' : ''}`}
+                data-causal-type={link.causal_type ?? undefined}
+                className={[
+                  'plot-edge',
+                  `plot-edge-${link.type === 'linear' ? 'linear' : 'nonlinear'}`,
+                  link.causal_type ? `plot-edge-causal plot-edge-causal-${link.causal_type}` : '',
+                  props.selectedLinkId === link.id ? 'is-selected' : ''
+                ].filter(Boolean).join(' ')}
                 d={`M ${fromSource.x} ${fromSource.y} L ${toTarget.x} ${toTarget.y}`}
-                markerEnd={link.type === 'linear' ? `url(#${markerId})` : undefined}
+                markerEnd={
+                  link.causal_type === 'block'
+                    ? undefined
+                    : link.causal_type
+                      ? `url(#${causalMarkerId})`
+                      : link.type === 'linear'
+                        ? `url(#${markerId})`
+                        : undefined
+                }
                 onClick={() => props.onSelectLink(link.id)}
               />
             );

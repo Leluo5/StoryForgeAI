@@ -593,3 +593,36 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 .plot-chapter-facts { display: flex; flex-direction: column; }
 .plot-chapter-facts__body { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1) 0 0; }
 .fact-event-create { flex-direction: column; }
+
+/* M3c-6 T12 因果链：连线样式、只看因果筛选与体检面板（因果链体检设计 §7） */
+.plot-edge-causal { stroke-width: 3; }
+.plot-edge-causal-cause { stroke: var(--success-600, #15803d); }
+.plot-edge-causal-precondition { stroke: var(--warning-600, #d97706); stroke-dasharray: 10 4; }
+.plot-edge-causal-block { stroke: var(--danger-600, #dc2626); stroke-dasharray: 4 4; }
+.plot-arrow-head-causal { fill: var(--success-600, #15803d); }
+.plot-link-causal {
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 4px);
+  padding: 0 4px;
+}
+.plot-causal-panel { display: flex; flex-direction: column; gap: var(--sp-2); }
+.plot-causal-header { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); }
+.plot-causal-header h2 { margin: 0; font-size: var(--fs-body); }
+.plot-causal-summary { font-size: var(--fs-caption); color: var(--text-secondary); margin: 0; }
+.plot-causal-group { display: flex; flex-direction: column; gap: var(--sp-1); }
+.plot-causal-group h3 { margin: 0; font-size: var(--fs-caption); }
+.plot-causal-issues { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.plot-causal-issue {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1);
+  border: 1px solid var(--border-color); border-left-width: 3px; border-radius: var(--radius-sm, 4px);
+  padding: var(--sp-1); font-size: var(--fs-caption);
+}
+.plot-causal-issue.is-error { border-left-color: var(--danger-600, #dc2626); }
+.plot-causal-issue.is-warning { border-left-color: var(--warning-600, #d97706); }
+.plot-causal-issue.is-info { border-left-color: var(--brand-500); }
+.plot-causal-code { font-weight: 600; }
+.plot-causal-message { flex: 1 1 100%; color: var(--text-secondary); }
+.plot-causal-inferred { color: var(--warning-600, #d97706); }
+.plot-causal-severity { color: var(--text-secondary); }

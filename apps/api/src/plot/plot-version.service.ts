@@ -100,6 +100,7 @@ function snapshotLink(entity: PlotLinkEntity): PlotLink {
     target_id: entity.target_id,
     type: entity.type,
     label: entity.label,
+    causal_type: entity.causal_type ?? null,
     created_at: entity.created_at.toISOString()
   };
 }
@@ -488,6 +489,7 @@ export class PlotVersionService {
           source_id: link.source_id,
           target_id: link.target_id,
           type: link.type,
+          causal_type: link.causal_type ?? null,
           label: link.label,
           created_at: new Date(link.created_at)
         })

@@ -40,7 +40,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {})
   calls.push({ url, method: init.method ?? 'GET', body: init.body ? JSON.parse(String(init.body)) : undefined });
   if (url.endsWith('/export')) {
     return respond({
-      schema_version: 2,
+      schema_version: 3,
       exported_at: new Date().toISOString(),
       tree: { title: '主线' },
       nodes: [],
@@ -134,7 +134,7 @@ describe('plot-client', () => {
 
   it('exports and imports JSON through the plot-tree endpoints', async () => {
     const exported = await exportTree(workId);
-    expect(exported.schema_version).toBe(2);
+    expect(exported.schema_version).toBe(3);
     expect(calls[0]!.url).toBe(`/api/v1/works/${workId}/plot-tree/export`);
 
     await importTree(workId, {

@@ -125,6 +125,12 @@ export function validateImportPayload(payload: ExportPlotTree): ImportPlan {
     const key = `${link.type}:${link.source_id}->${link.target_id}`;
     if (linkKeys.has(key)) throw new PlotImportError('invalid_link');
     linkKeys.add(key);
+    // M3c-6 T10：因果连线不允许跨分支（设计 §5.2），导入与创建同口径拒绝
+    if (link.causal_type) {
+      const sourceBranch = nodeByKey.get(link.source_id)?.branch_id ?? null;
+      const targetBranch = nodeByKey.get(link.target_id)?.branch_id ?? null;
+      if (sourceBranch !== targetBranch) throw new PlotImportError('causal_branch_mismatch');
+    }
     links.push({ sourceKey: link.source_id, targetKey: link.target_id, input: link });
   }
 

@@ -24,7 +24,16 @@ import {
   updatePlotBranchRequestSchema,
   rollbackPlotVersionRequestSchema,
   createPlotTextAnchorRequestSchema,
-  plotBranchScopeSchema
+  plotBranchScopeSchema,
+  plotLinkCausalTypeSchema,
+  plotLinkSchema,
+  plotNodeCausalRoleSchema,
+  updatePlotLinkRequestSchema,
+  plotCausalIssueSchema,
+  plotCausalCheckupResponseSchema,
+  plotCausalCheckupQuerySchema,
+  exportPlotTreeSchema,
+  IMPORT_SCHEMA_VERSION
 } from './plot';
 
 const uuid = () => crypto.randomUUID();
@@ -100,7 +109,9 @@ describe('plot contracts', () => {
       branches: [{ id: uuid(), parent_branch_id: null, parent_node_id: uuid(), name: '支线', sort_order: 0 }]
     };
     expect(importPlotTreeRequestSchema.safeParse(v2).success).toBe(true);
-    expect(importPlotTreeRequestSchema.safeParse({ ...payload, schema_version: 3 }).success).toBe(false);
+    // M3c-6 T10：v3（含因果字段）也接受；v4 未定义
+    expect(importPlotTreeRequestSchema.safeParse({ ...payload, schema_version: 3 }).success).toBe(true);
+    expect(importPlotTreeRequestSchema.safeParse({ ...payload, schema_version: 4 }).success).toBe(false);
     expect(
       importPlotTreeRequestSchema.safeParse({
         ...payload,
@@ -407,5 +418,103 @@ describe('plot contracts', () => {
     };
     expect(plotVersionDiffSchema.safeParse(diff).success).toBe(true);
     expect(plotVersionDiffSchema.safeParse({ ...diff, base_version_no: 0 }).success).toBe(false);
+  });
+});
+
+// M3c-6 T10 因果链契约（因果链体检设计 §5.1）：因果类型 / 节点角色 / 连线 PATCH / 全分支体检。
+describe('plot causal contracts (M3c-6 T10)', () => {
+  const link = (overrides: Record<string, unknown> = {}) => ({
+    id: uuid(),
+    tree_id: uuid(),
+    source_id: uuid(),
+    target_id: uuid(),
+    type: 'linear',
+    label: null,
+    created_at: now,
+    ...overrides
+  });
+
+  it('接受三种因果类型，拒绝未知值', () => {
+    for (const causal of ['cause', 'precondition', 'block']) {
+      expect(plotLinkCausalTypeSchema.safeParse(causal).success).toBe(true);
+    }
+    expect(plotLinkCausalTypeSchema.safeParse('because').success).toBe(false);
+    expect(plotLinkCausalTypeSchema.safeParse(null).success).toBe(false);
+  });
+
+  it('旧连线响应缺少 causal_type 仍可解析，新响应为 null 或枚举', () => {
+    expect(plotLinkSchema.safeParse(link()).success).toBe(true);
+    expect(plotLinkSchema.parse(link()).causal_type).toBeUndefined();
+    expect(plotLinkSchema.safeParse(link({ causal_type: null })).success).toBe(true);
+    expect(plotLinkSchema.safeParse(link({ causal_type: 'cause' })).success).toBe(true);
+    expect(plotLinkSchema.safeParse(link({ causal_type: 'reason' })).success).toBe(false);
+  });
+
+  it('建连线请求可选因果类型，节点属性接受因果角色且拒绝未知键', () => {
+    const source = uuid();
+    const target = uuid();
+    expect(createPlotLinkRequestSchema.safeParse({ source_id: source, target_id: target, type: 'linear' }).success).toBe(true);
+    expect(
+      createPlotLinkRequestSchema.safeParse({ source_id: source, target_id: target, type: 'linear', causal_type: 'block' }).success
+    ).toBe(true);
+    expect(
+      createPlotLinkRequestSchema.safeParse({ source_id: source, target_id: target, type: 'linear', causal_type: 'x' }).success
+    ).toBe(false);
+    expect(plotNodeAttributesSchema.safeParse({ causal_role: 'effect', time_point: '第三夜' }).success).toBe(true);
+    expect(plotNodeAttributesSchema.safeParse({ causal_role: 'result' }).success).toBe(false);
+    for (const role of ['none', 'cause', 'effect']) {
+      expect(plotNodeCausalRoleSchema.safeParse(role).success).toBe(true);
+    }
+  });
+
+  it('连线 PATCH 至少修改因果类型或标签，允许清除因果类型', () => {
+    expect(updatePlotLinkRequestSchema.safeParse({ causal_type: 'cause' }).success).toBe(true);
+    expect(updatePlotLinkRequestSchema.safeParse({ causal_type: null }).success).toBe(true);
+    expect(updatePlotLinkRequestSchema.safeParse({ label: '伏笔' }).success).toBe(true);
+    expect(updatePlotLinkRequestSchema.safeParse({ expected_version: 3 }).success).toBe(false);
+    expect(updatePlotLinkRequestSchema.safeParse({ causal_type: 'because' }).success).toBe(false);
+  });
+
+  it('因果体检问题与分组响应可解析，branch_id 为空表示主线', () => {
+    const issue = {
+      code: 'C-01',
+      severity: 'error',
+      node_id: uuid(),
+      link_id: uuid(),
+      branch_id: null,
+      message: '因果环',
+      inferred: true
+    };
+    expect(plotCausalIssueSchema.safeParse(issue).success).toBe(true);
+    expect(plotCausalIssueSchema.safeParse({ ...issue, severity: 'fatal' }).success).toBe(false);
+    expect(plotCausalIssueSchema.safeParse({ ...issue, node_id: 'x' }).success).toBe(false);
+
+    const summary = { total: 1, errors: 1, warnings: 0, infos: 0 };
+    const group = { branch_id: null, issues: [issue], summary };
+    expect(plotCausalCheckupResponseSchema.safeParse({ groups: [group], summary }).success).toBe(true);
+    expect(plotCausalCheckupResponseSchema.safeParse({ groups: [group], summary: { ...summary, total: -1 } }).success).toBe(false);
+    expect(plotCausalCheckupQuerySchema.safeParse({}).success).toBe(true);
+    expect(plotCausalCheckupQuerySchema.safeParse({ branch_id: uuid() }).success).toBe(true);
+    expect(plotCausalCheckupQuerySchema.safeParse({ branch_id: 'main' }).success).toBe(false);
+  });
+
+  it('导出 schema 升到 v3，导入兼容 v1/v2/v3 且保留因果字段', () => {
+    expect(IMPORT_SCHEMA_VERSION).toBe(3);
+    const nodeA = uuid();
+    const nodeB = uuid();
+    const valid = {
+      schema_version: 3,
+      tree: { title: '因果树' },
+      nodes: [{ id: nodeA, title: 'A' }, { id: nodeB, title: 'B' }],
+      links: [{ source_id: nodeA, target_id: nodeB, type: 'linear', causal_type: 'precondition' }],
+      groups: [],
+      branches: []
+    };
+    expect(importPlotTreeRequestSchema.safeParse(valid).success).toBe(true);
+    expect(importPlotTreeRequestSchema.safeParse({ ...valid, schema_version: 2 }).success).toBe(true);
+    expect(importPlotTreeRequestSchema.safeParse({ ...valid, schema_version: 1 }).success).toBe(true);
+    expect(importPlotTreeRequestSchema.safeParse({ ...valid, schema_version: 4 }).success).toBe(false);
+    expect(exportPlotTreeSchema.safeParse({ ...valid, exported_at: now }).success).toBe(true);
+    expect(exportPlotTreeSchema.safeParse({ ...valid, schema_version: 2, exported_at: now }).success).toBe(false);
   });
 });
