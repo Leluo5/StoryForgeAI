@@ -138,7 +138,8 @@ export const chapterHookListQuerySchema = z
   .object({
     status: chapterHookStatusSchema.optional(),
     type: chapterHookTypeSchema.optional(),
-    strength: chapterHookStrengthSchema.optional()
+    // query 参数经 URL 传输是字符串，需 coerce 为数字（与全仓 ai-task / knowledge 分页参数惯例一致）
+    strength: z.coerce.number().int().min(1).max(3).optional()
   })
   .strict();
 export type ChapterHookListQuery = z.infer<typeof chapterHookListQuerySchema>;
