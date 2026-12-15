@@ -133,6 +133,7 @@ import { PlotFacts1762800000100 } from './migrations/1762800000100-plot-facts';
 import { PlotLinkCausal1762800000200 } from './migrations/1762800000200-plot-link-causal';
 import { CharacterArcs1762800000300 } from './migrations/1762800000300-character-arcs';
 import { PlotTemplateApply1762800000400 } from './migrations/1762800000400-plot-template-apply';
+import { ReaderFeedbackLinks1762800000500 } from './migrations/1762800000500-reader-feedback-links';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -272,7 +273,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       PlotFacts1762800000100,
       PlotLinkCausal1762800000200,
       CharacterArcs1762800000300,
-      PlotTemplateApply1762800000400
+      PlotTemplateApply1762800000400,
+      ReaderFeedbackLinks1762800000500
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

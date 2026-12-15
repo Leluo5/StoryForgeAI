@@ -55,6 +55,7 @@ import { PlotVersionPanel } from '../plot/plot-version-panel';
 import { PlotHooksPanel } from '../plot/plot-hooks-panel';
 import { plotHooksClient } from '../plot/plot-hooks-client';
 import { PlotFactsPanel } from '../plot/plot-facts-panel';
+import { ReaderFeedbackPanel } from '../plot/reader-feedback-panel';
 import { PlotCausalPanel } from '../plot/plot-causal-panel';
 import { PlotTemplatePanel } from '../plot/plot-template-panel';
 import { plotFactsClient } from '../plot/plot-facts-client';
@@ -673,8 +674,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
 
   // 合法右侧面板：chapter（章节信息）/ revision（修订）/ version（版本）/ comment（评论）/ todo（待办）/
   // ai（AI 创作）/ agent（Agent 管理）/ plot（剧情）/ plot-version（剧情版本）/ role（角色版图）/ hooks（章末钩子）
-  const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role', 'hooks', 'facts', 'causal', 'template'];
+  const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role', 'hooks', 'facts', 'causal', 'template', 'feedback'];
   const templatePanelEnabled = readFeatureFlag('plot.template');
+  // M3c-6 T23：读者反馈（默认关闭）
+  const readerFeedbackEnabled = readFeatureFlag('reader.feedback');
   const currentPanel = PANELS.includes(searchParams.get('panel') ?? '') ? (searchParams.get('panel') as string) : 'chapter';
   // 中央页签：写作 / 剧情 / 角色版图 / 创作工具；非法深链参数就地归一化
   const currentTab = searchParams.get('tab') === 'plot' ? 'plot'
@@ -880,6 +883,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         { key: 'facts', label: '信息差' },
         { key: 'causal', label: '因果' },
         ...(templatePanelEnabled ? [{ key: 'template', label: '模板' }] : []),
+        ...(readerFeedbackEnabled ? [{ key: 'feedback', label: '反馈' }] : []),
       ]}
       activeKey={currentPanel}
       onChange={(key) => switchPanel(key)}
@@ -972,6 +976,25 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             next.set('panel', 'plot');
             setSearchParams(next);
           }}
+        />
+      </section>;
+    } else if (currentPanel === 'feedback' && readerFeedbackEnabled) {
+      body = <section role="tabpanel" aria-label="读者反馈" className="plot-side">
+        <ReaderFeedbackPanel
+          workId={workId}
+          chapters={factChapters}
+          currentChapterId={activeChapterId}
+          onOpenChapter={(targetChapterId) => {
+            if (multiTab) {
+              const result = editorTabs.open(targetChapterId);
+              if (!result.ok && result.reason === 'limit_reached') {
+                showToast(`最多同时打开 ${editorTabs.MAX_TABS} 个页签`, { durationMs: 3000 });
+              }
+            } else {
+              navigate(chapterUrl(workId, targetChapterId));
+            }
+          }}
+          onNotify={(message, kind) => showToast(message, { durationMs: kind === 'error' ? 0 : 3000 })}
         />
       </section>;
     } else if (currentPanel === 'role') {

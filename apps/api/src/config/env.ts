@@ -184,6 +184,13 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // PLOT_READER_FEEDBACK：M3c-6 读者反馈闭环开关（读者反馈闭环设计 §5.2 / 任务规划 G6）。
+  // false（默认）：reader-signals 五端点 404；true：关联与汇总可用。
+  PLOT_READER_FEEDBACK: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

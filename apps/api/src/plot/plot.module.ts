@@ -47,6 +47,9 @@ import { PlotFactsService } from './plot-facts.service';
 import { PlotCausalController } from './plot-causal.controller';
 import { PlotTemplateController } from './plot-template.controller';
 import { PlotTemplateService } from './plot-template.service';
+import { ReaderFeedbackController } from './reader-feedback.controller';
+import { ReaderFeedbackService } from './reader-feedback.service';
+import { ReaderFeedbackLinkEntity } from '../database/reader-feedback-link.entity';
 
 // M3c-1/M3c-2 剧情模块：剧情树 + 归属 + 推衍 + 自动建树草稿
 @Module({
@@ -72,7 +75,8 @@ import { PlotTemplateService } from './plot-template.service';
       AuditLogEntity,
       ChapterHookEntity,
       PlotFactEntity,
-      PlotFactEventEntity
+      PlotFactEventEntity,
+      ReaderFeedbackLinkEntity
     ]),
     AuthModule,
     AgentModule,
@@ -91,6 +95,7 @@ import { PlotTemplateService } from './plot-template.service';
     PlotHooksService,
     PlotFactsService,
     PlotTemplateService,
+    ReaderFeedbackService,
     AuditService
   ],
   controllers: [
@@ -103,8 +108,9 @@ import { PlotTemplateService } from './plot-template.service';
     PlotHooksController,
     PlotFactsController,
     PlotCausalController,
-    PlotTemplateController
+    PlotTemplateController,
+    ReaderFeedbackController
   ],
-  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService, PlotTemplateService]
+  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService, PlotTemplateService, ReaderFeedbackService]
 })
 export class PlotModule {}

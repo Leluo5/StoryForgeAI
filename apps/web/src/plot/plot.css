@@ -632,3 +632,49 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 .plot-node-progress h3 { margin: 0; font-size: var(--fs-caption); }
 .plot-node-progress__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-caption); }
 .plot-node-progress__list li { display: flex; flex-wrap: wrap; gap: var(--sp-1); border: 1px solid var(--border-color); border-radius: var(--radius-sm, 4px); padding: var(--sp-1); }
+
+/* M3c-6 T23 读者反馈闭环：作品级视图、编辑器侧栏与节点反查（读者反馈闭环设计 §7） */
+.reader-feedback-panel { display: flex; flex-direction: column; gap: var(--sp-2); }
+.reader-feedback-toolbar { flex-wrap: wrap; align-items: flex-end; }
+.reader-insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-1); }
+.reader-insight {
+  display: flex; flex-direction: column; gap: 2px;
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm, 4px);
+  padding: var(--sp-1); font-size: var(--fs-caption);
+}
+.reader-insight h4 { margin: 0; font-size: var(--fs-caption); color: var(--text-secondary); }
+.reader-insight p { margin: 0; color: var(--text-primary); }
+.reader-insight ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.reader-table { width: 100%; border-collapse: collapse; font-size: var(--fs-caption); }
+.reader-table th, .reader-table td {
+  border-bottom: 1px solid var(--border-color); padding: 2px var(--sp-1); text-align: left; white-space: nowrap;
+}
+.reader-table thead th { color: var(--text-secondary); font-weight: 500; }
+.reader-row.is-high-drop { background: var(--warning-100, #fef3c7); }
+.reader-row.is-negative { background: var(--danger-100, #fee2e2); }
+.reader-row.is-current { outline: 1px solid var(--brand-500); }
+.reader-row__title { background: transparent; border: 0; padding: 0; cursor: pointer; color: var(--text-primary); }
+.reader-row__volume { margin-left: var(--sp-1); color: var(--text-secondary); }
+.reader-detail, .reader-truncated {
+  display: flex; flex-direction: column; gap: var(--sp-1);
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm, 4px); padding: var(--sp-2);
+}
+.reader-detail__head { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: baseline; }
+.reader-detail__head h4 { margin: 0; font-size: var(--fs-body); }
+.reader-link-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.reader-link-item {
+  display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center;
+  padding: 2px var(--sp-1); font-size: var(--fs-caption);
+  background: var(--bg-secondary); border-radius: var(--radius-sm, 4px);
+}
+.reader-link-item.is-truncated { border-left: 3px solid var(--warning-600, #d97706); }
+.reader-link-item__entry { color: var(--text-primary); font-weight: 500; }
+.reader-link-item__signal, .reader-link-item__range { color: var(--text-secondary); }
+.reader-link-item__note { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.reader-metrics { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; font-size: var(--fs-caption); }
+.reader-metrics div { display: flex; flex-direction: column; gap: 2px; }
+.reader-metrics dt { color: var(--text-secondary); }
+.reader-metrics dd { margin: 0; color: var(--text-primary); }
+.plot-chapter-feedback { display: flex; flex-direction: column; }
+.plot-chapter-feedback__body { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1) 0 0; }
+.plot-anchor-feedback { margin: 0 0 var(--sp-1); font-size: var(--fs-caption); color: var(--text-secondary); }

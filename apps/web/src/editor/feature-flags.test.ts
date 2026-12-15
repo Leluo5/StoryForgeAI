@@ -112,6 +112,8 @@ describe('readAllFeatureFlags', () => {
       'character.arc': false,
       // M3c-6 T19：节拍模板开关默认关（plot.template 灰度）
       'plot.template': false,
+      // M3c-6 T23：读者反馈开关默认关（reader.feedback 灰度）
+      'reader.feedback': false,
     });
   });
 
@@ -175,5 +177,12 @@ describe('readAllFeatureFlags', () => {
     const all = readAllFeatureFlags(storage({}));
     expect(all['plot.template']).toBe(false);
     expect(readAllFeatureFlags(storage({ 'plot.template': '1' }))['plot.template']).toBe(true);
+  });
+
+  it('M3c-6 T23：reader.feedback 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['reader.feedback']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['reader.feedback']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'reader.feedback': '1' }))['reader.feedback']).toBe(true);
   });
 });
