@@ -233,9 +233,15 @@ describe('character schema migrations', () => {
 
   // 角色域迁移共 6 个（1760500000000(base) ~ 1760500005000(ai-tools 种子)）。
   // 注：不能假设它们是注册顺序的「最后 6 个」——知识库等后续域会追加 migration。
-  // 故循环回滚，直到 character 域 14 张表全部消失（防御上限 40 次，超限则断言失败暴露错位）。
+  // 故循环回滚，直到 character 域 18 张表全部消失。防御上限取「当前迁移记录数 + 安全阀」：
+  // 迁移持续新增（RA-0 等），硬编码次数会随注册总数增长而失效（此前 40 < 50 导致回滚中断）。
+  // 动态上限保证无论注册总数涨到多少，循环都能回滚到清空目标表；超限则断言失败暴露错位。
   it('rolls back and re-applies the six character migrations', async () => {
-    for (let index = 0; index < 40; index += 1) {
+    const migrationCount: Array<{ total: string }> = await dataSource.query(
+      'SELECT count(*)::text AS total FROM migrations'
+    );
+    const rollbackLimit = Number(first(migrationCount).total) + 16; // 安全阀：防无限循环，覆盖并发追加
+    for (let index = 0; index < rollbackLimit; index += 1) {
       const remaining: Array<{ table_name: string }> = await dataSource.query(
         "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ANY($1)",
         [CHARACTER_TABLES]

@@ -84,6 +84,13 @@ async function countTable(ds: DataSource, table: string): Promise<number> {
   return Number(rows[0]?.total ?? 0);
 }
 
+// 已应用迁移记录数：用作回滚防御上限的基数。迁移持续新增（RA-0 等），
+// 硬编码次数会随注册总数增长而失效；以 migrations 表实际记录数为基可自适应。
+async function migrationTotal(ds: DataSource): Promise<number> {
+  const rows: Array<{ total: string }> = await ds.query('SELECT count(*)::text AS total FROM migrations');
+  return Number(rows[0]?.total ?? 0);
+}
+
 async function hasConstraint(ds: DataSource, table: string, constraint: string): Promise<boolean> {
   const rows: Array<{ total: string }> = await ds.query(
     `SELECT count(*)::text AS total FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2`,
@@ -182,8 +189,10 @@ async function verifyEmptyDatabase(): Promise<void> {
     await assertUpStructure(ds, '空库 up');
 
     // 回滚：知识库两个迁移按时间戳排序并不在注册顺序末尾，须循环 undo 直至知识库迁移记录清空。
-    // 防御上限 40 次（对齐 character-schema 的回滚循环），超限则断言失败暴露错位。
-    for (let index = 0; index < 40; index += 1) {
+    // 防御上限取「当前迁移记录数 + 安全阀」：迁移持续新增（RA-0 等），硬编码次数会随注册总数
+    // 增长而失效（此前 40 < 50 导致回滚未清空即中断）。超限则断言失败暴露错位。
+    const rollbackLimit = (await migrationTotal(ds)) + 16;
+    for (let index = 0; index < rollbackLimit; index += 1) {
       const remaining: Array<{ name: string }> = await ds.query(
         `SELECT name FROM migrations WHERE name = ANY($1)`,
         [KNOWLEDGE_MIGRATION_NAMES]
@@ -274,7 +283,8 @@ async function verifyStockDatabase(): Promise<void> {
     const workCount = await countTable(ds, 'works');
     console.info(`  存量库 works 行数：${workCount}（业务数据保留）`);
 
-    for (let index = 0; index < 40; index += 1) {
+    const rollbackLimitStock = (await migrationTotal(ds)) + 16;
+    for (let index = 0; index < rollbackLimitStock; index += 1) {
       const remaining: Array<{ name: string }> = await ds.query(
         `SELECT name FROM migrations WHERE name = ANY($1)`,
         [KNOWLEDGE_MIGRATION_NAMES]
