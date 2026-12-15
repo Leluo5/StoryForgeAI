@@ -28,6 +28,7 @@ import { getLinkageBus } from './linkage/linkage-bus';
 import type { SelectionContext } from './linkage/types';
 import { EditorStatusBar } from './status-bar/editor-status-bar';
 import { PlotChapterHooks } from '../plot/plot-chapter-hooks';
+import { PlotChapterFacts } from '../plot/plot-chapter-facts';
 import { useShortcuts } from './shortcuts/use-shortcuts';
 import { createShortcutPersistence } from './shortcuts/persistence';
 import { ShortcutsSettingsModal } from './shortcuts/shortcuts-settings';
@@ -380,6 +381,10 @@ export function EditorPane({
         保存只写 chapter_hooks，绝不触发 writer/saveChange（完成标准：保存不触发章节版本）。 */}
     {menu ? <PlotChapterHooks workId={menu.workId} chapterId={menu.chapterId}
       chapterOptions={hookChapterOptions ?? []} onNotify={(message, kind) => menu.showToast(message, { durationMs: kind === 'error' ? 0 : 3000 })} /> : null}
+    {/* M3c-6 T08：本章信息差折叠区（设计 §7.3）。默认收起；开关关闭时组件返回 null。
+        只写 plot_fact_events，绝不触发 writer/saveChange（完成标准：不触发章节版本）。 */}
+    {menu ? <PlotChapterFacts workId={menu.workId} chapterId={menu.chapterId}
+      onNotify={(message, kind) => menu.showToast(message, { durationMs: kind === 'error' ? 0 : 3000 })} /> : null}
     {/* 底栏（T13）：本章字数 / 今日新增 / 目标进度（§3.11 + D10）；T08：装饰档位与手动控制 */}
     <EditorStatusBar chars={count.chars} todayChars={count.todayChars} isFocus={isFocus}
       decorationTier={decorationTier}

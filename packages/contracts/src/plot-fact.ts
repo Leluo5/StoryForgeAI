@@ -204,6 +204,18 @@ export const plotFactMatrixQuerySchema = z
   .strict();
 export type PlotFactMatrixQuery = z.infer<typeof plotFactMatrixQuerySchema>;
 
+/**
+ * 本章事件查询（GET .../plot-facts/events?chapter_id=）。
+ * 编辑器「本章信息差」侧栏用（设计 §7.3）：一次取回本章全部事实事件，
+ * 避免按事实逐条拉取事件（事实上限 50，逐条会产生 N+1）。chapter_id 必填。
+ */
+export const plotFactEventChapterQuerySchema = z
+  .object({
+    chapter_id: id
+  })
+  .strict();
+export type PlotFactEventChapterQuery = z.infer<typeof plotFactEventChapterQuerySchema>;
+
 // ───────────────────────────── 体检 ─────────────────────────────
 
 /** 体检严重度：error / warning / info（与钩子体检同构，设计 §6.2） */

@@ -7,6 +7,7 @@ import {
   plotFactCheckupIssueSchema,
   plotFactCheckupQuerySchema,
   plotFactCheckupResponseSchema,
+  plotFactEventChapterQuerySchema,
   plotFactCheckupSummarySchema,
   plotFactCreateRequestSchema,
   plotFactEventCreateRequestSchema,
@@ -289,5 +290,13 @@ describe('plot-fact contracts', () => {
     expect(plotFactCheckupQuerySchema.parse({ fact_id: uuid() })).toBeTruthy();
     expect(plotFactCheckupQuerySchema.safeParse({ fact_id: '不是uuid' }).success).toBe(false);
     expect(plotFactCheckupQuerySchema.safeParse({ extra: 1 }).success).toBe(false);
+  });
+
+  // T08：编辑器「本章信息差」侧栏用的本章事件查询（设计 §5.2 v1.1）
+  it('本章事件查询：chapter_id 必填且为 uuid，多余字段被拒', () => {
+    expect(plotFactEventChapterQuerySchema.parse({ chapter_id: uuid() })).toBeTruthy();
+    expect(plotFactEventChapterQuerySchema.safeParse({}).success).toBe(false);
+    expect(plotFactEventChapterQuerySchema.safeParse({ chapter_id: '不是uuid' }).success).toBe(false);
+    expect(plotFactEventChapterQuerySchema.safeParse({ chapter_id: uuid(), extra: 1 }).success).toBe(false);
   });
 });

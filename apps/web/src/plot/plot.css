@@ -527,3 +527,69 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 .hook-work-item__payoff, .hook-work-item__note { color: var(--text-primary); }
 .hook-work-item__note { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hook-work-item__time { margin-left: auto; color: var(--text-secondary); }
+
+/* ── M3c-6 T08 读者信息差（作品级视图 + 编辑器侧栏，设计 §7.1–§7.5） ── */
+.plot-facts-panel { display: flex; flex-direction: column; gap: var(--sp-2); }
+.plot-facts-views { display: flex; gap: var(--sp-1); }
+.plot-facts-views button { min-height: 26px; padding: 1px var(--sp-2); font-size: var(--fs-caption); }
+.plot-facts-views button[aria-pressed='true'] { background: var(--brand-500); color: #fff; border-color: var(--brand-500); }
+.fact-create { flex-direction: column; }
+.fact-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.fact-item {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: var(--sp-1); background: var(--bg-secondary);
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+}
+.fact-item.is-selected { border-color: var(--brand-500); }
+.fact-item.is-archived { opacity: 0.6; }
+.fact-item__head {
+  display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: baseline;
+  background: transparent; border: 0; padding: 0; text-align: left; cursor: pointer;
+  font-size: var(--fs-caption);
+}
+.fact-item__title { font-weight: 600; color: var(--text-primary); }
+.fact-item__meta, .fact-item__status { color: var(--text-secondary); }
+.fact-item__issues { display: flex; gap: 2px; }
+.fact-issue-tag {
+  padding: 0 4px; border-radius: 3px; font-size: var(--fs-caption);
+  background: var(--danger-100, #fee2e2); color: var(--danger-600, #dc2626);
+}
+.fact-detail {
+  display: flex; flex-direction: column; gap: var(--sp-1);
+  padding: var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+}
+.fact-detail__head { display: flex; gap: var(--sp-1); align-items: baseline; justify-content: space-between; }
+.fact-detail__head h4 { margin: 0; font-size: var(--fs-body); }
+.fact-detail h5 { margin: var(--sp-1) 0 0; font-size: var(--fs-caption); color: var(--text-secondary); }
+.fact-events, .fact-chapter-events {
+  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px;
+}
+.fact-event {
+  display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center;
+  padding: 2px var(--sp-1); font-size: var(--fs-caption);
+  background: var(--bg-secondary); border-radius: var(--radius-sm);
+}
+.fact-event__chapter, .fact-event__character { color: var(--text-secondary); }
+.fact-event__title, .fact-event__type { color: var(--text-primary); }
+.fact-event__note { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.fact-matrix { width: 100%; border-collapse: collapse; font-size: var(--fs-caption); }
+.fact-matrix th, .fact-matrix td { text-align: left; padding: 2px var(--sp-1); border-bottom: 1px solid var(--border-color); }
+.fact-matrix td.is-knows { color: var(--success-600, #15803d); }
+.fact-matrix td.is-false_belief { color: var(--warning-600, #d97706); }
+.fact-matrix__picker { font-size: var(--fs-caption); display: flex; gap: var(--sp-1); align-items: center; }
+.fact-map { display: flex; flex-direction: column; gap: var(--sp-1); }
+.fact-map__toolbar { display: flex; gap: var(--sp-1); align-items: center; justify-content: space-between; }
+.fact-map__scroll { overflow-x: auto; }
+.fact-map__table { border-collapse: collapse; font-size: var(--fs-caption); }
+.fact-map__table th, .fact-map__table td {
+  border: 1px solid var(--border-color); padding: 2px 4px; text-align: center; white-space: nowrap;
+}
+.fact-map__table th[scope='row'] { text-align: left; min-width: 120px; }
+.fact-map__table .is-current { background: var(--brand-100, #dbeafe); }
+.fact-map__label { background: transparent; border: 0; padding: 0; cursor: pointer; color: var(--text-primary); }
+.fact-map__cell { cursor: pointer; }
+.fact-map__learn { margin-left: 2px; color: var(--brand-600); }
+.fact-map__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.plot-chapter-facts { display: flex; flex-direction: column; }
+.plot-chapter-facts__body { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1) 0 0; }
+.fact-event-create { flex-direction: column; }
