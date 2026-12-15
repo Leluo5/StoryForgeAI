@@ -175,6 +175,13 @@ export const plotFactOverviewSchema = z
   .strict();
 export type PlotFactOverview = z.infer<typeof plotFactOverviewSchema>;
 
+/**
+ * 地图数据列表（GET /works/:workId/plot-facts/overview，设计 §5.1 地图 schema）。
+ * 作品级：每条事实一行地图数据（含已归档）；issue_codes 取自体检 F-01–F-05。
+ */
+export const plotFactOverviewListSchema = z.array(plotFactOverviewSchema);
+export type PlotFactOverviewList = z.infer<typeof plotFactOverviewListSchema>;
+
 // ───────────────────────────── 列表查询 ─────────────────────────────
 
 /**

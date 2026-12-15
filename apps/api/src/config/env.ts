@@ -134,6 +134,14 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // PLOT_INFO_GAP：M3c-6 读者信息差地图开关（设计 §5.2 / 任务规划 G2 汇合点）。
+  // false（默认，生产灰度关闭）：plot-facts 全部端点 404，旧路径不变；
+  // true：事实 CRUD、知情事件、矩阵 / 地图 / 体检可用。同 DUET：显式 'true'/'false' 转布尔。
+  PLOT_INFO_GAP: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

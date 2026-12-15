@@ -19,6 +19,8 @@ import { CharacterEntity } from '../database/character.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { PlotGenerationDraftEntity } from '../database/plot-generation-draft.entity';
 import { ChapterHookEntity } from '../database/chapter-hook.entity';
+import { PlotFactEntity } from '../database/plot-fact.entity';
+import { PlotFactEventEntity } from '../database/plot-fact-event.entity';
 import { AuditService } from '../revision/audit.service';
 import { AuthModule } from '../auth/auth.module';
 import { AgentModule } from '../agent/agent.module';
@@ -40,6 +42,8 @@ import { PlotVersionController } from './plot-version.controller';
 import { PlotAnchorController } from './plot-anchor.controller';
 import { PlotHooksController } from './plot-hooks.controller';
 import { PlotHooksService } from './plot-hooks.service';
+import { PlotFactsController } from './plot-facts.controller';
+import { PlotFactsService } from './plot-facts.service';
 
 // M3c-1/M3c-2 剧情模块：剧情树 + 归属 + 推衍 + 自动建树草稿
 @Module({
@@ -63,7 +67,9 @@ import { PlotHooksService } from './plot-hooks.service';
       ChapterEntity,
       PlotGenerationDraftEntity,
       AuditLogEntity,
-      ChapterHookEntity
+      ChapterHookEntity,
+      PlotFactEntity,
+      PlotFactEventEntity
     ]),
     AuthModule,
     AgentModule,
@@ -80,6 +86,7 @@ import { PlotHooksService } from './plot-hooks.service';
     PlotOwnerService,
     PlotGenerationService,
     PlotHooksService,
+    PlotFactsService,
     AuditService
   ],
   controllers: [
@@ -89,8 +96,9 @@ import { PlotHooksService } from './plot-hooks.service';
     PlotBranchController,
     PlotVersionController,
     PlotAnchorController,
-    PlotHooksController
+    PlotHooksController,
+    PlotFactsController
   ],
-  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService]
+  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService]
 })
 export class PlotModule {}
