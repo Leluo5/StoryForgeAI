@@ -77,7 +77,8 @@ function extractStructuredSummary(structured: Record<string, unknown> | null): s
 }
 
 // 计算 search_text 聚合值
-function computeSearchText(
+// W18 T02：合并/撤销后需按目标条目重算，导出供 merge-actions.service 复用同一口径。
+export function computeSearchText(
   title: string,
   tagNames: string[],
   structured: Record<string, unknown> | null,

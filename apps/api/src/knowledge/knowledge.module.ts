@@ -9,6 +9,7 @@ import { KnowledgeWorkRefEntity } from '../database/knowledge-work-ref.entity';
 import { KnowledgeTagEntity } from '../database/knowledge-tag.entity';
 import { KnowledgeTagSuggestionEntity } from '../database/knowledge-tag-suggestion.entity';
 import { KnowledgeMergeSuggestionEntity } from '../database/knowledge-merge-suggestion.entity';
+import { KnowledgeMergeSnapshotEntity } from '../database/knowledge-merge-snapshot.entity';
 import { KnowledgeEntryTagEntity } from '../database/knowledge-entry-tag.entity';
 import { KnowledgeEntryLinkEntity } from '../database/knowledge-entry-link.entity';
 import { KnowledgeEntryEmbeddingEntity } from '../database/knowledge-entry-embedding.entity';
@@ -24,6 +25,7 @@ import { KnowledgeEntriesController } from './entries.controller';
 import { KnowledgeTagsController } from './tags.controller';
 import { KnowledgeTagSuggestionsController } from './tag-suggestions.controller';
 import { KnowledgeMergeSuggestionsController } from './merge-suggestions.controller';
+import { KnowledgeMaintenanceController } from './maintenance.controller';
 import { KnowledgeLinksController } from './links.controller';
 import { KnowledgeWorkRefsController } from './work-refs.controller';
 import { KnowledgeInjectionController } from './knowledge-injection.controller';
@@ -43,6 +45,7 @@ import { KnowledgeEntriesService } from './entries.service';
 import { KnowledgeTagsService } from './tags.service';
 import { KnowledgeTagSuggestionService } from './tag-suggestion.service';
 import { KnowledgeMergeSuggestionsService } from './merge-suggestions.service';
+import { KnowledgeMergeActionsService } from './merge-actions.service';
 import { KnowledgeLinksService } from './links.service';
 import { KnowledgeRefsService } from './refs.service';
 import { KnowledgeReferencesService } from './references.service';
@@ -113,6 +116,7 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
       KnowledgeTagEntity,
       KnowledgeTagSuggestionEntity,
       KnowledgeMergeSuggestionEntity,
+      KnowledgeMergeSnapshotEntity,
       KnowledgeEntryTagEntity,
       KnowledgeEntryLinkEntity,
       KnowledgeEntryEmbeddingEntity,
@@ -127,6 +131,7 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgeTagsController,
     KnowledgeTagSuggestionsController,
     KnowledgeMergeSuggestionsController,
+    KnowledgeMaintenanceController,
     KnowledgeLinksController,
     KnowledgeWorkRefsController,
     KnowledgeInjectionController,
@@ -147,6 +152,7 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgeTagsService,
     KnowledgeTagSuggestionService,
     KnowledgeMergeSuggestionsService,
+    KnowledgeMergeActionsService,
     KnowledgeLinksService,
     KnowledgeRefsService,
     KnowledgeReferencesService,

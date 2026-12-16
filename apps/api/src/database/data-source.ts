@@ -63,6 +63,7 @@ import { KnowledgeWorkRefEntity } from './knowledge-work-ref.entity';
 import { KnowledgeTagEntity } from './knowledge-tag.entity';
 import { KnowledgeTagSuggestionEntity } from './knowledge-tag-suggestion.entity';
 import { KnowledgeMergeSuggestionEntity } from './knowledge-merge-suggestion.entity';
+import { KnowledgeMergeSnapshotEntity } from './knowledge-merge-snapshot.entity';
 import { KnowledgeEntryTagEntity } from './knowledge-entry-tag.entity';
 import { KnowledgeEntryLinkEntity } from './knowledge-entry-link.entity';
 import { KnowledgeEntryEmbeddingEntity } from './knowledge-entry-embedding.entity';
@@ -141,6 +142,7 @@ import { PlotGenerationDiff1762800000800 } from './migrations/1762800000800-plot
 import { PlotNodeStatus1762800000900 } from './migrations/1762800000900-plot-node-status';
 import { KnowledgeMergeSuggestions1762800001000 } from './migrations/1762800001000-knowledge-merge-suggestions';
 import { KnowledgeMergeJobKind1762800001100 } from './migrations/1762800001100-knowledge-merge-job-kind';
+import { KnowledgeMergeSnapshots1762800001200 } from './migrations/1762800001200-knowledge-merge-snapshots';
 import { FeatureSettings1762800000600 } from './migrations/1762800000600-feature-settings';
 import { ReaderFeedbackLinkEntity } from './reader-feedback-link.entity';
 
@@ -220,6 +222,7 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       KnowledgeTagEntity,
       KnowledgeTagSuggestionEntity,
       KnowledgeMergeSuggestionEntity,
+      KnowledgeMergeSnapshotEntity,
       KnowledgeEntryTagEntity,
       KnowledgeEntryLinkEntity,
       KnowledgeEntryEmbeddingEntity,
@@ -292,6 +295,7 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       PlotNodeStatus1762800000900,
       KnowledgeMergeSuggestions1762800001000,
       KnowledgeMergeJobKind1762800001100,
+      KnowledgeMergeSnapshots1762800001200,
       FeatureSettings1762800000600
     ],
     migrationsTableName: 'migrations',

@@ -496,6 +496,85 @@ export const knowledgeMergeSuggestionScanResponseSchema = z
   .strict();
 export type KnowledgeMergeSuggestionScanResponse = z.infer<typeof knowledgeMergeSuggestionScanResponseSchema>;
 
+// ── W18 T02 合并 / 撤销 / 失效引用清理（知识库强化设计-P1P2 §2.1~§2.3） ──
+// 合并只保留目标条目：来源条目的标签、作品引用、跨条目关联迁移到目标，来源软删；
+// 合并前来源快照保留 30 天，撤销窗口内可完整恢复（标签/引用/关联按迁移清单回退）。
+export const KNOWLEDGE_MERGE_UNDO_DAYS = 30; // 合并可撤销窗口（天）
+export const KNOWLEDGE_REF_CLEANUP_PREVIEW_MAX = 100; // 失效引用清理预览行上限
+
+export const knowledgeMergeAcceptRequestSchema = z.object({}).strict();
+export type KnowledgeMergeAcceptRequest = z.infer<typeof knowledgeMergeAcceptRequestSchema>;
+
+export const knowledgeMergeAcceptResponseSchema = z
+  .object({
+    suggestion_id: id,
+    // source：已被合并并软删；target：保留
+    source: knowledgeMergeSuggestionEntrySchema,
+    target: knowledgeMergeSuggestionEntrySchema,
+    moved_tags: z.number().int().nonnegative(),
+    moved_refs: z.number().int().nonnegative(),
+    moved_links: z.number().int().nonnegative(),
+    undo_expires_at: timestamp
+  })
+  .strict();
+export type KnowledgeMergeAcceptResponse = z.infer<typeof knowledgeMergeAcceptResponseSchema>;
+
+export const knowledgeMergeIgnoreResponseSchema = z
+  .object({
+    suggestion_id: id,
+    status: z.literal('ignored')
+  })
+  .strict();
+export type KnowledgeMergeIgnoreResponse = z.infer<typeof knowledgeMergeIgnoreResponseSchema>;
+
+export const knowledgeMergeUndoResponseSchema = z
+  .object({
+    // 恢复后的来源条目（重新出现在原库）
+    entry_id: id,
+    target_entry_id: id,
+    suggestion_id: id,
+    restored_tags: z.number().int().nonnegative(),
+    restored_refs: z.number().int().nonnegative(),
+    restored_links: z.number().int().nonnegative()
+  })
+  .strict();
+export type KnowledgeMergeUndoResponse = z.infer<typeof knowledgeMergeUndoResponseSchema>;
+
+// 失效引用清理：只删引用关系不删条目；dry_run 默认 true（显式 false 才真实删除）。
+export const knowledgeRefCleanupRequestSchema = z
+  .object({
+    dry_run: z.boolean().optional(),
+    work_id: id.optional(),
+    limit: z.number().int().min(1).max(KNOWLEDGE_REF_CLEANUP_PREVIEW_MAX).optional()
+  })
+  .strict();
+export type KnowledgeRefCleanupRequest = z.infer<typeof knowledgeRefCleanupRequestSchema>;
+
+export const knowledgeRefCleanupCandidateSchema = z
+  .object({
+    ref_id: id,
+    work_id: id,
+    work_title: z.string().max(KNOWLEDGE_TITLE_MAX),
+    entry_id: id.nullable(),
+    title: z.string().max(KNOWLEDGE_TITLE_MAX),
+    // source_deleted：来源条目已软删；invalid：来源条目已彻底删除（entry_id 置空）
+    status: z.enum(['source_deleted', 'invalid'])
+  })
+  .strict();
+export type KnowledgeRefCleanupCandidate = z.infer<typeof knowledgeRefCleanupCandidateSchema>;
+
+export const knowledgeRefCleanupResponseSchema = z
+  .object({
+    dry_run: z.boolean(),
+    scanned: z.number().int().nonnegative(),
+    invalid: z.number().int().nonnegative(),
+    candidates: z.array(knowledgeRefCleanupCandidateSchema).max(KNOWLEDGE_REF_CLEANUP_PREVIEW_MAX),
+    deleted: z.number().int().nonnegative(),
+    work_id: id.nullable()
+  })
+  .strict();
+export type KnowledgeRefCleanupResponse = z.infer<typeof knowledgeRefCleanupResponseSchema>;
+
 // 条目摘要（列表 / 检索结果）
 export const knowledgeEntrySummarySchema = z
   .object({

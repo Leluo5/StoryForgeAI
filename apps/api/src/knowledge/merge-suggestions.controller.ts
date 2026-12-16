@@ -1,7 +1,9 @@
-// W18 T01 合并建议接口（知识库强化设计-P1P2 §2.2）
-//   GET  /knowledge/merge-suggestions        列出建议（默认 pending，可按状态过滤）
-//   POST /knowledge/merge-suggestions/scan   投递相似度任务（kind=merge_scan，支持 dry_run）
-// 开关 KNOWLEDGE_MERGE_SUGGESTIONS 默认关：关闭时两端点 404，既有知识库路径不受影响。
+// W18 T01/T02 合并建议接口（知识库强化设计-P1P2 §2.2）
+//   GET  /knowledge/merge-suggestions             列出建议（默认 pending，可按状态过滤）
+//   POST /knowledge/merge-suggestions/scan        投递相似度任务（kind=merge_scan，支持 dry_run）
+//   POST /knowledge/merge-suggestions/:id/accept  接受建议 → 合并（来源标签/引用/关联迁移，可撤销）
+//   POST /knowledge/merge-suggestions/:id/ignore  忽略建议
+// 开关 KNOWLEDGE_MERGE_SUGGESTIONS 默认关：关闭时全部端点 404，既有知识库路径不受影响。
 import {
   Body,
   Controller,
@@ -10,6 +12,7 @@ import {
   HttpStatus,
   Inject,
   NotFoundException,
+  Param,
   Post,
   Query,
   Req,
@@ -29,6 +32,7 @@ import {
   KNOWLEDGE_MERGE_DISABLED,
   KnowledgeMergeSuggestionsService
 } from './merge-suggestions.service';
+import { KnowledgeMergeActionsService } from './merge-actions.service';
 
 type MergeSuggestionListQuery = z.infer<typeof knowledgeMergeSuggestionListQuerySchema>;
 type MergeSuggestionScanRequest = z.infer<typeof knowledgeMergeSuggestionScanRequestSchema>;
@@ -38,7 +42,9 @@ type MergeSuggestionScanRequest = z.infer<typeof knowledgeMergeSuggestionScanReq
 export class KnowledgeMergeSuggestionsController {
   constructor(
     @Inject(KnowledgeMergeSuggestionsService)
-    private readonly service: KnowledgeMergeSuggestionsService
+    private readonly service: KnowledgeMergeSuggestionsService,
+    @Inject(KnowledgeMergeActionsService)
+    private readonly actions: KnowledgeMergeActionsService
   ) {}
 
   private assertEnabled(): void {
@@ -71,5 +77,23 @@ export class KnowledgeMergeSuggestionsController {
     this.assertEnabled();
     const jobId = await this.service.enqueueScan(request.author.id, body.dry_run ?? false);
     return ok(request, { job_id: jobId });
+  }
+
+  // ── W18 T02 接受 / 忽略 ──
+
+  @Post(':id/accept')
+  @UseGuards(CsrfGuard)
+  @HttpCode(HttpStatus.OK)
+  async accept(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
+    this.assertEnabled();
+    return ok(request, await this.actions.accept(request.author.id, id));
+  }
+
+  @Post(':id/ignore')
+  @UseGuards(CsrfGuard)
+  @HttpCode(HttpStatus.OK)
+  async ignore(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
+    this.assertEnabled();
+    return ok(request, await this.actions.ignore(request.author.id, id));
   }
 }

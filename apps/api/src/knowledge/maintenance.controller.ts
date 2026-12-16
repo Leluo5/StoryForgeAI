@@ -1,0 +1,61 @@
+// W18 T02 知识库维护接口（知识库强化设计-P1P2 §2.2）
+//   POST /knowledge/entries/:entryId/merge/undo  撤销合并（30 天内；:entryId 为保留的目标条目）
+//   POST /knowledge/maintenance/cleanup-refs     清理失效引用（只删引用关系，dry_run 默认 true）
+// 开关 KNOWLEDGE_MERGE_SUGGESTIONS 默认关：关闭时两端点 404，维护能力不对外暴露。
+import {
+  Body,
+  Controller,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  NotFoundException,
+  Param,
+  Post,
+  Req,
+  UseGuards
+} from '@nestjs/common';
+import type { KnowledgeRefCleanupRequest } from '@storyforge/contracts';
+import { knowledgeRefCleanupRequestSchema } from '@storyforge/contracts';
+import { CsrfGuard } from '../auth/csrf.guard';
+import { SessionGuard } from '../auth/session.guard';
+import { ok, type AuthenticatedRequest } from '../common/http';
+import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { env } from '../config/env';
+import { KNOWLEDGE_MERGE_DISABLED } from './merge-suggestions.service';
+import { KnowledgeMergeActionsService } from './merge-actions.service';
+
+@Controller('knowledge')
+@UseGuards(SessionGuard)
+export class KnowledgeMaintenanceController {
+  constructor(
+    @Inject(KnowledgeMergeActionsService) private readonly actions: KnowledgeMergeActionsService
+  ) {}
+
+  private assertEnabled(): void {
+    if (!env.KNOWLEDGE_MERGE_SUGGESTIONS) {
+      throw new NotFoundException({
+        code: KNOWLEDGE_MERGE_DISABLED,
+        message: '知识库合并功能未开启'
+      });
+    }
+  }
+
+  @Post('entries/:entryId/merge/undo')
+  @UseGuards(CsrfGuard)
+  @HttpCode(HttpStatus.OK)
+  async undo(@Req() request: AuthenticatedRequest, @Param('entryId') entryId: string) {
+    this.assertEnabled();
+    return ok(request, await this.actions.undo(request.author.id, entryId));
+  }
+
+  @Post('maintenance/cleanup-refs')
+  @UseGuards(CsrfGuard)
+  @HttpCode(HttpStatus.OK)
+  async cleanupRefs(
+    @Req() request: AuthenticatedRequest,
+    @Body(new ZodValidationPipe(knowledgeRefCleanupRequestSchema)) body: KnowledgeRefCleanupRequest
+  ) {
+    this.assertEnabled();
+    return ok(request, await this.actions.cleanupRefs(request.author.id, body));
+  }
+}
