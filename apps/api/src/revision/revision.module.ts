@@ -16,6 +16,7 @@ import { TodoService } from './todo.service';
 import { NotificationService } from './notification.service';
 import { AuditService } from './audit.service';
 import { NotificationController, RevisionController } from './revision.controller';
+import { PlotModule } from '../plot/plot.module';
 
 @Module({
   imports: [
@@ -29,7 +30,9 @@ import { NotificationController, RevisionController } from './revision.controlle
       WorkEntity,
       ChapterEntity
     ]),
-    AuthModule
+    AuthModule,
+    // W17 T08：接受节点起草修订后回写剧情锚点（PlotNodeDraftService）
+    PlotModule
   ],
   controllers: [RevisionController, NotificationController],
   providers: [RevisionService, VersionService, CommentService, TodoService, NotificationService, AuditService],

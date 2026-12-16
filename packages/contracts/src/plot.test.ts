@@ -48,7 +48,12 @@ import {
   plotWorkHealthResponseSchema,
   plotHealthQuerySchema,
   updatePlotNodeStatusRequestSchema,
-  updatePlotNodeStatusResponseSchema
+  updatePlotNodeStatusResponseSchema,
+  plotNodeDraftRequestSchema,
+  plotNodeDraftContextSchema,
+  plotNodeDraftResponseSchema,
+  PLOT_NODE_DRAFT_MAX_PRECEDING,
+  plotAnchorSourceSchema
 } from './plot';
 
 const uuid = () => crypto.randomUUID();
@@ -769,3 +774,94 @@ function plotHealthResponseShape(issue: Record<string, unknown>): boolean {
     summary: { total: 1, errors: 0, warnings: 1, infos: 0 }
   }).success;
 }
+
+describe('plot node draft contracts (W17 T08)', () => {
+  const task = () => ({
+    id: uuid(),
+    work_id: uuid(),
+    chapter_id: uuid(),
+    scope: 'chapter',
+    tool: 'continue',
+    agent_id: uuid(),
+    input_summary: {
+      sourceNodeId: uuid(),
+      sourceNodeVersion: 3,
+      precedingNodeIds: [uuid()]
+    },
+    base_version: 1,
+    status: 'queued',
+    event_seq: 0,
+    result_revision_set_id: null,
+    error: null,
+    attempts: 0,
+    created_by: uuid(),
+    created_at: now,
+    updated_at: now
+  });
+
+  const draftNode = () => ({
+    id: uuid(),
+    title: '雨夜追踪',
+    summary: '主角追查失踪案',
+    content: '节点正文'
+  });
+
+  it('起草请求默认 continue，章节必填且拒绝未知字段', () => {
+    const chapterId = uuid();
+    const parsed = plotNodeDraftRequestSchema.parse({ chapter_id: chapterId });
+    expect(parsed.tool).toBe('continue');
+    expect(parsed.chapter_id).toBe(chapterId);
+    expect(plotNodeDraftRequestSchema.safeParse({ chapter_id: chapterId, tool: 'polish', idempotency_key: 'k1' }).success).toBe(true);
+    expect(plotNodeDraftRequestSchema.safeParse({ chapter_id: 'not-uuid' }).success).toBe(false);
+    expect(plotNodeDraftRequestSchema.safeParse({ chapter_id: chapterId, unknown: 'x' }).success).toBe(false);
+  });
+
+  it('任务上下文限前置节点与归属角色上限，缺省字段不可省略', () => {
+    const context = {
+      node: draftNode(),
+      preceding: Array.from({ length: PLOT_NODE_DRAFT_MAX_PRECEDING + 1 }, () => ({ id: uuid(), title: '前置', summary: null })),
+      characters: []
+    };
+    expect(plotNodeDraftContextSchema.safeParse(context).success).toBe(false);
+    expect(
+      plotNodeDraftContextSchema.safeParse({ ...context, preceding: context.preceding.slice(0, PLOT_NODE_DRAFT_MAX_PRECEDING) }).success
+    ).toBe(true);
+    expect(plotNodeDraftContextSchema.safeParse({ node: draftNode(), preceding: [] }).success).toBe(false);
+    expect(
+      plotNodeDraftContextSchema.safeParse({
+        node: draftNode(),
+        preceding: [],
+        characters: Array.from({ length: 11 }, () => ({ character_id: uuid(), name: '角色', one_line: '' }))
+      }).success
+    ).toBe(false);
+  });
+
+  it('起草响应带任务与来源节点/版本，锚点来源限 manual/draft', () => {
+    const response = {
+      task_id: uuid(),
+      node_id: uuid(),
+      chapter_id: uuid(),
+      source_node_version: 3,
+      task: task()
+    };
+    expect(plotNodeDraftResponseSchema.safeParse(response).success).toBe(true);
+    expect(plotNodeDraftResponseSchema.safeParse({ ...response, source_node_version: -1 }).success).toBe(false);
+    expect(plotNodeDraftResponseSchema.safeParse({ task_id: response.task_id, task: task() }).success).toBe(false);
+
+    const anchor = {
+      id: uuid(),
+      node_id: uuid(),
+      chapter_id: uuid(),
+      paragraph_pid: 'pid-1',
+      excerpt: '正文',
+      status: 'active',
+      invalid_reason: null,
+      created_at: now
+    };
+    // 旧响应缺 source 仍可解析
+    expect(plotTextAnchorSchema.safeParse(anchor).success).toBe(true);
+    expect(plotTextAnchorSchema.parse({ ...anchor, source: 'draft' }).source).toBe('draft');
+    expect(plotAnchorSourceSchema.safeParse('draft').success).toBe(true);
+    expect(plotAnchorSourceSchema.safeParse('ai').success).toBe(false);
+  });
+});

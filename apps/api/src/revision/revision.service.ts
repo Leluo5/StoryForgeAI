@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Inject, Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, ConflictException, Optional } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { applyOperations, canonicalizeContent } from '@storyforge/editor-schema';
@@ -15,6 +15,7 @@ import { RevisionSetEntity } from '../database/revision-set.entity';
 import { WorkEntity } from '../database/work.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { VersionSnapshotEntity } from '../database/version-snapshot.entity';
+import { PlotNodeDraftService } from '../plot/plot-node-draft.service';
 import { AuditService } from './audit.service';
 
 export const OP_STATUS = ['pending', 'accepted', 'rejected'] as const;
@@ -82,7 +83,9 @@ async function assertOwnedChapter(manager: EntityManager, workId: string, chapte
 export class RevisionService {
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
-    @Inject(AuditService) private readonly auditService: AuditService
+    @Inject(AuditService) private readonly auditService: AuditService,
+    // W17 T08：接受节点起草产生的 AI 修订后回写锚点（开关关闭时服务内直接跳过）
+    @Optional() @Inject(PlotNodeDraftService) private readonly plotNodeDraft?: PlotNodeDraftService
   ) {}
 
   /**
@@ -180,20 +183,35 @@ export class RevisionService {
       // 接受 AI 修订：把该条 step 应用到章节正文（版本+1、content_hash）。
       // 与 M2 手工修订不同（仅标记状态），M3a D4 要求接受 AI 修订即真正写入正文。
       // 自动快照已在上面 ensureAutoSnapshot 完成（记录的是接受前的正文，作为回滚基准）。
+      let draftAnchorDocs: { before: unknown; after: unknown } | null = null;
       if (revisionSet.ai_set && decision === 'accept') {
         const chapter = await manager.getRepository(ChapterEntity).findOneBy({ id: revisionSet.chapter_id });
         if (chapter) {
           try {
+            const before = chapter.document;
             const nextDoc = applyOperations(chapter.document, [toSteps([target.step])[0]!]);
             chapter.document = nextDoc.toJSON();
             chapter.version = chapter.version + 1;
             chapter.content_hash = createHash('sha256').update(canonicalizeContent(nextDoc.toJSON())).digest('hex');
             await manager.save(chapter);
+            draftAnchorDocs = { before, after: chapter.document };
           } catch {
             // 占位/非法 step（前端「创建 AI 修订集」占位操作、或测试构造的假 step）无法应用为真实正文变更：
             // 仅推进修订集状态，不写正文、不改版本。真实 AI replace step 才走上方写入分支。
           }
         }
+      }
+
+      // W17 T08：节点起草结果被接受且正文确有变化时建锚点（来源 draft）；拒绝与占位接受都不写
+      if (draftAnchorDocs && this.plotNodeDraft) {
+        await this.plotNodeDraft.writeAcceptedAnchors(manager, {
+          authorId,
+          workId,
+          revisionSetId,
+          chapterId: revisionSet.chapter_id,
+          beforeDocument: draftAnchorDocs.before,
+          afterDocument: draftAnchorDocs.after
+        });
       }
 
       const pendingCount = stored.filter((item) => item.status === 'pending').length;

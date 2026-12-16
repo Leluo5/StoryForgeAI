@@ -171,4 +171,32 @@ describe('plot work health checkup', () => {
     expect(issues.map((issue) => issue.severity)).toEqual(['error', 'warning']);
     expect(buildWorkHealthSummary(issues)).toEqual({ total: 2, errors: 1, warnings: 1, infos: 0 });
   });
+
+  it('500 节点线性树体检 P95 < 500ms（T09 性能基线）', () => {
+    const nodes = Array.from({ length: 500 }, (_, index) =>
+      node(`n${index}`, { parent_id: index === 0 ? null : `n${index - 1}` })
+    );
+    const links = Array.from({ length: 499 }, (_, index) => ({
+      id: `l${index}`,
+      source_id: `n${index}`,
+      target_id: `n${index + 1}`,
+      type: 'linear' as const
+    }));
+    const chapterOrder = new Map(Array.from({ length: 500 }, (_, index) => [`ch${index}`, index]));
+    const anchors = Array.from({ length: 500 }, (_, index) => ({
+      node_id: `n${index}`,
+      chapter_id: `ch${index}`,
+      status: 'active' as const
+    }));
+    const payload = input({ nodes, links, anchors, chapterOrder });
+
+    const durations: number[] = [];
+    for (let round = 0; round < 7; round += 1) {
+      const started = performance.now();
+      runWorkHealthCheckup(payload);
+      durations.push(performance.now() - started);
+    }
+    durations.sort((left, right) => left - right);
+    expect(durations[Math.ceil(durations.length * 0.95) - 1]).toBeLessThan(500);
+  });
 });

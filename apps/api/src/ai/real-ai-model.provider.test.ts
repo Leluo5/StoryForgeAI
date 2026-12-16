@@ -50,22 +50,25 @@ describe('buildChapterPrompt', () => {
     expect(prompt).toContain('只输出处理后的完整章节正文');
   });
 
-  it('三块注入仅在非空时插入对应标签', () => {
+  it('四块注入仅在非空时插入对应标签', () => {
     const empty = buildChapterPrompt(makeContext());
     expect(empty).not.toContain('<KNOWLEDGE>');
     expect(empty).not.toContain('<CHARACTER_MEMORY>');
     expect(empty).not.toContain('<RELATION_SUBGRAPH>');
+    expect(empty).not.toContain('<PLOT_NODE_CONTEXT>');
 
     const injected = buildChapterPrompt(
       makeContext({
         knowledgePromptBlock: '【参考素材】设定 A',
         memoryPromptBlock: '【角色记忆】事件 B',
-        subgraphPromptBlock: '【在场角色人设】角色 C'
+        subgraphPromptBlock: '【在场角色人设】角色 C',
+        plotNodePromptBlock: '【本章剧情节点】雨夜追踪'
       })
     );
     expect(injected).toContain('<KNOWLEDGE>\n【参考素材】设定 A\n</KNOWLEDGE>');
     expect(injected).toContain('<CHARACTER_MEMORY>\n【角色记忆】事件 B\n</CHARACTER_MEMORY>');
     expect(injected).toContain('<RELATION_SUBGRAPH>\n【在场角色人设】角色 C\n</RELATION_SUBGRAPH>');
+    expect(injected).toContain('<PLOT_NODE_CONTEXT>\n【本章剧情节点】雨夜追踪\n</PLOT_NODE_CONTEXT>');
   });
 
   it('正文数据不进入系统指令区（注入防护）', () => {

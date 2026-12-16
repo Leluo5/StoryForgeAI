@@ -32,6 +32,11 @@ export interface AiModelContext {
    * {{relation_subgraph}}；空串表示不插入标题（无种子 / 开关关闭 / 注入失败）。
    */
   subgraphPromptBlock?: string;
+  /**
+   * 节点起草上下文渲染块（「本章剧情节点 / 前置剧情 / 归属角色」，W17 T08）。
+   * 由 processor 从 input_summary.plot_node_draft 渲染后传入；普通章节任务为空串。
+   */
+  plotNodePromptBlock?: string;
 }
 
 /**

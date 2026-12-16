@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { characterStatusSchema } from './character';
+import { aiTaskSchema } from './ai-task';
 
 // M3c-1 剧情契约：剧情树 / 节点 / 关联 / 分组 / 推衍 / 自动建树
 // 字段对齐 database/plot-*.entity.ts、derivation-*.entity.ts
@@ -189,6 +190,8 @@ const queryBoolean = (defaultValue: boolean) =>
 export const plotChangeTypeSchema = z.enum(['manual', 'auto', 'rollback']);
 export const plotAnchorStatusSchema = z.enum(['active', 'invalid']);
 export const plotAnchorReasonSchema = z.enum(['paragraph_missing']);
+// W17 T08 锚点来源：manual 手工建立，draft 由节点起草接受后自动建立（剧情强化设计 §五）
+export const plotAnchorSourceSchema = z.enum(['manual', 'draft']);
 export const plotBranchScopeSchema = z.union([z.literal('main'), id]);
 
 export type PlotChangeType = z.infer<typeof plotChangeTypeSchema>;
@@ -276,6 +279,8 @@ export const plotTextAnchorSchema = z.object({
   excerpt: z.string().max(120),
   status: plotAnchorStatusSchema,
   invalid_reason: plotAnchorReasonSchema.nullable(),
+  // 旧响应缺省按 manual 解析；新建手工锚点始终返回 manual
+  source: plotAnchorSourceSchema.optional(),
   created_at: timestamp
 });
 
@@ -1116,6 +1121,75 @@ export const updatePlotNodeStatusResponseSchema = z
   .strict();
 export type UpdatePlotNodeStatusResponse = z.infer<typeof updatePlotNodeStatusResponseSchema>;
 
+// ───────────────────────────── 从节点到正文（W17 T08，剧情强化设计 §五） ─────────────────────────────
+// 节点「起草本章」：上下文 = 节点概要 + 前置节点 + 归属角色，按 scope='chapter' 创建任务；
+// 未接受前只存在修订集，接受后才建锚点（来源 draft）。前置节点取最近的祖先链，上限 5 条。
+
+export const PLOT_NODE_DRAFT_MAX_PRECEDING = 5;
+export const PLOT_NODE_DRAFT_TOOL_DEFAULT = 'continue';
+
+export const plotNodeDraftNodeSchema = z
+  .object({
+    id,
+    title,
+    summary: summary.nullable(),
+    content
+  })
+  .strict();
+export type PlotNodeDraftNode = z.infer<typeof plotNodeDraftNodeSchema>;
+
+// 任务上下文快照（写入 ai_tasks.input_summary.plot_node_draft）：只读来源，接受时按 sourceNodeId 回写
+export const plotNodeDraftContextSchema = z
+  .object({
+    node: plotNodeDraftNodeSchema,
+    preceding: z
+      .array(
+        z
+          .object({
+            id,
+            title,
+            summary: summary.nullable()
+          })
+          .strict()
+      )
+      .max(PLOT_NODE_DRAFT_MAX_PRECEDING),
+    characters: z
+      .array(
+        z
+          .object({
+            character_id: id,
+            name: z.string().trim().min(1).max(60),
+            one_line: z.string().trim().max(255)
+          })
+          .strict()
+      )
+      .max(10)
+  })
+  .strict();
+export type PlotNodeDraftContext = z.infer<typeof plotNodeDraftContextSchema>;
+
+export const plotNodeDraftRequestSchema = z
+  .object({
+    // 起草落到哪一章；章节必须属于当前作品
+    chapter_id: id,
+    tool: z.string().trim().min(1).max(40).default(PLOT_NODE_DRAFT_TOOL_DEFAULT),
+    // 可复用幂等键；缺省由服务端生成，重复点击会创建新任务
+    idempotency_key: z.string().trim().min(1).max(128).optional()
+  })
+  .strict();
+export type PlotNodeDraftRequest = z.infer<typeof plotNodeDraftRequestSchema>;
+
+export const plotNodeDraftResponseSchema = z
+  .object({
+    task_id: id,
+    node_id: id,
+    chapter_id: id,
+    source_node_version: z.number().int().nonnegative(),
+    task: aiTaskSchema
+  })
+  .strict();
+export type PlotNodeDraftResponse = z.infer<typeof plotNodeDraftResponseSchema>;
+
 // ───────────────────────────── 类型导出 ─────────────────────────────
 
 export type PlotTree = z.infer<typeof plotTreeSchema>;
@@ -1165,6 +1239,7 @@ export type PlotMountNode = z.infer<typeof plotMountNodeSchema>;
 export type PlotVersion = z.infer<typeof plotVersionSchema>;
 export type PlotVersionDiff = z.infer<typeof plotVersionDiffSchema>;
 export type PlotTextAnchor = z.infer<typeof plotTextAnchorSchema>;
+export type PlotAnchorSource = z.infer<typeof plotAnchorSourceSchema>;
 export type CreatePlotBranchInput = z.input<typeof createPlotBranchRequestSchema>;
 export type UpdatePlotBranchInput = z.input<typeof updatePlotBranchRequestSchema>;
 export type RollbackPlotVersionInput = z.input<typeof rollbackPlotVersionRequestSchema>;

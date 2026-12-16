@@ -57,6 +57,8 @@ import { PlotDiffController } from './plot-diff.controller';
 import { PlotDiffService } from './plot-diff.service';
 import { PlotHealthController } from './plot-health.controller';
 import { PlotHealthService } from './plot-health.service';
+import { PlotNodeDraftController } from './plot-node-draft.controller';
+import { PlotNodeDraftService } from './plot-node-draft.service';
 
 // M3c-1/M3c-2 剧情模块：剧情树 + 归属 + 推衍 + 自动建树草稿
 @Module({
@@ -107,6 +109,7 @@ import { PlotHealthService } from './plot-health.service';
     PlotForkService,
     PlotDiffService,
     PlotHealthService,
+    PlotNodeDraftService,
     AuditService
   ],
   controllers: [
@@ -123,8 +126,9 @@ import { PlotHealthService } from './plot-health.service';
     ReaderFeedbackController,
     PlotForkController,
     PlotDiffController,
-    PlotHealthController
+    PlotHealthController,
+    PlotNodeDraftController
   ],
-  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService, PlotTemplateService, ReaderFeedbackService, PlotForkService, PlotDiffService, PlotHealthService]
+  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService, PlotTemplateService, ReaderFeedbackService, PlotForkService, PlotDiffService, PlotHealthService, PlotNodeDraftService]
 })
 export class PlotModule {}

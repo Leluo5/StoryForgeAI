@@ -51,6 +51,7 @@ import {
   type SelectionRewriteProvider
 } from './selection-rewrite.provider';
 import { readSelectionFromDocument } from '../editor/selection-document';
+import { renderPlotNodeDraftPromptBlock } from '../plot/plot-node-draft';
 
 // ───────────────────────────── 结果映射端口（A6 实现，避免 A5↔A6 循环依赖） ─────────────────────────────
 
@@ -404,7 +405,9 @@ export class AiTaskProcessor {
         knowledgePromptBlock: renderKnowledgePromptBlock(started.context.knowledgeInjection),
         memoryPromptBlock: renderCharacterMemoryPromptBlock(started.context.memoryInjection),
         // M3c-7 T08：子图渲染块填入 {{relation_subgraph}}；空串不插入标题
-        subgraphPromptBlock: parseSubgraphBlock(started.context.inputSummary)
+        subgraphPromptBlock: parseSubgraphBlock(started.context.inputSummary),
+        // W17 T08：节点起草上下文（本章节点 / 前置剧情 / 归属角色）；普通章节任务为空串
+        plotNodePromptBlock: renderPlotNodeDraftPromptBlock(started.context.inputSummary)
       });
       const outcome = await this.finishSucceeded(started.context, candidate.candidateDocument);
       if (outcome.skipped) return; // 执行期间被取消

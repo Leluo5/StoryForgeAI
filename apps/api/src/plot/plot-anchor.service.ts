@@ -54,6 +54,7 @@ function mapAnchor(entity: PlotNodeTextAnchorEntity): PlotTextAnchor {
     excerpt: entity.excerpt,
     status: entity.status,
     invalid_reason: entity.invalid_reason as PlotTextAnchor['invalid_reason'],
+    source: entity.source,
     created_at: entity.created_at.toISOString()
   };
 }
@@ -135,6 +136,7 @@ export class PlotAnchorService {
         excerpt: input.excerpt,
         status: 'active',
         invalid_reason: null,
+        source: 'manual',
         created_by: authorId
       })
     );
