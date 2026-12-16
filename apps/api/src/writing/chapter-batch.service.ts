@@ -43,8 +43,8 @@ export class ChapterBatchService {
       assertUniqueIds(input.ids);
       await assertOwnedWork(manager, workId, authorId, true);
       const chapters = await this.loadChapters(manager, workId, input.ids);
-      if (input.action === 'move') return this.move(manager, workId, chapters, input);
-      if (input.action === 'rename') return this.rename(manager, chapters, input);
+      if (input.action === 'move_to_volume') return this.move(manager, workId, chapters, input);
+      if (input.action === 'rename_sequential') return this.rename(manager, chapters, input);
       if (input.action === 'split_volume') return this.splitVolume(manager, workId, chapters, input);
       return this.merge(manager, workId, chapters, input);
     });
@@ -75,7 +75,7 @@ export class ChapterBatchService {
     manager: EntityManager,
     workId: string,
     chapters: LoadedChapter[],
-    input: Extract<ChapterBatchRequest, { action: 'move' }>
+    input: Extract<ChapterBatchRequest, { action: 'move_to_volume' }>
   ): Promise<ChapterBatchResponse> {
     const targetVolume = await manager.getRepository(VolumeEntity).findOneBy({
       id: input.payload.volume_id,
@@ -115,10 +115,10 @@ export class ChapterBatchService {
     }
 
     return {
-      action: 'move',
+      action: 'move_to_volume',
       dry_run: input.dry_run,
       updated: input.dry_run ? [] : chapters.map((chapter) => toChapterSummary(chapter.entity)),
-      deleted_ids: [],
+      failed: [], deleted_ids: [],
       preview: []
     };
   }
@@ -126,11 +126,11 @@ export class ChapterBatchService {
   private async rename(
     manager: EntityManager,
     chapters: LoadedChapter[],
-    input: Extract<ChapterBatchRequest, { action: 'rename' }>
+    input: Extract<ChapterBatchRequest, { action: 'rename_sequential' }>
   ): Promise<ChapterBatchResponse> {
     const plan = planRename(chapters, input.payload.start);
     if (input.dry_run) {
-      return { action: 'rename', dry_run: true, updated: [], deleted_ids: [], preview: plan.preview };
+      return { action: 'rename_sequential', dry_run: true, updated: [], failed: [], deleted_ids: [], preview: plan.preview };
     }
     for (const chapter of chapters) {
       const title = plan.titles.get(chapter.id);
@@ -140,10 +140,10 @@ export class ChapterBatchService {
       }
     }
     return {
-      action: 'rename',
+      action: 'rename_sequential',
       dry_run: false,
       updated: orderChapters(chapters).map((chapter) => toChapterSummary(chapter.entity)),
-      deleted_ids: [],
+      failed: [], deleted_ids: [],
       preview: plan.preview
     };
   }
@@ -162,7 +162,7 @@ export class ChapterBatchService {
     if (!source) throw new NotFoundException('Volume not found');
 
     if (input.dry_run) {
-      return { action: 'split_volume', dry_run: true, updated: [], deleted_ids: [], preview: [] };
+      return { action: 'split_volume', dry_run: true, updated: [], failed: [], deleted_ids: [], preview: [] };
     }
 
     const newVolume = manager.getRepository(VolumeEntity).create({
@@ -195,7 +195,7 @@ export class ChapterBatchService {
       action: 'split_volume',
       dry_run: false,
       updated: ordered.map((chapter) => toChapterSummary(chapter.entity)),
-      deleted_ids: [],
+      failed: [], deleted_ids: [],
       preview: [],
       volume
     };
@@ -205,7 +205,7 @@ export class ChapterBatchService {
     manager: EntityManager,
     workId: string,
     chapters: LoadedChapter[],
-    input: Extract<ChapterBatchRequest, { action: 'merge' }>
+    input: Extract<ChapterBatchRequest, { action: 'merge_chapters' }>
   ): Promise<ChapterBatchResponse> {
     const ordered = orderChapters(chapters);
     const targetId = input.payload.target_chapter_id;
@@ -216,7 +216,7 @@ export class ChapterBatchService {
     const sources = ordered.filter((chapter) => chapter.id !== target.id);
     const sequence = [target, ...sources];
     if (input.dry_run) {
-      return { action: 'merge', dry_run: true, updated: [], deleted_ids: [], preview: [] };
+      return { action: 'merge_chapters', dry_run: true, updated: [], failed: [], deleted_ids: [], preview: [] };
     }
 
     const merged = mergeChapterDocuments(sequence.map((chapter) => chapter.entity.document));
@@ -236,10 +236,10 @@ export class ChapterBatchService {
     await manager.delete(ChapterEntity, sourceIds);
 
     return {
-      action: 'merge',
+      action: 'merge_chapters',
       dry_run: false,
       updated: [toChapterSummary(target.entity)],
-      deleted_ids: sourceIds,
+      failed: [], deleted_ids: sourceIds,
       preview: []
     };
   }

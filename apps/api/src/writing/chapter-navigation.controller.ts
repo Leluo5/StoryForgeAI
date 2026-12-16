@@ -26,7 +26,7 @@ import { ChapterSearchService } from './chapter-search.service';
 import { ChapterBatchService } from './chapter-batch.service';
 import { ChapterContextService } from './chapter-context.service';
 
-export const CHAPTER_NAV_HEALTH_DISABLED = 'CHAPTER_NAV_HEALTH_DISABLED';
+export const CHAPTER_NAV_DISABLED = 'CHAPTER_NAV_DISABLED';
 export const CHAPTER_NAV_SEARCH_DISABLED = 'CHAPTER_NAV_SEARCH_DISABLED';
 export const CHAPTER_NAV_BATCH_DISABLED = 'CHAPTER_NAV_BATCH_DISABLED';
 export const CHAPTER_NAV_LINKAGE_DISABLED = 'CHAPTER_NAV_LINKAGE_DISABLED';
@@ -53,7 +53,7 @@ export class ChapterNavigationController {
 
   @Get('navigation')
   async workNavigation(@Req() request: AuthenticatedRequest, @Param('workId') workId: string) {
-    assertEnabled(env.CHAPTER_NAV_HEALTH, CHAPTER_NAV_HEALTH_DISABLED, '章节导航健康度未开启');
+    assertEnabled(env.CHAPTER_NAV_AGGREGATE, CHAPTER_NAV_DISABLED, '章节导航健康度未开启');
     return ok(request, await this.navigation.navigation(request.author.id, workId));
   }
 
@@ -86,7 +86,7 @@ export class ChapterNavigationController {
     @Param('chapterId') chapterId: string,
     @Body(new ZodValidationPipe(chapterMetaPatchRequestSchema)) input: ChapterMetaPatchRequest
   ) {
-    assertEnabled(env.CHAPTER_NAV_HEALTH, CHAPTER_NAV_HEALTH_DISABLED, '章节导航健康度未开启');
+    assertEnabled(env.CHAPTER_NAV_AGGREGATE, CHAPTER_NAV_DISABLED, '章节导航健康度未开启');
     return ok(request, await this.navigation.updateMeta(request.author.id, workId, chapterId, input));
   }
 

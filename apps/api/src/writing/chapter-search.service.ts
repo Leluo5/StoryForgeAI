@@ -43,7 +43,7 @@ export class ChapterSearchService {
 
     const titleMatches: ChapterTitleMatch[] = titleRows
       .slice(0, limit)
-      .map((chapter) => ({ chapter_id: chapter.id, title: chapter.title }));
+      .map((chapter) => ({ id: chapter.id, title: chapter.title }));
 
     const contentMatches: ChapterContentMatch[] = [];
     for (const chapter of contentRows) {
@@ -52,7 +52,7 @@ export class ChapterSearchService {
       // 段落内没命中（跨段/空白差异）时跳过，避免给出错误 pid
       if (!hit || !hit.paragraph_pid) continue;
       contentMatches.push({
-        chapter_id: chapter.id,
+        id: chapter.id,
         title: chapter.title,
         snippet: hit.snippet,
         offset: hit.offset,
@@ -62,11 +62,11 @@ export class ChapterSearchService {
 
     return {
       query,
-      title_matches: titleMatches,
-      content_matches: contentMatches,
+      titles: titleMatches,
+      body: contentMatches,
       truncated: {
         titles: titleRows.length > limit,
-        contents: contentRows.length > limit
+        body: contentRows.length > limit
       }
     };
   }

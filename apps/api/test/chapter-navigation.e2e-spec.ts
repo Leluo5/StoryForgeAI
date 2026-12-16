@@ -1,5 +1,5 @@
 // W21 T09 章节导航四开关灰度矩阵（真实 PostgreSQL）
-// 口径（章节导航强化设计 §十 风险与回滚）：CHAPTER_NAV_HEALTH / SEARCH / BATCH / LINKAGE
+// 口径（章节导航强化设计 §十 风险与回滚）：CHAPTER_NAV_AGGREGATE / SEARCH / BATCH / LINKAGE
 // 默认全关；关闭态端点统一 404（details.code 为开关错误码），任一开启不影响另外三个；
 // 既有 /tree 读取路径不变。
 import { randomUUID } from 'node:crypto';
@@ -13,7 +13,7 @@ const databaseUrl = testDatabaseUrl();
 process.env.NODE_ENV = 'test';
 process.env.DATABASE_URL = databaseUrl;
 
-const SWITCHES = ['CHAPTER_NAV_HEALTH', 'CHAPTER_NAV_SEARCH', 'CHAPTER_NAV_BATCH', 'CHAPTER_NAV_LINKAGE'] as const;
+const SWITCHES = ['CHAPTER_NAV_AGGREGATE', 'CHAPTER_NAV_SEARCH', 'CHAPTER_NAV_BATCH', 'CHAPTER_NAV_LINKAGE'] as const;
 type SwitchKey = (typeof SWITCHES)[number];
 
 describe('chapter navigation grayscale switches (W21 T09, real PostgreSQL)', () => {
@@ -104,8 +104,8 @@ describe('chapter navigation grayscale switches (W21 T09, real PostgreSQL)', () 
 
   const endpoints: Array<{ key: SwitchKey; code: string; call: () => request.Test }> = [
     {
-      key: 'CHAPTER_NAV_HEALTH',
-      code: 'CHAPTER_NAV_HEALTH_DISABLED',
+      key: 'CHAPTER_NAV_AGGREGATE',
+      code: 'CHAPTER_NAV_DISABLED',
       call: () => get(`/api/v1/works/${workId}/navigation`)
     },
     {
@@ -117,7 +117,7 @@ describe('chapter navigation grayscale switches (W21 T09, real PostgreSQL)', () 
       key: 'CHAPTER_NAV_BATCH',
       code: 'CHAPTER_NAV_BATCH_DISABLED',
       call: () => patch(`/api/v1/works/${workId}/chapters/batch`, {
-        action: 'rename',
+        action: 'rename_sequential',
         ids: [chapterId],
         dry_run: true,
         payload: { start: 1 }
@@ -161,7 +161,7 @@ describe('chapter navigation grayscale switches (W21 T09, real PostgreSQL)', () 
 
   it('健康度开启后可写章节元信息并出现在导航聚合', async () => {
     const { env } = await import('../src/config/env');
-    env.CHAPTER_NAV_HEALTH = true;
+    env.CHAPTER_NAV_AGGREGATE = true;
     const updated = await patch(`/api/v1/works/${workId}/chapters/${chapterId}/meta`, {
       stage: 'revising',
       word_target: 3000

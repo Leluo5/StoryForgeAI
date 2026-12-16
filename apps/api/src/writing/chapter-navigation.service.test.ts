@@ -47,6 +47,7 @@ describe('ChapterNavigationService (W21, real PostgreSQL)', () => {
       word_target: 3000
     });
     await navigation.updateMeta(fixture.authorId, fixture.workId, second.id, { word_target: 1000 });
+    await fixture.dataSource.query('UPDATE volumes SET word_target = 4000 WHERE id = $1', [fixture.volumeId]);
     await setChapterContent(fixture.chapterId, '第一章', doc(paragraph('一二三四五')));
     await setChapterContent(second.id, '第二章', doc(paragraph('六七八')));
 
@@ -101,16 +102,16 @@ describe('ChapterSearchService (W21, real PostgreSQL)', () => {
     await setChapterContent(fixture.chapterId, '雨夜', document);
 
     const result = await search.search(fixture.authorId, fixture.workId, '线人', 50);
-    expect(result.title_matches).toEqual([]);
-    expect(result.content_matches).toHaveLength(1);
-    expect(result.content_matches[0]?.paragraph_pid).toBe(hitPid);
-    expect(result.content_matches[0]?.snippet).toContain('线人');
-    expect(result.content_matches[0]?.offset).toBe(8);
+    expect(result.titles).toEqual([]);
+    expect(result.body).toHaveLength(1);
+    expect(result.body[0]?.paragraph_pid).toBe(hitPid);
+    expect(result.body[0]?.snippet).toContain('线人');
+    expect(result.body[0]?.offset).toBe(8);
 
     const titleResult = await search.search(fixture.authorId, fixture.workId, '雨夜', 50);
-    expect(titleResult.title_matches).toEqual([{ chapter_id: fixture.chapterId, title: '雨夜' }]);
+    expect(titleResult.titles).toEqual([{ id: fixture.chapterId, title: '雨夜' }]);
     const empty = await search.search(fixture.authorId, fixture.workId, '不存在', 50);
-    expect(empty.content_matches).toEqual([]);
+    expect(empty.body).toEqual([]);
     await expect(search.search(fixture.otherAuthorId, fixture.workId, '线人', 50)).rejects.toMatchObject({ status: 404 });
   });
 });

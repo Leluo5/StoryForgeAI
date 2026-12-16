@@ -26,6 +26,7 @@ interface Props {
   hooksByChapter?: ReadonlyMap<string, ChapterHook[]> | Record<string, ChapterHook[]> | undefined;
   virtualization?: boolean | undefined;
   healthEnabled: boolean;
+  metaEnabled: boolean;
   searchEnabled: boolean;
   batchEnabled: boolean;
   keyboardEnabled: boolean;
@@ -48,6 +49,7 @@ export function ChapterPanel({
   hooksByChapter,
   virtualization,
   healthEnabled,
+  metaEnabled,
   searchEnabled,
   batchEnabled,
   keyboardEnabled,
@@ -101,6 +103,7 @@ export function ChapterPanel({
         onChapterContext={onChapterContext}
         onEditMeta={onEditMeta}
         onBadgeClick={onBadgeClick}
+        metaEnabled={metaEnabled}
         {...(virtualization !== undefined ? { virtualization } : {})}
       />
     </div>

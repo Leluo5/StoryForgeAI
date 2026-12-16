@@ -40,7 +40,7 @@ export class ChapterNavigationService {
 
       return buildWorkNavigation(
         workId,
-        volumes.map((volume) => ({ id: volume.id, title: volume.title, position: volume.position })),
+        volumes.map((volume) => ({ id: volume.id, title: volume.title, position: volume.position, word_target: volume.word_target })),
         chapters.map((chapter) => ({
           id: chapter.id,
           volume_id: chapter.volume_id,

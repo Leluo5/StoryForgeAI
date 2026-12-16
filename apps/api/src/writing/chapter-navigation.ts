@@ -29,6 +29,7 @@ export interface NavigationVolumeRow {
   id: string;
   title: string;
   position: number;
+  word_target: number;
 }
 
 function toIso(value: Date | string | null): string | null {
@@ -70,7 +71,7 @@ export function buildWorkNavigation(
       position: volume.position,
       chapter_count: chaptersInVolume.length,
       word_count: chaptersInVolume.reduce((total, chapter) => total + chapter.word_count, 0),
-      word_target: chaptersInVolume.reduce((total, chapter) => total + chapter.word_target, 0),
+      word_target: volume.word_target,
       chapters: chaptersInVolume
     };
   });

@@ -54,8 +54,8 @@ describe('ChapterTree navigation extras (W21)', () => {
 
   it('selects chapters and previews a batch rename before applying', async () => {
     const onBatch = vi.fn()
-      .mockResolvedValueOnce({ action: 'rename', dry_run: true, updated: [], deleted_ids: [], preview: [{ id: firstId, title: '第 1 章' }, { id: secondId, title: '第 2 章' }] })
-      .mockResolvedValueOnce({ action: 'rename', dry_run: false, updated: [], deleted_ids: [], preview: [] });
+      .mockResolvedValueOnce({ action: 'rename_sequential', dry_run: true, updated: [], deleted_ids: [], preview: [{ id: firstId, title: '第 1 章' }, { id: secondId, title: '第 2 章' }] })
+      .mockResolvedValueOnce({ action: 'rename_sequential', dry_run: false, updated: [], deleted_ids: [], preview: [] });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<MemoryRouter><ChapterTree tree={tree} currentChapterId={firstId} onOpen={vi.fn()} onAction={vi.fn()}
       batchEnabled onBatch={onBatch} /></MemoryRouter>);
@@ -64,8 +64,8 @@ describe('ChapterTree navigation extras (W21)', () => {
     expect(screen.getByText('已选 2')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '批量重命名' }));
     await waitFor(() => expect(onBatch).toHaveBeenCalledTimes(2));
-    expect(onBatch.mock.calls[0]?.[0]).toMatchObject({ action: 'rename', dry_run: true, ids: [firstId, secondId] });
-    expect(onBatch.mock.calls[1]?.[0]).toMatchObject({ action: 'rename', dry_run: false });
+    expect(onBatch.mock.calls[0]?.[0]).toMatchObject({ action: 'rename_sequential', dry_run: true, ids: [firstId, secondId] });
+    expect(onBatch.mock.calls[1]?.[0]).toMatchObject({ action: 'rename_sequential', dry_run: false });
   });
 
   it('exposes the cross-module context entry only when linkage is enabled', async () => {

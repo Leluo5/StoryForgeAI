@@ -42,7 +42,7 @@ describe('ChapterBatchService (W21, real PostgreSQL)', () => {
     const second = await structure.createChapter(fixture.authorId, fixture.workId, fixture.volumeId, { title: '待移动' });
 
     const result = await batch.execute(fixture.authorId, fixture.workId, {
-      action: 'move',
+      action: 'move_to_volume',
       ids: [second.id],
       dry_run: false,
       payload: { volume_id: volume2.id, before_chapter_id: existing.id }
@@ -58,7 +58,7 @@ describe('ChapterBatchService (W21, real PostgreSQL)', () => {
   it('renames in chapter order, previews five and supports dry-run', async () => {
     await structure.createChapter(fixture.authorId, fixture.workId, fixture.volumeId, { title: '第二章' });
     const dry = await batch.execute(fixture.authorId, fixture.workId, {
-      action: 'rename',
+      action: 'rename_sequential',
       ids: [fixture.chapterId, (await chaptersOf(fixture.volumeId))[1]!.id],
       dry_run: true,
       payload: { start: 1 }
@@ -68,7 +68,7 @@ describe('ChapterBatchService (W21, real PostgreSQL)', () => {
     expect((await chaptersOf(fixture.volumeId))[0]?.title).not.toBe('第 1 章');
 
     const applied = await batch.execute(fixture.authorId, fixture.workId, {
-      action: 'rename',
+      action: 'rename_sequential',
       ids: [fixture.chapterId, (await chaptersOf(fixture.volumeId))[1]!.id],
       dry_run: false,
       payload: { start: 1 }
@@ -139,7 +139,7 @@ describe('ChapterBatchService (W21, real PostgreSQL)', () => {
     );
 
     const result = await batch.execute(fixture.authorId, fixture.workId, {
-      action: 'merge',
+      action: 'merge_chapters',
       ids: [fixture.chapterId, second.id],
       dry_run: false,
       payload: {}
@@ -177,7 +177,7 @@ describe('ChapterBatchService (W21, real PostgreSQL)', () => {
 
   it('rolls back the whole batch when any id is not in the work', async () => {
     await expect(batch.execute(fixture.authorId, fixture.workId, {
-      action: 'rename',
+      action: 'rename_sequential',
       ids: [fixture.chapterId, randomUUID()],
       dry_run: false,
       payload: { start: 1 }

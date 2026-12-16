@@ -19,6 +19,16 @@ export const chapterStageSchema = z.enum(['draft', 'revising', 'pending_publish'
 export type ChapterStage = z.infer<typeof chapterStageSchema>;
 
 /** 章节待处理计数（设计 §2.2）：修订 / 待办 / 评论各一组，一次聚合查询 */
+/** 每行最多 2 个徽标（M3c-9 技术方案 §1.3 / §五） */
+export const NAV_BADGE_MAX = 2;
+/** 正文检索上限与每组默认展示条数（M3c-9 技术方案 §三） */
+export const NAV_SEARCH_LIMIT = 50;
+export const NAV_SEARCH_GROUP_DEFAULT = 10;
+/** 最近访问条数（M3c-9 技术方案 §三） */
+export const NAV_RECENT_MAX = 5;
+/** 批量操作单次上限（M3c-9 技术方案 §三） */
+export const NAV_BATCH_MAX_IDS = 200;
+
 export const chapterPendingSchema = z.object({
   revisions: z.number().int().nonnegative(),
   todos: z.number().int().nonnegative(),
@@ -64,47 +74,51 @@ export type WorkNavigationResponse = z.infer<typeof workNavigationResponseSchema
 // ── T04 树内搜索与跳章 ─────────────────────────────────────────────────────
 
 export const chapterTitleMatchSchema = z.object({
-  chapter_id: id,
+  id,
   title: z.string().min(1).max(200)
 });
 export type ChapterTitleMatch = z.infer<typeof chapterTitleMatchSchema>;
 
 export const chapterContentMatchSchema = z.object({
-  chapter_id: id,
+  id,
   title: z.string().min(1).max(200),
   /** 命中段落上下文（命中词前后各 20 字） */
   snippet: z.string(),
   /** 命中词在段落纯文本中的偏移 */
   offset: z.number().int().nonnegative(),
-  /** 命中段落 pid；前端可用 ?pid= 直接定位并高亮 */
-  paragraph_pid: z.string().min(1).max(64)
+  /** 命中段落 pid；前端可用 ?pid= 直接定位并高亮（M3c-9 方案 §三 body 字段的补充） */
+  paragraph_pid: z.string().min(1).max(64).optional()
 });
 export type ChapterContentMatch = z.infer<typeof chapterContentMatchSchema>;
 
 export const chapterSearchResponseSchema = z.object({
   query: z.string(),
-  title_matches: z.array(chapterTitleMatchSchema),
-  content_matches: z.array(chapterContentMatchSchema),
+  /** 标题命中分组（M3c-9 技术方案 §三：titles / body） */
+  titles: z.array(chapterTitleMatchSchema),
+  /** 正文命中分组 */
+  body: z.array(chapterContentMatchSchema),
   /** 是否因上限被截断（前端提示「仅显示前 N 条」） */
-  truncated: z.object({ titles: z.boolean(), contents: z.boolean() })
+  truncated: z.object({ titles: z.boolean(), body: z.boolean() })
 });
 export type ChapterSearchResponse = z.infer<typeof chapterSearchResponseSchema>;
 
-export const CHAPTER_SEARCH_DEFAULT_LIMIT = 50;
-export const CHAPTER_SEARCH_MAX_LIMIT = 50;
-
 export const chapterSearchQuerySchema = z.object({
   q: z.string().trim().min(1).max(100),
-  limit: z.coerce.number().int().min(1).max(CHAPTER_SEARCH_MAX_LIMIT).default(CHAPTER_SEARCH_DEFAULT_LIMIT)
+  limit: z.coerce.number().int().min(1).max(NAV_SEARCH_LIMIT).default(NAV_SEARCH_LIMIT)
 });
 export type ChapterSearchQuery = z.infer<typeof chapterSearchQuerySchema>;
 
 // ── T05 批量与结构操作 ─────────────────────────────────────────────────────
 
-export const chapterBatchActionSchema = z.enum(['move', 'rename', 'split_volume', 'merge']);
+export const chapterBatchActionSchema = z.enum([
+  'move_to_volume',
+  'rename_sequential',
+  'split_volume',
+  'merge_chapters'
+]);
 export type ChapterBatchAction = z.infer<typeof chapterBatchActionSchema>;
 
-const batchIds = z.array(id).min(1).max(200);
+const batchIds = z.array(id).min(1).max(NAV_BATCH_MAX_IDS);
 
 /** 移到卷：可选 before_chapter_id 精确插入位置（拖拽排序用） */
 export const chapterBatchMovePayloadSchema = z.object({
@@ -129,13 +143,13 @@ export const chapterBatchMergePayloadSchema = z.object({
 
 export const chapterBatchRequestSchema = z.discriminatedUnion('action', [
   z.object({
-    action: z.literal('move'),
+    action: z.literal('move_to_volume'),
     ids: batchIds,
     dry_run: z.boolean().default(false),
     payload: chapterBatchMovePayloadSchema
   }),
   z.object({
-    action: z.literal('rename'),
+    action: z.literal('rename_sequential'),
     ids: batchIds,
     dry_run: z.boolean().default(false),
     payload: chapterBatchRenamePayloadSchema.default({ start: 1 })
@@ -147,7 +161,7 @@ export const chapterBatchRequestSchema = z.discriminatedUnion('action', [
     payload: chapterBatchSplitPayloadSchema
   }),
   z.object({
-    action: z.literal('merge'),
+    action: z.literal('merge_chapters'),
     ids: batchIds.min(2),
     dry_run: z.boolean().default(false),
     payload: chapterBatchMergePayloadSchema.default({})
@@ -161,11 +175,19 @@ export const chapterBatchPreviewItemSchema = z.object({
 });
 export type ChapterBatchPreviewItem = z.infer<typeof chapterBatchPreviewItemSchema>;
 
+export const chapterBatchFailureSchema = z.object({
+  id,
+  reason: z.string()
+});
+export type ChapterBatchFailure = z.infer<typeof chapterBatchFailureSchema>;
+
 export const chapterBatchResponseSchema = z.object({
   action: chapterBatchActionSchema,
   dry_run: z.boolean(),
   /** 变更后仍存在的章节（合并时只含目标章） */
   updated: z.array(chapterSummarySchema),
+  /** 全成或全败口径下正常为空数组；保留字段以便前端展示失败原因 */
+  failed: z.array(chapterBatchFailureSchema),
   /** 合并时被删除的来源章节 id */
   deleted_ids: z.array(id),
   /** 重命名预览（最多前 5 条）；其它动作返回空数组 */

@@ -146,6 +146,7 @@ import { KnowledgeMergeSnapshots1762800001200 } from './migrations/1762800001200
 import { KnowledgeEntryVisibility1762800001300 } from './migrations/1762800001300-knowledge-entry-visibility';
 import { PlotNodeTextAnchorSource1762800001400 } from './migrations/1762800001400-plot-node-text-anchor-source';
 import { ChapterNavigationMeta1762800001500 } from './migrations/1762800001500-chapter-navigation-meta';
+import { ChapterNavigationVolumeTarget1762800001600 } from './migrations/1762800001600-chapter-navigation-volume-target';
 import { FeatureSettings1762800000600 } from './migrations/1762800000600-feature-settings';
 import { ReaderFeedbackLinkEntity } from './reader-feedback-link.entity';
 
@@ -302,6 +303,7 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       KnowledgeEntryVisibility1762800001300,
       PlotNodeTextAnchorSource1762800001400,
       ChapterNavigationMeta1762800001500,
+      ChapterNavigationVolumeTarget1762800001600,
       FeatureSettings1762800000600
     ],
     migrationsTableName: 'migrations',

@@ -1,10 +1,10 @@
 // W21 T09 章节导航四开关默认值与独立性（章节导航强化设计 §十 回滚）
-// 口径：CHAPTER_NAV_HEALTH / SEARCH / BATCH / LINKAGE 默认全关；
+// 口径：CHAPTER_NAV_AGGREGATE / SEARCH / BATCH / LINKAGE 默认全关；
 // 开启任意一个不影响另外三个，失败可单开关回退。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const SWITCHES = [
-  'CHAPTER_NAV_HEALTH',
+  'CHAPTER_NAV_AGGREGATE',
   'CHAPTER_NAV_SEARCH',
   'CHAPTER_NAV_BATCH',
   'CHAPTER_NAV_LINKAGE'

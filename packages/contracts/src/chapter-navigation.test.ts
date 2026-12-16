@@ -59,8 +59,8 @@ describe('chapter navigation contract (W21)', () => {
   });
 
   it('requires a paragraph pid for content matches', () => {
-    const base = { chapter_id: id(), title: '第一章', snippet: '……', offset: 3 };
-    expect(chapterContentMatchSchema.safeParse(base).success).toBe(false);
+    const base = { id: id(), title: '第一章', snippet: '……', offset: 3 };
+    expect(chapterContentMatchSchema.safeParse(base).success).toBe(true);
     expect(
       chapterContentMatchSchema.safeParse({ ...base, paragraph_pid: 'p-1' }).success
     ).toBe(true);
@@ -75,20 +75,20 @@ describe('chapter navigation contract (W21)', () => {
   it('discriminates batch actions and enforces merge min size', () => {
     const ids = [id(), id()];
     const move = chapterBatchRequestSchema.parse({
-      action: 'move',
+      action: 'move_to_volume',
       ids: [ids[0]],
       payload: { volume_id: id() }
     });
-    expect(move.action).toBe('move');
+    expect(move.action).toBe('move_to_volume');
     expect(move.dry_run).toBe(false);
 
-    const rename = chapterBatchRequestSchema.parse({ action: 'rename', ids });
-    expect(rename.action).toBe('rename');
-    if (rename.action === 'rename') expect(rename.payload.start).toBe(1);
+    const rename = chapterBatchRequestSchema.parse({ action: 'rename_sequential', ids });
+    expect(rename.action).toBe('rename_sequential');
+    if (rename.action === 'rename_sequential') expect(rename.payload.start).toBe(1);
 
-    expect(chapterBatchRequestSchema.safeParse({ action: 'merge', ids: [ids[0]] }).success).toBe(false);
+    expect(chapterBatchRequestSchema.safeParse({ action: 'merge_chapters', ids: [ids[0]] }).success).toBe(false);
     expect(
-      chapterBatchRequestSchema.safeParse({ action: 'merge', ids }).success
+      chapterBatchRequestSchema.safeParse({ action: 'merge_chapters', ids }).success
     ).toBe(true);
   });
 

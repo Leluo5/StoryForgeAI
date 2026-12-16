@@ -64,8 +64,8 @@ export function ChapterSearchBox({ tree, onFilterChange, onOpenChapter, serverSe
     else onOpenChapter(chapterId);
   }
 
-  const titleMatches = serverResult?.title_matches ?? [];
-  const contentMatches = serverResult?.content_matches ?? [];
+  const titleMatches = serverResult?.titles ?? [];
+  const contentMatches = serverResult?.body ?? [];
   const visibleTitles = titleExpanded ? titleMatches : titleMatches.slice(0, NAV_GROUP_PAGE);
   const visibleContents = contentExpanded ? contentMatches : contentMatches.slice(0, NAV_GROUP_PAGE);
 
@@ -88,8 +88,8 @@ export function ChapterSearchBox({ tree, onFilterChange, onOpenChapter, serverSe
             <h3>章节标题 · {titleMatches.length}</h3>
             <ul>
               {visibleTitles.map((match) => (
-                <li key={match.chapter_id}>
-                  <button type="button" onClick={() => open(match.chapter_id)}>{match.title}</button>
+                <li key={match.id}>
+                  <button type="button" onClick={() => open(match.id)}>{match.title}</button>
                 </li>
               ))}
             </ul>
@@ -105,8 +105,8 @@ export function ChapterSearchBox({ tree, onFilterChange, onOpenChapter, serverSe
             <h3>正文命中 · {contentMatches.length}</h3>
             <ul>
               {visibleContents.map((match) => (
-                <li key={`${match.chapter_id}-${match.paragraph_pid}-${match.offset}`}>
-                  <button type="button" onClick={() => open(match.chapter_id, match.paragraph_pid)}>
+                <li key={`${match.id}-${match.paragraph_pid ?? match.offset}`}>
+                  <button type="button" onClick={() => open(match.id, match.paragraph_pid)}>
                     <strong>{match.title}</strong>
                     <span>{match.snippet}</span>
                   </button>

@@ -46,6 +46,7 @@ describe('ChapterPanel (W21 T03)', () => {
       onOpen={vi.fn()}
       onAction={vi.fn().mockResolvedValue(undefined)}
       healthEnabled={false}
+      metaEnabled={false}
       searchEnabled={false}
       batchEnabled={false}
       keyboardEnabled={false}

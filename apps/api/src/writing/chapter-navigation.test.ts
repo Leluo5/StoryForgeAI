@@ -19,8 +19,8 @@ function chapter(index: number, overrides: Partial<NavigationChapterRow> = {}): 
 describe('buildWorkNavigation (W21 T01)', () => {
   it('groups chapters by volume and sums words/targets', () => {
     const result = buildWorkNavigation('work-1', [
-      { id: 'volume-1', title: '第一卷', position: 0 },
-      { id: 'volume-2', title: '第二卷', position: 1 }
+      { id: 'volume-1', title: '第一卷', position: 0, word_target: 2000 },
+      { id: 'volume-2', title: '第二卷', position: 1, word_target: 500 }
     ], [
       chapter(0),
       chapter(1, { word_target: 2000, stage: 'revising' }),
@@ -30,12 +30,12 @@ describe('buildWorkNavigation (W21 T01)', () => {
     expect(result.volumes[0]?.word_count).toBe(2000);
     expect(result.volumes[0]?.word_target).toBe(2000);
     expect(result.volumes[1]?.word_count).toBe(500);
-    expect(result.totals).toEqual({ chapter_count: 3, word_count: 2500, word_target: 2000 });
+    expect(result.totals).toEqual({ chapter_count: 3, word_count: 2500, word_target: 2500 });
     expect(result.volumes[0]?.chapters[1]?.last_edited_at).toBe('2026-12-17T00:00:00.000Z');
   });
 
   it('keeps volume order and omits chapters of unknown volumes', () => {
-    const result = buildWorkNavigation('work-1', [{ id: 'volume-1', title: '第一卷', position: 0 }], [
+    const result = buildWorkNavigation('work-1', [{ id: 'volume-1', title: '第一卷', position: 0, word_target: 0 }], [
       chapter(0, { volume_id: 'missing' })
     ]);
     expect(result.volumes).toHaveLength(1);
@@ -53,7 +53,8 @@ describe('buildWorkNavigation (W21 T01)', () => {
     const volumes = Array.from({ length: 10 }, (_, index) => ({
       id: `volume-${index}`,
       title: `第 ${index + 1} 卷`,
-      position: index
+      position: index,
+      word_target: 0
     }));
     const started = performance.now();
     for (let round = 0; round < 50; round += 1) {

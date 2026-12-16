@@ -259,8 +259,8 @@ const envSchema = z.object({
     .transform((value) => value === 'true'),
   // W21 T09 章节导航四切片开关（章节导航强化设计 §十 风险与回滚）。
   // 全部默认关：关闭态端点 404，既有 /tree 与章节保存路径不变。
-  // CHAPTER_NAV_HEALTH：GET /navigation 与 PATCH 章节元信息（阶段/目标字数）。
-  CHAPTER_NAV_HEALTH: z
+  // CHAPTER_NAV_AGGREGATE：GET /navigation 与 PATCH 章节元信息（阶段/目标字数）。
+  CHAPTER_NAV_AGGREGATE: z
     .enum(['true', 'false'])
     .optional()
     .default('false')

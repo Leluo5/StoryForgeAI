@@ -451,12 +451,13 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const multiTab = readFeatureFlag('editor.multiTab');
 
   // W21 章节导航开关（各切片独立，默认全关；关闭时保持旧章节树与知识库抽屉）
-  const navHealthEnabled = readFeatureFlag('chapterNav.health');
-  const navPanelsEnabled = readFeatureFlag('chapterNav.panels');
-  const navSearchEnabled = readFeatureFlag('chapterNav.search');
-  const navBatchEnabled = readFeatureFlag('chapterNav.batch');
-  const navLinkageEnabled = readFeatureFlag('chapterNav.linkage');
-  const navKeyboardEnabled = readFeatureFlag('chapterNav.keyboard');
+  const navHealthEnabled = readFeatureFlag('nav.health');
+  const navPanelsEnabled = readFeatureFlag('nav.panels');
+  const navSearchEnabled = readFeatureFlag('nav.search');
+  const navBatchEnabled = readFeatureFlag('nav.batch');
+  const navMetaEnabled = readFeatureFlag('nav.meta');
+  const navLinkageEnabled = readFeatureFlag('nav.linkage');
+  const navKeyboardEnabled = readFeatureFlag('nav.keyboard');
   const [navigation, setNavigation] = useState<WorkNavigationResponse>();
   const [contextChapter, setContextChapter] = useState<{ id: string; title: string } | null>(null);
   const [metaChapter, setMetaChapter] = useState<{ id: string; title: string; stage: ChapterStage; wordTarget: number } | null>(null);
@@ -897,7 +898,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   }
 
   function openChapterMeta(chapterId: string): void {
-    if (!navHealthEnabled) return;
+    if (!navMetaEnabled) return;
     const chapter = tree?.chapters.find((item) => item.id === chapterId);
     if (!chapter) return;
     const stats = navigation?.volumes.flatMap((volume) => volume.chapters).find((item) => item.id === chapterId);
@@ -927,6 +928,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       onAction={performAction}
       hooksByChapter={readFeatureFlag('plot.hooks') ? chapterHooks : undefined}
       healthEnabled={navHealthEnabled}
+      metaEnabled={navMetaEnabled}
       searchEnabled={navSearchEnabled}
       batchEnabled={navBatchEnabled}
       keyboardEnabled={navKeyboardEnabled}
@@ -934,7 +936,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       linkageEnabled={navLinkageEnabled}
       onBatch={handleBatch}
       onChapterContext={openChapterContext}
-      onEditMeta={navHealthEnabled ? openChapterMeta : undefined}
+      onEditMeta={navMetaEnabled ? openChapterMeta : undefined}
       onBadgeClick={navHealthEnabled ? openChapterBadge : undefined}
     /> : <ChapterTree tree={tree} currentChapterId={activeChapterId}
       hooksByChapter={readFeatureFlag('plot.hooks') ? chapterHooks : undefined}
@@ -945,8 +947,9 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       dragEnabled={navBatchEnabled}
       linkageEnabled={navLinkageEnabled}
       onChapterContext={openChapterContext}
-      onEditMeta={navHealthEnabled ? openChapterMeta : undefined}
+      onEditMeta={navMetaEnabled ? openChapterMeta : undefined}
       onBadgeClick={navHealthEnabled ? openChapterBadge : undefined}
+      metaEnabled={navMetaEnabled}
       onOpen={(id) => openChapter(id)} onAction={performAction} />
   ) : <p role="status">正在加载章节</p>;
   // 当前章节信息（需求4）：章名 + 字数，正文区左侧展示；章名双击可重命名（复用现有 prompt 编辑规范）

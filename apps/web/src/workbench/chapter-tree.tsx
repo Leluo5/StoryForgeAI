@@ -53,6 +53,8 @@ interface Props {
   onChapterContext?: ((chapterId: string) => void) | undefined;
   /** W21 T06：右键编辑章节阶段/目标字数 */
   onEditMeta?: ((chapterId: string) => void) | undefined;
+  /** W21 T06：字数目标点/卷目标展示开关（nav.meta） */
+  metaEnabled?: boolean | undefined;
   /** W21 T02：点击徽标定位对应面板 */
   onBadgeClick?: ((chapterId: string, badge: 'revisions' | 'todos' | 'comments' | 'words') => void) | undefined;
 }
@@ -104,6 +106,7 @@ export function ChapterTree({
   linkageEnabled,
   onChapterContext,
   onEditMeta,
+  metaEnabled = true,
   onBadgeClick
 }: Props) {
   const [busy, setBusy] = useState(false);
@@ -336,17 +339,17 @@ export function ChapterTree({
   async function renameSelected(): Promise<void> {
     const ids = [...selected];
     if (ids.length === 0) return;
-    const preview = await executeBatch({ action: 'rename', ids, dry_run: true, payload: { start: 1 } });
+    const preview = await executeBatch({ action: 'rename_sequential', ids, dry_run: true, payload: { start: 1 } });
     if (!preview) return;
     const lines = preview.preview.map((item) => item.title).join('\n');
     if (!window.confirm(`将按当前顺序重命名为：\n${lines}${ids.length > preview.preview.length ? '\n…' : ''}\n\n继续？`)) return;
-    await executeBatch({ action: 'rename', ids, dry_run: false, payload: { start: 1 } });
+    await executeBatch({ action: 'rename_sequential', ids, dry_run: false, payload: { start: 1 } });
   }
 
   async function moveSelected(): Promise<void> {
     const ids = [...selected];
     if (ids.length === 0 || !batchVolumeId) return;
-    await executeBatch({ action: 'move', ids, dry_run: false, payload: { volume_id: batchVolumeId } });
+    await executeBatch({ action: 'move_to_volume', ids, dry_run: false, payload: { volume_id: batchVolumeId } });
   }
 
   async function splitSelected(): Promise<void> {
@@ -361,7 +364,7 @@ export function ChapterTree({
     const ids = [...selected];
     if (ids.length < 2) return;
     if (!window.confirm(`将把 ${ids.length} 章按当前顺序合并为一章，来源章节会被删除。继续？`)) return;
-    await executeBatch({ action: 'merge', ids, dry_run: false, payload: {} });
+    await executeBatch({ action: 'merge_chapters', ids, dry_run: false, payload: {} });
   }
 
   // ── W21 T08：拖拽移动 ───────────────────────────────────────────────────
@@ -390,7 +393,7 @@ export function ChapterTree({
     const ids = dragIds(event);
     if (ids.length === 0 || ids.includes(chapter.id)) return;
     void executeBatch({
-      action: 'move',
+      action: 'move_to_volume',
       ids,
       dry_run: false,
       payload: { volume_id: chapter.volume_id, before_chapter_id: chapter.id }
@@ -402,7 +405,7 @@ export function ChapterTree({
     event.preventDefault();
     const ids = dragIds(event);
     if (ids.length === 0) return;
-    void executeBatch({ action: 'move', ids, dry_run: false, payload: { volume_id: volumeId } });
+    void executeBatch({ action: 'move_to_volume', ids, dry_run: false, payload: { volume_id: volumeId } });
   }
 
   function autoScroll(event: DragEvent): void {
@@ -482,7 +485,7 @@ export function ChapterTree({
                 <strong className="fade-truncate" title={row.volume.title}>{row.volume.title}</strong>
               </button>
               <span className="tree-word-count"
-                title={`本卷 ${navVolume?.chapter_count ?? row.chapterCount} 章 · 总字数 ${formatWords(navVolume?.word_count ?? row.volumeWords)}${navVolume && navVolume.word_target > 0 ? ` · 卷目标 ${formatWords(navVolume.word_target)}` : ''}`}>
+                title={`本卷 ${navVolume?.chapter_count ?? row.chapterCount} 章 · 总字数 ${formatWords(navVolume?.word_count ?? row.volumeWords)}${navVolume && metaEnabled && navVolume.word_target > 0 ? ` · 卷目标 ${formatWords(navVolume.word_target)}` : ''}`}>
                 {formatWords(navVolume?.word_count ?? row.volumeWords)}
               </span>
               <Button className="tree-add" size="sm" variant="ghost" aria-label={`在${row.volume.title}新建章节`}
@@ -495,7 +498,7 @@ export function ChapterTree({
         const chapterHookList: ChapterHook[] = hookMap?.get(chapter.id) ?? [];
         // W21 T01/T02：健康度徽标（最多 2 个 + 溢出）与阶段圆点
         const navItem = navMap.get(chapter.id);
-        const badges = splitBadges(chapterBadges(navItem));
+        const badges = splitBadges(chapterBadges(navItem).filter((badge) => metaEnabled || badge.key !== 'words'));
         const isSelected = selected.has(chapter.id);
         return <li role="treeitem" aria-level={2} className={`chapter-item${isSelected ? ' is-selected' : ''}`}
           aria-selected={chapter.id === currentChapterId} data-tree-row={index} key={row.key}

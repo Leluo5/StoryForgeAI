@@ -19,11 +19,11 @@ const tree: TreeResponse = {
 
 const result: ChapterSearchResponse = {
   query: '线人',
-  title_matches: [{ chapter_id: 'c1', title: '雨夜' }],
-  content_matches: [
-    { chapter_id: 'c1', title: '雨夜', snippet: '…遇见了线人…', offset: 4, paragraph_pid: 'p1' }
+  titles: [{ id: 'c1', title: '雨夜' }],
+  body: [
+    { id: 'c1', title: '雨夜', snippet: '…遇见了线人…', offset: 4, paragraph_pid: 'p1' }
   ],
-  truncated: { titles: false, contents: false }
+  truncated: { titles: false, body: false }
 };
 
 beforeEach(() => {
@@ -54,7 +54,7 @@ describe('ChapterSearchBox (W21 T04)', () => {
   it('shows an empty state when the server returns no matches', async () => {
     render(<ChapterSearchBox tree={tree} onFilterChange={vi.fn()} onOpenChapter={vi.fn()}
       serverSearchEnabled search={vi.fn().mockResolvedValue({
-        query: '不存在', title_matches: [], content_matches: [], truncated: { titles: false, contents: false }
+        query: '不存在', titles: [], body: [], truncated: { titles: false, body: false }
       })} />);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '不存在' } });
     expect(await screen.findByText('没有匹配的章节')).toBeInTheDocument();

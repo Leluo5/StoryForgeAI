@@ -119,17 +119,18 @@ describe('readAllFeatureFlags', () => {
       // W18 T04-T05：知识库可扫读开关默认关（knowledge.preview 灰度）
       'knowledge.preview': false,
       // W21：章节导航六开关默认关
-      'chapterNav.health': false,
-      'chapterNav.panels': false,
-      'chapterNav.search': false,
-      'chapterNav.batch': false,
-      'chapterNav.linkage': false,
-      'chapterNav.keyboard': false,
+      'nav.health': false,
+      'nav.panels': false,
+      'nav.search': false,
+      'nav.batch': false,
+      'nav.meta': false,
+      'nav.linkage': false,
+      'nav.keyboard': false,
     });
   });
 
   it('W21：章节导航开关默认全关且快照含全部 key', () => {
-    for (const key of ['chapterNav.health', 'chapterNav.panels', 'chapterNav.search', 'chapterNav.batch', 'chapterNav.linkage', 'chapterNav.keyboard'] as const) {
+    for (const key of ['nav.health', 'nav.panels', 'nav.search', 'nav.batch', 'nav.meta', 'nav.linkage', 'nav.keyboard'] as const) {
       expect(DEFAULT_FEATURE_FLAGS[key]).toBe(false);
       expect(readAllFeatureFlags(storage({}))[key]).toBe(false);
     }

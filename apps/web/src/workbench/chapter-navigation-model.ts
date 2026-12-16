@@ -108,7 +108,7 @@ export function findJumpTarget(tree: TreeResponse, input: string): string | null
 
 // ── 最近访问（本机 5 条） ──────────────────────────────────────────────────
 
-export const RECENT_CHAPTERS_KEY = 'chapterNav.recent';
+export const RECENT_CHAPTERS_KEY = 'nav.recent';
 export const RECENT_CHAPTERS_LIMIT = 5;
 
 export function readRecentChapters(storage: Pick<Storage, 'getItem'> | undefined = globalStorage()): string[] {
