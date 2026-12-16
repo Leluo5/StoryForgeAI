@@ -167,6 +167,8 @@ interface PlotDerivationProcessContext extends BaseProcessContext {
   operation: 'derivation';
   sessionId: string;
   stepNo: number;
+  // W17 分叉：非空时结果写分叉行而非主线步骤
+  forkId: string | null;
   plot: PlotStepContext;
 }
 
@@ -389,6 +391,10 @@ export class AiTaskProcessor {
           return;
         }
         const plotCandidate = await this.plotModel.generateStep(started.context.plot);
+        if (started.context.forkId) {
+          await this.finishPlotForkSucceeded(started.context, plotCandidate);
+          return;
+        }
         await this.finishPlotSucceeded(started.context, plotCandidate);
         return;
       }
@@ -605,6 +611,7 @@ export class AiTaskProcessor {
       inputSummary: task.input_summary,
       sessionId: session.id,
       stepNo,
+      forkId: typeof task.input_summary?.fork_id === 'string' ? task.input_summary.fork_id : null,
       plot: {
         workId: task.work_id,
         sessionId: session.id,
@@ -677,6 +684,45 @@ export class AiTaskProcessor {
         tool: context.tool,
         draft_id: result.draft_id
       }, context.workId);
+      return { skipped: false };
+    });
+  }
+
+  /** 事务2（分叉）：锁任务，写分叉结果快照 + succeeded + 事件 + 审计（原子） */
+  private async finishPlotForkSucceeded(
+    context: PlotDerivationProcessContext,
+    candidate: PlotStepCandidate
+  ): Promise<{ skipped: boolean }> {
+    const forkId = context.forkId;
+    if (!forkId) return { skipped: true };
+    return this.dataSource.transaction(async (manager) => {
+      const task = await manager.getRepository(AiTaskEntity).createQueryBuilder('task')
+        .where('task.id = :taskId', { taskId: context.taskId })
+        .setLock('pessimistic_write')
+        .getOne();
+      if (!task || task.status !== 'running') return { skipped: true };
+
+      const result = await this.plotHandler.writeForkResult(manager, {
+        taskId: task.id,
+        sessionId: context.sessionId,
+        workId: context.workId,
+        forkId,
+        candidate
+      });
+
+      task.status = 'succeeded';
+      await appendEvent(manager, task, this.eventBus, 'succeeded', {
+        tool: context.tool,
+        session_id: context.sessionId,
+        fork_id: result.fork_id
+      });
+
+      await this.auditService.record(context.authorId, 'ai_task_succeeded', 'ai_task', task.id, {
+        tool: context.tool,
+        session_id: context.sessionId,
+        fork_id: result.fork_id
+      }, context.workId);
+
       return { skipped: false };
     });
   }
@@ -1094,6 +1140,17 @@ export class AiTaskProcessor {
           workId: task.work_id,
           error: task.error
         });
+      }
+      // W17 分叉：单条失败回落 draft，其他分叉与主线不受影响
+      if (task.scope === 'plot' && task.tool === 'plot_derivation') {
+        const forkId = typeof task.input_summary?.fork_id === 'string' ? task.input_summary.fork_id : null;
+        if (forkId) {
+          await this.plotHandler.failFork(manager, {
+            taskId: task.id,
+            forkId,
+            error: task.error ?? { message, code, retryable }
+          });
+        }
       }
       if (task.scope === 'character') {
         if (!task.work_id) throw new Error(`Character task ${task.id} missing work_id`);

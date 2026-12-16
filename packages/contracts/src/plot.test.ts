@@ -33,7 +33,12 @@ import {
   plotCausalCheckupResponseSchema,
   plotCausalCheckupQuerySchema,
   exportPlotTreeSchema,
-  IMPORT_SCHEMA_VERSION
+  IMPORT_SCHEMA_VERSION,
+  createPlotForksRequestSchema,
+  adoptPlotForkRequestSchema,
+  plotDeriveForkSchema,
+  plotForkCompareResponseSchema,
+  adoptPlotForkResponseSchema
 } from './plot';
 
 const uuid = () => crypto.randomUUID();
@@ -516,5 +521,60 @@ describe('plot causal contracts (M3c-6 T10)', () => {
     expect(importPlotTreeRequestSchema.safeParse({ ...valid, schema_version: 4 }).success).toBe(false);
     expect(exportPlotTreeSchema.safeParse({ ...valid, exported_at: now }).success).toBe(true);
     expect(exportPlotTreeSchema.safeParse({ ...valid, schema_version: 2, exported_at: now }).success).toBe(false);
+  });
+});
+
+describe('plot derive fork contracts (W17)', () => {
+  const fork = () => ({
+    id: uuid(),
+    session_id: uuid(),
+    parent_step_id: uuid(),
+    fork_index: 1,
+    fork_label: '分叉 A',
+    status: 'ready',
+    result_content: '分叉正文',
+    result_event: { title: '突发变故', description: '' },
+    result_new_characters: [{ name: '神秘人', description: '身份不明' }],
+    result_branches: [
+      { id: 'branch_a', label: '追查', description: '' },
+      { id: 'branch_b', label: '对峙', description: '' }
+    ],
+    result_task_id: uuid(),
+    last_error: null,
+    adopted_node_id: null,
+    adopted_branch_id: null,
+    adopted_at: null,
+    created_at: now,
+    updated_at: now
+  });
+
+  it('创建分叉限 2–3 条且标签数不超过分叉数', () => {
+    const parent = uuid();
+    expect(createPlotForksRequestSchema.safeParse({ parent_step_id: parent }).success).toBe(true);
+    expect(createPlotForksRequestSchema.parse({ parent_step_id: parent }).count).toBe(2);
+    expect(createPlotForksRequestSchema.safeParse({ parent_step_id: parent, count: 3, labels: ['甲', '乙', '丙'] }).success).toBe(true);
+    expect(createPlotForksRequestSchema.safeParse({ parent_step_id: parent, count: 1 }).success).toBe(false);
+    expect(createPlotForksRequestSchema.safeParse({ parent_step_id: parent, count: 4 }).success).toBe(false);
+    expect(createPlotForksRequestSchema.safeParse({ parent_step_id: parent, count: 2, labels: ['甲', '乙', '丙'] }).success).toBe(false);
+    expect(createPlotForksRequestSchema.safeParse({ parent_step_id: 'x' }).success).toBe(false);
+  });
+
+  it('采纳目标限主树/分支，分支必须带 branch_id', () => {
+    expect(adoptPlotForkRequestSchema.parse({}).target).toBe('tree');
+    expect(adoptPlotForkRequestSchema.safeParse({ target: 'tree', placement: 'sibling' }).success).toBe(true);
+    expect(adoptPlotForkRequestSchema.safeParse({ target: 'branch', branch_id: uuid() }).success).toBe(true);
+    expect(adoptPlotForkRequestSchema.safeParse({ target: 'branch' }).success).toBe(false);
+    expect(adoptPlotForkRequestSchema.safeParse({ target: 'sideways' }).success).toBe(false);
+  });
+
+  it('分叉视图与比较响应对齐结果快照字段', () => {
+    expect(plotDeriveForkSchema.safeParse(fork()).success).toBe(true);
+    expect(plotDeriveForkSchema.safeParse({ ...fork(), status: 'failed' }).success).toBe(false);
+    expect(plotDeriveForkSchema.safeParse({ ...fork(), fork_index: 4 }).success).toBe(false);
+    const forks = { session_id: uuid(), forks: [fork()] };
+    expect(plotForkCompareResponseSchema.safeParse(forks).success).toBe(true);
+    expect(
+      adoptPlotForkResponseSchema.safeParse({ fork: fork(), node_ids: [uuid()], version: 3 }).success
+    ).toBe(true);
   });
 });

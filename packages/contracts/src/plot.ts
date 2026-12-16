@@ -703,6 +703,74 @@ export const confirmDerivationCandidateRequestSchema = z.object({
   expected_version: expectedVersion
 });
 
+// ───────────────────────────── 分叉推衍（W17，剧情强化设计 §2.2） ─────────────────────────────
+// 设计稿的 /plot/sessions/:id/forks 在实现里统一带 works/:workId 前缀（归属校验口径同推衍会话）。
+// 设计稿 result_revision_id 由 result_* 快照字段承载：推衍结果不产生章节正文修订，版本只存结构。
+
+export const PLOT_FORK_MAX_PER_STEP = 3;
+export const PLOT_FORK_MAX_PER_SESSION = 12;
+export const PLOT_FORK_LABELS = ['分叉 A', '分叉 B', '分叉 C'] as const;
+
+export const plotForkStatusSchema = z.enum(['draft', 'running', 'ready', 'adopted', 'discarded']);
+
+export const createPlotForksRequestSchema = z
+  .object({
+    parent_step_id: id,
+    count: z.number().int().min(2).max(PLOT_FORK_MAX_PER_STEP).default(2),
+    labels: z.array(z.string().trim().min(1).max(40)).max(PLOT_FORK_MAX_PER_STEP).optional()
+  })
+  .refine((value) => !value.labels || value.labels.length <= value.count, {
+    message: '分叉标签数不能超过分叉数',
+    path: ['labels']
+  });
+
+export const adoptPlotForkRequestSchema = z
+  .object({
+    target: z.enum(['tree', 'branch']).default('tree'),
+    placement: placementSchema.default('child'),
+    // 主树回写起点，缺省用会话起点；分支目标使用 branch_id，忽略该项
+    start_node_id: id.optional(),
+    branch_id: id.optional(),
+    title: title.optional(),
+    expected_version: expectedVersion
+  })
+  .refine((value) => value.target !== 'branch' || Boolean(value.branch_id), {
+    message: '落到剧情分支时必须指定 branch_id',
+    path: ['branch_id']
+  });
+
+export const plotDeriveForkSchema = z.object({
+  id,
+  session_id: id,
+  parent_step_id: id,
+  fork_index: z.number().int().min(1).max(PLOT_FORK_MAX_PER_STEP),
+  fork_label: z.string().trim().min(1).max(40),
+  status: plotForkStatusSchema,
+  result_content: z.string().nullable(),
+  result_event: derivationEventSchema.nullable(),
+  result_new_characters: z.array(derivationCharacterSchema),
+  result_branches: z.array(derivationBranchSchema),
+  // 生成该分叉结果的 AI 任务（Token 成本在任务详情可见）
+  result_task_id: id.nullable(),
+  last_error: z.record(z.unknown()).nullable(),
+  adopted_node_id: id.nullable(),
+  adopted_branch_id: id.nullable(),
+  adopted_at: timestamp.nullable(),
+  created_at: timestamp,
+  updated_at: timestamp
+});
+
+export const plotForkCompareResponseSchema = z.object({
+  session_id: id,
+  forks: z.array(plotDeriveForkSchema)
+});
+
+export const adoptPlotForkResponseSchema = z.object({
+  fork: plotDeriveForkSchema,
+  node_ids: z.array(id),
+  version: z.number().int().nonnegative()
+});
+
 // ───────────────────────────── 自动建树（第二阶段） ─────────────────────────────
 
 export const createPlotGenerationRequestSchema = z.discriminatedUnion('source', [
@@ -862,6 +930,12 @@ export type DerivationBranch = z.infer<typeof derivationBranchSchema>;
 export type DerivationSession = z.infer<typeof derivationSessionSchema>;
 export type DerivationStep = z.infer<typeof derivationStepSchema>;
 export type DerivationCandidate = z.infer<typeof derivationCandidateSchema>;
+export type PlotForkStatus = z.infer<typeof plotForkStatusSchema>;
+export type PlotDeriveFork = z.infer<typeof plotDeriveForkSchema>;
+export type CreatePlotForksRequest = z.infer<typeof createPlotForksRequestSchema>;
+export type AdoptPlotForkRequest = z.infer<typeof adoptPlotForkRequestSchema>;
+export type PlotForkCompareResponse = z.infer<typeof plotForkCompareResponseSchema>;
+export type AdoptPlotForkResponse = z.infer<typeof adoptPlotForkResponseSchema>;
 export type PlotGenerationSource = z.infer<typeof plotGenerationSourceSchema>;
 export type PlotGenerationDraft = z.infer<typeof plotGenerationDraftSchema>;
 export type PlotTemplateTarget = z.infer<typeof plotTemplateTargetSchema>;

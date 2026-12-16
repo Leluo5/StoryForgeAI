@@ -32,6 +32,7 @@ import { AgentService } from '../agent/agent.service';
 import { AI_TASK_QUEUE, type AiTaskQueuePort } from '../ai/ai-task.service';
 import { AiTaskEventBus, AI_TASK_EVENT_BUS } from '../ai/ai-task.sse';
 import { PlotVersionService } from './plot-version.service';
+import { appendDraftNodes } from './plot-node-writer';
 import {
   PLOT_ROSTER_LIMIT,
   resolveCharacterRefs,
@@ -550,62 +551,9 @@ export class PlotDerivationService {
       }
 
       const payload = candidate.payload as unknown as PlotTreeDraftPayload;
-      const nodes = payload.nodes;
-      let placementParentId: string | null;
-      let firstSiblingOrder = 0;
-      if (candidate.placement === 'sibling') {
-        placementParentId = start.parent_id;
-        firstSiblingOrder = start.sibling_order + 1;
-        // 起点之后的所有兄弟节点后移一位
-        const shift = nodeRepository.createQueryBuilder()
-          .update()
-          .set({ sibling_order: () => 'sibling_order + 1' })
-          .where('tree_id = :treeId', { treeId: tree.id })
-          .andWhere('sibling_order >= :order', { order: firstSiblingOrder });
-        if (placementParentId === null) shift.andWhere('parent_id IS NULL');
-        else shift.andWhere('parent_id = :parentId', { parentId: placementParentId });
-        await shift.execute();
-      } else {
-        placementParentId = start.id;
-        const row = await nodeRepository.createQueryBuilder('node')
-          .select('MAX(node.sibling_order)', 'max')
-          .where('node.tree_id = :treeId', { treeId: tree.id })
-          .andWhere('node.parent_id = :parentId', { parentId: start.id })
-          .getRawOne<{ max: number | null }>();
-        firstSiblingOrder = row?.max === null || row?.max === undefined ? 0 : Number(row.max) + 1;
-      }
-
-      const created: PlotNodeEntity[] = [];
-      for (const [index, draft] of nodes.entries()) {
-        const parentIndex = draft.parent_index;
-        let parentId: string | null;
-        if (parentIndex === null || parentIndex === undefined) {
-          parentId = placementParentId;
-        } else {
-          const parent = created[parentIndex];
-          if (!parent || parentIndex >= index) {
-            throw new UnprocessableEntityException({ message: 'Invalid parent_index', details: { code: 'PLOT_PAYLOAD_INVALID' } });
-          }
-          parentId = parent.id;
-        }
-        const node = await nodeRepository.save(
-          nodeRepository.create({
-            id: randomUUID(),
-            tree_id: tree.id,
-            parent_id: parentId,
-            sibling_order: index === 0 ? firstSiblingOrder : 0,
-            title: draft.title,
-            summary: draft.summary ?? null,
-            content: draft.content ?? '',
-            attributes: {},
-            position_x: start.position_x + 240 * (index + 1),
-            position_y: start.position_y + 120,
-            group_id: null,
-            origin: 'derivation'
-          })
-        );
-        created.push(node);
-      }
+      const created = await appendDraftNodes(manager, tree, start, payload, {
+        placement: candidate.placement
+      });
 
       candidate.status = 'confirmed';
       candidate.confirmed_node_id = created[0]!.id;
