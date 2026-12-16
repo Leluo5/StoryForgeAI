@@ -34,3 +34,4 @@ export * from './chat-room';
 export * from './coze-import';
 export * from './experience';
 export * from './editor-ai';
+export * from './chapter-navigation';

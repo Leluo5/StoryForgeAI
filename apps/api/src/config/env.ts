@@ -232,6 +232,14 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // CHAPTER_NAV_AGGREGATE：M3c-9 章节导航聚合开关（章节导航强化设计 §2.2 / 技术方案 §1.3）。
+  // false（默认，生产灰度关闭）：GET /works/:workId/navigation 返回 404 CHAPTER_NAV_DISABLED，
+  // 左栏回退 /tree 且无徽标；true：卷/章两级导航与状态簇计数可用。同 DUET：显式 'true'/'false' 转布尔。
+  CHAPTER_NAV_AGGREGATE: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

@@ -139,6 +139,7 @@ import { PlotDeriveForks1762800000700 } from './migrations/1762800000700-plot-de
 import { PlotGenerationDiff1762800000800 } from './migrations/1762800000800-plot-generation-diff';
 import { PlotNodeStatus1762800000900 } from './migrations/1762800000900-plot-node-status';
 import { FeatureSettings1762800000600 } from './migrations/1762800000600-feature-settings';
+import { ChapterNavigation1762800001500 } from './migrations/1762800001500-chapter-navigation';
 import { ReaderFeedbackLinkEntity } from './reader-feedback-link.entity';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
@@ -286,7 +287,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       PlotDeriveForks1762800000700,
       PlotGenerationDiff1762800000800,
       PlotNodeStatus1762800000900,
-      FeatureSettings1762800000600
+      FeatureSettings1762800000600,
+      ChapterNavigation1762800001500
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

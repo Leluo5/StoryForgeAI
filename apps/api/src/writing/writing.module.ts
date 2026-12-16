@@ -13,6 +13,8 @@ import { StructureController } from './structure.controller';
 import { StructureService } from './structure.service';
 import { ChapterSaveController } from './chapter-save.controller';
 import { ChapterSaveService } from './chapter-save.service';
+import { NavigationController } from './navigation.controller';
+import { NavigationService } from './navigation.service';
 import { ExperienceController } from './experience.controller';
 import { ExperienceService } from './experience.service';
 import { env } from '../config/env';
@@ -26,6 +28,7 @@ import { env } from '../config/env';
     WorkService,
     StructureService,
     ChapterSaveService,
+    NavigationService,
     ExperienceService,
     {
       provide: WorkUploadService,
@@ -33,7 +36,7 @@ import { env } from '../config/env';
       inject: [DataSource]
     }
   ],
-  controllers: [WorkController, StructureController, ChapterSaveController, ExperienceController],
+  controllers: [WorkController, StructureController, ChapterSaveController, NavigationController, ExperienceController],
   exports: [WorkService, WorkUploadService]
 })
 export class WritingModule {}
