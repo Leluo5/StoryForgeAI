@@ -47,6 +47,9 @@ docs-archive/
 data.backup-*/
 legacy-data-snapshot/
 
+# 文档整合备份目录（回滚用，禁止提交）
+.merge-backup-*/
+
 # Node 工作区
 node_modules/
 dist/
