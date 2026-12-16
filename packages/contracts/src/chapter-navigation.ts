@@ -95,3 +95,97 @@ export const chapterNavigationResponseSchema = z
   })
   .strict();
 export type ChapterNavigationResponse = z.infer<typeof chapterNavigationResponseSchema>;
+
+// ───────────────────────────── 批量结构操作（T05） ─────────────────────────────
+
+/** 单次批量最多 200 章（02 §三） */
+export const NAV_BATCH_MAX_IDS = 200;
+
+/** 四类批量动作（设计 §五 / 02 §三）：移到卷、批量重命名、拆卷、合并章节 */
+export const CHAPTER_NAV_BATCH_ACTIONS = [
+  'move_to_volume',
+  'rename_sequential',
+  'split_volume',
+  'merge_chapters'
+] as const;
+export const chapterNavBatchActionSchema = z.enum(CHAPTER_NAV_BATCH_ACTIONS);
+export type ChapterNavBatchAction = z.infer<typeof chapterNavBatchActionSchema>;
+
+const batchIdsSchema = z
+  .array(id)
+  .min(1)
+  .max(NAV_BATCH_MAX_IDS)
+  .refine((ids) => new Set(ids).size === ids.length, { message: '章节 id 不可重复' });
+
+/** 移到卷：目标卷必须属于同一作品 */
+export const chapterNavBatchMovePayloadSchema = z.object({ volume_id: id }).strict();
+/** 批量重命名：按选中顺序连续编号「第 N 章」，start 默认 1；预览在前端，服务端只落最终标题 */
+export const chapterNavBatchRenamePayloadSchema = z
+  .object({ start: z.number().int().min(1).max(99_999).optional() })
+  .strict();
+/** 拆卷：新卷标题可选，缺省「新卷 N」 */
+export const chapterNavBatchSplitPayloadSchema = z
+  .object({ title: z.string().trim().min(1).max(120).optional() })
+  .strict();
+/** 合并章节：无额外参数，按 position 顺序拼接并保留首章 */
+export const chapterNavBatchMergePayloadSchema = z.object({}).strict();
+
+/**
+ * PATCH /works/:workId/chapters/batch 请求（开关 CHAPTER_NAV_BATCH，默认关）。
+ * ids 必须同作品且非空（跨作品/不存在由服务端整体拒绝）；四类动作均可选带 payload。
+ */
+export const chapterNavBatchRequestSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('move_to_volume'),
+    ids: batchIdsSchema,
+    payload: chapterNavBatchMovePayloadSchema
+  }).strict(),
+  z.object({
+    action: z.literal('rename_sequential'),
+    ids: batchIdsSchema,
+    payload: chapterNavBatchRenamePayloadSchema.optional()
+  }).strict(),
+  z.object({
+    action: z.literal('split_volume'),
+    ids: batchIdsSchema,
+    payload: chapterNavBatchSplitPayloadSchema.optional()
+  }).strict(),
+  z.object({
+    action: z.literal('merge_chapters'),
+    ids: batchIdsSchema,
+    payload: chapterNavBatchMergePayloadSchema.optional()
+  }).strict()
+]);
+export type ChapterNavBatchRequest = z.infer<typeof chapterNavBatchRequestSchema>;
+
+/** 单条失败原因（全成或全败时随 4xx 响应的 details.failed 返回，供重试） */
+export const chapterNavBatchFailureSchema = z
+  .object({
+    id: id.nullable(),
+    reason: z.string().min(1).max(200)
+  })
+  .strict();
+export type ChapterNavBatchFailure = z.infer<typeof chapterNavBatchFailureSchema>;
+
+/** 结构操作附加结果：拆卷的新卷、合并保留章与标失效锚点数 */
+export const chapterNavBatchResultSchema = z
+  .object({
+    volume_id: id.nullable().optional(),
+    chapter_id: id.nullable().optional(),
+    invalidated_anchors: z.number().int().nonnegative().optional()
+  })
+  .strict();
+export type ChapterNavBatchResult = z.infer<typeof chapterNavBatchResultSchema>;
+
+/**
+ * 批量操作响应（02 §三 `{ updated, failed }`）。
+ * 单请求事务、全成或全败：成功时 failed 恒为空数组，失败整体回滚并以 4xx 返回原因。
+ */
+export const chapterNavBatchResponseSchema = z
+  .object({
+    updated: z.array(id),
+    failed: z.array(chapterNavBatchFailureSchema),
+    result: chapterNavBatchResultSchema.nullable()
+  })
+  .strict();
+export type ChapterNavBatchResponse = z.infer<typeof chapterNavBatchResponseSchema>;

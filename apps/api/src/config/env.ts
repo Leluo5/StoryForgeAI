@@ -240,6 +240,15 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // CHAPTER_NAV_BATCH：M3c-9 批量结构操作开关（技术方案 §1.3 / §五 批量事务）。
+  // false（默认，生产灰度关闭）：PATCH /works/:workId/chapters/batch 返回 404 CHAPTER_NAV_BATCH_DISABLED，
+  // 多选与批量菜单不渲染、单章 PATCH /chapters/:chapterId 行为不变；true：移动/重命名/拆卷/合并可用。
+  // 同 DUET：显式 'true'/'false' 转布尔。
+  CHAPTER_NAV_BATCH: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

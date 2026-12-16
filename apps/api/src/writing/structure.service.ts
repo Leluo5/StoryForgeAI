@@ -23,7 +23,7 @@ function toChapterSummary(chapter: ChapterEntity): ChapterSummary {
     word_count: countDocumentCharacters(chapter.document)
   };
 }
-async function assertOwnedWork(manager: EntityManager, workId: string, authorId: string, lock = false): Promise<WorkEntity> {
+export async function assertOwnedWork(manager: EntityManager, workId: string, authorId: string, lock = false): Promise<WorkEntity> {
   const work = await manager.getRepository(WorkEntity).findOne({
     where: { id: workId, author_id: authorId },
     ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {})

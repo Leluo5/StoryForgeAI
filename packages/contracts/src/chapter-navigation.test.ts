@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHAPTER_NAV_BADGE_KINDS,
+  CHAPTER_NAV_BATCH_ACTIONS,
   CHAPTER_NAV_STAGES,
   NAV_BADGE_MAX,
+  NAV_BATCH_MAX_IDS,
+  chapterNavBatchRequestSchema,
+  chapterNavBatchResponseSchema,
   chapterNavVolumeNodeSchema,
   chapterNavigationResponseSchema
 } from './chapter-navigation';
@@ -82,5 +86,62 @@ describe('chapter-navigation contracts', () => {
       work_id: uuid(),
       volumes: [volumeNode({ document: { type: 'doc' } })]
     }).success).toBe(false);
+  });
+});
+
+describe('chapter-navigation batch contracts', () => {
+  const ids = () => [uuid(), uuid()];
+
+  it('四类动作的合法请求均通过', () => {
+    const requests = [
+      { action: 'move_to_volume', ids: ids(), payload: { volume_id: uuid() } },
+      { action: 'rename_sequential', ids: ids(), payload: { start: 3 } },
+      { action: 'split_volume', ids: ids(), payload: { title: '第二卷' } },
+      { action: 'merge_chapters', ids: ids() }
+    ];
+    for (const request of requests) {
+      expect(chapterNavBatchRequestSchema.safeParse(request).success).toBe(true);
+    }
+    expect(CHAPTER_NAV_BATCH_ACTIONS).toHaveLength(4);
+    expect(NAV_BATCH_MAX_IDS).toBe(200);
+  });
+
+  it('ids 空、重复、超过 200 被拒绝', () => {
+    expect(chapterNavBatchRequestSchema.safeParse({ action: 'merge_chapters', ids: [] }).success).toBe(false);
+    const repeated = uuid();
+    expect(chapterNavBatchRequestSchema.safeParse({ action: 'merge_chapters', ids: [repeated, repeated] }).success)
+      .toBe(false);
+    const tooMany = Array.from({ length: NAV_BATCH_MAX_IDS + 1 }, () => uuid());
+    expect(chapterNavBatchRequestSchema.safeParse({ action: 'merge_chapters', ids: tooMany }).success).toBe(false);
+  });
+
+  it('move_to_volume 缺目标卷或携带未知字段被拒绝', () => {
+    expect(chapterNavBatchRequestSchema.safeParse({ action: 'move_to_volume', ids: ids() }).success).toBe(false);
+    expect(chapterNavBatchRequestSchema.safeParse({
+      action: 'move_to_volume',
+      ids: ids(),
+      payload: { volume_id: uuid(), force: true }
+    }).success).toBe(false);
+  });
+
+  it('未知动作与非法 start 被拒绝', () => {
+    expect(chapterNavBatchRequestSchema.safeParse({ action: 'delete_all', ids: ids() }).success).toBe(false);
+    expect(chapterNavBatchRequestSchema.safeParse({ action: 'rename_sequential', ids: ids(), payload: { start: 0 } }).success)
+      .toBe(false);
+  });
+
+  it('响应形状：updated + failed + result，失败项必须带原因', () => {
+    const chapterId = uuid();
+    expect(chapterNavBatchResponseSchema.parse({
+      updated: [chapterId],
+      failed: [],
+      result: { chapter_id: chapterId, invalidated_anchors: 2 }
+    })).toBeTruthy();
+    expect(chapterNavBatchResponseSchema.safeParse({
+      updated: [],
+      failed: [{ id: chapterId, reason: '' }],
+      result: null
+    }).success).toBe(false);
+    expect(chapterNavBatchResponseSchema.safeParse({ updated: [], failed: [] }).success).toBe(false);
   });
 });
