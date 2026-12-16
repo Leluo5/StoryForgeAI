@@ -224,6 +224,14 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // KNOWLEDGE_MERGE_SUGGESTIONS：W18 T01 条目生命周期（合并建议）开关（知识库强化设计-P1P2 §2 / §六）。
+  // false（默认）：GET /knowledge/merge-suggestions 与 scan 端点 404，相似度任务不落库；
+  // true：相似度任务可投递，建议进入 pending 待作者确认（只建议不自动合并）。
+  KNOWLEDGE_MERGE_SUGGESTIONS: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   // FEATURE_SETTINGS_PANEL：W28 功能常量与设置面板开关（技术方案 v0.2 §八灰度）。
   // false（默认，生产灰度关闭）：feature-settings 端点 404，旧 #admin 设置入口不变；
   // true：GET/PUT/DELETE 可用，前端面板只开放基础 7 项（高级 26 项 P0 只读）。同 DUET：显式 'true'/'false' 转布尔。

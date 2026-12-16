@@ -62,6 +62,7 @@ import { ModelEntity } from './model.entity';
 import { KnowledgeWorkRefEntity } from './knowledge-work-ref.entity';
 import { KnowledgeTagEntity } from './knowledge-tag.entity';
 import { KnowledgeTagSuggestionEntity } from './knowledge-tag-suggestion.entity';
+import { KnowledgeMergeSuggestionEntity } from './knowledge-merge-suggestion.entity';
 import { KnowledgeEntryTagEntity } from './knowledge-entry-tag.entity';
 import { KnowledgeEntryLinkEntity } from './knowledge-entry-link.entity';
 import { KnowledgeEntryEmbeddingEntity } from './knowledge-entry-embedding.entity';
@@ -138,6 +139,8 @@ import { ReaderFeedbackLinks1762800000500 } from './migrations/1762800000500-rea
 import { PlotDeriveForks1762800000700 } from './migrations/1762800000700-plot-derive-forks';
 import { PlotGenerationDiff1762800000800 } from './migrations/1762800000800-plot-generation-diff';
 import { PlotNodeStatus1762800000900 } from './migrations/1762800000900-plot-node-status';
+import { KnowledgeMergeSuggestions1762800001000 } from './migrations/1762800001000-knowledge-merge-suggestions';
+import { KnowledgeMergeJobKind1762800001100 } from './migrations/1762800001100-knowledge-merge-job-kind';
 import { FeatureSettings1762800000600 } from './migrations/1762800000600-feature-settings';
 import { ReaderFeedbackLinkEntity } from './reader-feedback-link.entity';
 
@@ -216,6 +219,7 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       KnowledgeWorkRefEntity,
       KnowledgeTagEntity,
       KnowledgeTagSuggestionEntity,
+      KnowledgeMergeSuggestionEntity,
       KnowledgeEntryTagEntity,
       KnowledgeEntryLinkEntity,
       KnowledgeEntryEmbeddingEntity,
@@ -286,6 +290,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       PlotDeriveForks1762800000700,
       PlotGenerationDiff1762800000800,
       PlotNodeStatus1762800000900,
+      KnowledgeMergeSuggestions1762800001000,
+      KnowledgeMergeJobKind1762800001100,
       FeatureSettings1762800000600
     ],
     migrationsTableName: 'migrations',

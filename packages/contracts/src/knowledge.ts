@@ -435,6 +435,67 @@ export const knowledgeEntryPreviewSchema = z
   .strict();
 export type KnowledgeEntryPreview = z.infer<typeof knowledgeEntryPreviewSchema>;
 
+// ── W18 T01 条目生命周期：合并建议（知识库强化设计-P1P2 §2.2） ──
+// 只建议不自动合并：相似度任务落 knowledge_merge_suggestions，接受/忽略在 T02。
+export const KNOWLEDGE_MERGE_THRESHOLD = 0.85; // 摘要/标题相似度阈值
+export const KNOWLEDGE_MERGE_EXPIRES_DAYS = 30; // 建议有效期（天）
+
+export const knowledgeMergeSuggestionStatusSchema = z.enum(['pending', 'accepted', 'ignored', 'expired']);
+export type KnowledgeMergeSuggestionStatus = z.infer<typeof knowledgeMergeSuggestionStatusSchema>;
+
+// 建议两端的条目引用（列表展示足够；详情由条目端点获取）
+export const knowledgeMergeSuggestionEntrySchema = z
+  .object({
+    id,
+    title: z.string().max(KNOWLEDGE_TITLE_MAX),
+    entry_type: knowledgeEntryTypeSchema
+  })
+  .strict();
+export type KnowledgeMergeSuggestionEntry = z.infer<typeof knowledgeMergeSuggestionEntrySchema>;
+
+export const knowledgeMergeSuggestionSchema = z
+  .object({
+    id,
+    // source：被合并（较新）；target：保留（较早）
+    source: knowledgeMergeSuggestionEntrySchema,
+    target: knowledgeMergeSuggestionEntrySchema,
+    score: z.number().min(0).max(1),
+    status: knowledgeMergeSuggestionStatusSchema,
+    expires_at: timestamp,
+    created_at: timestamp
+  })
+  .strict();
+export type KnowledgeMergeSuggestion = z.infer<typeof knowledgeMergeSuggestionSchema>;
+
+export const knowledgeMergeSuggestionListQuerySchema = z.object({
+  status: knowledgeMergeSuggestionStatusSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional()
+});
+export type KnowledgeMergeSuggestionListQuery = z.infer<typeof knowledgeMergeSuggestionListQuerySchema>;
+
+export const knowledgeMergeSuggestionListResponseSchema = z
+  .object({
+    items: z.array(knowledgeMergeSuggestionSchema),
+    total: z.number().int().nonnegative()
+  })
+  .strict();
+export type KnowledgeMergeSuggestionListResponse = z.infer<typeof knowledgeMergeSuggestionListResponseSchema>;
+
+// 相似度任务：异步作业（kind=merge_scan），dry_run 只算不落库（迁移/灰度预检）
+export const knowledgeMergeSuggestionScanRequestSchema = z
+  .object({
+    dry_run: z.boolean().optional()
+  })
+  .strict();
+export type KnowledgeMergeSuggestionScanRequest = z.infer<typeof knowledgeMergeSuggestionScanRequestSchema>;
+
+export const knowledgeMergeSuggestionScanResponseSchema = z
+  .object({
+    job_id: id
+  })
+  .strict();
+export type KnowledgeMergeSuggestionScanResponse = z.infer<typeof knowledgeMergeSuggestionScanResponseSchema>;
+
 // 条目摘要（列表 / 检索结果）
 export const knowledgeEntrySummarySchema = z
   .object({
