@@ -114,6 +114,21 @@ async function seedAnchors(
   return characterIds;
 }
 
+// 经 API 建作品与首章，刻意不经过编辑器：若先让工作台打开章节（建立本地 WAL 快照，server_version=0），
+// 随后再经 /changes 外部写入把服务端推进到 v1，重新打开时快照基线 0 ≠ 服务端 1，
+// use-chapter-writer 会直接进入「版本冲突」并展示本地空文档（段落 pid 全丢，装饰自然为空）。
+async function createWorkViaApi(page: Page, title: string): Promise<ChapterLocation> {
+  const csrf = (await page.context().cookies()).find((cookie) => cookie.name === 'storyforge_csrf')?.value;
+  expect(csrf).toBeTruthy();
+  const response = await page.request.post('/api/v1/works', {
+    headers: { 'x-csrf-token': csrf! },
+    data: { title, description: 'M-Ed-3 装饰层视口化 E2E 种子作品' }
+  });
+  expect(response.ok()).toBe(true);
+  const body = (await response.json()) as { data: { work: { id: string }; first_chapter_id: string } };
+  return { workId: body.data.work.id, chapterId: body.data.first_chapter_id };
+}
+
 // 完整种子：登录 → 建作品/章节 → 写多段文档 → 插入锚点。返回位置与 pid 列表。
 export async function seedDecorationsChapter(
   page: Page,
@@ -124,12 +139,7 @@ export async function seedDecorationsChapter(
   const { databaseUrl } = e2eEnvironment();
 
   await login(page);
-  await page.getByRole('button', { name: '新建作品', exact: true }).click();
-  await page.getByLabel('作品名称').fill(title);
-  await page.getByLabel('作品简介').fill('M-Ed-3 装饰层视口化 E2E 种子作品');
-  await page.getByRole('button', { name: '创建', exact: true }).click();
-  await page.waitForURL(/\/works\/[^/]+\/write\/[^/]+/);
-  const location = { workId: new URL(page.url()).pathname.split('/')[2]!, chapterId: new URL(page.url()).pathname.split('/')[4]! };
+  const location = await createWorkViaApi(page, title);
 
   const { document, pids, texts } = buildParagraphDocument(paragraphCount);
   await writeParagraphDocument(page, location, document);
