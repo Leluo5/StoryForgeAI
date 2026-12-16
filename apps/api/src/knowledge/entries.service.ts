@@ -7,6 +7,7 @@
 // 标签服务、引用/副本、回收站彻底删除、四维检索、上传解析、导入导出分别由 T15~T20 实现。
 
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -21,10 +22,13 @@ import type {
   KnowledgeEntryPatchRequest,
   KnowledgeEntrySummary,
   KnowledgeEntryType,
+  KnowledgeEntryVisibilityRequest,
+  KnowledgeEntryVisibilityResponse,
   KnowledgeSearchQuery,
   KnowledgeSearchResponse
 } from '@storyforge/contracts';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
+import { AuditLogEntity } from '../database/audit-log.entity';
 import { KnowledgeTagEntity } from '../database/knowledge-tag.entity';
 import { KnowledgeEntryTagEntity } from '../database/knowledge-entry-tag.entity';
 import { KnowledgeWorkRefEntity } from '../database/knowledge-work-ref.entity';
@@ -124,6 +128,9 @@ function toSummary(
     ...(entity.outline_status ? { outline_status: entity.outline_status as KnowledgeEntrySummary['outline_status'] } : {}),
     favorite: entity.favorite,
     pinned: entity.pinned,
+    // W18 T06 可见性：global 默认；work 为作品私有
+    visibility: (entity.visibility ?? (entity.library_scope === 'work' ? 'work' : 'global')) as KnowledgeEntrySummary['visibility'],
+    home_work_id: entity.home_work_id ?? null,
     ...(refWorkCount !== undefined && refWorkCount > 0 ? { ref_work_count: refWorkCount } : {}),
     ...(previewEnabled
       ? {
@@ -328,8 +335,26 @@ export class KnowledgeEntriesService {
 
   async createEntry(authorId: string, input: KnowledgeEntryCreateRequest): Promise<KnowledgeEntryDetail> {
     return this.dataSource.transaction(async (manager) => {
-      await assertOwnedLibrary(manager, authorId, input.scope, input.work_id);
-      const workId = input.scope === 'work' ? (input.work_id ?? null) : null;
+      // W18 T06 可见性：开关开启时显式 visibility='work' + home_work_id 可建作品私有条目；
+      // 关闭时沿用旧口径（scope='work' 即作品库条目），入参 visibility/home_work_id 被忽略。
+      const privateRequested =
+        env.KNOWLEDGE_WORK_PRIVATE &&
+        (input.visibility === 'work' || input.home_work_id !== undefined);
+      const effectiveScope: 'global' | 'work' = privateRequested
+        ? 'work'
+        : input.scope === 'work'
+          ? 'work'
+          : 'global';
+      const homeWorkId =
+        effectiveScope === 'work' ? (input.home_work_id ?? input.work_id ?? null) : null;
+      if (effectiveScope === 'work' && privateRequested && !homeWorkId) {
+        throw new BadRequestException({
+          code: 'KNOWLEDGE_VISIBILITY_WORK_REQUIRED',
+          message: '作品私有条目必须指定 home_work_id'
+        });
+      }
+      await assertOwnedLibrary(manager, authorId, effectiveScope, homeWorkId ?? input.work_id);
+      const workId = effectiveScope === 'work' ? homeWorkId : null;
 
       // 类型识别（R08 判定编排）：用户手选优先；有凭据走 R06 LLM，否则 R07 规则兜底；三段阈值分流。
       // 创建路径无确认框交互，中置信区间默认接受（auto）；改判/弹框交互由 R09/R11 前端负责。
@@ -371,7 +396,7 @@ export class KnowledgeEntriesService {
 
       // 去重：库级 / 作品级唯一索引命中 → 409
       const repo = manager.getRepository(KnowledgeEntryEntity);
-      const dupWhere = input.scope === 'global'
+      const dupWhere = effectiveScope === 'global'
         ? { owner_id: authorId, content_hash: contentHash, library_scope: 'global' as const, deleted_at: IsNull() }
         : { work_id: workId ?? '', content_hash: contentHash, library_scope: 'work' as const, deleted_at: IsNull() };
       const duplicate = await repo.findOneBy(dupWhere);
@@ -386,8 +411,10 @@ export class KnowledgeEntriesService {
       const entity = repo.create();
       entity.id = crypto.randomUUID();
       entity.owner_id = authorId;
-      entity.library_scope = input.scope;
+      entity.library_scope = effectiveScope;
       entity.work_id = workId;
+      entity.visibility = effectiveScope === 'work' ? 'work' : 'global';
+      entity.home_work_id = workId;
       entity.entry_type = entryType;
       entity.type_source = typeSource;
       // numeric(3,2) 列按实体惯例存 string | null
@@ -423,7 +450,7 @@ export class KnowledgeEntriesService {
       }
 
       const tagNames = input.tags ?? [];
-      await replaceEntryTags(manager, entity.id, authorId, input.scope, workId, tagNames);
+      await replaceEntryTags(manager, entity.id, authorId, effectiveScope, workId, tagNames);
 
       // 初始 search_text
       const finalTags = await loadTagNames(manager, entity.id);
@@ -549,8 +576,19 @@ export class KnowledgeEntriesService {
     const refRepo = this.dataSource.getRepository(KnowledgeWorkRefEntity);
 
     // 全局库统计：owner_id = authorId（不区分作品；global 条目 work_id 为 NULL，回收站按 deleted_at）
-    const globalActive = await entryRepo.countBy({ owner_id: authorId, library_scope: 'global', deleted_at: IsNull() });
-    const globalTrash = await entryRepo.countBy({ owner_id: authorId, library_scope: 'global', deleted_at: Not(IsNull()) });
+    // W18 T06：只统计 visibility='global'，作品私有条目不计入全局库
+    const globalActive = await entryRepo.countBy({
+      owner_id: authorId,
+      library_scope: 'global',
+      visibility: 'global',
+      deleted_at: IsNull()
+    });
+    const globalTrash = await entryRepo.countBy({
+      owner_id: authorId,
+      library_scope: 'global',
+      visibility: 'global',
+      deleted_at: Not(IsNull())
+    });
     const globalReferences = await refRepo.countBy({ owner_id: authorId });
 
     const global = { entries: globalActive, trash: globalTrash, references: globalReferences };
@@ -583,6 +621,8 @@ export class KnowledgeEntriesService {
 
     if (scope === 'global') {
       qb.andWhere('k.owner_id = :authorId', { authorId });
+      // W18 T06：全局库列表默认过滤作品私有条目（visibility='work' 只在作品库出现）
+      qb.andWhere('k.visibility = :visibility', { visibility: 'global' });
     } else {
       if (!query.work_id) throw new NotFoundException('work_id is required for work scope');
       // 作品归属校验
@@ -753,6 +793,111 @@ export class KnowledgeEntriesService {
       }
       await manager.save(entity);
       return { favorite: entity.favorite, pinned: entity.pinned };
+    });
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
+  // W18 T06 切换可见性（全局 ↔ 作品私有；确认 + 审计）
+  // ═══════════════════════════════════════════════════════════════════
+  // 口径（知识库强化设计-P1P2 §四）：
+  //   - 私有必须显式指定 home_work_id（且作品归属校验）；
+  //   - 全局 → 私有：条目仍被其他作品引用时 409，必须先移除引用（私有不可跨作品引用）；
+  //   - 迁移标签域（作者域 ↔ 作品域按名称重建），库位与 visibility/home_work_id 同步；
+  //   - 每次真实切换写 audit_logs（action=knowledge_visibility_change）。
+  async setVisibility(
+    authorId: string,
+    entryId: string,
+    input: KnowledgeEntryVisibilityRequest
+  ): Promise<KnowledgeEntryVisibilityResponse> {
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(KnowledgeEntryEntity);
+      const entity = await this.mustFindActive(manager, authorId, entryId);
+      const currentVisibility =
+        entity.visibility ?? (entity.library_scope === 'work' ? 'work' : 'global');
+      const currentWorkId = entity.library_scope === 'work' ? entity.work_id : null;
+
+      let targetWorkId: string | null = null;
+      if (input.visibility === 'work') {
+        targetWorkId = input.home_work_id ?? currentWorkId;
+        if (!targetWorkId) {
+          throw new BadRequestException({
+            code: 'KNOWLEDGE_VISIBILITY_WORK_REQUIRED',
+            message: '作品私有条目必须指定 home_work_id'
+          });
+        }
+        const work = await manager.getRepository(WorkEntity).findOneBy({ id: targetWorkId });
+        if (!work || work.author_id !== authorId) throw new NotFoundException('Work not found');
+      }
+
+      // 幂等：可见性与所属作品都未变化时直接返回
+      if (currentVisibility === input.visibility && currentWorkId === targetWorkId) {
+        return {
+          id: entity.id,
+          visibility: input.visibility,
+          home_work_id: targetWorkId,
+          library_scope: entity.library_scope as 'global' | 'work',
+          work_id: entity.work_id
+        };
+      }
+
+      // 全局 → 私有：必须先解除所有作品引用
+      if (input.visibility === 'work') {
+        const refCount = await manager.getRepository(KnowledgeWorkRefEntity).countBy({ entry_id: entity.id });
+        if (refCount > 0) {
+          throw new ConflictException({
+            code: 'KNOWLEDGE_ENTRY_REFERENCED',
+            message: '条目仍被作品引用，请先移除引用再设为私有',
+            details: { ref_count: refCount }
+          });
+        }
+      }
+
+      // 标签按目标域重建（作者域 ↔ 作品域），名称保持不变
+      const tagNames = await loadTagNames(manager, entity.id);
+      const nextScope: 'global' | 'work' = input.visibility === 'work' ? 'work' : 'global';
+      await replaceEntryTags(manager, entity.id, authorId, nextScope, targetWorkId, tagNames);
+
+      entity.library_scope = nextScope;
+      entity.work_id = nextScope === 'work' ? targetWorkId : null;
+      entity.visibility = input.visibility;
+      entity.home_work_id = nextScope === 'work' ? targetWorkId : null;
+      entity.version += 1;
+      try {
+        await repo.save(entity);
+      } catch (err) {
+        if ((err as { code?: string }).code === '23505') {
+          throw new ConflictException({
+            code: 'KNOWLEDGE_ENTRY_DUPLICATE',
+            message: '目标库已存在同内容条目',
+            details: { content_hash: entity.content_hash }
+          });
+        }
+        throw err;
+      }
+
+      const auditRepo = manager.getRepository(AuditLogEntity);
+      const auditLog = auditRepo.create({
+        id: crypto.randomUUID(),
+        actor_id: authorId,
+        action: 'knowledge_visibility_change',
+        target_type: 'knowledge_entry',
+        target_id: entity.id,
+        detail: {
+          from: currentVisibility,
+          to: input.visibility,
+          from_work_id: currentWorkId,
+          to_work_id: targetWorkId
+        }
+      });
+      await auditRepo.save(auditLog);
+
+      return {
+        id: entity.id,
+        visibility: input.visibility,
+        home_work_id: entity.home_work_id,
+        library_scope: nextScope,
+        work_id: entity.work_id
+      };
     });
   }
 

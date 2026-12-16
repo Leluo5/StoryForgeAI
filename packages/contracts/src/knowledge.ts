@@ -54,6 +54,12 @@ const coerceQueryBoolean = (value: unknown) => {
 export const knowledgeScopeSchema = z.enum(['global', 'work']);
 export type KnowledgeScope = z.infer<typeof knowledgeScopeSchema>;
 
+// ── W18 T06 可见性（知识库强化设计-P1P2 §四） ──
+// visibility='global'（默认）：进全局库与全局推荐/注入候选；
+// visibility='work'：作品私有，只有 home_work_id 对应作品可见，不可被其他作品引用。
+export const knowledgeVisibilitySchema = z.enum(['global', 'work']);
+export type KnowledgeVisibility = z.infer<typeof knowledgeVisibilitySchema>;
+
 // 条目类型：核心 5 类 + 扩展 6 类，共 11 类（06-设计更新 §2.1）
 export const KNOWLEDGE_ENTRY_TYPES = [
   'article',
@@ -654,6 +660,9 @@ export const knowledgeEntrySummarySchema = z
     // W18 T04 可扫读：服务端计算的 2–3 行结构化预览与状态簇（开关关闭时不输出）
     preview: knowledgeEntryPreviewSchema.optional(),
     flags: z.array(knowledgeEntryFlagSchema).max(4).optional(),
+    // W18 T06 可见性：global 默认；work 为作品私有（home_work_id 指向所属作品）
+    visibility: knowledgeVisibilitySchema.optional(),
+    home_work_id: id.nullable().optional(),
     created_at: timestamp,
     updated_at: timestamp
   })
@@ -753,10 +762,34 @@ export const knowledgeEntryCreateRequestSchema = z
     title: z.string().max(KNOWLEDGE_TITLE_MAX).optional(),
     text: z.string().min(1).max(KNOWLEDGE_TEXT_MAX_CHARS),
     tags: knowledgeTagsSchema.optional(),
-    allow_structure: z.boolean().optional()
+    allow_structure: z.boolean().optional(),
+    // W18 T06：默认 global；visibility='work' 时必须给 home_work_id（或 scope='work' + work_id）
+    visibility: knowledgeVisibilitySchema.optional(),
+    home_work_id: id.optional()
   })
   .strict();
 export type KnowledgeEntryCreateRequest = z.infer<typeof knowledgeEntryCreateRequestSchema>;
+
+// W18 T06 切换可见性：必须显式 confirm（前端二次确认），服务端写审计
+export const knowledgeEntryVisibilityRequestSchema = z
+  .object({
+    visibility: knowledgeVisibilitySchema,
+    home_work_id: id.optional(),
+    confirm: z.literal(true)
+  })
+  .strict();
+export type KnowledgeEntryVisibilityRequest = z.infer<typeof knowledgeEntryVisibilityRequestSchema>;
+
+export const knowledgeEntryVisibilityResponseSchema = z
+  .object({
+    id,
+    visibility: knowledgeVisibilitySchema,
+    home_work_id: id.nullable(),
+    library_scope: knowledgeScopeSchema,
+    work_id: id.nullable()
+  })
+  .strict();
+export type KnowledgeEntryVisibilityResponse = z.infer<typeof knowledgeEntryVisibilityResponseSchema>;
 
 // 修改条目（乐观锁；structured / outline 为受控结构）
 export const knowledgeEntryPatchRequestSchema = z

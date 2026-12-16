@@ -143,6 +143,7 @@ import { PlotNodeStatus1762800000900 } from './migrations/1762800000900-plot-nod
 import { KnowledgeMergeSuggestions1762800001000 } from './migrations/1762800001000-knowledge-merge-suggestions';
 import { KnowledgeMergeJobKind1762800001100 } from './migrations/1762800001100-knowledge-merge-job-kind';
 import { KnowledgeMergeSnapshots1762800001200 } from './migrations/1762800001200-knowledge-merge-snapshots';
+import { KnowledgeEntryVisibility1762800001300 } from './migrations/1762800001300-knowledge-entry-visibility';
 import { FeatureSettings1762800000600 } from './migrations/1762800000600-feature-settings';
 import { ReaderFeedbackLinkEntity } from './reader-feedback-link.entity';
 
@@ -296,6 +297,7 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       KnowledgeMergeSuggestions1762800001000,
       KnowledgeMergeJobKind1762800001100,
       KnowledgeMergeSnapshots1762800001200,
+      KnowledgeEntryVisibility1762800001300,
       FeatureSettings1762800000600
     ],
     migrationsTableName: 'migrations',

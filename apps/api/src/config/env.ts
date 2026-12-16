@@ -232,6 +232,14 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // KNOWLEDGE_WORK_PRIVATE：W18 T06 作品私有条目开关（知识库强化设计-P1P2 §四 / §六 回滚）。
+  // false（默认）：忽略 visibility='work'/home_work_id 入参，切换可见性端点 404，旧作品库行为不变；
+  // true：可显式创建/切换为作品私有（默认仍是全局，私有必须显式选择）。
+  KNOWLEDGE_WORK_PRIVATE: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   // FEATURE_SETTINGS_PANEL：W28 功能常量与设置面板开关（技术方案 v0.2 §八灰度）。
   // false（默认，生产灰度关闭）：feature-settings 端点 404，旧 #admin 设置入口不变；
   // true：GET/PUT/DELETE 可用，前端面板只开放基础 7 项（高级 26 项 P0 只读）。同 DUET：显式 'true'/'false' 转布尔。

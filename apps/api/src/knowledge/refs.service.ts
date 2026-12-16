@@ -75,7 +75,7 @@ export class KnowledgeRefsService {
     return aggregateReferenceCounts(this.dataSource, ownerId, entryIds);
   }
 
-  // 读取活跃全局条目（供引用/副本校验）；不存在或已软删 → null
+  // 读取活跃全局条目（供引用/副本校验）；不存在、已软删或作品私有（W18 T06）→ null
   private async findActiveGlobalEntry(
     manager: EntityManager,
     authorId: string,
@@ -83,6 +83,7 @@ export class KnowledgeRefsService {
   ): Promise<KnowledgeEntryEntity | null> {
     const entry = await manager.getRepository(KnowledgeEntryEntity).findOneBy({ id: entryId });
     if (!entry || entry.library_scope !== 'global' || entry.owner_id !== authorId) return null;
+    if ((entry.visibility ?? 'global') !== 'global') return null;
     return entry;
   }
 

@@ -141,6 +141,8 @@ export class KnowledgeSearchService {
     const qb = repo.createQueryBuilder('k');
     qb.where('k.library_scope = :scope', { scope: 'global' });
     qb.andWhere('k.owner_id = :authorId', { authorId });
+    // W18 T06：全局检索不返回作品私有条目
+    qb.andWhere('k.visibility = :visibility', { visibility: 'global' });
     this.applyCommonFilters(qb, 'k', query, timeField);
     this.applySort(qb, 'k', sortBy, sortDir);
     // 游标：默认排序使用 updated_at+id；若显式 sort_by 用对应字段+id
@@ -300,6 +302,7 @@ export class KnowledgeSearchService {
     qb.where('k.library_scope = :scope', { scope });
     if (scope === 'global') {
       qb.andWhere('k.owner_id = :authorId', { authorId });
+      qb.andWhere('k.visibility = :visibility', { visibility: 'global' });
       this.applyCommonFilters(qb, 'k', query, timeField);
       const row = await qb.getRawOne<{ cnt: string }>();
       return Number(row?.cnt ?? 0);
