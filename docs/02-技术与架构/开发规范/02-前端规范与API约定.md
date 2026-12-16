@@ -1,10 +1,11 @@
 # 前端规范与 API 约定
 
-> 版本：v1.1 · 状态：生效（2026-11-12）
-> 适用范围：前端（static/js/、static/css/、templates/）
-> 维护：02-技术与架构｜关联：[文档中心](../README.md)、[分册索引](./README.md)
+> 版本：v1.2 · 状态：生效（2026-12-16）
+> 适用范围：前端（static/js/、static/css/、templates/）；写作工作台编辑器快捷键与命令 id 以本文 §七 为默认权威
+> 维护：02-技术与架构｜关联：[文档中心](../../README.md)、[分册索引](./README.md)、[M-Ed-4 详细设计](../../01-产品与设计/写作工作台正文编辑器M-Ed-4详细设计.md)
 > 所属：[《开发规范》分册索引](./README.md)｜第 2 / 5 篇
 > 上一篇：[01 · 基础约定与后端规范](./01-基础约定与后端规范.md)｜下一篇：[03 · Git 与文档规范](./03-Git与文档规范.md)
+> 变更（v1.2）：新增 §七 写作工作台编辑器快捷键与命令注册约定。
 
 ---
 
@@ -88,7 +89,6 @@ async function apiRequest(path, { method = 'GET', body } = {}) {
 
 - 前端 API 路径一律以 `/api/` 开头，与后端蓝图 `url_prefix` 一致（如 `/api/knowledge/...`）。
 - 不得硬编码完整后端地址（除开发代理配置）；用相对路径或 `API_BASE` 常量。
-- 嵌套子资源路径（如 `/works/:workId/characters/:characterId/profile-card/preview`、`.../rebuild`）必须与相邻的集合/单资源路径在声明顺序上不冲突；Nest 按声明顺序匹配，短路径在前。
 
 ### 3.3 SSE 消费
 
@@ -144,3 +144,72 @@ async function apiRequest(path, { method = 'GET', body } = {}) {
 | 生命周期 | `mount` 创建 DOM 并绑定事件；`onClose` 回调清理监听器 |
 | 样式 | 组件样式写入对应 CSS 文件，类名带组件前缀（如 `kb-mdio-*`） |
 | 事件 | 内部事件不冒泡到全局，避免影响其他组件 |
+
+---
+
+## 七、写作工作台编辑器：快捷键与命令（默认权威）
+
+> 产品来源：[写作工作台正文编辑器M-Ed-4详细设计](../../01-产品与设计/写作工作台正文编辑器M-Ed-4详细设计.md)。
+> **默认绑定与 `EditorCommand.id` 以本节为准**；产品文档只引用，避免双源改表。用户覆盖存设置键 `editor.keybindings`。
+
+### 7.0 适用范围
+
+| 范围 | 说明 |
+|------|------|
+| **命令 id / 默认快捷键 / 覆盖键名** | 全产品统一，本节为权威 |
+| **写作工作台（推荐实现）** | Monorepo 工作台前端（如 `apps/web` + ProseMirror）按本节注册 keymap 与 `command.run`；**不要求**使用本文 §六 的 IIFE/`static/js` 封装形态 |
+| **经典页（static/js）** | 若将来在经典页暴露同类能力，仅复用 **command id 字符串**，封装仍遵 §一～§六 |
+
+本文 §一「无构建链 / 无 TypeScript」描述的是经典前端形态，**不限制**工作台技术栈；工作台以工作台工程规范与 ProseMirror 实践为准。
+
+### 7.1 修饰键
+
+| 记号 | Windows / Linux | macOS |
+|------|-----------------|-------|
+| `Mod` | `Ctrl` | `Cmd` |
+| `Alt` | `Alt` | `Option` |
+| `Shift` | `Shift` | `Shift` |
+
+实现层快捷键字符串优先使用 `Mod-` 前缀（与 ProseMirror keymap 习惯一致），展示文案按平台替换。
+
+### 7.2 默认快捷键表
+
+| 动作 | 默认快捷键 | Command id | 备注 |
+|------|------------|------------|------|
+| 焦点模式 | `Mod-\\` | `view.toggleFocus` | 反斜杠 |
+| 打字机 | `Mod-Shift-\\` | `view.toggleTypewriter` | 隐含进入焦点布局 |
+| 添加评论 | `Mod-Alt-m` | `annotate.comment` | |
+| AI 润色选区 | `Mod-Shift-i` | `ai.polish` | 与右键同源；部分浏览器占 `Ctrl+Shift+I`，见 §7.4 |
+| 命令面板 | `Mod-k` | `app.commandPalette` | 应用内优先 |
+| 上下文菜单 | `Shift-F10` | `app.contextMenu` | 无选区时对插入点 |
+| 搜索知识库（选区） | （无默认键，命令面板/右键） | `knowledge.searchSelection` | |
+| 相关推荐（选区） | （无默认键，命令面板/右键） | `recommend.refreshSelection` | 不抢编辑器焦点 |
+| 撤销 / 重做 | 系统/编辑器默认 | `edit.undo` / `edit.redo` | 不在此覆盖浏览器习惯 unless 必要 |
+
+### 7.3 注册约定
+
+```text
+keybindingRegistry = {
+  defaults:  // 本节表
+  overrides: // 用户 settings.editor.keybindings: { [commandId]: chord | null }
+}
+
+解析优先级：overrides[commandId] 若为 null → 禁用；若为字符串 → 用覆盖；否则 defaults。
+```
+
+- 所有入口（工具栏、右键、快捷键、命令面板）必须调用同一 `command.run(id, ctx)`。
+- `ctx` 至少包含：`canWrite`、`selection`、`chapterId`、`view`（若有）。
+- 无写权时写类命令 `disabled`，快捷键不执行副作用。
+
+### 7.4 冲突与可配置
+
+| 快捷键 | 常见冲突 | 处理 |
+|--------|----------|------|
+| `Mod-k` | 浏览器扩展/搜索 | 编辑器聚焦时拦截；设置可改 |
+| `Mod-Shift-i` | Chrome 开发者工具（Windows） | 文档提示；默认保留创作键，用户可改 |
+| `Mod-\\` | 较少 | 可配置 |
+
+### 7.5 与 API 的关系
+
+- 快捷键本身无独立 HTTP 接口。
+- 章节目标字数等元数据见 [接口契约 · 写作工作台章节元数据](../接口契约.md)（`target_word_count`）。
