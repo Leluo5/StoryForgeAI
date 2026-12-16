@@ -1,7 +1,8 @@
 import type { ChapterInput, VolumeInput } from './structure-input.types';
-import type { ChapterNavWordTargetRequest } from '@storyforge/contracts';
+import type { ChapterNavStageRequest, ChapterNavWordTargetRequest } from '@storyforge/contracts';
 import {
   chapterInputSchema,
+  chapterNavStageRequestSchema,
   chapterNavWordTargetRequestSchema,
   reorderRequestSchema,
   volumeInputSchema
@@ -100,5 +101,15 @@ export class StructureController {
     @Body(new ZodValidationPipe(chapterNavWordTargetRequestSchema)) input: ChapterNavWordTargetRequest) {
     this.assertNavMetaEnabled();
     return ok(request, await this.service.setVolumeWordTarget(request.author.id, workId, volumeId, input.word_target));
+  }
+
+  // M3c-9 T02 章节阶段写入（四态）；阶段与发布态分列，本期只开放单章
+  @Patch('chapters/:chapterId/stage')
+  @UseGuards(CsrfGuard)
+  async setChapterStage(@Req() request: AuthenticatedRequest, @Param('workId') workId: string,
+    @Param('chapterId') chapterId: string,
+    @Body(new ZodValidationPipe(chapterNavStageRequestSchema)) input: ChapterNavStageRequest) {
+    this.assertNavMetaEnabled();
+    return ok(request, await this.service.setChapterStage(request.author.id, workId, chapterId, input.stage));
   }
 }

@@ -147,4 +147,19 @@ describe('NavigationService（真实 PostgreSQL）', () => {
     await expect(structure.setVolumeWordTarget(fixture.authorId, fixture.workId, randomUUID(), 500))
       .rejects.toMatchObject({ status: 404 });
   });
+
+  it('M3c-9 T02：阶段四态可写并原样回读，跨作者写入 404', async () => {
+    const structure = new StructureService(fixture.dataSource);
+    for (const stage of ['revising', 'pending_publish', 'published', 'draft'] as const) {
+      const updated = await structure.setChapterStage(fixture.authorId, fixture.workId, fixture.chapterId, stage);
+      expect(updated).toEqual({ id: fixture.chapterId, stage });
+      const navigation = await service.getNavigation(fixture.authorId, fixture.workId);
+      expect(navigation.volumes[0]!.chapters.find((chapter) => chapter.id === fixture.chapterId)!.stage).toBe(stage);
+      // 阶段是章节级概念，卷节点恒为 null，不与发布态混用
+      expect(navigation.volumes[0]!.stage).toBeNull();
+    }
+
+    await expect(structure.setChapterStage(fixture.otherAuthorId, fixture.workId, fixture.chapterId, 'revising'))
+      .rejects.toMatchObject({ status: 404 });
+  });
 });

@@ -265,3 +265,27 @@ export const chapterNavWordTargetResponseSchema = z
   })
   .strict();
 export type ChapterNavWordTargetResponse = z.infer<typeof chapterNavWordTargetResponseSchema>;
+
+// ───────────────────────────── 章节阶段（T02） ─────────────────────────────
+
+/**
+ * 章阶段写入请求（开关复用 CHAPTER_NAV_AGGREGATE，默认关）。
+ * 阶段是编辑进度四态，与「发布态」分列：`published` 只表示作者标记到发布阶段，
+ * 不等于作品已上线；本仓库无独立发布态字段，导航只按 `stage` 列渲染（02 §2.2）。
+ * 本期只开放单章写入，批量改阶段不在本期（01 §四）。
+ */
+export const chapterNavStageRequestSchema = z
+  .object({
+    stage: chapterNavStageSchema
+  })
+  .strict();
+export type ChapterNavStageRequest = z.infer<typeof chapterNavStageRequestSchema>;
+
+/** 阶段写入响应：返回被更新的章 id 与新的阶段（导航状态簇仍以聚合接口为准） */
+export const chapterNavStageResponseSchema = z
+  .object({
+    id,
+    stage: chapterNavStageSchema
+  })
+  .strict();
+export type ChapterNavStageResponse = z.infer<typeof chapterNavStageResponseSchema>;

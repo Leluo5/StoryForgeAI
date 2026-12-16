@@ -160,4 +160,27 @@ describe('chapter navigation aggregate (M3c-9 T01, real PostgreSQL)', () => {
     await patch(`/api/v1/works/${workId}/chapters/${chapterId}/word-target`, { word_target: 0 }).expect(200);
     await patch(`/api/v1/works/${workId}/chapters/${chapterId}/word-target`, { word_target: -1 }).expect(400);
   });
+
+  it('T02 阶段写入：开关关闭 404，开启后四态可写且导航回读，非法值 400', async () => {
+    const { env } = await import('../src/config/env');
+    env.CHAPTER_NAV_AGGREGATE = false;
+    const blocked = await patch(`/api/v1/works/${workId}/chapters/${chapterId}/stage`, { stage: 'revising' })
+      .expect(404);
+    expect(blocked.body.error?.details?.code).toBe('CHAPTER_NAV_DISABLED');
+
+    env.CHAPTER_NAV_AGGREGATE = true;
+    const updated = await patch(`/api/v1/works/${workId}/chapters/${chapterId}/stage`, { stage: 'revising' })
+      .expect(200);
+    expect(updated.body.data).toEqual({ id: chapterId, stage: 'revising' });
+
+    const navigation = await get(`/api/v1/works/${workId}/navigation`).expect(200);
+    const parsed = chapterNavigationResponseSchema.parse(navigation.body.data);
+    // 阶段与发布态分列：章节点带 stage，卷节点不参与阶段
+    expect(parsed.volumes[0]!.chapters[0]!.stage).toBe('revising');
+    expect(parsed.volumes[0]!.stage).toBeNull();
+
+    // 四态外取值与缺字段均被契约拒绝
+    await patch(`/api/v1/works/${workId}/chapters/${chapterId}/stage`, { stage: 'publishing' }).expect(400);
+    await patch(`/api/v1/works/${workId}/chapters/${chapterId}/stage`, {}).expect(400);
+  });
 });

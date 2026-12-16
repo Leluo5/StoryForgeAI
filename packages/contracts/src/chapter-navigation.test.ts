@@ -12,6 +12,8 @@ import {
   chapterNavBatchResponseSchema,
   chapterNavSearchQuerySchema,
   chapterNavSearchResponseSchema,
+  chapterNavStageRequestSchema,
+  chapterNavStageResponseSchema,
   chapterNavVolumeNodeSchema,
   chapterNavWordTargetRequestSchema,
   chapterNavWordTargetResponseSchema,
@@ -199,5 +201,27 @@ describe('chapter-navigation word target contracts', () => {
     const id = uuid();
     expect(chapterNavWordTargetResponseSchema.parse({ id, word_target: 3000 })).toBeTruthy();
     expect(chapterNavWordTargetResponseSchema.safeParse({ id, word_target: -1 }).success).toBe(false);
+  });
+});
+
+describe('chapter-navigation stage contracts', () => {
+  it('四态阶段均可写入，响应回显同一阶段', () => {
+    for (const stage of CHAPTER_NAV_STAGES) {
+      expect(chapterNavStageRequestSchema.parse({ stage })).toEqual({ stage });
+      expect(chapterNavStageResponseSchema.parse({ id: uuid(), stage })).toEqual({ id: expect.any(String), stage });
+    }
+  });
+
+  it('非法阶段、缺字段与额外字段被拒绝', () => {
+    for (const invalid of ['publishing', 'published_at', '', 1, null]) {
+      expect(chapterNavStageRequestSchema.safeParse({ stage: invalid }).success).toBe(false);
+    }
+    expect(chapterNavStageRequestSchema.safeParse({}).success).toBe(false);
+    expect(chapterNavStageRequestSchema.safeParse({ stage: 'draft', title: '越权字段' }).success).toBe(false);
+  });
+
+  it('阶段与发布态分列：契约只暴露 stage，不混入发布态字段', () => {
+    const parsed = chapterNavStageResponseSchema.parse({ id: uuid(), stage: 'published' });
+    expect(Object.keys(parsed).sort()).toEqual(['id', 'stage']);
   });
 });

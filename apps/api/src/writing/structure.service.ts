@@ -1,4 +1,12 @@
-import type { Chapter, ChapterNavWordTargetResponse, ChapterSummary, TreeResponse, Volume } from '@storyforge/contracts';
+import type {
+  Chapter,
+  ChapterNavStage,
+  ChapterNavStageResponse,
+  ChapterNavWordTargetResponse,
+  ChapterSummary,
+  TreeResponse,
+  Volume
+} from '@storyforge/contracts';
 import { Inject, Injectable, BadRequestException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
@@ -194,6 +202,25 @@ export class StructureService {
       const volume = await ownedVolume(manager, workId, volumeId);
       await manager.getRepository(VolumeEntity).update({ id: volume.id, work_id: workId }, { word_target: wordTarget });
       return { id: volume.id, word_target: wordTarget };
+    });
+  }
+
+  /**
+   * M3c-9 T02：写入章阶段（编辑进度四态）。
+   * 阶段与发布态分列：只改 chapters.stage，不写审计、不动正文与版本；
+   * 取值合法性由契约 chapterNavStageSchema 与库层 CHECK 双重约束。
+   */
+  setChapterStage(
+    authorId: string,
+    workId: string,
+    chapterId: string,
+    stage: ChapterNavStage
+  ): Promise<ChapterNavStageResponse> {
+    return this.dataSource.transaction(async (manager) => {
+      await assertOwnedWork(manager, workId, authorId);
+      const chapter = await ownedChapter(manager, workId, chapterId);
+      await manager.getRepository(ChapterEntity).update({ id: chapter.id, work_id: workId }, { stage });
+      return { id: chapter.id, stage };
     });
   }
 }
