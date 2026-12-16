@@ -11,6 +11,11 @@ import { WorkService } from './work.service';
 import { WorkUploadService } from './work-upload.service';
 import { StructureController } from './structure.controller';
 import { StructureService } from './structure.service';
+import { ChapterNavigationController } from './chapter-navigation.controller';
+import { ChapterNavigationService } from './chapter-navigation.service';
+import { ChapterSearchService } from './chapter-search.service';
+import { ChapterBatchService } from './chapter-batch.service';
+import { ChapterContextService } from './chapter-context.service';
 import { ChapterSaveController } from './chapter-save.controller';
 import { ChapterSaveService } from './chapter-save.service';
 import { ExperienceController } from './experience.controller';
@@ -25,6 +30,10 @@ import { env } from '../config/env';
   providers: [
     WorkService,
     StructureService,
+    ChapterNavigationService,
+    ChapterSearchService,
+    ChapterBatchService,
+    ChapterContextService,
     ChapterSaveService,
     ExperienceService,
     {
@@ -33,7 +42,9 @@ import { env } from '../config/env';
       inject: [DataSource]
     }
   ],
-  controllers: [WorkController, StructureController, ChapterSaveController, ExperienceController],
+  // 章节导航控制器先于 StructureController 注册：PATCH /chapters/batch 必须先于
+  // PATCH /chapters/:chapterId 命中，否则会被当作章节重命名。
+  controllers: [WorkController, ChapterNavigationController, StructureController, ChapterSaveController, ExperienceController],
   exports: [WorkService, WorkUploadService]
 })
 export class WritingModule {}

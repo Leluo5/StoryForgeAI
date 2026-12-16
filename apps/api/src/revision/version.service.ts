@@ -20,6 +20,7 @@ import { ChapterEntity } from '../database/chapter.entity';
 import { ChapterChangeEntity } from '../database/chapter-change.entity';
 import { RevisionSetEntity } from '../database/revision-set.entity';
 import { VersionSnapshotEntity } from '../database/version-snapshot.entity';
+import { extractPlainText, normalizePlainText } from '../writing/chapter-text';
 import { WorkEntity } from '../database/work.entity';
 import { AuditService } from './audit.service';
 
@@ -374,7 +375,10 @@ export class VersionService {
       const updated = await manager.update(ChapterEntity, { id: chapter.id, version: chapter.version }, {
         document: document.toJSON(),
         version: serverVersion,
-        content_hash: contentHash
+        content_hash: contentHash,
+        // W21：版本回滚/恢复正文同样维护搜索纯文本与最后编辑时间
+        search_text: normalizePlainText(extractPlainText(document.toJSON())),
+        last_edited_at: new Date()
       });
       if (updated.affected !== 1) throw new ConflictException({ message: 'Chapter version conflict' });
 

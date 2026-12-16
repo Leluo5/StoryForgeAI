@@ -95,6 +95,8 @@ interface Props {
   /** 当前作品 id；为 null 时抽屉只允许全局素材库（无作品上下文） */
   workId: string | null;
   onClose?: () => void;
+  /** W21 T03：作为左栏页签面板内嵌渲染（不弹 dialog，不显示宽度/关闭按钮） */
+  embedded?: boolean;
 }
 
 /** 抽屉内部筛选（在 knowledgeReducer 之外，供 Chip 行即时切换） */
@@ -120,7 +122,7 @@ function buildManageHref(filters: DrawerFilters, entryId: string | null): string
  * 左缘 380px 滑出，主内容区不被替换；Esc / 关闭按钮归还焦点到「知识库」触发按钮。
  */
 export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function KnowledgeDrawer(
-  { workId, onClose },
+  { workId, onClose, embedded = false },
   ref
 ) {
   // R15：筛选状态 URL 记忆（方案 D §5.4）——打开时从 ?q=&type= 直达还原，变化写回
@@ -159,8 +161,8 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
   const [referencedId, setReferencedId] = useState<string | null>(null);
   const [referencingId, setReferencingId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  /** dialog 是否处于打开态（打开后才拉列表 / 标签，关闭后停止请求） */
-  const [opened, setOpened] = useState(false);
+  /** dialog 是否处于打开态（打开后才拉列表 / 标签，关闭后停止请求）；内嵌页签恒为打开 */
+  const [opened, setOpened] = useState(embedded);
 
   // M3c-5 T10：生成前知识注入开关——关闭时抽屉卡片不渲染「加入生成」（D18，行为与改造前一致）
   const injectionEnabled = Boolean(workId) && readAllFeatureFlags()['knowledge-injection'];
@@ -188,6 +190,14 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
 
   useImperativeHandle(ref, () => ({
     open(entryId?: string) {
+      if (embedded) {
+        if (entryId) {
+          pendingFocusId.current = entryId;
+          setFilters((prev) => ({ ...prev, keyword: '', types: [], tagIds: [] }));
+          setOpened(true);
+        }
+        return;
+      }
       const dialog = dialogRef.current;
       if (!dialog) return;
       // 已打开且再次 open(entryId) 时直接定位
@@ -207,9 +217,10 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
       });
     },
     close() {
+      if (embedded) return;
       dialogRef.current?.close();
     }
-  }), []);
+  }), [embedded]);
 
   const handleDialogClose = useCallback(() => {
     // M-Rec-1 T06：关闭时保存滚动位置（列表仍挂载，滚动值此刻有效）
@@ -447,13 +458,12 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
   const detailOpen = selectedId !== null && (state.detailLoading || state.detail !== null);
   const detailError = state.detailError instanceof Error ? state.detailError.message : null;
 
-  return (
+  const content = (
     <>
-      <dialog ref={dialogRef} className="kb-drawer" style={{ width }} aria-labelledby="kb-drawer-title" onClose={handleDialogClose}>
         {/* 头部：标题 + 宽度调节 + 关闭 + 全屏管理 → */}
         <div className="kb-drawer__header">
           <h2 id="kb-drawer-title" className="kb-drawer__title">知识库</h2>
-          <div className="kb-drawer__width" aria-label="抽屉宽度">
+          {!embedded && <div className="kb-drawer__width" aria-label="抽屉宽度">
             <button
               type="button"
               className="kb-drawer__width-btn"
@@ -483,9 +493,9 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
             >
               +
             </button>
-          </div>
+          </div>}
           <div className="kb-drawer__actions">
-            <Button variant="ghost" size="sm" onClick={() => dialogRef.current?.close()}>关闭知识库</Button>
+            {!embedded && <Button variant="ghost" size="sm" onClick={() => dialogRef.current?.close()}>关闭知识库</Button>}
             <Button variant="ghost" size="sm" onClick={() => openFullManager(selectedId)}>全屏管理 →</Button>
           </div>
         </div>
@@ -624,7 +634,20 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
           <Button variant="primary" size="sm" onClick={() => openPanel('create')}>+ 快速录入</Button>
           <Button variant="secondary" size="sm" onClick={() => openPanel('import')}>导入 Markdown</Button>
         </div>
-      </dialog>
+    </>
+  );
+
+  return (
+    <>
+      {embedded ? (
+        <section className="kb-drawer kb-drawer--embedded" aria-labelledby="kb-drawer-title" data-kb-embedded>
+          {content}
+        </section>
+      ) : (
+        <dialog ref={dialogRef} className="kb-drawer" style={{ width }} aria-labelledby="kb-drawer-title" onClose={handleDialogClose}>
+          {content}
+        </dialog>
+      )}
 
       {/* 快速录入：轻量面板（粘贴文本 + 类型选择） */}
       {panel === 'create' && (

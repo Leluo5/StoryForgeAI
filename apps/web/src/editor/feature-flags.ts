@@ -42,7 +42,14 @@ export type FeatureFlagKey =
   // W17 T06：树可观测性（默认关闭；关闭时「体检」面板与节点状态切换不渲染，API 404 优雅降级）
   | 'plot.health'
   // W18 T04-T05：知识库列表可扫读（默认关闭；关闭时不渲染 preview/状态簇与密度切换，保持旧卡片）
-  | 'knowledge.preview';
+  | 'knowledge.preview'
+  // W21 章节导航（默认关闭；各切片独立灰度，关闭时保持旧章节树/抽屉）
+  | 'chapterNav.health'
+  | 'chapterNav.panels'
+  | 'chapterNav.search'
+  | 'chapterNav.batch'
+  | 'chapterNav.linkage'
+  | 'chapterNav.keyboard';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -63,7 +70,13 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'plot.template': false,
   'reader.feedback': false,
   'plot.health': false,
-  'knowledge.preview': false
+  'knowledge.preview': false,
+  'chapterNav.health': false,
+  'chapterNav.panels': false,
+  'chapterNav.search': false,
+  'chapterNav.batch': false,
+  'chapterNav.linkage': false,
+  'chapterNav.keyboard': false
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -107,6 +120,12 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'plot.template': readFeatureFlag('plot.template', storage),
     'reader.feedback': readFeatureFlag('reader.feedback', storage),
     'plot.health': readFeatureFlag('plot.health', storage),
-    'knowledge.preview': readFeatureFlag('knowledge.preview', storage)
+    'knowledge.preview': readFeatureFlag('knowledge.preview', storage),
+    'chapterNav.health': readFeatureFlag('chapterNav.health', storage),
+    'chapterNav.panels': readFeatureFlag('chapterNav.panels', storage),
+    'chapterNav.search': readFeatureFlag('chapterNav.search', storage),
+    'chapterNav.batch': readFeatureFlag('chapterNav.batch', storage),
+    'chapterNav.linkage': readFeatureFlag('chapterNav.linkage', storage),
+    'chapterNav.keyboard': readFeatureFlag('chapterNav.keyboard', storage)
   };
 }

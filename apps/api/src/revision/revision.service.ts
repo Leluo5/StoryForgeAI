@@ -16,6 +16,7 @@ import { WorkEntity } from '../database/work.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { VersionSnapshotEntity } from '../database/version-snapshot.entity';
 import { AuditService } from './audit.service';
+import { extractPlainText, normalizePlainText } from '../writing/chapter-text';
 
 export const OP_STATUS = ['pending', 'accepted', 'rejected'] as const;
 
@@ -188,6 +189,9 @@ export class RevisionService {
             chapter.document = nextDoc.toJSON();
             chapter.version = chapter.version + 1;
             chapter.content_hash = createHash('sha256').update(canonicalizeContent(nextDoc.toJSON())).digest('hex');
+            // W21：接受 AI 修订也是正文写入，同步搜索纯文本与最后编辑时间
+            chapter.search_text = normalizePlainText(extractPlainText(nextDoc.toJSON()));
+            chapter.last_edited_at = new Date();
             await manager.save(chapter);
           } catch {
             // 占位/非法 step（前端「创建 AI 修订集」占位操作、或测试构造的假 step）无法应用为真实正文变更：

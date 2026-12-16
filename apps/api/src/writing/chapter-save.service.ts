@@ -7,6 +7,7 @@ import { DataSource } from 'typeorm';
 import { WorkEntity } from '../database/work.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { ChapterChangeEntity } from '../database/chapter-change.entity';
+import { extractPlainText, normalizePlainText } from './chapter-text';
 
 @Injectable()
 export class ChapterSaveService {
@@ -90,7 +91,12 @@ export class ChapterSaveService {
       }
       const serverVersion = chapter.version + 1;
       const updated = await manager.update(ChapterEntity, { id: chapter.id, version: chapter.version }, {
-        document: document.toJSON(), version: serverVersion, content_hash: contentHash
+        document: document.toJSON(),
+        version: serverVersion,
+        content_hash: contentHash,
+        // W21：保存正文时同步搜索纯文本与最后编辑时间（导航按此排序/展示）
+        search_text: normalizePlainText(extractPlainText(document.toJSON())),
+        last_edited_at: new Date()
       });
       if (updated.affected !== 1) throw new ConflictException({ message: 'Chapter version conflict' });
       const change = changes.create();

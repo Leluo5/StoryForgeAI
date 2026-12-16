@@ -1,0 +1,376 @@
+/* W21 章节导航：树内搜索、健康度徽标、批量工具条、拖拽反馈 */
+
+.chapter-search {
+  display: grid;
+  gap: 6px;
+  padding: 6px 8px 8px;
+  border-bottom: 1px solid var(--border-muted, rgba(0, 0, 0, 0.08));
+}
+
+.chapter-search__row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.chapter-search__input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border, #d0d0d0);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.chapter-search__clear,
+.chapter-search__jump,
+.chapter-search__more {
+  border: 0;
+  background: none;
+  color: var(--text-muted, #666);
+  cursor: pointer;
+  font: inherit;
+  padding: 2px 4px;
+  text-decoration: underline;
+}
+
+.chapter-search__results {
+  display: grid;
+  gap: 6px;
+  max-height: 280px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--border-muted, rgba(0, 0, 0, 0.08));
+  border-radius: 6px;
+  background: var(--surface, #fff);
+}
+
+.chapter-search__group h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--text-muted, #666);
+}
+
+.chapter-search__group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.chapter-search__group button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 4px;
+  font: inherit;
+}
+
+.chapter-search__group button:hover,
+.chapter-search__group button:focus-visible {
+  background: var(--hover, rgba(0, 0, 0, 0.05));
+}
+
+.chapter-search__group button span {
+  color: var(--text-muted, #666);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chapter-search__empty {
+  margin: 0;
+  color: var(--text-muted, #666);
+  font-size: 12px;
+}
+
+.chapter-search__recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--text-muted, #666);
+}
+
+.chapter-search__recent button {
+  border: 1px solid var(--border-muted, rgba(0, 0, 0, 0.08));
+  background: none;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* 健康度徽标：每行最多 2 个 + 溢出计数 */
+.tree-health-badges {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  margin-left: 4px;
+}
+
+.tree-health-badge {
+  font-size: 11px;
+  line-height: 16px;
+  padding: 0 5px;
+  border: 0;
+  cursor: pointer;
+  border-radius: 999px;
+  background: var(--badge-bg, rgba(30, 90, 200, 0.12));
+  color: var(--badge-fg, #1e5ac8);
+  white-space: nowrap;
+}
+
+.tree-health-badge[data-kind='revisions'] {
+  background: rgba(200, 60, 60, 0.14);
+  color: #b03030;
+}
+
+.tree-health-badge[data-kind='todos'],
+.tree-health-badge[data-kind='comments'] {
+  background: rgba(200, 140, 20, 0.16);
+  color: #8a5c00;
+}
+
+.tree-health-badge[data-kind='words'] {
+  background: rgba(30, 140, 90, 0.14);
+  color: #12663f;
+}
+
+.tree-health-more {
+  border: 1px dashed var(--border, #d0d0d0);
+  background: none;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 16px;
+  padding: 0 5px;
+  cursor: pointer;
+}
+
+.tree-stage-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-left: 4px;
+}
+
+.tree-stage-dot[data-stage='draft'] { background: #999; }
+.tree-stage-dot[data-stage='revising'] { background: #d08c00; }
+.tree-stage-dot[data-stage='pending_publish'] { background: #1e5ac8; }
+.tree-stage-dot[data-stage='published'] { background: #1e8c5a; }
+
+/* 批量工具条 */
+.tree-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-muted, rgba(0, 0, 0, 0.08));
+  font-size: 12px;
+}
+
+.tree-batch-bar select {
+  max-width: 110px;
+  font: inherit;
+}
+
+.tree-batch-bar button {
+  border: 1px solid var(--border, #d0d0d0);
+  background: var(--surface, #fff);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tree-batch-bar button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.tree-select-box {
+  margin-right: 2px;
+}
+
+.chapter-item.is-drag-over,
+.volume-item.is-drag-over {
+  outline: 2px dashed var(--accent, #1e5ac8);
+  outline-offset: -2px;
+}
+
+.chapter-item.is-selected {
+  background: rgba(30, 90, 200, 0.08);
+}
+
+/* 左栏「大纲」页签：只读四维大纲 */
+.outline-panel {
+  display: grid;
+  gap: 10px;
+  padding: 8px;
+  font-size: 13px;
+}
+
+.outline-panel__title {
+  margin: 0;
+  font-size: 14px;
+}
+
+.outline-panel__section h4 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--text-muted, #666);
+}
+
+.outline-panel__section ol,
+.outline-panel__section ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.outline-panel__section li {
+  display: grid;
+  gap: 1px;
+}
+
+.outline-panel__section li span {
+  color: var(--text-muted, #666);
+  font-size: 12px;
+}
+
+.outline-panel__state {
+  padding: 12px;
+  color: var(--text-muted, #666);
+  font-size: 13px;
+}
+
+.outline-panel__state p {
+  margin: 0 0 4px;
+}
+
+/* 左栏三页签容器：与章节树共享宽度/折叠，页签本体不改变宽度 */
+.chapter-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.chapter-panel__tabs {
+  padding: 4px 8px 0;
+  border-bottom: 1px solid var(--border-muted, rgba(0, 0, 0, 0.08));
+}
+
+.chapter-panel__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.chapter-panel__body[hidden] {
+  display: none;
+}
+
+/* W21 T07：章节联动弹窗 */
+.chapter-context {
+  display: grid;
+  gap: 14px;
+  min-width: 320px;
+}
+
+.chapter-context__section h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--text-muted, #666);
+}
+
+.chapter-context__section ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.chapter-context__section li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.chapter-context__section li span {
+  color: var(--text-muted, #666);
+  font-size: 12px;
+}
+
+.chapter-context__empty {
+  margin: 0;
+  color: var(--text-muted, #666);
+  font-size: 12px;
+}
+
+/* W21 T06：章节元信息编辑 */
+.chapter-meta {
+  display: grid;
+  gap: 10px;
+  min-width: 280px;
+}
+
+.chapter-meta label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.chapter-meta input,
+.chapter-meta select {
+  font: inherit;
+  padding: 4px 8px;
+  border: 1px solid var(--border, #d0d0d0);
+  border-radius: 6px;
+}
+
+.chapter-meta__hint {
+  margin: 0;
+  color: var(--text-muted, #666);
+  font-size: 12px;
+}
+
+.chapter-meta__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* W21 T03：窄屏把左栏面板降级为底部 sheet（保留页签与搜索，不抢编辑器焦点） */
+@media (max-width: 767px) {
+  .left-dialog {
+    inset: auto 0 0 0;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    max-height: 70vh;
+    border-radius: 12px 12px 0 0;
+  }
+
+  .left-dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .left-dialog .chapter-panel {
+    min-height: 50vh;
+  }
+}

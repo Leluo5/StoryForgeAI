@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom';
 import { TextSelection } from 'prosemirror-state';
 import { Button, Tabs } from '@storyforge/ui';
 import { parseDocument } from '@storyforge/editor-schema';
-import type { Chapter, Comment, EditorTabState, KnowledgeInjection, ProseMirrorNode, SaveChangeRequest, TreeResponse } from '@storyforge/contracts';
+import type { Chapter, Comment, EditorTabState, KnowledgeInjection, ProseMirrorNode, SaveChangeRequest, TreeResponse, WorkNavigationResponse } from '@storyforge/contracts';
+import type { ChapterBatchRequest, ChapterBatchResponse, ChapterStage } from '@storyforge/contracts';
 import type { ProseMirrorEditorHandle } from '../editor/prosemirror-editor';
 import { EditorTabsBar } from '../editor/editor-tabs-bar';
 import { useEditorTabs, SWITCH_FLUSH_TIMEOUT_MS, type TabViewState } from '../editor/use-editor-tabs';
@@ -21,11 +22,15 @@ import type { CommentComposerPayload, PlotAnchorSelectionPayload, PlotNodeRefsSe
 import { CommentComposer } from '../revision/comment-composer';
 import { useWorkbenchMode } from './mode/use-workbench-mode';
 import {
-  createChapter, createVolume, getChapter, getTree, renameChapter, renameVolume,
+  batchChapters, createChapter, createVolume, getChapter, getNavigation, getTree, renameChapter, renameVolume,
   reorderChapters, reorderVolumes, saveChange
 } from '../works/writing-client';
 import { ApiError } from '../api/client';
 import { ChapterTree, type TreeAction } from './chapter-tree';
+import { ChapterPanel } from './chapter-panel';
+import { ChapterContextDialog } from './chapter-context-dialog';
+import { ChapterMetaDialog } from './chapter-meta-dialog';
+import { findJumpTarget, pushRecentChapter } from './chapter-navigation-model';
 import { LinkageSelectionCard } from './linkage-selection-card';
 import { PanelCollapseToggle } from './panel-collapse-toggle';
 import { EditorModeSlotContext } from '../editor/editor-mode-slot';
@@ -86,6 +91,9 @@ export interface WorkbenchClient {
   plotHooks?: typeof plotHooksClient;
   /** 信息差客户端（M3c-6 T08，测试可注入） */
   plotFacts?: typeof plotFactsClient;
+  /** W21：导航聚合与批量操作客户端（测试可注入） */
+  getNavigation?: typeof getNavigation;
+  batchChapters?: typeof batchChapters;
 }
 
 // Esc 链当前无其它浮层（菜单/子菜单各自的 Esc 在组件内消费），保持稳定引用
@@ -93,7 +101,7 @@ const EMPTY_ESC_STACK = [] as const;
 
 const defaultClient: WorkbenchClient = {
   getTree, createVolume, renameVolume, reorderVolumes, createChapter, renameChapter,
-  reorderChapters, getChapter, saveChange, plot: plotClient
+  reorderChapters, getChapter, saveChange, plot: plotClient, getNavigation, batchChapters
 };
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -442,6 +450,17 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   // M-Ed-5 T03：多页签开关（D08 默认关；关时行为与单页签完全一致）
   const multiTab = readFeatureFlag('editor.multiTab');
 
+  // W21 章节导航开关（各切片独立，默认全关；关闭时保持旧章节树与知识库抽屉）
+  const navHealthEnabled = readFeatureFlag('chapterNav.health');
+  const navPanelsEnabled = readFeatureFlag('chapterNav.panels');
+  const navSearchEnabled = readFeatureFlag('chapterNav.search');
+  const navBatchEnabled = readFeatureFlag('chapterNav.batch');
+  const navLinkageEnabled = readFeatureFlag('chapterNav.linkage');
+  const navKeyboardEnabled = readFeatureFlag('chapterNav.keyboard');
+  const [navigation, setNavigation] = useState<WorkNavigationResponse>();
+  const [contextChapter, setContextChapter] = useState<{ id: string; title: string } | null>(null);
+  const [metaChapter, setMetaChapter] = useState<{ id: string; title: string; stage: ChapterStage; wordTarget: number } | null>(null);
+
   // 章节标题解析（页签打开/恢复用）：优先已加载树，回退「章节 N」占位
   const getChapterTitle = useCallback((chapterId: string): string => {
     return tree?.chapters.find((c) => c.id === chapterId)?.title ?? '章节';
@@ -483,6 +502,44 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     }
   }, [client, workId]);
   useEffect(() => { void loadTree(); }, [loadTree]);
+
+  // W21 T01：导航聚合独立于章节列表；开关关闭或接口 404 时静默降级为无徽标。
+  const loadNavigation = useCallback(async () => {
+    if (!navHealthEnabled) { setNavigation(undefined); return; }
+    try { setNavigation(await (client.getNavigation ?? getNavigation)(workId)); }
+    catch { setNavigation(undefined); }
+  }, [client, navHealthEnabled, workId]);
+  useEffect(() => { void loadNavigation(); }, [loadNavigation, tree]);
+
+  // W21 T04：Ctrl+G 跳章（输入序号或标题）；焦点在输入/编辑器内时不拦截
+  useEffect(() => {
+    if (!navSearchEnabled || !tree) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key.toLocaleLowerCase() !== 'g' || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, [contenteditable="true"]')) return;
+      event.preventDefault();
+      const input = window.prompt('跳转章节：输入序号或标题');
+      if (!input) return;
+      const chapterId = findJumpTarget(tree, input);
+      if (!chapterId) { showToast('没有找到匹配的章节'); return; }
+      setNavigationRecent(chapterId);
+      if (multiTab) {
+        const result = editorTabs.open(chapterId);
+        if (!result.ok && result.reason === 'limit_reached') {
+          showToast(`最多同时打开 ${editorTabs.MAX_TABS} 个页签`, { durationMs: 3000 });
+        }
+      } else {
+        navigate(chapterUrl(workId, chapterId));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editorTabs, multiTab, navSearchEnabled, navigate, tree, workId]);
+
+  function setNavigationRecent(chapterId: string): void {
+    pushRecentChapter(chapterId);
+  }
 
   // M3c-6 T03：章末钩子数据（章节树徽标 + 作品级钩子面板共用）。
   // 开关关闭或 API 404（PLOT_HOOKS 关）时静默降级为空，不报错、不阻塞树展示。
@@ -810,19 +867,88 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     } finally { setExporting(false); }
   }
 
-  const navigation = tree ? <ChapterTree tree={tree} currentChapterId={activeChapterId}
-    hooksByChapter={readFeatureFlag('plot.hooks') ? chapterHooks : undefined}
-    onOpen={(id) => {
-      // M-Ed-5 T03：多页签 → 打开/激活页签（满则提示上限）；单页签 → 深链导航（行为与改造前一致）
-      if (multiTab) {
-        const result = editorTabs.open(id);
-        if (!result.ok && result.reason === 'limit_reached') {
-          showToast(`最多同时打开 ${editorTabs.MAX_TABS} 个页签`, { durationMs: 3000 });
-        }
-      } else {
-        navigate(chapterUrl(workId, id));
+  function openChapter(id: string, paragraphPid?: string): void {
+    if (paragraphPid) pushRecentChapter(id);
+    const url = paragraphPid ? `${chapterUrl(workId, id)}&pid=${encodeURIComponent(paragraphPid)}` : chapterUrl(workId, id);
+    // M-Ed-5 T03：多页签 → 打开/激活页签（满则提示上限）；单页签 → 深链导航（行为与改造前一致）
+    if (multiTab) {
+      const result = editorTabs.open(id);
+      if (!result.ok && result.reason === 'limit_reached') {
+        showToast(`最多同时打开 ${editorTabs.MAX_TABS} 个页签`, { durationMs: 3000 });
+        return;
       }
-    }} onAction={performAction} /> : <p role="status">正在加载章节</p>;
+      if (paragraphPid) navigate(url);
+    } else {
+      navigate(url);
+    }
+  }
+
+  async function handleBatch(input: ChapterBatchRequest): Promise<ChapterBatchResponse> {
+    const result = await (client.batchChapters ?? batchChapters)(workId, input);
+    await loadTree();
+    await loadNavigation();
+    return result;
+  }
+
+  function openChapterContext(chapterId: string): void {
+    if (!navLinkageEnabled) return;
+    const chapter = tree?.chapters.find((item) => item.id === chapterId);
+    setContextChapter({ id: chapterId, title: chapter?.title ?? '章节' });
+  }
+
+  function openChapterMeta(chapterId: string): void {
+    if (!navHealthEnabled) return;
+    const chapter = tree?.chapters.find((item) => item.id === chapterId);
+    if (!chapter) return;
+    const stats = navigation?.volumes.flatMap((volume) => volume.chapters).find((item) => item.id === chapterId);
+    setMetaChapter({
+      id: chapterId,
+      title: chapter.title,
+      stage: (stats?.stage ?? 'draft') as ChapterStage,
+      wordTarget: stats?.word_target ?? 0
+    });
+  }
+
+  /** W21 T02：徽标点击 → 打开章节并定位右侧对应面板 */
+  function openChapterBadge(chapterId: string, badge: 'revisions' | 'todos' | 'comments' | 'words'): void {
+    openChapter(chapterId);
+    if (badge === 'revisions') switchPanel('revision');
+    else if (badge === 'todos') switchPanel('todo');
+    else if (badge === 'comments') switchPanel('comment');
+    if (badge !== 'words') updatePanels({ rightCollapsed: false });
+  }
+
+  const navigationPanel = tree ? (
+    navPanelsEnabled ? <ChapterPanel
+      tree={tree}
+      navigation={navHealthEnabled ? navigation : undefined}
+      currentChapterId={activeChapterId}
+      onOpen={openChapter}
+      onAction={performAction}
+      hooksByChapter={readFeatureFlag('plot.hooks') ? chapterHooks : undefined}
+      healthEnabled={navHealthEnabled}
+      searchEnabled={navSearchEnabled}
+      batchEnabled={navBatchEnabled}
+      keyboardEnabled={navKeyboardEnabled}
+      dragEnabled={navBatchEnabled}
+      linkageEnabled={navLinkageEnabled}
+      onBatch={handleBatch}
+      onChapterContext={openChapterContext}
+      onEditMeta={navHealthEnabled ? openChapterMeta : undefined}
+      onBadgeClick={navHealthEnabled ? openChapterBadge : undefined}
+    /> : <ChapterTree tree={tree} currentChapterId={activeChapterId}
+      hooksByChapter={readFeatureFlag('plot.hooks') ? chapterHooks : undefined}
+      navigation={navHealthEnabled ? navigation : undefined}
+      batchEnabled={navBatchEnabled}
+      onBatch={handleBatch}
+      keyboardEnabled={navKeyboardEnabled}
+      dragEnabled={navBatchEnabled}
+      linkageEnabled={navLinkageEnabled}
+      onChapterContext={openChapterContext}
+      onEditMeta={navHealthEnabled ? openChapterMeta : undefined}
+      onBadgeClick={navHealthEnabled ? openChapterBadge : undefined}
+      onOpen={(id) => openChapter(id)} onAction={performAction} />
+  ) : <p role="status">正在加载章节</p>;
   // 当前章节信息（需求4）：章名 + 字数，正文区左侧展示；章名双击可重命名（复用现有 prompt 编辑规范）
   const currentChapter = tree?.chapters.find((chapter) => chapter.id === activeChapterId);
   function renameCurrentChapter(): void {
@@ -1104,7 +1230,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       <aside className={`workbench-left${leftNavHidden ? ' is-hidden' : ''}${panels.leftCollapsed ? ' is-collapsed' : ''}`} aria-label="章节导航栏">
         {/* 折叠/展开按钮：与左侧共享导航工具栏的「展开/收起」同款样式（图标 + 文字 + 悬停底） */}
         <PanelCollapseToggle collapsed={panels.leftCollapsed} onToggle={() => updatePanels({ leftCollapsed: !panels.leftCollapsed })} />
-        {!panels.leftCollapsed && navigation}
+        {!panels.leftCollapsed && navigationPanel}
       </aside>
       <main className="workbench-center" aria-label="正文工作区">
         {/* M-Ed-5 T02/T03：多页签编辑页签栏 —— 仅在开启时渲染；关时行为与单页签完全一致（D08） */}
@@ -1238,7 +1364,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     <dialog ref={leftDialog} className="workbench-dialog left-dialog" aria-labelledby="left-dialog-title" onClose={restoreDialogFocus}>
       <h2 id="left-dialog-title">章节导航</h2>
       <Button variant="ghost" size="sm" block onClick={() => leftDialog.current?.close()}>关闭章节导航</Button>
-      {navigation}
+      {navigationPanel}
     </dialog>
     <dialog ref={rightDialog} className="workbench-dialog right-dialog" aria-labelledby="right-dialog-title" onClose={restoreDialogFocus}>
       <h2 id="right-dialog-title">{currentPanel === 'revision' ? '修订' : currentPanel === 'version' ? '版本历史' : currentPanel === 'comment' ? '评论' : currentPanel === 'todo' ? '待办' : currentPanel === 'agent' ? 'Agent 管理' : currentPanel === 'plot' ? '剧情' : currentPanel === 'plot-version' ? '剧情版本' : currentPanel === 'role' ? '角色版图' : '章节信息'}</h2>
@@ -1256,6 +1382,27 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       onResolve={(doc) => writerApiRef.current?.resolveConflict(doc) ?? Promise.resolve()}
       onRestore={() => writerApiRef.current?.restoreFromServer() ?? Promise.resolve()}
       onExport={() => writerApiRef.current?.exportRecovery() ?? Promise.resolve('')} />
+    {/* W21 T07：章节右键「查看剧情节点 / 关联知识」 */}
+    {contextChapter && (
+      <ChapterContextDialog
+        workId={workId}
+        chapterId={contextChapter.id}
+        chapterTitle={contextChapter.title}
+        onClose={() => setContextChapter(null)}
+        onOpenPlotNode={(nodeId) => { setContextChapter(null); openPlotNode(nodeId); }}
+      />
+    )}
+    {metaChapter && (
+      <ChapterMetaDialog
+        workId={workId}
+        chapterId={metaChapter.id}
+        chapterTitle={metaChapter.title}
+        stage={metaChapter.stage}
+        wordTarget={metaChapter.wordTarget}
+        onClose={() => setMetaChapter(null)}
+        onSaved={() => { void loadNavigation(); }}
+      />
+    )}
     {/* 评论输入浮层（T09 §3.7）：菜单「添加评论」锚定快照后弹出 */}
     {composer ? (
       <CommentComposer workId={workId} chapterId={chapterId} payload={composer}

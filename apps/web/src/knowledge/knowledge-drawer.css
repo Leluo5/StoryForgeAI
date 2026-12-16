@@ -572,3 +572,28 @@ dialog.kb-drawer:not([open]) {
   border-top: 1px solid var(--border-color);
   background: var(--bg-secondary);
 }
+/* W21 T03：左栏页签内嵌（不弹 dialog）——占满面板宽度，列表独立滚动 */
+.kb-drawer--embedded {
+  position: static;
+  inset: auto;
+  width: 100% !important;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+}
+
+.kb-drawer--embedded .kb-drawer__header {
+  flex-wrap: wrap;
+}
+
+.kb-drawer--embedded .kb-drawer__list {
+  flex: 1;
+  min-height: 0;
+}

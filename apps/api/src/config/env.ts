@@ -257,6 +257,32 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // W21 T09 章节导航四切片开关（章节导航强化设计 §十 风险与回滚）。
+  // 全部默认关：关闭态端点 404，既有 /tree 与章节保存路径不变。
+  // CHAPTER_NAV_HEALTH：GET /navigation 与 PATCH 章节元信息（阶段/目标字数）。
+  CHAPTER_NAV_HEALTH: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // CHAPTER_NAV_SEARCH：GET /search 标题与正文检索。
+  CHAPTER_NAV_SEARCH: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // CHAPTER_NAV_BATCH：PATCH /chapters/batch 批量移动/重命名/拆卷/合并。
+  CHAPTER_NAV_BATCH: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // CHAPTER_NAV_LINKAGE：GET /chapters/:chapterId/context 剧情节点与知识引用反查。
+  CHAPTER_NAV_LINKAGE: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

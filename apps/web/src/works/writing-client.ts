@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import {
+  chapterBatchRequestSchema,
+  chapterBatchResponseSchema,
+  chapterContextResponseSchema,
   chapterInputSchema,
+  chapterMetaPatchRequestSchema,
+  chapterMetaResponseSchema,
   chapterSchema,
+  chapterSearchResponseSchema,
   chapterSummarySchema,
   createWorkRequestSchema,
   createWorkResponseSchema,
@@ -12,8 +18,15 @@ import {
   updateWorkRequestSchema,
   volumeInputSchema,
   volumeSchema,
+  workNavigationResponseSchema,
   workSchema,
   type Chapter,
+  type ChapterBatchRequest,
+  type ChapterBatchResponse,
+  type ChapterContextResponse,
+  type ChapterMetaPatchRequest,
+  type ChapterMetaResponse,
+  type ChapterSearchResponse,
   type ChapterSummary,
   type CreateWorkRequest,
   type CreateWorkResponse,
@@ -22,7 +35,8 @@ import {
   type TreeResponse,
   type UpdateWorkRequest,
   type Volume,
-  type Work
+  type Work,
+  type WorkNavigationResponse
 } from '@storyforge/contracts';
 import { apiRequest } from '../api/client';
 
@@ -70,4 +84,29 @@ export function getChapter(workId: string, chapterId: string): Promise<Chapter> 
 export function saveChange(workId: string, chapterId: string, input: SaveChangeRequest): Promise<SaveChangeResponse> {
   return apiRequest(`${root}/${part(workId)}/chapters/${part(chapterId)}/changes`, saveChangeResponseSchema,
     json('POST', saveChangeRequestSchema.parse(input)));
+}
+
+// ── W21 章节导航 ───────────────────────────────────────────────────────────
+
+export function getNavigation(workId: string): Promise<WorkNavigationResponse> {
+  return apiRequest(`${root}/${part(workId)}/navigation`, workNavigationResponseSchema);
+}
+export function updateChapterMeta(
+  workId: string,
+  chapterId: string,
+  input: ChapterMetaPatchRequest
+): Promise<ChapterMetaResponse> {
+  return apiRequest(`${root}/${part(workId)}/chapters/${part(chapterId)}/meta`, chapterMetaResponseSchema,
+    json('PATCH', chapterMetaPatchRequestSchema.parse(input)));
+}
+export function searchChapters(workId: string, query: string, limit = 50): Promise<ChapterSearchResponse> {
+  const params = new URLSearchParams({ q: query, limit: String(limit) });
+  return apiRequest(`${root}/${part(workId)}/search?${params.toString()}`, chapterSearchResponseSchema);
+}
+export function batchChapters(workId: string, input: ChapterBatchRequest): Promise<ChapterBatchResponse> {
+  return apiRequest(`${root}/${part(workId)}/chapters/batch`, chapterBatchResponseSchema,
+    json('PATCH', chapterBatchRequestSchema.parse(input)));
+}
+export function getChapterContext(workId: string, chapterId: string): Promise<ChapterContextResponse> {
+  return apiRequest(`${root}/${part(workId)}/chapters/${part(chapterId)}/context`, chapterContextResponseSchema);
 }

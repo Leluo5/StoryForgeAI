@@ -145,6 +145,7 @@ import { KnowledgeMergeJobKind1762800001100 } from './migrations/1762800001100-k
 import { KnowledgeMergeSnapshots1762800001200 } from './migrations/1762800001200-knowledge-merge-snapshots';
 import { KnowledgeEntryVisibility1762800001300 } from './migrations/1762800001300-knowledge-entry-visibility';
 import { PlotNodeTextAnchorSource1762800001400 } from './migrations/1762800001400-plot-node-text-anchor-source';
+import { ChapterNavigationMeta1762800001500 } from './migrations/1762800001500-chapter-navigation-meta';
 import { FeatureSettings1762800000600 } from './migrations/1762800000600-feature-settings';
 import { ReaderFeedbackLinkEntity } from './reader-feedback-link.entity';
 
@@ -300,6 +301,7 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       KnowledgeMergeSnapshots1762800001200,
       KnowledgeEntryVisibility1762800001300,
       PlotNodeTextAnchorSource1762800001400,
+      ChapterNavigationMeta1762800001500,
       FeatureSettings1762800000600
     ],
     migrationsTableName: 'migrations',

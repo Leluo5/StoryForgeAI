@@ -1,6 +1,7 @@
 export * from './api';
 export * from './auth';
 export * from './writing';
+export * from './chapter-navigation';
 export * from './revision';
 export * from './ai-task';
 export * from './agent-config';

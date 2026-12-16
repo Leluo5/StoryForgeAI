@@ -37,6 +37,13 @@ describe('ChapterSaveService', () => {
     expect(await fixture.dataSource.getRepository(ChapterChangeEntity).countBy({ change_id: request.change_id })).toBe(1);
   });
 
+  it('maintains W21 search_text and last_edited_at on a content save', async () => {
+    await service.save(fixture.authorId, fixture.workId, fixture.chapterId, input('雨夜线人'));
+    const chapter = await fixture.dataSource.getRepository(ChapterEntity).findOneByOrFail({ id: fixture.chapterId });
+    expect(chapter.search_text).toContain('雨夜线人');
+    expect(chapter.last_edited_at).toBeInstanceOf(Date);
+  });
+
   it('serializes concurrent duplicate requests into one record', async () => {
     const request = input('并发');
     const responses = await Promise.all([

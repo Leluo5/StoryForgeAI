@@ -1,5 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import type { ChapterHook, TreeResponse } from '@storyforge/contracts';
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import type {
+  ChapterBatchRequest,
+  ChapterBatchResponse,
+  ChapterHook,
+  TreeResponse,
+  WorkNavigationResponse
+} from '@storyforge/contracts';
 import { Button } from '@storyforge/ui';
 import { chapterUrl } from './chapter-url';
 import { HookBadge } from '../plot/plot-hooks-shared';
@@ -11,6 +17,8 @@ import {
   readChapterTreeVirtualization,
   type ChapterTreeRow
 } from './chapter-tree-virtual';
+import { chapterBadges, filterTreeByTitle, splitBadges, stageLabel } from './chapter-navigation-model';
+import './chapter-navigation.css';
 
 export type TreeAction =
   | { type: 'create_volume'; title: string }
@@ -29,6 +37,24 @@ interface Props {
   hooksByChapter?: ReadonlyMap<string, ChapterHook[]> | Record<string, ChapterHook[]> | undefined;
   /** M5 T02：窗口化开关覆盖（默认读 localStorage，排障时可回退全量渲染） */
   virtualization?: boolean | undefined;
+  /** W21 T01/T02：导航聚合（健康度徽标、阶段、字数目标） */
+  navigation?: WorkNavigationResponse | undefined;
+  /** W21 T04：本地标题过滤关键词 */
+  searchFilter?: string | undefined;
+  /** W21 T05：批量选择与工具条 */
+  batchEnabled?: boolean | undefined;
+  onBatch?: ((input: ChapterBatchRequest) => Promise<ChapterBatchResponse>) | undefined;
+  /** W21 T08：键盘导航（j/k、Enter、Home/End、首字母） */
+  keyboardEnabled?: boolean | undefined;
+  /** W21 T08：拖拽移动（跨卷自动展开 + 自动滚动） */
+  dragEnabled?: boolean | undefined;
+  /** W21 T07：右键「查看剧情节点 / 关联知识条目」 */
+  linkageEnabled?: boolean | undefined;
+  onChapterContext?: ((chapterId: string) => void) | undefined;
+  /** W21 T06：右键编辑章节阶段/目标字数 */
+  onEditMeta?: ((chapterId: string) => void) | undefined;
+  /** W21 T02：点击徽标定位对应面板 */
+  onBadgeClick?: ((chapterId: string, badge: 'revisions' | 'todos' | 'comments' | 'words') => void) | undefined;
 }
 
 /** 新建章节图标（加号） */
@@ -62,13 +88,34 @@ function clampPosition(x: number, y: number): { left: number; top: number } {
   };
 }
 
-export function ChapterTree({ tree, currentChapterId, onOpen, onAction, hooksByChapter, virtualization }: Props) {
+export function ChapterTree({
+  tree,
+  currentChapterId,
+  onOpen,
+  onAction,
+  hooksByChapter,
+  virtualization,
+  navigation,
+  searchFilter,
+  batchEnabled,
+  onBatch,
+  keyboardEnabled,
+  dragEnabled,
+  linkageEnabled,
+  onChapterContext,
+  onEditMeta,
+  onBadgeClick
+}: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [menu, setMenu] = useState<{ left: number; top: number; items: MenuItem[] } | undefined>(undefined);
   // 展开状态缓存：默认全部展开；折叠只改集合，不重建树
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(tree.volumes.map((volume) => volume.id)));
   const [viewport, setViewport] = useState({ top: 0, height: CHAPTER_TREE_FALLBACK_VIEWPORT });
+  // W21 T05：批量选择（Shift 连选 / Ctrl 点选 / 复选）
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [batchVolumeId, setBatchVolumeId] = useState(() => tree.volumes[0]?.id ?? '');
+  const anchorIndex = useRef<number | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const windowed = virtualization ?? readChapterTreeVirtualization();
   const renderStartedAt = typeof performance !== 'undefined' ? performance.now() : 0;
@@ -78,6 +125,12 @@ export function ChapterTree({ tree, currentChapterId, onOpen, onAction, hooksByC
     if (!hooksByChapter) return undefined;
     return hooksByChapter instanceof Map ? hooksByChapter : new Map(Object.entries(hooksByChapter));
   })();
+
+  // W21：导航聚合按章节索引，徽标与阶段读取同一份数据
+  const navMap = new Map<string, NonNullable<WorkNavigationResponse>['volumes'][number]['chapters'][number]>();
+  for (const volume of navigation?.volumes ?? []) {
+    for (const chapter of volume.chapters) navMap.set(chapter.id, chapter);
+  }
 
   // 新增卷默认展开（树刷新后不丢折叠态）
   useEffect(() => {
@@ -91,7 +144,9 @@ export function ChapterTree({ tree, currentChapterId, onOpen, onAction, hooksByC
     });
   }, [tree.volumes]);
 
-  const rows = buildChapterTreeRows(tree, expanded);
+  // W21 T04：标题过滤只影响展示，不改原树
+  const displayTree = searchFilter ? filterTreeByTitle(tree, searchFilter) : tree;
+  const rows = buildChapterTreeRows(displayTree, expanded);
 
   // M5 T02：render→commit 耗时写入采样器（性能脚本注入 window.__m5ChapterTreeRenderSamples）
   useEffect(() => {
@@ -213,7 +268,150 @@ export function ChapterTree({ tree, currentChapterId, onOpen, onAction, hooksByC
       if (shouldExpand === expanded.has(row.volume.id)) return;
       event.preventDefault();
       toggleVolume(row.volume.id);
+      return;
     }
+    if (!keyboardEnabled) return;
+    // W21 T08：j/k 上下章、Enter 打开、首字母跳转；仅左栏聚焦时生效
+    if (key === 'j' || key === 'k') {
+      event.preventDefault();
+      focusRow(index + (key === 'j' ? 1 : -1));
+      return;
+    }
+    if (key === 'Enter') {
+      const row = rows[index];
+      if (row?.kind === 'chapter' && row.chapter) {
+        event.preventDefault();
+        onOpen(row.chapter.id);
+      }
+      return;
+    }
+    if (key.length === 1 && /\p{L}/u.test(key)) {
+      const needle = key.toLocaleLowerCase();
+      const ordered = [...rows.slice(index + 1), ...rows.slice(0, index + 1)];
+      const hit = ordered.find((row) => row.kind === 'chapter' && row.chapter
+        && row.chapter.title.toLocaleLowerCase().startsWith(needle));
+      if (hit) {
+        event.preventDefault();
+        focusRow(rows.indexOf(hit));
+      }
+    }
+  }
+
+  // ── W21 T05：批量选择与操作 ─────────────────────────────────────────────
+  function toggleSelected(chapterId: string): void {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(chapterId)) next.delete(chapterId);
+      else next.add(chapterId);
+      return next;
+    });
+  }
+
+  function selectRange(from: number, to: number): void {
+    const start = Math.min(from, to);
+    const end = Math.max(from, to);
+    const next = new Set(selected);
+    for (const row of rows.slice(start, end + 1)) {
+      if (row.kind === 'chapter' && row.chapter) next.add(row.chapter.id);
+    }
+    setSelected(next);
+  }
+
+  async function executeBatch(input: ChapterBatchRequest): Promise<ChapterBatchResponse | undefined> {
+    if (!onBatch || busy) return undefined;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await onBatch(input);
+      if (!input.dry_run) setSelected(new Set());
+      return result;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '章节批量操作失败');
+      return undefined;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function renameSelected(): Promise<void> {
+    const ids = [...selected];
+    if (ids.length === 0) return;
+    const preview = await executeBatch({ action: 'rename', ids, dry_run: true, payload: { start: 1 } });
+    if (!preview) return;
+    const lines = preview.preview.map((item) => item.title).join('\n');
+    if (!window.confirm(`将按当前顺序重命名为：\n${lines}${ids.length > preview.preview.length ? '\n…' : ''}\n\n继续？`)) return;
+    await executeBatch({ action: 'rename', ids, dry_run: false, payload: { start: 1 } });
+  }
+
+  async function moveSelected(): Promise<void> {
+    const ids = [...selected];
+    if (ids.length === 0 || !batchVolumeId) return;
+    await executeBatch({ action: 'move', ids, dry_run: false, payload: { volume_id: batchVolumeId } });
+  }
+
+  async function splitSelected(): Promise<void> {
+    const ids = [...selected];
+    if (ids.length === 0) return;
+    const title = titlePrompt('新卷名称');
+    if (!title) return;
+    await executeBatch({ action: 'split_volume', ids, dry_run: false, payload: { title } });
+  }
+
+  async function mergeSelected(): Promise<void> {
+    const ids = [...selected];
+    if (ids.length < 2) return;
+    if (!window.confirm(`将把 ${ids.length} 章按当前顺序合并为一章，来源章节会被删除。继续？`)) return;
+    await executeBatch({ action: 'merge', ids, dry_run: false, payload: {} });
+  }
+
+  // ── W21 T08：拖拽移动 ───────────────────────────────────────────────────
+  function dragIds(event: DragEvent): string[] {
+    const raw = event.dataTransfer.getData('application/x-storyforge-chapters');
+    if (!raw) return [];
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function startDrag(event: DragEvent, chapterId: string): void {
+    if (!dragEnabled) return;
+    const ids = selected.has(chapterId) ? [...selected] : [chapterId];
+    event.dataTransfer.setData('application/x-storyforge-chapters', JSON.stringify(ids));
+    event.dataTransfer.effectAllowed = 'move';
+  }
+
+  function dropOnChapter(event: DragEvent, chapter: { id: string; volume_id: string }): void {
+    if (!dragEnabled) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const ids = dragIds(event);
+    if (ids.length === 0 || ids.includes(chapter.id)) return;
+    void executeBatch({
+      action: 'move',
+      ids,
+      dry_run: false,
+      payload: { volume_id: chapter.volume_id, before_chapter_id: chapter.id }
+    });
+  }
+
+  function dropOnVolume(event: DragEvent, volumeId: string): void {
+    if (!dragEnabled) return;
+    event.preventDefault();
+    const ids = dragIds(event);
+    if (ids.length === 0) return;
+    void executeBatch({ action: 'move', ids, dry_run: false, payload: { volume_id: volumeId } });
+  }
+
+  function autoScroll(event: DragEvent): void {
+    if (!dragEnabled) return;
+    const list = listRef.current;
+    if (!list) return;
+    const rect = list.getBoundingClientRect();
+    if (event.clientY < rect.top + 36) list.scrollTop -= 24;
+    else if (event.clientY > rect.bottom - 36) list.scrollTop += 24;
   }
 
   function volumeMenu(row: ChapterTreeRow): MenuItem[] {
@@ -228,7 +426,7 @@ export function ChapterTree({ tree, currentChapterId, onOpen, onAction, hooksByC
       {
         label: '下移',
         run: () => run({ type: 'move_volume', volumeId: row.volume.id, direction: 1 }),
-        disabled: row.volumeIndex === [...tree.volumes].length - 1
+        disabled: row.volumeIndex === [...displayTree.volumes].length - 1
       }
     ];
   }
@@ -241,15 +439,39 @@ export function ChapterTree({ tree, currentChapterId, onOpen, onAction, hooksByC
       }}>新建卷</Button>
     </div>
     {error && <p role="alert">{error}</p>}
-    <ul role="tree" aria-label="卷章节" ref={listRef} data-chapter-tree={windowed ? 'windowed' : 'full'}>
+    {/* W21 T05：批量选择工具条（单请求事务，全成或全败） */}
+    {batchEnabled && onBatch && (
+      <div className="tree-batch-bar" role="toolbar" aria-label="章节批量操作">
+        <span>已选 {selected.size}</span>
+        <select aria-label="目标卷" value={batchVolumeId} onChange={(event) => setBatchVolumeId(event.target.value)}>
+          {tree.volumes.map((volume) => <option key={volume.id} value={volume.id}>{volume.title}</option>)}
+        </select>
+        <button type="button" disabled={selected.size === 0 || busy} onClick={() => void moveSelected()}>移到卷</button>
+        <button type="button" disabled={selected.size === 0 || busy} onClick={() => void renameSelected()}>批量重命名</button>
+        <button type="button" disabled={selected.size === 0 || busy} onClick={() => void splitSelected()}>拆卷</button>
+        <button type="button" disabled={selected.size < 2 || busy} onClick={() => void mergeSelected()}>合并</button>
+      </div>
+    )}
+    <ul role="tree" aria-label="卷章节" ref={listRef} data-chapter-tree={windowed ? 'windowed' : 'full'}
+      onDragOver={autoScroll}>
       {/* 窗口化占位：用固定高度的空行而非 padding（border-box 下大 padding 会撑破 max-height） */}
       {windowed && slice.paddingTop > 0 && <li aria-hidden="true" className="tree-spacer" style={{ height: slice.paddingTop }} />}
       {visible.map((row, offset) => {
         const index = base + offset;
         const isExpanded = expanded.has(row.volume.id);
         if (row.kind === 'volume') {
+          const navVolume = navigation?.volumes.find((volume) => volume.id === row.volume.id);
           return <li role="treeitem" aria-level={1} aria-expanded={isExpanded} className="volume-item"
-            data-tree-row={index} key={row.key}>
+            data-tree-row={index} key={row.key}
+            onDragOver={(event) => {
+              if (!dragEnabled) return;
+              event.preventDefault();
+              autoScroll(event);
+            }}
+            onDragEnter={() => {
+              if (dragEnabled && !expanded.has(row.volume.id)) toggleVolume(row.volume.id);
+            }}
+            onDrop={(event) => dropOnVolume(event, row.volume.id)}>
             {/* 卷行：折叠按钮（展开状态 + 键盘左右键）+ 字数（右对齐）+ 右侧加号新建章节；
                 重命名/上下移收进右键菜单 */}
             <div className="volume-row" onContextMenu={(event) => openMenu(event, volumeMenu(row))}>
@@ -259,7 +481,10 @@ export function ChapterTree({ tree, currentChapterId, onOpen, onAction, hooksByC
                 <span className="tree-caret" aria-hidden="true">{isExpanded ? '▾' : '▸'}</span>
                 <strong className="fade-truncate" title={row.volume.title}>{row.volume.title}</strong>
               </button>
-              <span className="tree-word-count" title={`本卷共 ${formatWords(row.volumeWords)}`}>{formatWords(row.volumeWords)}</span>
+              <span className="tree-word-count"
+                title={`本卷 ${navVolume?.chapter_count ?? row.chapterCount} 章 · 总字数 ${formatWords(navVolume?.word_count ?? row.volumeWords)}${navVolume && navVolume.word_target > 0 ? ` · 卷目标 ${formatWords(navVolume.word_target)}` : ''}`}>
+                {formatWords(navVolume?.word_count ?? row.volumeWords)}
+              </span>
               <Button className="tree-add" size="sm" variant="ghost" aria-label={`在${row.volume.title}新建章节`}
                 disabled={busy} onClick={() => createChapter(row.volume.id)}>{PLUS_ICON}</Button>
             </div>
@@ -268,8 +493,16 @@ export function ChapterTree({ tree, currentChapterId, onOpen, onAction, hooksByC
         const chapter = row.chapter!;
         // M3c-6 T03：本章钩子（可选 props，缺失或关闭时不渲染徽标）
         const chapterHookList: ChapterHook[] = hookMap?.get(chapter.id) ?? [];
-        return <li role="treeitem" aria-level={2} className="chapter-item"
+        // W21 T01/T02：健康度徽标（最多 2 个 + 溢出）与阶段圆点
+        const navItem = navMap.get(chapter.id);
+        const badges = splitBadges(chapterBadges(navItem));
+        const isSelected = selected.has(chapter.id);
+        return <li role="treeitem" aria-level={2} className={`chapter-item${isSelected ? ' is-selected' : ''}`}
           aria-selected={chapter.id === currentChapterId} data-tree-row={index} key={row.key}
+          draggable={dragEnabled}
+          onDragStart={(event) => startDrag(event, chapter.id)}
+          onDragOver={(event) => { if (dragEnabled) { event.preventDefault(); event.stopPropagation(); } }}
+          onDrop={(event) => dropOnChapter(event, chapter)}
           onContextMenu={(event) => openMenu(event, [
             { label: '重命名章节', run: () => renameChapter(chapter.id, chapter.title) },
             {
@@ -281,17 +514,72 @@ export function ChapterTree({ tree, currentChapterId, onOpen, onAction, hooksByC
               label: '下移',
               run: () => run({ type: 'move_chapter', volumeId: row.volume.id, chapterId: chapter.id, direction: 1 }),
               disabled: row.chapterIndex === row.chapterCount - 1
-            }
+            },
+            ...(onEditMeta
+              ? [{ label: '章节元信息…', run: () => onEditMeta(chapter.id) }]
+              : []),
+            ...(linkageEnabled && onChapterContext
+              ? [{ label: '查看剧情节点 / 关联知识', run: () => onChapterContext(chapter.id) }]
+              : [])
           ])}>
+          {batchEnabled && (
+            <input
+              type="checkbox"
+              className="tree-select-box"
+              aria-label={`选择${chapter.title}`}
+              checked={isSelected}
+              onChange={() => toggleSelected(chapter.id)}
+            />
+          )}
           <a data-chapter-link data-row-focus className="fade-truncate" title={chapter.title}
             href={chapterUrl(tree.work.id, chapter.id)}
             tabIndex={chapter.id === currentChapterId || (!currentRendered && row.key === firstChapterKey) ? 0 : -1}
             onKeyDown={(event) => moveFocus(event, index)}
             onClick={(event) => {
+              if (batchEnabled && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                anchorIndex.current = index;
+                toggleSelected(chapter.id);
+                return;
+              }
+              if (batchEnabled && event.shiftKey && anchorIndex.current !== null) {
+                event.preventDefault();
+                selectRange(anchorIndex.current, index);
+                return;
+              }
+              if (batchEnabled) anchorIndex.current = index;
               // 保留浏览器原生新标签打开能力，普通点击由路由接管
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
               event.preventDefault(); onOpen(chapter.id);
             }}>{chapter.title}</a>
+          {/* W21 T02：健康度徽标（修订 > 待办/评论 > 字数），最多 2 个，其余进溢出菜单 */}
+          {badges.visible.length > 0 && (
+            <span className="tree-health-badges" aria-label="章节状态">
+              {badges.visible.map((badge) => (
+                <button type="button" className="tree-health-badge" data-kind={badge.key} title={badge.title} key={badge.key}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (onBadgeClick) onBadgeClick(chapter.id, badge.key);
+                    else onOpen(chapter.id);
+                  }}>
+                  {badge.label}
+                </button>
+              ))}
+              {badges.overflow.length > 0 && (
+                <button type="button" className="tree-health-more"
+                  title={badges.overflow.map((badge) => badge.title).join('；')}
+                  aria-label={`另有 ${badges.overflow.length} 个状态`}
+                  onClick={(event) => openMenu(event, badges.overflow.map((badge) => ({
+                    label: badge.title,
+                    run: () => {}
+                  })))}>+{badges.overflow.length}</button>
+              )}
+            </span>
+          )}
+          {navItem && (
+            <span className="tree-stage-dot" data-stage={navItem.stage} title={`阶段：${stageLabel(navItem.stage)}`} />
+          )}
           {/* M3c-6 T03：章末钩子徽标（有钩子才显示；无钩子保持原布局） */}
           {chapterHookList && chapterHookList.length > 0 ? (
             <span className="tree-hook-badges" aria-label={`本章 ${chapterHookList.length} 个钩子`}>
@@ -299,7 +587,10 @@ export function ChapterTree({ tree, currentChapterId, onOpen, onAction, hooksByC
             </span>
           ) : null}
           {/* 需求7：章节字数，右对齐，宽度不足时章名渐隐截断、字数保证全显 */}
-          <span className="tree-word-count" title={`本章 ${formatWords(chapter.word_count)}`}>{formatWords(chapter.word_count)}</span>
+          <span className="tree-word-count"
+            title={`本章 ${formatWords(navItem?.word_count ?? chapter.word_count)}`}>
+            {formatWords(navItem?.word_count ?? chapter.word_count)}
+          </span>
         </li>;
       })}
       {windowed && slice.paddingBottom > 0 && <li aria-hidden="true" className="tree-spacer" style={{ height: slice.paddingBottom }} />}
