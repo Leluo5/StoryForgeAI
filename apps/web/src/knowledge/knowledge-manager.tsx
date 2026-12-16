@@ -4,6 +4,7 @@ import { Button, Badge, Spinner, Modal } from '@storyforge/ui';
 import type {
   KnowledgeConflictPolicy,
   KnowledgeEntryDetail,
+  KnowledgeEntryFlag,
   KnowledgeEntryOutline,
   KnowledgeEntrySummary,
   KnowledgeEntryType,
@@ -26,6 +27,13 @@ import { ImportExport, type ExportRange } from './import-export';
 import { BackupPanel } from './backup-panel';
 import { StructuredTemplate } from './structured-template';
 import { useDeleteReferences, useEntryReferences, refsFeatureEnabled } from './entry-references';
+import {
+  KNOWLEDGE_DENSITY_OPTIONS,
+  densityLimits,
+  readKnowledgeDensity,
+  writeKnowledgeDensity,
+  type KnowledgeDensity
+} from './knowledge-density';
 import './knowledge-manager.css';
 
 /**
@@ -84,6 +92,14 @@ const TYPE_META: Record<KnowledgeEntryType, { label: string }> = Object.fromEntr
 function isEntryType(value: string | undefined): value is KnowledgeEntryType {
   return Boolean(value) && (ALL_TYPES as string[]).includes(value as string);
 }
+
+// W18 T04 状态簇文案（服务端计算的 flags → 中文；前端不重算）
+const FLAG_LABELS: Record<KnowledgeEntryFlag, string> = {
+  has_refs: '已引用',
+  stale: '待整理',
+  private: '仅本作品',
+  needs_review: '待复核'
+};
 
 type SortField = 'updated_at' | 'created_at' | 'title';
 
@@ -312,6 +328,18 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite }: {
 
         {refsFeatureEnabled() && <DetailReferences detail={detail} />}
 
+        {/* W18 T04：服务端预览（仅在开关开启且服务端返回时渲染，前端不重算） */}
+        {detail.preview && detail.preview.lines.length > 0 && (
+          <DetailBlock title="预览">
+            <ul className="kb-mgr__detail-preview">
+              {detail.preview.lines.map((line, index) => (
+                <li key={`${index}-${line}`}>{line}</li>
+              ))}
+            </ul>
+            {detail.preview.badge && <span className="kb-mgr__card-badge">{detail.preview.badge}</span>}
+          </DetailBlock>
+        )}
+
         <DetailBlock title="标签">
           <TagChips tags={detail.tags} max={20} />
         </DetailBlock>
@@ -348,17 +376,25 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite }: {
 
 // ───────────────────────── 子组件：列表卡片 ─────────────────────────
 
-function EntryCard({ item, selected, checked, onSelect, onToggleCheck }: {
+function EntryCard({ item, selected, checked, density, previewEnabled, onSelect, onToggleCheck }: {
   item: KnowledgeEntrySummary;
   selected: boolean;
   checked: boolean;
+  density: KnowledgeDensity;
+  previewEnabled: boolean;
   onSelect: () => void;
   onToggleCheck: () => void;
 }): JSX.Element {
   const meta = TYPE_META[item.entry_type];
+  const limits = densityLimits(density);
+  const flags = previewEnabled && item.flags ? item.flags.slice(0, limits.flags) : [];
+  const previewLines = previewEnabled && limits.preview && item.preview ? item.preview.lines : [];
+  const badge = previewEnabled && limits.preview ? item.preview?.badge : undefined;
   return (
     <article
       className={`kb-mgr__card${selected ? ' kb-mgr__card--selected' : ''}${checked ? ' kb-mgr__card--checked' : ''}`}
+      data-entry-id={item.id}
+      data-density={density}
       onClick={onSelect}
       aria-current={selected ? 'true' : undefined}
     >
@@ -372,7 +408,7 @@ function EntryCard({ item, selected, checked, onSelect, onToggleCheck }: {
           aria-label={`选中 ${item.title}`}
         />
         <TypeIcon type={item.entry_type} />
-        <span className="kb-mgr__card-title">{item.title}</span>
+        <span className={`kb-mgr__card-title${density === 'comfortable' ? ' kb-mgr__card-title--wrap' : ''}`}>{item.title}</span>
         {(item.favorite || item.pinned) && (
           <span className="kb-mgr__card-flags">
             {item.favorite && <span className="kb-mgr__flag">★</span>}
@@ -380,19 +416,41 @@ function EntryCard({ item, selected, checked, onSelect, onToggleCheck }: {
           </span>
         )}
       </div>
-      <div className="kb-mgr__card-meta">
-        <Badge variant="accent">{meta.label}</Badge>
-        <span>{formatTime(item.updated_at)}</span>
-        {/* M3c-5 T13（02 §6.4）：被 2 个以上作品引用时在卡片提示「另有 N-1 处」 */}
-        {refsFeatureEnabled() && item.ref_work_count !== undefined && item.ref_work_count > 1 && (
-          <span className="kb-mgr__card-refs">· 另有 {item.ref_work_count - 1} 处</span>
-        )}
-        {item.structure_status === 'ready' && <span>✓ 已结构化</span>}
-        {item.structure_status === 'pending' && <span>⏳ 待结构化</span>}
-        {item.structure_status === 'failed' && <span>⚠ 结构化失败</span>}
-      </div>
-      <TagChips tags={item.tags} max={3} />
-      {item.excerpt && <p className="kb-mgr__card-excerpt">{item.excerpt}</p>}
+      {limits.flags > 0 && (
+        <div className="kb-mgr__card-meta">
+          <Badge variant="accent">{meta.label}</Badge>
+          <span>{formatTime(item.updated_at)}</span>
+          {/* M3c-5 T13（02 §6.4）：被 2 个以上作品引用时在卡片提示「另有 N-1 处」 */}
+          {refsFeatureEnabled() && item.ref_work_count !== undefined && item.ref_work_count > 1 && (
+            <span className="kb-mgr__card-refs">· 另有 {item.ref_work_count - 1} 处</span>
+          )}
+          {/* W18 T04：状态簇由服务端 flags 驱动（关闭开关时回退旧的结构化状态文案） */}
+          {previewEnabled ? (
+            flags.map((flag) => (
+              <span key={flag} className={`kb-mgr__card-status kb-mgr__card-status--${flag}`}>
+                {FLAG_LABELS[flag]}
+              </span>
+            ))
+          ) : (
+            <>
+              {item.structure_status === 'ready' && <span>✓ 已结构化</span>}
+              {item.structure_status === 'pending' && <span>⏳ 待结构化</span>}
+              {item.structure_status === 'failed' && <span>⚠ 结构化失败</span>}
+            </>
+          )}
+          {badge && <span className="kb-mgr__card-badge">{badge}</span>}
+        </div>
+      )}
+      {limits.tags > 0 && <TagChips tags={item.tags} max={limits.tags} />}
+      {previewLines.length > 0 ? (
+        <div className="kb-mgr__card-preview">
+          {previewLines.map((line, index) => (
+            <span key={`${index}-${line}`} className="kb-mgr__card-preview-line">{line}</span>
+          ))}
+        </div>
+      ) : limits.preview && item.excerpt ? (
+        <p className="kb-mgr__card-excerpt">{item.excerpt}</p>
+      ) : null}
     </article>
   );
 }
@@ -436,6 +494,14 @@ export function KnowledgeManager(): JSX.Element {
   const [tagMgrOpen, setTagMgrOpen] = useState(false);
   const [tagCloudTick, setTagCloudTick] = useState(0);
   const tagGovernanceEnabled = readFeatureFlag('knowledge-tag-v2');
+  // W18 T04-T05：可扫读（preview/状态簇）与三档密度；开关关闭时沿用旧卡片与舒适行高
+  const previewEnabled = readFeatureFlag('knowledge.preview');
+  const [density, setDensity] = useState<KnowledgeDensity>(() => readKnowledgeDensity());
+  const effectiveDensity: KnowledgeDensity = previewEnabled ? density : 'comfortable';
+  const handleDensityChange = useCallback((next: KnowledgeDensity) => {
+    setDensity(next);
+    writeKnowledgeDensity(next);
+  }, []);
   const [batchResult, setBatchResult] = useState<BatchResultMessage | undefined>(undefined);
 
   // 录入 / 导入导出 / 备份 弹窗（方案 C §3.5）
@@ -533,6 +599,13 @@ export function KnowledgeManager(): JSX.Element {
     });
     return () => { cancelled = true; };
   }, [selectedId]);
+
+  // W18 T05：切换密度后保持选中条目在视口内（设计 §1.4 可接受降级）
+  useEffect(() => {
+    if (!selectedId) return;
+    const el = document.querySelector(`[data-entry-id="${selectedId}"]`);
+    el?.scrollIntoView?.({ block: 'nearest' });
+  }, [effectiveDensity, selectedId]);
 
   const handleScopeChange = useCallback((next: KnowledgeScope) => {
     dispatch({ type: 'SCOPE_SET', scope: next, ...(next === 'work' && urlWorkId ? { workId: urlWorkId } : {}) });
@@ -998,6 +1071,22 @@ export function KnowledgeManager(): JSX.Element {
                 ✕ 标签筛选
               </button>
             )}
+            {/* W18 T05：三档密度分段控件（作者本机记忆；切换不重新请求列表） */}
+            {previewEnabled && (
+              <div className="kb-mgr__density" role="group" aria-label="列表密度">
+                {KNOWLEDGE_DENSITY_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={`kb-mgr__density-btn${effectiveDensity === option.value ? ' kb-mgr__density-btn--active' : ''}`}
+                    aria-pressed={effectiveDensity === option.value}
+                    onClick={() => handleDensityChange(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <span className="kb-mgr__type-count">共 {state.total} 条</span>
           </div>
 
@@ -1053,13 +1142,15 @@ export function KnowledgeManager(): JSX.Element {
               <p className="kb-mgr__state-text">还没有知识条目，点击「录入」开始。</p>
             </div>
           ) : (
-            <div className="kb-mgr__cards">
+            <div className={`kb-mgr__cards kb-mgr__cards--${effectiveDensity}`}>
               {state.items.map((item) => (
                 <EntryCard
                   key={item.id}
                   item={item}
                   selected={selectedId === item.id}
                   checked={checkedIds.has(item.id)}
+                  density={effectiveDensity}
+                  previewEnabled={previewEnabled}
                   onSelect={() => { setSelectedId(item.id); setDetailCollapsed(false); }}
                   onToggleCheck={() => {
                     setCheckedIds((prev) => {

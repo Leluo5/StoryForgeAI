@@ -8,6 +8,8 @@ import {
   knowledgeDetectTypeResponseSchema,
   knowledgeEntryDetailSchema,
   knowledgeEntryPatchRequestSchema,
+  knowledgeEntryPreviewSchema,
+  knowledgeEntrySummarySchema,
   knowledgeEntryTypeSchema,
   knowledgeOriginSchema,
   knowledgeSearchQuerySchema,
@@ -268,6 +270,68 @@ describe('knowledge contracts', () => {
         knowledgeBatchDeleteRequestSchema.parse({ entry_ids: [EID], extra: true })
       ).toThrow();
     });
+  });
+});
+
+// W18 T04：列表可扫读 preview / flags（知识库强化设计-P1P2 §3.2）
+describe('knowledge entry preview / flags', () => {
+  const baseSummary = {
+    kind: 'entry' as const,
+    id: '00000000-0000-0000-0000-000000000001',
+    entry_type: 'article' as const,
+    title: '条目',
+    excerpt: '摘要',
+    tags: [],
+    structure_status: 'ready' as const,
+    favorite: false,
+    pinned: false,
+    created_at: '2026-12-16T00:00:00.000Z',
+    updated_at: '2026-12-16T00:00:00.000Z'
+  };
+
+  it('新字段可选：不带 preview/flags 的旧摘要仍通过', () => {
+    expect(() => knowledgeEntrySummarySchema.parse(baseSummary)).not.toThrow();
+  });
+
+  it('带 preview 与 flags 的摘要通过，且 flags 限四值', () => {
+    const parsed = knowledgeEntrySummarySchema.parse({
+      ...baseSummary,
+      preview: { type: 'article', lines: ['第一行', '第二行'], badge: '大纲' },
+      flags: ['has_refs', 'needs_review']
+    });
+    expect(parsed.preview?.lines).toEqual(['第一行', '第二行']);
+    expect(parsed.flags).toEqual(['has_refs', 'needs_review']);
+    expect(() =>
+      knowledgeEntrySummarySchema.parse({ ...baseSummary, flags: ['unknown'] })
+    ).toThrow();
+  });
+
+  it('preview 行数上限 3、单行长度上限 120，未知键拒绝', () => {
+    expect(() =>
+      knowledgeEntryPreviewSchema.parse({ type: 'article', lines: ['a', 'b', 'c', 'd'] })
+    ).toThrow();
+    expect(() =>
+      knowledgeEntryPreviewSchema.parse({ type: 'article', lines: ['x'.repeat(121)] })
+    ).toThrow();
+    expect(() =>
+      knowledgeEntryPreviewSchema.parse({ type: 'article', lines: [], extra: true })
+    ).toThrow();
+    expect(knowledgeEntryPreviewSchema.parse({ type: 'timeline', lines: ['起 – 止'] }).lines).toEqual(['起 – 止']);
+  });
+
+  it('详情继承摘要的 preview/flags 可选字段', () => {
+    expect(() =>
+      knowledgeEntryDetailSchema.parse({
+        ...baseSummary,
+        original_text: '正文',
+        structured: null,
+        outline: null,
+        version: 1,
+        content_hash: 'h',
+        preview: { type: 'article', lines: ['预览'] },
+        flags: ['stale']
+      })
+    ).not.toThrow();
   });
 });
 

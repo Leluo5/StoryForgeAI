@@ -357,4 +357,99 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
       });
     });
   });
+
+  // ── W18 T04-T05：可扫读与三档密度 ──
+  describe('W18 可扫读与密度', () => {
+    const previewItem: KnowledgeEntrySummary = {
+      ...summary('e1', '第一条', 'article'),
+      preview: { type: 'article', lines: ['摘要行一', '核心观点'] },
+      flags: ['has_refs', 'needs_review']
+    };
+
+    beforeEach(() => {
+      localStorage.removeItem('knowledge.preview');
+      localStorage.removeItem('kb.list.density');
+    });
+
+    it('开关关闭时不渲染密度控件与预览行，沿用旧卡片', async () => {
+      listEntries.mockResolvedValue(listResponse([previewItem]));
+      renderManager();
+      await screen.findByText('第一条');
+      expect(screen.queryByRole('group', { name: '列表密度' })).toBeNull();
+      expect(screen.queryByText('摘要行一')).toBeNull();
+      expect(screen.getByText('✓ 已结构化')).toBeInTheDocument();
+    });
+
+    it('开关开启时渲染服务端预览行与状态簇，不重算', async () => {
+      localStorage.setItem('knowledge.preview', '1');
+      listEntries.mockResolvedValue(listResponse([previewItem]));
+      renderManager();
+      await screen.findByText('第一条');
+      expect(screen.getByRole('group', { name: '列表密度' })).toBeInTheDocument();
+      expect(screen.getByText('摘要行一')).toBeInTheDocument();
+      expect(screen.getByText('核心观点')).toBeInTheDocument();
+      expect(screen.getByText('已引用')).toBeInTheDocument();
+      expect(screen.getByText('待复核')).toBeInTheDocument();
+      // 预览优先于摘要兜底
+      expect(screen.queryByText('摘要 第一条')).toBeNull();
+    });
+
+    it('切换到紧凑档隐藏预览并写入本机偏好', async () => {
+      localStorage.setItem('knowledge.preview', '1');
+      listEntries.mockResolvedValue(listResponse([previewItem]));
+      renderManager();
+      await screen.findByText('第一条');
+      await userEvent.click(screen.getByRole('button', { name: '紧凑' }));
+      expect(screen.queryByText('摘要行一')).toBeNull();
+      expect(localStorage.getItem('kb.list.density')).toBe('compact');
+      expect(document.querySelector('.kb-mgr__cards--compact')).not.toBeNull();
+    });
+
+    it('仅标题档不渲染元信息行与标签', async () => {
+      localStorage.setItem('knowledge.preview', '1');
+      listEntries.mockResolvedValue(listResponse([previewItem]));
+      renderManager();
+      await screen.findByText('第一条');
+      await userEvent.click(screen.getByRole('button', { name: '仅标题' }));
+      expect(screen.queryByText('摘要行一')).toBeNull();
+      expect(screen.queryByText('已引用')).toBeNull();
+      expect(document.querySelector('.kb-mgr__card-meta')).toBeNull();
+      expect(document.querySelector('.kb-mgr__card-tags')).toBeNull();
+      expect(localStorage.getItem('kb.list.density')).toBe('title');
+    });
+
+    it('恢复上次密度偏好', async () => {
+      localStorage.setItem('knowledge.preview', '1');
+      localStorage.setItem('kb.list.density', 'compact');
+      listEntries.mockResolvedValue(listResponse([previewItem]));
+      renderManager();
+      await screen.findByText('第一条');
+      const compact = screen.getByRole('button', { name: '紧凑' });
+      expect(compact.getAttribute('aria-pressed')).toBe('true');
+      expect(document.querySelector('.kb-mgr__cards--compact')).not.toBeNull();
+    });
+
+    it('服务端未返回 preview 时降级为标题 + 摘要', async () => {
+      localStorage.setItem('knowledge.preview', '1');
+      listEntries.mockResolvedValue(listResponse([summary('e1', '第一条', 'article')]));
+      renderManager();
+      await screen.findByText('第一条');
+      expect(screen.getByText('摘要 第一条')).toBeInTheDocument();
+      expect(screen.queryByText('摘要行一')).toBeNull();
+    });
+
+    it('详情面板展示服务端预览块', async () => {
+      localStorage.setItem('knowledge.preview', '1');
+      fetchEntry.mockResolvedValue({
+        ...detailResponse('e1', '第一条'),
+        preview: { type: 'article', lines: ['详情预览一', '详情预览二'], badge: '大纲' }
+      });
+      renderManager();
+      await screen.findByText('第一条');
+      await userEvent.click(screen.getByText('第一条'));
+      expect(await screen.findByText('详情预览一')).toBeInTheDocument();
+      expect(screen.getByText('详情预览二')).toBeInTheDocument();
+      expect(screen.getByText('大纲')).toBeInTheDocument();
+    });
+  });
 });

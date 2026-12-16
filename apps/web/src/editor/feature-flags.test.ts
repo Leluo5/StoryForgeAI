@@ -116,6 +116,8 @@ describe('readAllFeatureFlags', () => {
       'reader.feedback': false,
       // W17 T06：树可观测性开关默认关（plot.health 灰度）
       'plot.health': false,
+      // W18 T04-T05：知识库可扫读开关默认关（knowledge.preview 灰度）
+      'knowledge.preview': false,
     });
   });
 

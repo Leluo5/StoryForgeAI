@@ -544,3 +544,97 @@
   .kb-mgr__nav { width: 200px; }
   .kb-mgr__detail { width: 340px; }
 }
+
+/* ───────── W18 T04-T05 可扫读：状态簇 / 预览 / 三档密度 ───────── */
+.kb-mgr__density {
+  display: inline-flex;
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: var(--radius-sm, 6px);
+  overflow: hidden;
+}
+.kb-mgr__density-btn {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1 var(--font-sans, sans-serif);
+  color: var(--text-secondary, #475569);
+  cursor: pointer;
+}
+.kb-mgr__density-btn--active {
+  background: color-mix(in srgb, var(--kb-cyan) 14%, transparent);
+  color: var(--kb-cyan);
+  font-weight: var(--fw-medium, 500);
+}
+.kb-mgr__card-status {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-secondary, #475569) 10%, transparent);
+  color: var(--text-secondary, #475569);
+  font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1.4 var(--font-sans, sans-serif);
+}
+.kb-mgr__card-status--has_refs {
+  background: color-mix(in srgb, var(--kb-cyan) 12%, transparent);
+  color: var(--kb-cyan);
+}
+.kb-mgr__card-status--needs_review {
+  background: color-mix(in srgb, var(--danger-500, #ef4444) 12%, transparent);
+  color: var(--danger-500, #ef4444);
+}
+.kb-mgr__card-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--kb-cyan) 12%, transparent);
+  color: var(--kb-cyan);
+  font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1.4 var(--font-sans, sans-serif);
+}
+.kb-mgr__card-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+}
+.kb-mgr__card-preview-line {
+  font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1.5 var(--font-sans, sans-serif);
+  color: var(--text-secondary, #475569);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kb-mgr__detail-preview {
+  margin: 0;
+  padding-left: 18px;
+  font: var(--fw-regular, 400) var(--fs-body, 14px) / 1.6 var(--font-sans, sans-serif);
+  color: var(--text-secondary, #475569);
+}
+
+/* 紧凑：单行标题 + 元信息，隐藏预览行 */
+.kb-mgr__cards--compact .kb-mgr__card {
+  padding: var(--sp-2, 8px) var(--sp-3, 12px);
+  gap: 4px;
+}
+.kb-mgr__cards--compact .kb-mgr__card-preview {
+  display: none;
+}
+
+/* 仅标题：类型色条 + 标题 + 收藏，隐藏其余行 */
+.kb-mgr__cards--title .kb-mgr__card {
+  flex-direction: row;
+  align-items: center;
+  padding: 4px var(--sp-3, 12px);
+  gap: 0;
+  border-left: 3px solid var(--kb-cyan);
+}
+.kb-mgr__cards--title .kb-mgr__card-meta,
+.kb-mgr__cards--title .kb-mgr__card-tags,
+.kb-mgr__cards--title .kb-mgr__card-preview,
+.kb-mgr__cards--title .kb-mgr__card-excerpt {
+  display: none;
+}
+.kb-mgr__cards--title .kb-mgr__card-top {
+  width: 100%;
+}
+.kb-mgr__cards--title .kb-mgr__card-check {
+  width: 16px;
+  height: 16px;
+}
