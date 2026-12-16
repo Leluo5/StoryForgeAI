@@ -249,6 +249,15 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // CHAPTER_NAV_SEARCH：M3c-9 正文检索开关（技术方案 §1.3 / §四）。
+  // false（默认，生产灰度关闭）：GET /works/:workId/search 返回 404 CHAPTER_NAV_SEARCH_DISABLED，
+  // 搜索框与 Ctrl+G 不启用；true：标题/正文分组检索可用（标题本地过滤始终在前端，不依赖此开关）。
+  // 同 DUET：显式 'true'/'false' 转布尔。
+  CHAPTER_NAV_SEARCH: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

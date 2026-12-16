@@ -16,6 +16,8 @@ import { ChapterSaveController } from './chapter-save.controller';
 import { ChapterSaveService } from './chapter-save.service';
 import { ChapterBatchController } from './chapter-batch.controller';
 import { ChapterBatchService } from './chapter-batch.service';
+import { ChapterSearchController } from './chapter-search.controller';
+import { ChapterSearchService } from './chapter-search.service';
 import { NavigationController } from './navigation.controller';
 import { NavigationService } from './navigation.service';
 import { ExperienceController } from './experience.controller';
@@ -34,6 +36,7 @@ import { env } from '../config/env';
     StructureService,
     ChapterSaveService,
     ChapterBatchService,
+    ChapterSearchService,
     NavigationService,
     ExperienceService,
     {
@@ -47,6 +50,7 @@ import { env } from '../config/env';
   controllers: [
     WorkController,
     ChapterBatchController,
+    ChapterSearchController,
     StructureController,
     ChapterSaveController,
     NavigationController,

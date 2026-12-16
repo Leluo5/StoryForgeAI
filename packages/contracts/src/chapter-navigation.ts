@@ -189,3 +189,51 @@ export const chapterNavBatchResponseSchema = z
   })
   .strict();
 export type ChapterNavBatchResponse = z.infer<typeof chapterNavBatchResponseSchema>;
+
+// ───────────────────────────── 正文检索（T04） ─────────────────────────────
+
+/** 单次检索每组最多返回 50 条（02 §三 / 01 D04） */
+export const NAV_SEARCH_LIMIT = 50;
+/** 结果分组默认每组 10 条，前端可展开已返回的其他命中（01 §2.3） */
+export const NAV_SEARCH_GROUP_DEFAULT = 10;
+/** 关键词长度上限 100 字（02 §三） */
+export const NAV_SEARCH_QUERY_MAX = 100;
+
+/**
+ * GET /works/:workId/search 查询参数（开关 CHAPTER_NAV_SEARCH，默认关）。
+ * limit 为「每组」返回上限：缺省 NAV_SEARCH_GROUP_DEFAULT，最大 NAV_SEARCH_LIMIT。
+ */
+export const chapterNavSearchQuerySchema = z
+  .object({
+    q: z.string().trim().min(1).max(NAV_SEARCH_QUERY_MAX),
+    limit: z.coerce.number().int().min(1).max(NAV_SEARCH_LIMIT).optional()
+  })
+  .strict();
+export type ChapterNavSearchQuery = z.infer<typeof chapterNavSearchQuerySchema>;
+
+/**
+ * 命中项（设计 §四 / 02 §三）：id 为章节 id；offset 为正文纯文本偏移（0 基），
+ * snippet 为命中位置前后截取的上下文；标题命中项 offset 固定 0。
+ */
+export const chapterNavSearchHitSchema = z
+  .object({
+    id,
+    title: z.string().min(1).max(200),
+    snippet: z.string(),
+    offset: z.number().int().nonnegative()
+  })
+  .strict();
+export type ChapterNavSearchHit = z.infer<typeof chapterNavSearchHitSchema>;
+
+/**
+ * 检索响应：按「章节标题 / 正文命中」分两组返回，无结果时两组均为空数组（不报错）。
+ * 不触发索引重建，只做查询（01 §2.8）。
+ */
+export const chapterNavSearchResponseSchema = z
+  .object({
+    query: z.string().min(1),
+    titles: z.array(chapterNavSearchHitSchema),
+    body: z.array(chapterNavSearchHitSchema)
+  })
+  .strict();
+export type ChapterNavSearchResponse = z.infer<typeof chapterNavSearchResponseSchema>;

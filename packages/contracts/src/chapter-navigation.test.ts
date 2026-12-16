@@ -5,8 +5,12 @@ import {
   CHAPTER_NAV_STAGES,
   NAV_BADGE_MAX,
   NAV_BATCH_MAX_IDS,
+  NAV_SEARCH_GROUP_DEFAULT,
+  NAV_SEARCH_LIMIT,
   chapterNavBatchRequestSchema,
   chapterNavBatchResponseSchema,
+  chapterNavSearchQuerySchema,
+  chapterNavSearchResponseSchema,
   chapterNavVolumeNodeSchema,
   chapterNavigationResponseSchema
 } from './chapter-navigation';
@@ -143,5 +147,35 @@ describe('chapter-navigation batch contracts', () => {
       result: null
     }).success).toBe(false);
     expect(chapterNavBatchResponseSchema.safeParse({ updated: [], failed: [] }).success).toBe(false);
+  });
+});
+
+describe('chapter-navigation search contracts', () => {
+  it('q 必填且 1–100 字，limit 强制转数字并封顶 50', () => {
+    expect(chapterNavSearchQuerySchema.parse({ q: '雨夜' })).toEqual({ q: '雨夜' });
+    expect(chapterNavSearchQuerySchema.parse({ q: '雨夜', limit: '20' })).toEqual({ q: '雨夜', limit: 20 });
+    expect(chapterNavSearchQuerySchema.safeParse({ q: '' }).success).toBe(false);
+    expect(chapterNavSearchQuerySchema.safeParse({ q: '   ' }).success).toBe(false);
+    expect(chapterNavSearchQuerySchema.safeParse({ q: '雨'.repeat(101) }).success).toBe(false);
+    expect(chapterNavSearchQuerySchema.safeParse({ q: '雨夜', limit: 0 }).success).toBe(false);
+    expect(chapterNavSearchQuerySchema.safeParse({ q: '雨夜', limit: NAV_SEARCH_LIMIT + 1 }).success).toBe(false);
+    expect(NAV_SEARCH_LIMIT).toBe(50);
+    expect(NAV_SEARCH_GROUP_DEFAULT).toBe(10);
+  });
+
+  it('未知查询参数被拒绝（strict）', () => {
+    expect(chapterNavSearchQuerySchema.safeParse({ q: '雨夜', page: 2 }).success).toBe(false);
+  });
+
+  it('响应按标题/正文两组返回，命中项字段齐全且 offset 非负', () => {
+    const hit = { id: uuid(), title: '第一章 雨夜', snippet: '…推门走进雨夜…', offset: 42 };
+    expect(chapterNavSearchResponseSchema.parse({ query: '雨夜', titles: [hit], body: [hit] })).toBeTruthy();
+    expect(chapterNavSearchResponseSchema.safeParse({ query: '雨夜', titles: [], body: [{ ...hit, offset: -1 }] })
+      .success).toBe(false);
+    expect(chapterNavSearchResponseSchema.safeParse({ query: '雨夜', titles: [] }).success).toBe(false);
+  });
+
+  it('无结果时两组为空数组也合法（不报错）', () => {
+    expect(chapterNavSearchResponseSchema.parse({ query: '不存在的词', titles: [], body: [] })).toBeTruthy();
   });
 });
