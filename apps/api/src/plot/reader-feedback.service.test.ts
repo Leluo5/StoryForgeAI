@@ -95,6 +95,8 @@ async function expectCode(promise: Promise<unknown>, code: string): Promise<void
 describe('ReaderFeedbackService', () => {
   it('区间展开与汇总口径：最新覆盖 + 情绪样本量加权（RF-01/RF-05/RF-06/RF-15）', async () => {
     const entryId = await createEntry();
+    // 同条目同区间同信号只允许一条（RF-11），第二条情绪样本挂另一个反馈条目
+    const secondEntryId = await createEntry();
     const chapter2 = await addChapter(1, '正文');
     const chapter3 = await addChapter(2, '正文');
 
@@ -118,7 +120,7 @@ describe('ReaderFeedbackService', () => {
       sample_size: 90
     });
     await createLink({
-      entry_id: entryId,
+      entry_id: secondEntryId,
       start_chapter_id: fixture.chapterId,
       end_chapter_id: chapter3,
       signal_kind: 'sentiment',
@@ -138,7 +140,7 @@ describe('ReaderFeedbackService', () => {
     expect(second!.sentiment).toBe(-26);
     expect(first!.feedback_count).toBe(4);
     expect(second!.feedback_count).toBe(3);
-    expect(second!.entry_ids).toEqual([entryId]);
+    expect([...second!.entry_ids].sort()).toEqual([entryId, secondEntryId].sort());
   });
 
   it('取值与区间校验：非反馈条目 422、起始晚于结束 400、下滑 120 越界 400（RF-02/RF-03/RF-04）', async () => {
@@ -196,11 +198,11 @@ describe('ReaderFeedbackService', () => {
       volume_id: fixture.volumeId,
       title: `第${index + 2}章`,
       position: index + 1,
-      document: {},
+      document: createEmptyDocument(),
       version: 0,
       content_hash: randomUUID().replace(/-/g, '').padEnd(64, '0')
     }));
-    await fixture.dataSource.getRepository(ChapterEntity).insert(chapters);
+    await fixture.dataSource.getRepository(ChapterEntity).insert(chapters as never);
     await expectCode(
       createLink({ entry_id: entryId, end_chapter_id: chapters[chapters.length - 1]!.id }),
       'READER_FEEDBACK_RANGE_TOO_LARGE'
