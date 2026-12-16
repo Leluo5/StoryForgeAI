@@ -189,11 +189,14 @@ const queryBoolean = (defaultValue: boolean) =>
 export const plotChangeTypeSchema = z.enum(['manual', 'auto', 'rollback']);
 export const plotAnchorStatusSchema = z.enum(['active', 'invalid']);
 export const plotAnchorReasonSchema = z.enum(['paragraph_missing']);
+// W17 T08 节点到正文：锚点来源 manual（正文选区/节点详情手工关联）| draft（节点起草接受后回写）
+export const plotAnchorSourceSchema = z.enum(['manual', 'draft']);
 export const plotBranchScopeSchema = z.union([z.literal('main'), id]);
 
 export type PlotChangeType = z.infer<typeof plotChangeTypeSchema>;
 export type PlotAnchorStatus = z.infer<typeof plotAnchorStatusSchema>;
 export type PlotAnchorReason = z.infer<typeof plotAnchorReasonSchema>;
+export type PlotAnchorSource = z.infer<typeof plotAnchorSourceSchema>;
 export type PlotBranchScope = z.infer<typeof plotBranchScopeSchema>;
 
 // 分支：parent_branch_id 为空即一级分支；分支名允许重复，标识以 id 为准
@@ -276,6 +279,8 @@ export const plotTextAnchorSchema = z.object({
   excerpt: z.string().max(120),
   status: plotAnchorStatusSchema,
   invalid_reason: plotAnchorReasonSchema.nullable(),
+  // 旧响应缺源字段时按 manual 解析，不改变既有读取行为
+  source: plotAnchorSourceSchema.default('manual'),
   created_at: timestamp
 });
 
@@ -1115,6 +1120,77 @@ export const updatePlotNodeStatusResponseSchema = z
   })
   .strict();
 export type UpdatePlotNodeStatusResponse = z.infer<typeof updatePlotNodeStatusResponseSchema>;
+
+// ───────────────────────────── 节点到正文（W17，剧情强化设计 §五） ─────────────────────────────
+
+// 「起草本章」：按 scope='chapter' 创建 AI 任务，上下文带来源节点 / 前置节点 / 归属角色；
+// 结果只进修订集（不直接写正文），作者接受后服务端按接受后的段落建立锚点（source='draft'）。
+// 默认工具复用既有 continue（不新增工具种子），章节链路与手工修订不受影响。
+export const PLOT_NODE_DRAFT_DEFAULT_TOOL = 'continue';
+export const PLOT_NODE_DRAFT_CONTEXT_VERSION = 1;
+// 上下文条数上限：前置节点最多回溯 20 个祖先，归属角色最多 20 个，避免任务上下文膨胀
+export const PLOT_NODE_DRAFT_MAX_PRECEDING = 20;
+export const PLOT_NODE_DRAFT_MAX_CHARACTERS = 20;
+
+export const createPlotNodeDraftRequestSchema = z
+  .object({
+    chapter_id: id,
+    tool: z.string().trim().min(1).max(40).default(PLOT_NODE_DRAFT_DEFAULT_TOOL),
+    // 幂等键可选：缺省由服务端按 节点 + 章节 + 章节基准版本 派生，同版本重复提交返回同一任务
+    idempotency_key: z.string().trim().min(1).max(128).optional()
+  })
+  .strict();
+export type CreatePlotNodeDraftRequest = z.infer<typeof createPlotNodeDraftRequestSchema>;
+
+// 任务上下文快照（落 ai_tasks.input_summary，结果映射与接受回写据此校验来源节点）
+export const plotNodeDraftContextSchema = z
+  .object({
+    version: z.number().int().positive(),
+    node_id: id,
+    node_title: z.string().max(120),
+    node_summary: z.string().max(255).nullable(),
+    preceding_node_ids: z.array(id).max(PLOT_NODE_DRAFT_MAX_PRECEDING),
+    character_ids: z.array(id).max(PLOT_NODE_DRAFT_MAX_CHARACTERS)
+  })
+  .strict();
+export type PlotNodeDraftContext = z.infer<typeof plotNodeDraftContextSchema>;
+
+export const plotNodeDraftSchema = z
+  .object({
+    task_id: id,
+    node_id: id,
+    chapter_id: id,
+    base_version: z.number().int().nonnegative(),
+    revision_set_id: id.nullable(),
+    created: z.boolean(),
+    context: plotNodeDraftContextSchema
+  })
+  .strict();
+export type PlotNodeDraft = z.infer<typeof plotNodeDraftSchema>;
+
+// 接受：可选指定段落 pid；缺省由服务端取「本次接受后新增的首个段落」回写锚点
+export const acceptPlotNodeDraftRequestSchema = z
+  .object({
+    paragraph_pid: z.string().trim().min(1).max(36).optional()
+  })
+  .strict();
+export type AcceptPlotNodeDraftRequest = z.infer<typeof acceptPlotNodeDraftRequestSchema>;
+
+export const plotDraftAnchorSkipReasonSchema = z.enum(['no_paragraph', 'paragraph_missing']);
+
+export const plotNodeDraftAcceptResponseSchema = z
+  .object({
+    task_id: id,
+    node_id: id,
+    revision_set_id: id,
+    chapter_version: z.number().int().nonnegative(),
+    accepted_operations: z.number().int().nonnegative(),
+    anchor: plotTextAnchorSchema.nullable(),
+    anchor_created: z.boolean(),
+    anchor_skipped_reason: plotDraftAnchorSkipReasonSchema.nullable()
+  })
+  .strict();
+export type PlotNodeDraftAcceptResponse = z.infer<typeof plotNodeDraftAcceptResponseSchema>;
 
 // ───────────────────────────── 类型导出 ─────────────────────────────
 

@@ -216,6 +216,15 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // PLOT_NODE_DRAFT：W17 节点到正文开关（剧情强化设计 §5.2 / §七 回滚）。
+  // false（默认，生产灰度关闭）：起草与接受两端点 404，既有剧情/章节链路不变；
+  // true：节点可发起「起草本章」（scope='chapter'，结果只进修订集），接受后回写 source='draft' 锚点。
+  // 同 DUET：显式 'true'/'false' 转布尔。
+  PLOT_NODE_DRAFT: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   // KNOWLEDGE_PREVIEW：W18 T04 列表可扫读开关（知识库强化设计-P1P2 §三 / §六 回滚）。
   // false（默认，生产灰度关闭）：列表/详情不输出 preview 与 flags，字段缺省即旧行为；
   // true：服务端按 11 类条目计算 2–3 行预览与状态簇。同 DUET：显式 'true'/'false' 转布尔。

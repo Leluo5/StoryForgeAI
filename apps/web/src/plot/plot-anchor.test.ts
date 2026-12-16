@@ -15,6 +15,7 @@ function anchor(overrides: Partial<PlotTextAnchor> & Pick<PlotTextAnchor, 'id' |
     excerpt: '摘要',
     status: 'active',
     invalid_reason: null,
+    source: 'manual',
     created_at: new Date().toISOString(),
     ...overrides
   };

@@ -48,7 +48,12 @@ import {
   plotWorkHealthResponseSchema,
   plotHealthQuerySchema,
   updatePlotNodeStatusRequestSchema,
-  updatePlotNodeStatusResponseSchema
+  updatePlotNodeStatusResponseSchema,
+  createPlotNodeDraftRequestSchema,
+  plotNodeDraftSchema,
+  acceptPlotNodeDraftRequestSchema,
+  plotNodeDraftAcceptResponseSchema,
+  PLOT_NODE_DRAFT_DEFAULT_TOOL
 } from './plot';
 
 const uuid = () => crypto.randomUUID();
@@ -382,6 +387,65 @@ describe('plot contracts', () => {
     expect(plotTextAnchorSchema.safeParse(anchor).success).toBe(true);
     expect(plotTextAnchorSchema.safeParse({ ...anchor, status: 'invalid', invalid_reason: 'paragraph_missing' }).success).toBe(true);
     expect(plotTextAnchorSchema.safeParse({ ...anchor, status: 'gone' }).success).toBe(false);
+    // W17 T08：旧响应缺 source 时按 manual 解析，draft 来源可读
+    expect(plotTextAnchorSchema.parse(anchor).source).toBe('manual');
+    expect(plotTextAnchorSchema.safeParse({ ...anchor, source: 'draft' }).success).toBe(true);
+    expect(plotTextAnchorSchema.safeParse({ ...anchor, source: 'bogus' }).success).toBe(false);
+  });
+
+  it('validates node draft request defaults and anchor write-back response', () => {
+    const chapterId = uuid();
+    const nodeId = uuid();
+    const parsed = createPlotNodeDraftRequestSchema.parse({ chapter_id: chapterId });
+    expect(parsed.tool).toBe(PLOT_NODE_DRAFT_DEFAULT_TOOL);
+    expect(createPlotNodeDraftRequestSchema.safeParse({ chapter_id: chapterId, tool: '' }).success).toBe(false);
+    expect(createPlotNodeDraftRequestSchema.safeParse({ chapter_id: chapterId, extra: 1 }).success).toBe(false);
+    expect(acceptPlotNodeDraftRequestSchema.safeParse({}).success).toBe(true);
+    expect(acceptPlotNodeDraftRequestSchema.safeParse({ paragraph_pid: uuid() }).success).toBe(true);
+
+    const draft = {
+      task_id: uuid(),
+      node_id: nodeId,
+      chapter_id: chapterId,
+      base_version: 3,
+      revision_set_id: null,
+      created: true,
+      context: {
+        version: 1,
+        node_id: nodeId,
+        node_title: '初遇',
+        node_summary: null,
+        preceding_node_ids: [],
+        character_ids: []
+      }
+    };
+    expect(plotNodeDraftSchema.safeParse(draft).success).toBe(true);
+    expect(plotNodeDraftSchema.safeParse({ ...draft, base_version: -1 }).success).toBe(false);
+
+    const anchor = {
+      id: uuid(),
+      node_id: nodeId,
+      chapter_id: chapterId,
+      paragraph_pid: uuid(),
+      excerpt: '段首摘要',
+      status: 'active',
+      invalid_reason: null,
+      source: 'draft',
+      created_at: now
+    };
+    const accepted = {
+      task_id: uuid(),
+      node_id: nodeId,
+      revision_set_id: uuid(),
+      chapter_version: 4,
+      accepted_operations: 1,
+      anchor,
+      anchor_created: true,
+      anchor_skipped_reason: null
+    };
+    expect(plotNodeDraftAcceptResponseSchema.safeParse(accepted).success).toBe(true);
+    expect(plotNodeDraftAcceptResponseSchema.safeParse({ ...accepted, anchor: null, anchor_created: false, anchor_skipped_reason: 'no_paragraph' }).success).toBe(true);
+    expect(plotNodeDraftAcceptResponseSchema.safeParse({ ...accepted, anchor_skipped_reason: 'bogus' }).success).toBe(false);
   });
 
   it('dedupes character_refs and enforces the 6-ref cap with combined limit', () => {
