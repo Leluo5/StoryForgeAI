@@ -38,6 +38,9 @@ interface Props {
   onBadgeClick?: ((chapterId: string, badge: 'revisions' | 'todos' | 'comments' | 'words') => void) | undefined;
   /** 测试注入：大纲只读数据源 */
   outlineClient?: Parameters<typeof OutlinePanel>[0]['client'];
+  /** W19 T01：受控页签（布局预设切换用）；缺省时组件自管 */
+  panel?: PanelKey | undefined;
+  onPanelChange?: ((panel: PanelKey) => void) | undefined;
 }
 
 export function ChapterPanel({
@@ -59,9 +62,16 @@ export function ChapterPanel({
   onChapterContext,
   onEditMeta,
   onBadgeClick,
-  outlineClient
+  outlineClient,
+  panel: controlledPanel,
+  onPanelChange
 }: Props) {
-  const [panel, setPanel] = useState<PanelKey>('chapters');
+  const [internalPanel, setInternalPanel] = useState<PanelKey>('chapters');
+  const panel = controlledPanel ?? internalPanel;
+  const setPanel = (key: PanelKey): void => {
+    setInternalPanel(key);
+    onPanelChange?.(key);
+  };
   const [filter, setFilter] = useState('');
 
   return <div className="chapter-panel" data-chapter-panel>

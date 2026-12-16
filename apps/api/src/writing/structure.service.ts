@@ -119,6 +119,7 @@ export class StructureService {
         stage: 'draft',
         word_target: 0,
         last_edited_at: new Date(),
+        stage_updated_at: new Date(),
         search_text: normalizePlainText(extractPlainText(document))
       }));
       return { ...toChapterSummary(chapter), document: chapter.document };

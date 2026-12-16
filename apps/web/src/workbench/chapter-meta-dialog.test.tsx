@@ -22,4 +22,13 @@ describe('ChapterMetaDialog (W21 T06)', () => {
     expect(onSaved).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('W19 T05：流水线开启时只列出合法流转阶段', () => {
+    render(<ChapterMetaDialog workId="w1" chapterId="c1" chapterTitle="第一章" stage="draft" wordTarget={0}
+      onClose={vi.fn()} onSaved={vi.fn()} stagePipelineEnabled
+      save={vi.fn().mockResolvedValue({ id: 'c1', stage: 'draft', word_target: 0, last_edited_at: null, stage_updated_at: null })} />);
+    const options = Array.from(screen.getByRole('combobox').querySelectorAll('option')).map((option) => option.value);
+    expect(options).toEqual(['draft', 'revising', 'pending_publish']);
+    expect(options).not.toContain('published');
+  });
 });

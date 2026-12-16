@@ -6,6 +6,10 @@ import {
   chapterInputSchema,
   chapterMetaPatchRequestSchema,
   chapterMetaResponseSchema,
+  chapterStagePatchRequestSchema,
+  chapterStagePatchResponseSchema,
+  workImportRequestSchema,
+  workImportResponseSchema,
   chapterSchema,
   chapterSearchResponseSchema,
   chapterSummarySchema,
@@ -27,6 +31,8 @@ import {
   type ChapterMetaPatchRequest,
   type ChapterMetaResponse,
   type ChapterSearchResponse,
+  type ChapterStagePatchRequest,
+  type ChapterStagePatchResponse,
   type ChapterSummary,
   type CreateWorkRequest,
   type CreateWorkResponse,
@@ -36,6 +42,8 @@ import {
   type UpdateWorkRequest,
   type Volume,
   type Work,
+  type WorkImportRequest,
+  type WorkImportResponse,
   type WorkNavigationResponse
 } from '@storyforge/contracts';
 import { apiRequest } from '../api/client';
@@ -109,4 +117,19 @@ export function batchChapters(workId: string, input: ChapterBatchRequest): Promi
 }
 export function getChapterContext(workId: string, chapterId: string): Promise<ChapterContextResponse> {
   return apiRequest(`${root}/${part(workId)}/chapters/${part(chapterId)}/context`, chapterContextResponseSchema);
+}
+
+// ── W19 工作台六项 ─────────────────────────────────────────────────────────
+
+export function patchChapterStage(
+  workId: string,
+  chapterId: string,
+  input: ChapterStagePatchRequest
+): Promise<ChapterStagePatchResponse> {
+  return apiRequest(`${root}/${part(workId)}/chapters/${part(chapterId)}/stage`, chapterStagePatchResponseSchema,
+    json('PATCH', chapterStagePatchRequestSchema.parse(input)));
+}
+export function importMarkdown(workId: string, input: WorkImportRequest): Promise<WorkImportResponse> {
+  return apiRequest(`${root}/${part(workId)}/import/markdown`, workImportResponseSchema,
+    json('POST', workImportRequestSchema.parse(input)));
 }

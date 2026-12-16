@@ -19,4 +19,6 @@ export class ChapterEntity {
   @Column({ type: 'timestamptz', nullable: true }) last_edited_at!: Date | null;
   // W21 搜索：正文纯文本（段落换行分隔），保存时维护
   @Column({ type: 'text', default: '' }) search_text!: string;
+  // W19 T05：阶段最近变更时间（章节阶段流水线开启时写入）
+  @Column({ type: 'timestamptz', nullable: true }) stage_updated_at!: Date | null;
 }

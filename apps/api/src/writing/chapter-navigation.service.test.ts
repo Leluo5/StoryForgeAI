@@ -3,6 +3,8 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import type { ProseMirrorNode } from '@storyforge/contracts';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
 import { ChapterNavigationService } from './chapter-navigation.service';
+import { ChapterStageService } from './chapter-stage.service';
+import { AuditService } from '../revision/audit.service';
 import { ChapterSearchService } from './chapter-search.service';
 import { ChapterContextService } from './chapter-context.service';
 import { StructureService } from './structure.service';
@@ -32,7 +34,10 @@ async function setChapterContent(chapterId: string, title: string, document: Pro
 
 beforeEach(async () => {
   fixture = await createWritingFixture();
-  navigation = new ChapterNavigationService(fixture.dataSource);
+  navigation = new ChapterNavigationService(
+    fixture.dataSource,
+    new ChapterStageService(fixture.dataSource, new AuditService(fixture.dataSource))
+  );
   search = new ChapterSearchService(fixture.dataSource);
   context = new ChapterContextService(fixture.dataSource);
   structure = new StructureService(fixture.dataSource);

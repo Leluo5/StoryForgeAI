@@ -1,0 +1,70 @@
+import { z } from 'zod';
+import { chapterSummarySchema } from './writing';
+
+// ============================================================================
+// W19 T08 · 工作台 Markdown / 大纲拖入导入契约
+// 依据：docs/01-产品与设计/工作台强化设计.md §七。
+// 边界：
+//   - 解析与预览在前端完成（本地纯函数，不改动正文）；落库由服务端单事务完成，
+//     失败整体回滚，不产生「半章」。
+//   - 只导入标题与正文；不写锚点、不改既有章节顺序，新卷排在现有卷之后。
+//   - 知识库条目拖入正文的「引用块」依赖 M-Ed-6 的正文引用节点，未交付前不做。
+// ============================================================================
+
+/** 单次导入上限：卷数 / 每卷章数 / 单章正文字符 / 整批正文字符 */
+export const WORK_IMPORT_MAX_VOLUMES = 50;
+export const WORK_IMPORT_MAX_CHAPTERS_PER_VOLUME = 200;
+export const WORK_IMPORT_MAX_CHAPTER_CHARS = 200_000;
+export const WORK_IMPORT_MAX_TOTAL_CHARS = 2_000_000;
+
+export const workImportChapterSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  markdown: z.string().max(WORK_IMPORT_MAX_CHAPTER_CHARS)
+});
+export type WorkImportChapter = z.infer<typeof workImportChapterSchema>;
+
+export const workImportVolumeSchema = z.object({
+  title: z.string().trim().min(1).max(120),
+  chapters: z.array(workImportChapterSchema).min(1).max(WORK_IMPORT_MAX_CHAPTERS_PER_VOLUME)
+});
+export type WorkImportVolume = z.infer<typeof workImportVolumeSchema>;
+
+export const workImportRequestSchema = z.object({
+  volumes: z.array(workImportVolumeSchema).min(1).max(WORK_IMPORT_MAX_VOLUMES),
+  /** 预览：只算不写；前端默认先 true 再让作者确认 */
+  dry_run: z.boolean().default(false)
+}).refine(
+  (value) => value.volumes.reduce(
+    (total, volume) => total + volume.chapters.reduce((sum, chapter) => sum + chapter.markdown.length, 0),
+    0
+  ) <= WORK_IMPORT_MAX_TOTAL_CHARS,
+  '整批正文超出上限'
+);
+export type WorkImportRequest = z.infer<typeof workImportRequestSchema>;
+
+export const workImportPreviewVolumeSchema = z.object({
+  title: z.string(),
+  chapters: z.array(z.object({
+    title: z.string(),
+    characters: z.number().int().nonnegative()
+  }))
+});
+export type WorkImportPreviewVolume = z.infer<typeof workImportPreviewVolumeSchema>;
+
+export const workImportPreviewSchema = z.object({
+  volume_count: z.number().int().nonnegative(),
+  chapter_count: z.number().int().nonnegative(),
+  characters: z.number().int().nonnegative(),
+  volumes: z.array(workImportPreviewVolumeSchema)
+});
+export type WorkImportPreview = z.infer<typeof workImportPreviewSchema>;
+
+export const workImportResponseSchema = z.object({
+  dry_run: z.boolean(),
+  preview: workImportPreviewSchema,
+  created_volume_ids: z.array(z.string().uuid()),
+  created_chapter_ids: z.array(z.string().uuid()),
+  /** 导入后的章节摘要（按卷序 + 章序） */
+  created_chapters: z.array(chapterSummarySchema)
+});
+export type WorkImportResponse = z.infer<typeof workImportResponseSchema>;

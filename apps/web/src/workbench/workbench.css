@@ -328,3 +328,32 @@
 .editor-tabs-bar__menu-item:hover { background: var(--bg-secondary); }
 /* 单视图加载态（T03） */
 .chapter-view-loading { width: min(100%, 720px); margin: 0 auto; color: var(--text-tertiary); font-size: var(--fs-small); }
+
+/* ── W19 工作台六项（布局预设 / 会话恢复 / 节奏底栏 / 拖入导入 / 语音）────────── */
+.layout-preset-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1);
+}
+.layout-preset-bar__save {
+  display: inline-flex; align-items: center; gap: var(--sp-1);
+  font: var(--fw-regular) var(--fs-small)/1.2 var(--font-sans); color: var(--text-secondary);
+}
+.layout-preset-bar__save input {
+  width: 120px; padding: 2px var(--sp-2);
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+  background: var(--bg-primary); color: var(--text-primary);
+  font: inherit;
+}
+.layout-preset-bar__error { flex-basis: 100%; margin: 0; color: var(--danger, #b42318); font-size: var(--fs-small); }
+.workbench-footer {
+  display: flex; flex-wrap: wrap; gap: var(--sp-4);
+  padding: var(--sp-1) var(--sp-3);
+  border-top: 1px solid var(--border-color);
+  font: var(--fw-regular) var(--fs-small)/1.4 var(--font-sans); color: var(--text-tertiary);
+}
+.markdown-import__list { max-height: 240px; overflow: auto; margin: var(--sp-2) 0; padding-left: var(--sp-4); }
+.markdown-import__hint { color: var(--text-tertiary); font-size: var(--fs-small); }
+.markdown-import__actions, .session-restore__actions {
+  display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-3);
+}
+.speech-input { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: auto; }
+.speech-input__error { color: var(--danger, #b42318); font-size: var(--fs-small); }

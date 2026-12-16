@@ -126,6 +126,13 @@ describe('readAllFeatureFlags', () => {
       'nav.meta': false,
       'nav.linkage': false,
       'nav.keyboard': false,
+      // W19：工作台六项开关默认关
+      'workbench.layout': false,
+      'workbench.session': false,
+      'workbench.stage': false,
+      'workbench.rhythm': false,
+      'workbench.import': false,
+      'workbench.voice': false,
     });
   });
 
@@ -134,6 +141,15 @@ describe('readAllFeatureFlags', () => {
       expect(DEFAULT_FEATURE_FLAGS[key]).toBe(false);
       expect(readAllFeatureFlags(storage({}))[key]).toBe(false);
     }
+  });
+
+  it('W19：工作台六项开关默认全关且快照含全部 key', () => {
+    for (const key of ['workbench.layout', 'workbench.session', 'workbench.stage', 'workbench.rhythm', 'workbench.import', 'workbench.voice'] as const) {
+      expect(DEFAULT_FEATURE_FLAGS[key]).toBe(false);
+      expect(readAllFeatureFlags(storage({}))[key]).toBe(false);
+    }
+    expect(readAllFeatureFlags(storage({ 'workbench.layout': '1' }))['workbench.layout']).toBe(true);
+    expect(readAllFeatureFlags(storage({ 'workbench.layout': '1' }))['workbench.session']).toBe(false);
   });
 
   it('M3c-5 T08：knowledge-tag-v2 默认关，且快照含该 key', () => {

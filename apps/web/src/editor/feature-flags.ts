@@ -50,7 +50,14 @@ export type FeatureFlagKey =
   | 'nav.batch'
   | 'nav.meta'
   | 'nav.linkage'
-  | 'nav.keyboard';
+  | 'nav.keyboard'
+  // W19 工作台六项（默认关闭；各切片独立灰度，关闭时保持旧工作台行为）
+  | 'workbench.layout'
+  | 'workbench.session'
+  | 'workbench.stage'
+  | 'workbench.rhythm'
+  | 'workbench.import'
+  | 'workbench.voice';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -78,7 +85,13 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'nav.batch': false,
   'nav.meta': false,
   'nav.linkage': false,
-  'nav.keyboard': false
+  'nav.keyboard': false,
+  'workbench.layout': false,
+  'workbench.session': false,
+  'workbench.stage': false,
+  'workbench.rhythm': false,
+  'workbench.import': false,
+  'workbench.voice': false
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -129,6 +142,12 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'nav.batch': readFeatureFlag('nav.batch', storage),
     'nav.meta': readFeatureFlag('nav.meta', storage),
     'nav.linkage': readFeatureFlag('nav.linkage', storage),
-    'nav.keyboard': readFeatureFlag('nav.keyboard', storage)
+    'nav.keyboard': readFeatureFlag('nav.keyboard', storage),
+    'workbench.layout': readFeatureFlag('workbench.layout', storage),
+    'workbench.session': readFeatureFlag('workbench.session', storage),
+    'workbench.stage': readFeatureFlag('workbench.stage', storage),
+    'workbench.rhythm': readFeatureFlag('workbench.rhythm', storage),
+    'workbench.import': readFeatureFlag('workbench.import', storage),
+    'workbench.voice': readFeatureFlag('workbench.voice', storage)
   };
 }

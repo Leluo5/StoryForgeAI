@@ -283,6 +283,21 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // W19 T05 章节阶段流水线（工作台强化设计 §四）。
+  // 默认关：关闭态 PATCH /chapters/:chapterId/stage 返回 404，
+  // 且既有 PATCH /chapters/:chapterId/meta 的阶段写入保持 W21 的自由赋值语义。
+  CHAPTER_STAGE_PIPELINE: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // W19 T08 Markdown / 大纲拖入导入（工作台强化设计 §七）。
+  // 默认关：关闭态 POST /works/:workId/import/markdown 返回 404，既有上传端点不变。
+  WORKBENCH_IMPORT: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

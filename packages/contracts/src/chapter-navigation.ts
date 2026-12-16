@@ -212,9 +212,43 @@ export const chapterMetaResponseSchema = z.object({
   id,
   stage: chapterStageSchema,
   word_target: z.number().int().nonnegative(),
-  last_edited_at: timestamp.nullable()
+  last_edited_at: timestamp.nullable(),
+  /** W19 T05：阶段最近变更时间（阶段流水线开关关闭时保持 null） */
+  stage_updated_at: timestamp.nullable()
 });
 export type ChapterMetaResponse = z.infer<typeof chapterMetaResponseSchema>;
+
+// ── W19 T05 章节阶段流水线 ─────────────────────────────────────────────────
+// 依据：docs/01-产品与设计/工作台强化设计.md §四。
+// 流转规则（确定性，两端共用）：
+//   - 进入「已发布」只能从「待定稿」进入（发布需先定稿）；
+//   - 离开「已发布」只能退回「待定稿」（撤销发布），不允许直接回草稿；
+//   - 其余前后移动均允许（回退由服务端记审计）。
+export const CHAPTER_STAGE_ORDER = ['draft', 'revising', 'pending_publish', 'published'] as const;
+
+export function isChapterStageTransitionAllowed(from: ChapterStage, to: ChapterStage): boolean {
+  if (from === to) return true;
+  if (to === 'published') return from === 'pending_publish';
+  if (from === 'published') return to === 'pending_publish';
+  return true;
+}
+
+/** 阶段流转请求：reason 只进审计，不回写正文 */
+export const chapterStagePatchRequestSchema = z.object({
+  stage: chapterStageSchema,
+  reason: z.string().trim().max(200).optional()
+});
+export type ChapterStagePatchRequest = z.infer<typeof chapterStagePatchRequestSchema>;
+
+export const chapterStagePatchResponseSchema = z.object({
+  id,
+  stage: chapterStageSchema,
+  previous_stage: chapterStageSchema,
+  /** 是否为回退（目标阶段序号小于原阶段） */
+  reverted: z.boolean(),
+  stage_updated_at: timestamp
+});
+export type ChapterStagePatchResponse = z.infer<typeof chapterStagePatchResponseSchema>;
 
 // ── T07 跨模块联动 ─────────────────────────────────────────────────────────
 

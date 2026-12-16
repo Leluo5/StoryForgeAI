@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type JSX, type MutableRefObject, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type JSX, type MutableRefObject, type RefObject } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { TextSelection } from 'prosemirror-state';
@@ -30,6 +30,31 @@ import { ChapterTree, type TreeAction } from './chapter-tree';
 import { ChapterPanel } from './chapter-panel';
 import { ChapterContextDialog } from './chapter-context-dialog';
 import { ChapterMetaDialog } from './chapter-meta-dialog';
+import { LayoutPresetBar } from './layout-preset-bar';
+import { RhythmFooter } from './rhythm-footer';
+import { MarkdownImportDialog } from './markdown-import-dialog';
+import { SessionRestoreDialog } from './session-restore-dialog';
+import { SpeechInputButton } from './speech-input-button';
+import {
+  defaultPanelForStage,
+  presetFromCurrent,
+  readLayoutState,
+  removeCustomPreset,
+  upsertCustomPreset,
+  writeLayoutState,
+  type LayoutLeftPanel,
+  type LayoutPreset,
+  type LayoutRightPanel,
+  type LayoutState
+} from './layout-presets';
+import {
+  clearSession,
+  readSession,
+  shouldOfferRestore,
+  writeSession,
+  type WorkbenchSession
+} from './session-restore';
+import { parseMarkdownImport, type ImportDraftVolume } from './markdown-import';
 import { findJumpTarget, pushRecentChapter } from './chapter-navigation-model';
 import { LinkageSelectionCard } from './linkage-selection-card';
 import { PanelCollapseToggle } from './panel-collapse-toggle';
@@ -188,6 +213,8 @@ interface WorkbenchChapterViewProps {
   loaded: boolean;
   /** 本章钩子回收章节候选（M3c-6 T03 §6.2）：同作品章节 {id,title} */
   hookChapterOptions: ReadonlyArray<{ id: string; title: string }>;
+  /** W19 T09：语音输入开关（关闭时不渲染入口） */
+  voiceEnabled: boolean;
 }
 
 /** 生成选择条目（与 GenerationBar 输入一致） */
@@ -211,6 +238,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     plotTreeExists, setComposer, setAnchorComposer, setNodeRefs,
     injectionEnabled, generationSelection, startGeneration, handleRemoveSelection,
     knowledgeDrawer, currentChapter, renameCurrentChapter, isFocus, isTypewriter, loaded,
+    voiceEnabled,
     hookChapterOptions
   } = props;
 
@@ -365,6 +393,16 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
         <h2 className="chapter-info-bar__title" title={currentChapter?.title ?? ''}
           onDoubleClick={renameCurrentChapter}>{currentChapter?.title ?? '正在读取章节'}</h2>
         <span className="chapter-info-bar__words">本章 {currentChapter?.word_count ?? 0} 字</span>
+        {/* W19 T09：语音输入 → 直接写入当前光标；不支持时按钮禁用并提示系统输入法 */}
+        <SpeechInputButton
+          enabled={voiceEnabled}
+          onText={(text) => {
+            const view = editorHandleRef.current?.getView();
+            if (!view) return;
+            const { from, to } = view.state.selection;
+            view.dispatch(view.state.tr.insertText(text, from, to).scrollIntoView());
+          }}
+        />
       </div>
       <EditorPane
         key={chapterId}
@@ -461,6 +499,22 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const [navigation, setNavigation] = useState<WorkNavigationResponse>();
   const [contextChapter, setContextChapter] = useState<{ id: string; title: string } | null>(null);
   const [metaChapter, setMetaChapter] = useState<{ id: string; title: string; stage: ChapterStage; wordTarget: number } | null>(null);
+
+  // W19 工作台六项开关（各切片独立，默认全关；关闭时保持旧工作台行为）
+  const wbLayoutEnabled = readFeatureFlag('workbench.layout');
+  const wbSessionEnabled = readFeatureFlag('workbench.session');
+  const wbStageEnabled = readFeatureFlag('workbench.stage');
+  const wbRhythmEnabled = readFeatureFlag('workbench.rhythm');
+  const wbImportEnabled = readFeatureFlag('workbench.import');
+  const wbVoiceEnabled = readFeatureFlag('workbench.voice');
+  const [leftTab, setLeftTab] = useState<LayoutLeftPanel>('chapters');
+  const [layoutState, setLayoutState] = useState<LayoutState>(() => readLayoutState());
+  const [importDraft, setImportDraft] = useState<ImportDraftVolume[] | null>(null);
+  const [sessionRestore, setSessionRestore] = useState<WorkbenchSession | null>(null);
+  const sessionChecked = useRef(false);
+  const focusStartedAt = useRef(Date.now());
+  // 会话基线：首次进入某章时记录字数，用于「本次会话字数」
+  const rhythmBaseline = useRef(new Map<string, number>());
 
   // 章节标题解析（页签打开/恢复用）：优先已加载树，回退「章节 N」占位
   const getChapterTitle = useCallback((chapterId: string): string => {
@@ -772,6 +826,38 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
 
+  // W19 T06：会话恢复提示 —— 章节树就绪后检查一次，章节已删除时不提示
+  useEffect(() => {
+    if (!wbSessionEnabled || !tree || sessionChecked.current) return;
+    sessionChecked.current = true;
+    const saved = readSession(workId);
+    if (saved && shouldOfferRestore(saved, tree.chapters.map((chapter) => chapter.id))) setSessionRestore(saved);
+  }, [wbSessionEnabled, tree, workId]);
+
+  // W19 T06：布局/章节变化后 500ms 防抖写本地会话；不写正文，只写布局与滚动/光标
+  useEffect(() => {
+    if (!wbSessionEnabled || !tree) return;
+    const timer = setTimeout(() => {
+      const snapshot = liveSnapshotRef.current;
+      writeSession({
+        workId,
+        chapterId: activeChapterId,
+        leftWidth: panels.leftWidth,
+        rightWidth: panels.rightWidth,
+        leftCollapsed: panels.leftCollapsed,
+        rightCollapsed: panels.rightCollapsed,
+        leftTab,
+        rightPanel: currentPanel,
+        scrollTop: snapshot?.scrollTop ?? 0,
+        cursor: snapshot?.selection
+          ? { anchor: snapshot.selection.from, head: snapshot.selection.to }
+          : null,
+        savedAt: new Date().toISOString()
+      });
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [wbSessionEnabled, tree, workId, activeChapterId, panels, leftTab, currentPanel]);
+
   useEffect(() => {
     const query = window.matchMedia('(min-width: 1024px)');
     const close = () => { if (query.matches) { leftDialog.current?.close(); rightDialog.current?.close(); } };
@@ -938,6 +1024,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       onChapterContext={openChapterContext}
       onEditMeta={navMetaEnabled ? openChapterMeta : undefined}
       onBadgeClick={navHealthEnabled ? openChapterBadge : undefined}
+      panel={wbLayoutEnabled ? leftTab : undefined}
+      onPanelChange={wbLayoutEnabled ? setLeftTab : undefined}
     /> : <ChapterTree tree={tree} currentChapterId={activeChapterId}
       hooksByChapter={readFeatureFlag('plot.hooks') ? chapterHooks : undefined}
       navigation={navHealthEnabled ? navigation : undefined}
@@ -954,6 +1042,14 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   ) : <p role="status">正在加载章节</p>;
   // 当前章节信息（需求4）：章名 + 字数，正文区左侧展示；章名双击可重命名（复用现有 prompt 编辑规范）
   const currentChapter = tree?.chapters.find((chapter) => chapter.id === activeChapterId);
+  // W19 T07：节奏反馈基线 —— 首次进入某章时记录字数；纯本地计算，不上传正文
+  if (!rhythmBaseline.current.has(activeChapterId)) {
+    rhythmBaseline.current.set(activeChapterId, currentChapter?.word_count ?? 0);
+  }
+  const rhythmBaselineWords = rhythmBaseline.current.get(activeChapterId) ?? 0;
+  const currentNavChapter = navigation?.volumes
+    .flatMap((volume) => volume.chapters)
+    .find((chapter) => chapter.id === activeChapterId);
   function renameCurrentChapter(): void {
     if (!currentChapter) return;
     const title = window.prompt('章节名称', currentChapter.title)?.trim();
@@ -987,6 +1083,99 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     const next = new URLSearchParams(searchParams);
     next.delete('characterId');
     setSearchParams(next);
+  }
+
+  // W19 T01/T02：应用布局预设 —— 先触发一次 flush（不阻塞切换，编辑器保持挂载不会丢正文），
+  // 再一次性写入左右宽度/开合、左栏页签、中央页签与右栏面板
+  function applyLayoutPreset(preset: LayoutPreset): void {
+    void flushActive();
+    updatePanels({
+      leftWidth: preset.leftWidth,
+      rightWidth: preset.rightWidth,
+      leftCollapsed: preset.leftCollapsed,
+      rightCollapsed: preset.rightCollapsed
+    });
+    setLeftTab(preset.leftTab);
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', preset.centerTab);
+    next.set('panel', preset.rightPanel);
+    next.delete('characterId');
+    setSearchParams(next);
+    const state = { ...layoutState, activeId: preset.id };
+    setLayoutState(state);
+    writeLayoutState(state);
+  }
+
+  function saveLayoutPreset(name: string): 'LIMIT_REACHED' | undefined {
+    const preset = presetFromCurrent(
+      `custom-${Date.now()}`,
+      name,
+      {
+        leftTab,
+        centerTab: currentTab,
+        rightPanel: currentPanel as LayoutRightPanel,
+        leftWidth: panels.leftWidth,
+        rightWidth: panels.rightWidth,
+        leftCollapsed: panels.leftCollapsed,
+        rightCollapsed: panels.rightCollapsed
+      }
+    );
+    const result = upsertCustomPreset(layoutState, preset);
+    if (result.error) return result.error;
+    setLayoutState(result.state);
+    writeLayoutState(result.state);
+    return undefined;
+  }
+
+  function deleteLayoutPreset(id: string): void {
+    const state = removeCustomPreset(layoutState, id);
+    setLayoutState(state);
+    writeLayoutState(state);
+  }
+
+  // W19 T06：恢复上次会话（只恢复布局/面板/章节，不覆盖未保存正文）
+  function applySessionRestore(): void {
+    if (!sessionRestore) return;
+    updatePanels({
+      leftWidth: sessionRestore.leftWidth,
+      rightWidth: sessionRestore.rightWidth,
+      leftCollapsed: sessionRestore.leftCollapsed,
+      rightCollapsed: sessionRestore.rightCollapsed
+    });
+    setLeftTab(sessionRestore.leftTab);
+    const next = new URLSearchParams(searchParams);
+    next.set('panel', sessionRestore.rightPanel);
+    setSearchParams(next);
+    openChapter(sessionRestore.chapterId);
+    setSessionRestore(null);
+    showToast('已恢复上次布局', { durationMs: 2000 });
+  }
+
+  function dismissSessionRestore(): void {
+    if (sessionRestore) clearSession(workId);
+    setSessionRestore(null);
+  }
+
+  // W19 T08：拖入 Markdown / 大纲 → 本地解析预览，确认后单请求落库
+  async function handleDropMarkdown(event: DragEvent<HTMLElement>): Promise<void> {
+    if (!wbImportEnabled) return;
+    const file = event.dataTransfer?.files?.[0];
+    if (!file) return;
+    if (!/\.(md|markdown|txt)$/i.test(file.name)) {
+      showToast('仅支持拖入 Markdown / 文本大纲', { durationMs: 3000 });
+      return;
+    }
+    event.preventDefault();
+    try {
+      const draft = parseMarkdownImport(await file.text(), file.name);
+      if (draft.length === 0) {
+        showToast('文件为空，未导入', { durationMs: 3000 });
+        return;
+      }
+      setImportDraft(draft);
+    } catch {
+      showToast('读取文件失败', { durationMs: 3000 });
+    }
   }
   // 反查定位（T15 / D21）：切到剧情页签并打开剧情面板，plotNode 交给 PlotWorkspace 选中居中
   function openPlotNode(nodeId: string): void {
@@ -1205,6 +1394,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         <Button variant="primary" size="sm" disabled={exporting} onClick={() => void downloadRecovery()}>{exporting ? '导出中' : '导出恢复数据'}</Button>
         <Button variant="ghost" size="sm" className="panel-trigger left-trigger" onClick={() => openDialog(leftDialog.current)}>打开章节导航</Button>
         <Button variant="ghost" size="sm" className="panel-trigger knowledge-trigger" onClick={() => knowledgeDrawer.current?.open()}>知识库</Button>
+        {wbLayoutEnabled ? <LayoutPresetBar state={layoutState} onApply={applyLayoutPreset}
+          onSaveCurrent={saveLayoutPreset} onDelete={deleteLayoutPreset} /> : null}
         <Button variant="primary" size="sm" className="panel-trigger right-trigger" onClick={() => openDialog(rightDialog.current)}>打开{currentPanel === 'revision' ? '修订' : currentPanel === 'version' ? '版本' : currentPanel === 'comment' ? '评论' : currentPanel === 'todo' ? '待办' : currentPanel === 'ai' ? 'AI 创作' : currentPanel === 'agent' ? 'Agent 管理' : currentPanel === 'plot' ? '剧情' : currentPanel === 'plot-version' ? '剧情版本' : '章节信息'}</Button>
         {/* 右侧功能区：入口组（写作/角色版图/剧情树/创作工具）+ 返回作品库。
             整体作为单一 flex item，margin-left:auto 推到最右；容器宽度不足换行时整组仍强制右对齐（需求2），
@@ -1235,7 +1426,9 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         <PanelCollapseToggle collapsed={panels.leftCollapsed} onToggle={() => updatePanels({ leftCollapsed: !panels.leftCollapsed })} />
         {!panels.leftCollapsed && navigationPanel}
       </aside>
-      <main className="workbench-center" aria-label="正文工作区">
+      <main className="workbench-center" aria-label="正文工作区"
+        onDragOver={wbImportEnabled ? (event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); } : undefined}
+        onDrop={wbImportEnabled ? (event) => void handleDropMarkdown(event) : undefined}>
         {/* M-Ed-5 T02/T03：多页签编辑页签栏 —— 仅在开启时渲染；关时行为与单页签完全一致（D08） */}
         {multiTab && (
           <EditorTabsBar
@@ -1318,6 +1511,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             isTypewriter={mode.isTypewriter}
             loaded={Boolean(writerView.chapterTitle)}
             hookChapterOptions={characterChapters ?? []}
+            voiceEnabled={wbVoiceEnabled}
           />
         </div>
         <div hidden={currentTab !== 'plot'}>
@@ -1402,8 +1596,13 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         chapterTitle={metaChapter.title}
         stage={metaChapter.stage}
         wordTarget={metaChapter.wordTarget}
+        stagePipelineEnabled={wbStageEnabled}
         onClose={() => setMetaChapter(null)}
-        onSaved={() => { void loadNavigation(); }}
+        onSaved={(stage) => {
+          void loadNavigation();
+          // W19 T05：阶段切换后按阶段给默认右栏面板（不强制锁死，作者仍可自行切换）
+          if (wbStageEnabled && stage) switchPanel(defaultPanelForStage(stage));
+        }}
       />
     )}
     {/* 评论输入浮层（T09 §3.7）：菜单「添加评论」锚定快照后弹出 */}
@@ -1419,6 +1618,33 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     ) : null}
     {nodeRefs ? (
       <PlotNodeRefs payload={nodeRefs} onLocate={openPlotNode} onClose={() => setNodeRefs(null)} />
+    ) : null}
+    {/* W19 T07：底栏写作节奏（本地统计，不进右栏） */}
+    {wbRhythmEnabled ? (
+      <RhythmFooter
+        baselineWords={rhythmBaselineWords}
+        currentWords={currentChapter?.word_count ?? 0}
+        focusStartedAt={focusStartedAt.current}
+        pendingRevisions={currentNavChapter?.pending.revisions ?? 0}
+        wordTarget={currentNavChapter?.word_target ?? 0}
+      />
+    ) : null}
+    {/* W19 T08：拖入 Markdown 预览与确认导入 */}
+    {importDraft ? (
+      <MarkdownImportDialog
+        workId={workId}
+        draft={importDraft}
+        onClose={() => setImportDraft(null)}
+        onImported={() => {
+          void loadTree();
+          void loadNavigation();
+          showToast('导入完成', { durationMs: 2000 });
+        }}
+      />
+    ) : null}
+    {/* W19 T06：会话恢复确认 */}
+    {sessionRestore ? (
+      <SessionRestoreDialog session={sessionRestore} onRestore={applySessionRestore} onDismiss={dismissSessionRestore} />
     ) : null}
   </div>
   </PlotStoreProvider>

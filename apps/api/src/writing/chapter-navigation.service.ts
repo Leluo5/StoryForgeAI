@@ -10,8 +10,10 @@ import type {
 import { WorkEntity } from '../database/work.entity';
 import { VolumeEntity } from '../database/volume.entity';
 import { ChapterEntity } from '../database/chapter.entity';
+import { env } from '../config/env';
 import { countDocumentCharacters } from './work.service';
 import { buildWorkNavigation } from './chapter-navigation';
+import { ChapterStageService } from './chapter-stage.service';
 
 async function assertOwnedWork(manager: EntityManager, workId: string, authorId: string): Promise<void> {
   const work = await manager.getRepository(WorkEntity).findOneBy({ id: workId, author_id: authorId });
@@ -22,7 +24,10 @@ async function assertOwnedWork(manager: EntityManager, workId: string, authorId:
 // 计数口径：修订 pending/partially_resolved、待办 open/in_progress、评论 open/reopened。
 @Injectable()
 export class ChapterNavigationService {
-  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
+  constructor(
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    @Inject(ChapterStageService) private readonly stage: ChapterStageService
+  ) {}
 
   navigation(authorId: string, workId: string): Promise<WorkNavigationResponse> {
     return this.dataSource.transaction(async (manager) => {
@@ -67,14 +72,21 @@ export class ChapterNavigationService {
       const repository = manager.getRepository(ChapterEntity);
       const chapter = await repository.findOneBy({ id: chapterId, work_id: workId });
       if (!chapter) throw new NotFoundException('Chapter not found');
-      if (input.stage !== undefined) chapter.stage = input.stage;
+      // W19 T05：阶段流水线开启时，元信息里的阶段写入同样走流转校验与审计；
+      // 关闭时保持 W21 的自由赋值语义，既有前端与测试不变。
+      if (input.stage !== undefined && env.CHAPTER_STAGE_PIPELINE) {
+        await this.stage.apply(manager, { authorId, workId, chapter, to: input.stage });
+      } else if (input.stage !== undefined) {
+        chapter.stage = input.stage;
+      }
       if (input.word_target !== undefined) chapter.word_target = input.word_target;
       await repository.save(chapter);
       return {
         id: chapter.id,
         stage: chapter.stage as ChapterStage,
         word_target: chapter.word_target,
-        last_edited_at: chapter.last_edited_at?.toISOString() ?? null
+        last_edited_at: chapter.last_edited_at?.toISOString() ?? null,
+        stage_updated_at: chapter.stage_updated_at?.toISOString() ?? null
       };
     });
   }

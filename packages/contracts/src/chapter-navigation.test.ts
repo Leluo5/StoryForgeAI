@@ -5,8 +5,12 @@ import {
   chapterContentMatchSchema,
   chapterContextResponseSchema,
   chapterMetaPatchRequestSchema,
+  chapterMetaResponseSchema,
   chapterNavigationItemSchema,
   chapterSearchQuerySchema,
+  chapterStagePatchRequestSchema,
+  chapterStagePatchResponseSchema,
+  isChapterStageTransitionAllowed,
   workNavigationResponseSchema
 } from './chapter-navigation';
 
@@ -108,5 +112,46 @@ describe('chapter navigation contract (W21)', () => {
     });
     expect(parsed.knowledge_refs[0]?.entry_id).toBeNull();
     expect(parsed.knowledge_refs[0]?.ref_status).toBe('invalid');
+  });
+});
+
+describe('chapter stage pipeline contract (W19)', () => {
+  it('allows adjacent moves, publish only from pending_publish, unpublish only back to pending_publish', () => {
+    expect(isChapterStageTransitionAllowed('draft', 'revising')).toBe(true);
+    expect(isChapterStageTransitionAllowed('revising', 'pending_publish')).toBe(true);
+    expect(isChapterStageTransitionAllowed('pending_publish', 'published')).toBe(true);
+    expect(isChapterStageTransitionAllowed('draft', 'published')).toBe(false);
+    expect(isChapterStageTransitionAllowed('revising', 'published')).toBe(false);
+    expect(isChapterStageTransitionAllowed('published', 'pending_publish')).toBe(true);
+    expect(isChapterStageTransitionAllowed('published', 'draft')).toBe(false);
+    expect(isChapterStageTransitionAllowed('published', 'revising')).toBe(false);
+    // 回退到更早阶段允许，同阶段幂等
+    expect(isChapterStageTransitionAllowed('pending_publish', 'draft')).toBe(true);
+    expect(isChapterStageTransitionAllowed('draft', 'draft')).toBe(true);
+  });
+
+  it('parses the stage patch request and rejects empty or oversized reasons', () => {
+    expect(chapterStagePatchRequestSchema.parse({ stage: 'revising' }).stage).toBe('revising');
+    expect(chapterStagePatchRequestSchema.safeParse({ stage: 'done' }).success).toBe(false);
+    expect(chapterStagePatchRequestSchema.safeParse({ stage: 'revising', reason: 'x'.repeat(201) }).success).toBe(false);
+  });
+
+  it('requires stage_updated_at in the patch response and meta response', () => {
+    const patch = {
+      id: id(),
+      stage: 'revising',
+      previous_stage: 'draft',
+      reverted: false,
+      stage_updated_at: now()
+    };
+    expect(chapterStagePatchResponseSchema.parse(patch).reverted).toBe(false);
+    expect(chapterStagePatchResponseSchema.safeParse({ ...patch, stage_updated_at: undefined }).success).toBe(false);
+    expect(chapterMetaResponseSchema.parse({
+      id: id(),
+      stage: 'draft',
+      word_target: 0,
+      last_edited_at: null,
+      stage_updated_at: null
+    }).stage_updated_at).toBeNull();
   });
 });

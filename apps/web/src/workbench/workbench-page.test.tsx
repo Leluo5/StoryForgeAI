@@ -317,3 +317,26 @@ describe('WorkbenchRoute generation bar', () => {
     }
   });
 });
+
+describe('WorkbenchRoute W19 工作台六项接入', () => {
+  it('布局预设开启后渲染切换条，点击「改稿」切换右栏与宽度', async () => {
+    localStorage.setItem('workbench.layout', '1');
+    renderPage(client());
+    await screen.findByRole('heading', { name: '深链作品' });
+    const bar = await screen.findByRole('group', { name: '布局预设' });
+    await userEvent.click(within(bar).getByRole('button', { name: '改稿' }));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('panel=revision'));
+  });
+
+  it('节奏底栏开启后显示本地统计，关闭时不渲染', async () => {
+    localStorage.setItem('workbench.rhythm', '1');
+    const { unmount } = renderPage(client());
+    await screen.findByRole('heading', { name: '深链作品' });
+    expect(await screen.findByLabelText('写作节奏')).toBeInTheDocument();
+    unmount();
+    localStorage.removeItem('workbench.rhythm');
+    renderPage(client());
+    await screen.findByRole('heading', { name: '深链作品' });
+    expect(screen.queryByLabelText('写作节奏')).toBeNull();
+  });
+});
