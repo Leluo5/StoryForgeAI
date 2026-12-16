@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DECORATION_CONFIG } from './config';
 import {
   initialTierState,
+  isAutoTierWarmup,
   planForTier,
   reduceTier,
   type DecorationTierEvent,
@@ -159,5 +160,14 @@ describe('reduceTier manual & lock', () => {
   it('FPS between hard floor and l2Fps still drops to L2 when not locked', () => {
     const state = run([lowFps(20)]);
     expect(state.tier).toBe('L2');
+  });
+});
+
+describe('isAutoTierWarmup', () => {
+  it('挂载后的预热窗口内为 true，窗口结束后为 false', () => {
+    expect(isAutoTierWarmup(0)).toBe(true);
+    expect(isAutoTierWarmup(DECORATION_CONFIG.autoTierWarmupMs - 1)).toBe(true);
+    expect(isAutoTierWarmup(DECORATION_CONFIG.autoTierWarmupMs)).toBe(false);
+    expect(isAutoTierWarmup(60_000)).toBe(false);
   });
 });

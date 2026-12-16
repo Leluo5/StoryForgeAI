@@ -33,6 +33,7 @@ import {
   initialTierState,
   planForTier,
   reduceTier,
+  isAutoTierWarmup,
   type DecorationTier,
   type DecorationTierState
 } from './decorations/tier';
@@ -179,6 +180,8 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   const stopFpsRef = useRef<(() => void) | undefined>(undefined);
   // T08：最近一次构建样本的时间戳（用于 buildSample 的 elapsedMs）；0 表示尚无前次。
   const lastSampleRef = useRef(0);
+  // 自动降级预热起点（编辑器挂载时刻）；0 表示尚未挂载。
+  const mountedAtRef = useRef(0);
   // T08：tick 定时器句柄（驱动 L2→L3 自动升级）。
   const tickTimerRef = useRef(0);
   // T08：单调时钟（performance.now 或 Date.now），与 buildTimer/FPS 采样共用同一基准。
@@ -336,8 +339,13 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       const fps = fpsSamplerRef.current.fps(now);
       const metrics = readMetrics(buildTimerRef.current, widgetCount, fpsSamplerRef.current, now);
       // FSM 驱动：buildSample 只在慢帧/FPS 异常时可能升降档；hardFloor 可无视手动锁定。
-      const next = reduceTier(tierRef.current, { type: 'buildSample', buildMs, fps, elapsedMs });
-      if (next !== tierRef.current) advanceTierRef.current(next);
+      // 预热窗口（章节打开后的首屏渲染与首次排版）内的慢帧/FPS 不代表持续性能，不参与自动降级：
+      // 否则大章节在负载较高的机器上一打开就降到 L2，角色归档 widget 全部被隐藏。
+      const sinceMountMs = mountedAtRef.current > 0 ? now - mountedAtRef.current : 0;
+      if (!isAutoTierWarmup(sinceMountMs)) {
+        const next = reduceTier(tierRef.current, { type: 'buildSample', buildMs, fps, elapsedMs });
+        if (next !== tierRef.current) advanceTierRef.current(next);
+      }
       // 埋点上报延迟到渲染后（onDecorationMetrics 在 editor-pane 触发 setState，不能在渲染期调用）。
       queueMicrotask(() => onDecorationMetricsRef.current?.(metrics));
       return merged;
@@ -434,6 +442,8 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       }
     });
     view.current = editor;
+    // 自动降级预热起点：从此时刻起的预热窗口内不采信慢帧/FPS（见 combinedDecorations）。
+    mountedAtRef.current = nowRef.current();
     setViewReady(editor);
     // T08：启动 rAF FPS 采样循环（装饰构建时读取 FPS 驱动自动降级）。
     stopFpsRef.current = startFpsSampler(fpsSamplerRef.current, defaultFrameScheduler);

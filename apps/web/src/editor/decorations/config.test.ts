@@ -13,7 +13,8 @@ describe('DECORATION_CONFIG', () => {
       l2Fps: 30,
       l2RecoverMs: 60_000,
       l3AutoMs: 180_000,
-      fpsHardFloor: 15
+      fpsHardFloor: 15,
+      autoTierWarmupMs: 5_000
     });
   });
 

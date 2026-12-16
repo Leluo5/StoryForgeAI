@@ -85,6 +85,18 @@ export function initialTierState(): DecorationTierState {
   return { tier: 'L0', manualLocked: false, l2ElapsedMs: 0, l2CleanMs: 0, slowFrameCount: 0 };
 }
 
+/**
+ * 自动降级预热判定：编辑器挂载后的首屏窗口内（autoTierWarmupMs）不采信 buildSample。
+ * 章节打开时的首次排版与装饰构建受文档体量、机器负载影响，不代表持续性能；
+ * 若据此降到 L2，大章节会在高负载环境下一打开就隐藏角色归档 widget（回归见 med3-decorations E2E）。
+ */
+export function isAutoTierWarmup(
+  elapsedSinceMountMs: number,
+  config: DecorationConfig = DECORATION_CONFIG
+): boolean {
+  return elapsedSinceMountMs < config.autoTierWarmupMs;
+}
+
 /** 阈值事件：文档字符数与锚点总数（判定 L0→L1） */
 export interface ThresholdEvent {
   type: 'threshold';
