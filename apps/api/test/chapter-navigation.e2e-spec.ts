@@ -158,7 +158,7 @@ describe('chapter navigation aggregate (M3c-9 T01, real PostgreSQL)', () => {
 
     // 目标写 0 即清空；越界值 400
     await patch(`/api/v1/works/${workId}/chapters/${chapterId}/word-target`, { word_target: 0 }).expect(200);
-    await patch(`/api/v1/works/${workId}/chapters/${chapterId}/word-target`, { word_target: -1 }).expect(400);
+    await patch(`/api/v1/works/${workId}/chapters/${chapterId}/word-target`, { word_target: -1 }).expect(422);
   });
 
   it('T02 阶段写入：开关关闭 404，开启后四态可写且导航回读，非法值 400', async () => {
@@ -179,8 +179,8 @@ describe('chapter navigation aggregate (M3c-9 T01, real PostgreSQL)', () => {
     expect(parsed.volumes[0]!.chapters[0]!.stage).toBe('revising');
     expect(parsed.volumes[0]!.stage).toBeNull();
 
-    // 四态外取值与缺字段均被契约拒绝
-    await patch(`/api/v1/works/${workId}/chapters/${chapterId}/stage`, { stage: 'publishing' }).expect(400);
-    await patch(`/api/v1/works/${workId}/chapters/${chapterId}/stage`, {}).expect(400);
+    // 四态外取值与缺字段均被契约拒绝（平台 ZodValidationPipe 统一 422）
+    await patch(`/api/v1/works/${workId}/chapters/${chapterId}/stage`, { stage: 'publishing' }).expect(422);
+    await patch(`/api/v1/works/${workId}/chapters/${chapterId}/stage`, {}).expect(422);
   });
 });

@@ -117,7 +117,8 @@ describe('chapter search (M3c-9 T04, real PostgreSQL)', () => {
 
     const empty = await get(`/api/v1/works/${workId}/search?q=${encodeURIComponent('不存在的词')}`).expect(200);
     expect(empty.body.data).toMatchObject({ titles: [], body: [] });
-    await get(`/api/v1/works/${workId}/search?q=${encodeURIComponent('雨夜')}&limit=51`).expect(400);
-    await get(`/api/v1/works/${workId}/search`).expect(400);
+    // 契约校验失败统一由 ZodValidationPipe 返回 422
+    await get(`/api/v1/works/${workId}/search?q=${encodeURIComponent('雨夜')}&limit=51`).expect(422);
+    await get(`/api/v1/works/${workId}/search`).expect(422);
   });
 });

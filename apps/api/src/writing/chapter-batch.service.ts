@@ -55,6 +55,17 @@ export function collectParagraphPids(document: unknown): string[] {
   return [...pids];
 }
 
+/**
+ * 取 UPDATE ... RETURNING 的影响行。
+ * TypeORM 0.3 的 Postgres 驱动对带 RETURNING 的 UPDATE 返回 [rows, rowCount] 元组，
+ * 直接取 .length 会得到 2（不是行数）；这里统一剥出首元素的行数组，普通查询仍按行数组处理。
+ */
+export async function queryReturningRows<T>(manager: EntityManager, sql: string, parameters: unknown[]): Promise<T[]> {
+  const result: unknown = await manager.query(sql, parameters);
+  const rows = Array.isArray(result) && Array.isArray(result[0]) ? result[0] : result;
+  return Array.isArray(rows) ? (rows as T[]) : [];
+}
+
 @Injectable()
 export class ChapterBatchService {
   constructor(
@@ -287,7 +298,8 @@ export class ChapterBatchService {
        WHERE chapter_id = ANY($2::uuid[]) AND paragraph_pid = ANY($3::varchar[])`,
       [survivorId, absorbedIds, pids]
     );
-    const invalidPlot = await manager.query<Array<{ id: string }>>(
+    const invalidPlot = await queryReturningRows<{ id: string }>(
+      manager,
       `UPDATE plot_node_text_anchors
        SET chapter_id = $1, status = 'invalid', invalid_reason = 'pid_missing', updated_at = now()
        WHERE chapter_id = ANY($2::uuid[]) AND NOT (paragraph_pid = ANY($3::varchar[]))
@@ -299,7 +311,8 @@ export class ChapterBatchService {
        WHERE chapter_id = ANY($2::uuid[]) AND paragraph_pid = ANY($3::varchar[])`,
       [survivorId, absorbedIds, pids]
     );
-    const invalidCharacter = await manager.query<Array<{ id: string }>>(
+    const invalidCharacter = await queryReturningRows<{ id: string }>(
+      manager,
       `UPDATE character_text_anchors
        SET chapter_id = $1, status = 'invalid', invalid_reason = 'pid_missing', updated_at = now()
        WHERE chapter_id = ANY($2::uuid[]) AND NOT (paragraph_pid = ANY($3::varchar[]))

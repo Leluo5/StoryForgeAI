@@ -44,8 +44,10 @@ describe('ChapterSearchService（真实 PostgreSQL）', () => {
     const result = await service.search(fixture.authorId, fixture.workId, { q: '雨夜' });
 
     expect(result.query).toBe('雨夜');
+    // 标题命中：两章标题都含「雨夜」
     expect(result.titles.map((hit) => hit.id)).toEqual([titleHitId, bothId]);
-    expect(result.body.map((hit) => hit.id)).toEqual([fixture.chapterId, bothId]);
+    // 正文命中：仅第一章正文含「雨夜」；bothId 正文只有「雨」，属标题命中而非正文命中
+    expect(result.body.map((hit) => hit.id)).toEqual([fixture.chapterId]);
     const first = result.body[0]!;
     expect(first.offset).toBe(4);
     expect(first.snippet).toContain('雨夜');

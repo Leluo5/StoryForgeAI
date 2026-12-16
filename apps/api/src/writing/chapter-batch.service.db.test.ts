@@ -31,13 +31,21 @@ async function setDocument(chapterId: string, blocks: Array<Record<string, unkno
 }
 
 async function insertPlotAnchor(chapterId: string, paragraphPid: string): Promise<string> {
-  const treeId = randomUUID();
+  // plot_trees 有 uq_plot_trees_work（每作品一棵树），同一作品内复用，避免重复插入撞唯一约束
+  const trees = await fixture.dataSource.query<Array<{ id: string }>>(
+    'SELECT id FROM plot_trees WHERE work_id = $1',
+    [fixture.workId]
+  );
+  let treeId = trees[0]?.id;
+  if (!treeId) {
+    treeId = randomUUID();
+    await fixture.dataSource.query(
+      `INSERT INTO plot_trees (id, work_id, title) VALUES ($1, $2, '主线')`,
+      [treeId, fixture.workId]
+    );
+  }
   const nodeId = randomUUID();
   const anchorId = randomUUID();
-  await fixture.dataSource.query(
-    `INSERT INTO plot_trees (id, work_id, title) VALUES ($1, $2, '主线')`,
-    [treeId, fixture.workId]
-  );
   await fixture.dataSource.query(
     `INSERT INTO plot_nodes (id, tree_id, title) VALUES ($1, $2, '节点')`,
     [nodeId, treeId]
