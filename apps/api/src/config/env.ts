@@ -192,7 +192,8 @@ const envSchema = z.object({
     .default('false')
     .transform((value) => value === 'true'),
   // PLOT_DERIVE_FORK：W17 分叉推衍开关（剧情强化设计 §2.2 / §七 回滚）。
-  // false（默认，生产灰度关闭）：分叉四端点 404，线性推衍与回写候选路径不变；
+  // false（默认，生产灰度关闭）：分叉五端点 404（创建 / 比较 / 续推 / 采纳 / 丢弃），
+  // 线性推衍与回写候选路径不变；
   // true：创建分叉 / 续推 / 并排比较 / 采纳回写可用。同 DUET：显式 'true'/'false' 转布尔。
   PLOT_DERIVE_FORK: z
     .enum(['true', 'false'])

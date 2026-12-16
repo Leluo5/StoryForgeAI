@@ -301,3 +301,11 @@ export async function destroyTestDatabase(dataSource: DataSource): Promise<void>
   await clearAuthTables(dataSource);
   await dataSource.destroy();
 }
+
+// Vitest 的文件执行顺序不保证：若某个 database 测试先导入 config/env，
+// 会把 .env 里的 DATABASE_URL（开发库）缓存进 env 单例；后续 e2e 的共享 DataSource
+// 便连到开发库，assertTestDataSource / bootstrap-author 的 _test 断言随之失败。
+// 测试进程在加载本模块时统一把 DATABASE_URL 指向测试库，消除顺序依赖。
+if (process.env.NODE_ENV === 'test') {
+  process.env.DATABASE_URL = testDatabaseUrl();
+}
