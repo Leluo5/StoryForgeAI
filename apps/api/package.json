@@ -15,7 +15,8 @@
     "test:prepare": "tsx test/prepare-e2e.ts",
     "bench": "tsx bench/knowledge.bench.ts",
     "bench:refs": "tsx bench/knowledge-refs.bench.ts",
-    "bench:recommend": "tsx bench/recommendation.bench.ts"
+    "bench:recommend": "tsx bench/recommendation.bench.ts",
+    "bench:nav": "tsx bench/chapter-nav.bench.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.10",
