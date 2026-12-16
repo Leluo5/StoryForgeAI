@@ -11,6 +11,7 @@ import type { EntityManager, QueryDeepPartialEntity } from 'typeorm';
 import { DataSource, In, QueryFailedError } from 'typeorm';
 import {
   type PlotBranchScope,
+  type PlotCausalCheckupResponse,
   type PlotGroup,
   type PlotLink,
   type PlotNode,
@@ -25,12 +26,16 @@ import { PlotTreeEntity } from '../database/plot-tree.entity';
 import { PlotNodeEntity } from '../database/plot-node.entity';
 import { PlotLinkEntity } from '../database/plot-link.entity';
 import { PlotGroupEntity } from '../database/plot-group.entity';
+import { PlotNodeTextAnchorEntity } from '../database/plot-node-text-anchor.entity';
 import { AuditService } from '../revision/audit.service';
 import { assertLinearAcyclic, assertParentAcyclic } from './plot-cycle';
 import { PlotImportError, validateImportPayload } from './plot-import';
 import { PlotOwnerService } from './plot-owner.service';
 import { mapPlotBranch } from './plot-branch.mapper';
 import { PlotVersionService } from './plot-version.service';
+import { buildCausalCheckupResponse, runCausalCheckup } from './plot-causal-checkup';
+// W17 T06：节点映射含落笔状态，与体检/状态接口共用同一口径
+import { mapPlotNode as mapNode } from './plot-node.mapper';
 
 export interface CreateTreeInput {
   title?: string | undefined;
@@ -84,6 +89,14 @@ export interface CreateLinkInput {
   target_id: string;
   type: 'linear' | 'non_linear';
   label?: string | null | undefined;
+  // M3c-6 T10：因果类型，可空；跨分支因果由服务层 409 拒绝
+  causal_type?: 'cause' | 'precondition' | 'block' | null | undefined;
+  expected_version?: number | undefined;
+}
+
+export interface UpdateLinkInput {
+  causal_type?: 'cause' | 'precondition' | 'block' | null | undefined;
+  label?: string | null | undefined;
   expected_version?: number | undefined;
 }
 
@@ -121,6 +134,8 @@ export interface ExportPlotLink {
   target_id: string;
   type: PlotLink['type'];
   label?: string | null | undefined;
+  // M3c-6 T10：v3 起导出因果类型；v1/v2 导入缺省按 null
+  causal_type?: 'cause' | 'precondition' | 'block' | null | undefined;
 }
 
 export interface ExportPlotGroup {
@@ -139,8 +154,8 @@ export interface ExportPlotBranch {
 }
 
 export interface ExportPlotTree {
-  // 导出固定 2；导入接受 1（仅主线）与 2（含分支）
-  schema_version: 1 | 2;
+  // 导出固定 3；导入接受 1（仅主线）、2（含分支）与 3（含因果字段）
+  schema_version: 1 | 2 | 3;
   exported_at?: string | undefined;
   tree: { title: string };
   nodes: ExportPlotNode[];
@@ -162,25 +177,6 @@ function mapTree(entity: PlotTreeEntity): PlotTree {
   };
 }
 
-function mapNode(entity: PlotNodeEntity): PlotNode {
-  return {
-    id: entity.id,
-    tree_id: entity.tree_id,
-    parent_id: entity.parent_id,
-    branch_id: entity.branch_id,
-    sibling_order: entity.sibling_order,
-    title: entity.title,
-    summary: entity.summary,
-    content: entity.content,
-    attributes: entity.attributes as PlotNodeAttributes,
-    position: { x: entity.position_x, y: entity.position_y },
-    group_id: entity.group_id,
-    origin: entity.origin as PlotNode['origin'],
-    created_at: entity.created_at.toISOString(),
-    updated_at: entity.updated_at.toISOString()
-  };
-}
-
 function mapLink(entity: PlotLinkEntity): PlotLink {
   return {
     id: entity.id,
@@ -189,6 +185,7 @@ function mapLink(entity: PlotLinkEntity): PlotLink {
     target_id: entity.target_id,
     type: entity.type,
     label: entity.label,
+    causal_type: entity.causal_type ?? null,
     created_at: entity.created_at.toISOString()
   };
 }
@@ -527,13 +524,17 @@ export class PlotTreeService {
     input: UpdateNodeInput
   ): Promise<{ node: PlotNode; version: number }> {
     const result = await this.withLockedTree(authorId, workId, input.expected_version, async (manager, tree) => {
-      await this.requireNode(manager, tree.id, nodeId);
+      const existing = await this.requireNode(manager, tree.id, nodeId);
       const patch: QueryDeepPartialEntity<PlotNodeEntity> = { updated_at: new Date() };
       if (input.title !== undefined) patch.title = input.title;
       if (input.summary !== undefined) patch.summary = input.summary;
       if (input.content !== undefined) patch.content = input.content;
       if (input.attributes !== undefined) {
-        patch.attributes = input.attributes as NonNullable<QueryDeepPartialEntity<PlotNodeEntity>['attributes']>;
+        // M3c-6 T10（设计 §5.1）：只覆盖传入键，不能整体替换，避免改 causal_role 时丢 time_point（G-13）
+        patch.attributes = {
+          ...((existing.attributes as PlotNodeAttributes | null) ?? {}),
+          ...input.attributes
+        } as NonNullable<QueryDeepPartialEntity<PlotNodeEntity>['attributes']>;
       }
       const repository = manager.getRepository(PlotNodeEntity);
       await repository.update({ id: nodeId, tree_id: tree.id }, patch);
@@ -664,9 +665,11 @@ export class PlotTreeService {
       throw new ConflictException({ code: 'PLOT_LINK_SELF' });
     }
     const result = await this.withLockedTree(authorId, workId, input.expected_version, async (manager, tree) => {
-      await this.requireNode(manager, tree.id, input.source_id);
-      await this.requireNode(manager, tree.id, input.target_id);
-      if (input.type === 'linear') {
+      const source = await this.requireNode(manager, tree.id, input.source_id);
+      const target = await this.requireNode(manager, tree.id, input.target_id);
+      this.assertCausalBranchMatch(source, target, input.causal_type ?? null);
+      // 结构连线保持无环；带因果类型的连线允许成环，由 C-01 因果环体检暴露（因果链设计 §6.2）。
+      if (input.type === 'linear' && !input.causal_type) {
         const links = await manager.getRepository(PlotLinkEntity).find({
           where: { tree_id: tree.id, type: 'linear' }
         });
@@ -683,6 +686,7 @@ export class PlotTreeService {
         source_id: input.source_id,
         target_id: input.target_id,
         type: input.type,
+        causal_type: input.causal_type ?? null,
         label: input.label ?? null
       });
       try {
@@ -694,8 +698,105 @@ export class PlotTreeService {
         throw error;
       }
     });
-    await this.audit.record(authorId, 'plot_link_create', 'plot_link', result.link.id, { type: input.type }, workId);
+    await this.audit.record(
+      authorId,
+      'plot_link_create',
+      'plot_link',
+      result.link.id,
+      { type: input.type, causal_type: input.causal_type ?? null },
+      workId
+    );
     return result;
+  }
+
+  /** 因果连线不允许跨分支（设计 §5.2）：分支从挂载节点继承上下文，不通过因果边跨分支表达 */
+  private assertCausalBranchMatch(
+    source: PlotNodeEntity,
+    target: PlotNodeEntity,
+    causalType: 'cause' | 'precondition' | 'block' | null
+  ): void {
+    if (!causalType) return;
+    if (source.branch_id !== target.branch_id) {
+      throw new ConflictException({ code: 'PLOT_CAUSAL_BRANCH_MISMATCH' });
+    }
+  }
+
+  /** M3c-6 T12：修改连线因果类型或标签（设计 §5.1 PATCH /links/:linkId） */
+  async updateLink(
+    authorId: string,
+    workId: string,
+    linkId: string,
+    input: UpdateLinkInput
+  ): Promise<{ link: PlotLink; version: number }> {
+    const result = await this.withLockedTree(authorId, workId, input.expected_version, async (manager, tree) => {
+      const repository = manager.getRepository(PlotLinkEntity);
+      const link = await repository.findOneBy({ id: linkId, tree_id: tree.id });
+      if (!link) throw new NotFoundException('关联不存在');
+      if (input.causal_type !== undefined) {
+        const source = await this.requireNode(manager, tree.id, link.source_id);
+        const target = await this.requireNode(manager, tree.id, link.target_id);
+        this.assertCausalBranchMatch(source, target, input.causal_type);
+        link.causal_type = input.causal_type;
+      }
+      if (input.label !== undefined) link.label = input.label;
+      const saved = await repository.save(link);
+      const version = await this.bumpVersion(manager, tree);
+      return { link: mapLink(saved), version };
+    });
+    await this.audit.record(
+      authorId,
+      'plot_link_update',
+      'plot_link',
+      linkId,
+      { causal_type: input.causal_type ?? null },
+      workId
+    );
+    return result;
+  }
+
+  /**
+   * M3c-6 T12：因果体检（设计 §5.2 / §6.1）。branch_id 为空覆盖主线与全部分支，
+   * 结果按分支分组；指定分支时只检查该分支（不存在 404）。
+   */
+  async getCausalCheckup(
+    authorId: string,
+    workId: string,
+    branchId?: string
+  ): Promise<PlotCausalCheckupResponse> {
+    await this.assertOwnedWork(this.dataSource.manager, authorId, workId);
+    const tree = await this.requireTree(this.dataSource.manager, workId);
+    if (branchId) {
+      const branch = await this.dataSource
+        .getRepository(PlotBranchEntity)
+        .findOneBy({ id: branchId, tree_id: tree.id });
+      if (!branch) throw new NotFoundException('分支不存在');
+    }
+    const [nodes, links, anchors] = await Promise.all([
+      this.dataSource.getRepository(PlotNodeEntity).find({ where: { tree_id: tree.id } }),
+      this.dataSource.getRepository(PlotLinkEntity).find({ where: { tree_id: tree.id } }),
+      this.dataSource.getRepository(PlotNodeTextAnchorEntity).find({
+        where: { tree_id: tree.id, status: 'active' }
+      })
+    ]);
+    const anchored = new Set(anchors.map((anchor) => anchor.node_id));
+    const groups = runCausalCheckup({
+      nodes: nodes.map((node) => ({
+        id: node.id,
+        branch_id: node.branch_id,
+        content: node.content,
+        causal_role: (node.attributes as PlotNodeAttributes | null)?.causal_role ?? 'none',
+        has_active_anchor: anchored.has(node.id)
+      })),
+      links: links.map((link) => ({
+        id: link.id,
+        source_id: link.source_id,
+        target_id: link.target_id,
+        type: link.type,
+        causal_type: link.causal_type
+      })),
+      branch_id: branchId ?? undefined
+    });
+    return buildCausalCheckupResponse(groups);
   }
 
   async deleteLink(authorId: string, workId: string, linkId: string, expectedVersion?: number): Promise<{ version: number }> {
@@ -781,7 +882,7 @@ export class PlotTreeService {
     const snapshot = await this.getTree(authorId, workId, { branch: 'all' });
     if (!snapshot.tree) throw new NotFoundException('剧情树不存在');
     return {
-      schema_version: 2,
+      schema_version: 3,
       exported_at: new Date().toISOString(),
       tree: { title: snapshot.tree.title },
       nodes: snapshot.nodes.map((node) => ({
@@ -801,7 +902,8 @@ export class PlotTreeService {
         source_id: link.source_id,
         target_id: link.target_id,
         type: link.type,
-        label: link.label
+        label: link.label,
+        causal_type: link.causal_type ?? null
       })),
       groups: snapshot.groups.map((group) => ({
         id: group.id,
@@ -850,7 +952,7 @@ export class PlotTreeService {
             work_id: workId,
             title,
             source: 'import',
-            schema_version: 2,
+            schema_version: 3,
             version: 1
           })
         );
@@ -863,14 +965,14 @@ export class PlotTreeService {
           {
             title,
             source: 'import',
-            schema_version: 2,
+            schema_version: 3,
             version: tree.version + 1,
             updated_at: new Date()
           }
         );
         tree.title = title;
         tree.source = 'import';
-        tree.schema_version = 2;
+        tree.schema_version = 3;
         tree.version += 1;
       }
 
@@ -954,6 +1056,7 @@ export class PlotTreeService {
             source_id: nodeIds.get(link.sourceKey)!,
             target_id: nodeIds.get(link.targetKey)!,
             type: link.input.type,
+            causal_type: link.input.causal_type ?? null,
             label: link.input.label ?? null
           })
         );

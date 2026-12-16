@@ -1,0 +1,87 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  NotFoundException,
+  Param,
+  Post,
+  Req,
+  UseGuards
+} from '@nestjs/common';
+import { z } from 'zod';
+import { plotTemplatePreviewRequestSchema } from '@storyforge/contracts';
+import { CsrfGuard } from '../auth/csrf.guard';
+import { SessionGuard } from '../auth/session.guard';
+import { ok, type AuthenticatedRequest } from '../common/http';
+import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { env } from '../config/env';
+import { PLOT_TEMPLATE_DISABLED, PlotTemplateService } from './plot-template.service';
+
+// M3c-6 T19 节拍表落树接口（节拍表落树设计 §5.2）：
+//   POST /works/:workId/plot-tree/template-drafts                 预览并创建草稿
+//   GET  /works/:workId/plot-tree/template-drafts/:draftId        读取草稿（过期 410）
+//   POST /works/:workId/plot-tree/template-drafts/:draftId/commit 提交落树（幂等）
+//   POST /works/:workId/plot-tree/template-drafts/:draftId/discard 丢弃草稿
+// 开关 PLOT_TEMPLATE_APPLY 默认关：关闭时四端点 404，旧 /generations 路径不受影响（B-11）。
+
+type PreviewRequest = z.infer<typeof plotTemplatePreviewRequestSchema>;
+
+@Controller('works/:workId/plot-tree/template-drafts')
+@UseGuards(SessionGuard)
+export class PlotTemplateController {
+  constructor(@Inject(PlotTemplateService) private readonly templates: PlotTemplateService) {}
+
+  private assertEnabled(): void {
+    if (!env.PLOT_TEMPLATE_APPLY) {
+      throw new NotFoundException({ code: PLOT_TEMPLATE_DISABLED, message: '节拍表落树功能未开启' });
+    }
+  }
+
+  @Post()
+  @UseGuards(CsrfGuard)
+  async preview(
+    @Req() request: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Body(new ZodValidationPipe(plotTemplatePreviewRequestSchema)) input: PreviewRequest
+  ) {
+    this.assertEnabled();
+    return ok(request, await this.templates.preview(request.author.id, workId, input));
+  }
+
+  @Get(':draftId')
+  async get(
+    @Req() request: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Param('draftId') draftId: string
+  ) {
+    this.assertEnabled();
+    return ok(request, await this.templates.get(request.author.id, workId, draftId));
+  }
+
+  @Post(':draftId/commit')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CsrfGuard)
+  async commit(
+    @Req() request: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Param('draftId') draftId: string
+  ) {
+    this.assertEnabled();
+    return ok(request, await this.templates.commit(request.author.id, workId, draftId));
+  }
+
+  @Post(':draftId/discard')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CsrfGuard)
+  async discard(
+    @Req() request: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Param('draftId') draftId: string
+  ) {
+    this.assertEnabled();
+    return ok(request, await this.templates.discard(request.author.id, workId, draftId));
+  }
+}

@@ -99,11 +99,16 @@
 }
 
 .works-card__eyebrow {
-  display: block;
+  display: inline-block;
   font: var(--fw-medium, 500) var(--fs-caption, 12px) / 1 var(--font-sans, sans-serif);
   color: var(--btn-primary-text, #ffffff);
   letter-spacing: 0.5px;
   margin-bottom: var(--sp-2, 8px);
+  /* M5 T05：封面底色随作品色相变化（青/翠等亮度较高），12px 小字白字在部分色相下
+     对比度不足 4.5:1；用半透明深色底片保证所有色相下可读，不改动品牌主色。 */
+  padding: 2px 6px;
+  border-radius: var(--radius-sm, 4px);
+  background: rgb(15 23 42 / 55%);
 }
 
 .works-card__title {

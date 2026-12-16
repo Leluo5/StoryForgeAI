@@ -3,14 +3,24 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { expectSaveStatus, loginAndOpenChapter } from './m1-helpers';
 
 async function audit(page: Page, testInfo: TestInfo, name: string): Promise<void> {
-  const result = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  await testInfo.attach(`${name}-axe`, {
-    body: JSON.stringify(result.violations, null, 2),
-    contentType: 'application/json'
+  // 审计期间禁用过渡/动画：主题与按钮态切换带 120–200ms 过渡，过渡中途取色会得到混合色
+  // （例如深色主题切换瞬间 active 模式按钮算出 bg #0eaf7b / fg #2a4d38，对比度 3.35），
+  // 造成 color-contrast 偶发误报；禁用过渡不改变最终配色，审计口径不变。
+  const styleHandle = await page.addStyleTag({
+    content: '*,*::before,*::after{transition:none!important;animation:none!important;}'
   });
-  expect(result.violations).toEqual([]);
+  try {
+    const result = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    await testInfo.attach(`${name}-axe`, {
+      body: JSON.stringify(result.violations, null, 2),
+      contentType: 'application/json'
+    });
+    expect(result.violations).toEqual([]);
+  } finally {
+    await styleHandle.evaluate((node) => node.remove());
+  }
 }
 
 test('375/768/1024/1440 layouts keep operations reachable and pass axe in both themes', async ({ page }, testInfo) => {

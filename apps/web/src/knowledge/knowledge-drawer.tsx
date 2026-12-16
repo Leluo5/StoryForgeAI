@@ -35,6 +35,7 @@ import { DrawerEntryCard } from './drawer-entry-card';
 import { DrawerEntryPreview } from './drawer-entry-preview';
 import { generationSelectionStore } from '../workbench/generation-selection';
 import { readAllFeatureFlags } from '../editor/feature-flags';
+import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 import './knowledge-drawer.css';
 
 /** 搜索防抖时长（方案 D §3.2 关键词即时搜索） */
@@ -53,12 +54,20 @@ function clampDrawerWidth(value: number): number {
   return Math.min(DRAWER_WIDTH_MAX, Math.max(DRAWER_WIDTH_MIN, Math.round(value)));
 }
 
-function loadDrawerWidth(): number {
+function loadDrawerWidth(fallback: number): number {
+  const stored = readStoredDrawerWidth();
+  return clampDrawerWidth(stored ?? fallback);
+}
+
+/** 读取本机拖拽记忆；没有则返回 null，交给设置面板默认宽度 */
+function readStoredDrawerWidth(): number | null {
   try {
     const raw = window.localStorage.getItem(DRAWER_WIDTH_STORAGE_KEY);
-    return raw ? clampDrawerWidth(Number(raw)) : DRAWER_WIDTH_DEFAULT;
+    if (raw === null || raw === '') return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : null;
   } catch {
-    return DRAWER_WIDTH_DEFAULT;
+    return null;
   }
 }
 
@@ -129,8 +138,13 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
     ...(workId ? { workId } : {})
   }));
 
-  // R15：宽度可配置 + localStorage 记忆（360~420 夹取）
-  const [width, setWidth] = useState<number>(loadDrawerWidth);
+  // R15：宽度可配置 + localStorage 记忆（360~420 夹取）；
+  // W28 T06：没有本机拖拽记忆时，以设置面板的默认宽度为准
+  const configuredWidth = useFeatureSettingNumber('interface.knowledge_drawer_default_width', DRAWER_WIDTH_DEFAULT);
+  const hasStoredWidth = useRef(readStoredDrawerWidth() !== null);
+  const [width, setWidth] = useState<number>(() => loadDrawerWidth(configuredWidth));
+  // W28 T06：搜索防抖由设置面板控制（interface.knowledge_search_debounce_ms），缺省 300ms
+  const searchDebounceMs = useFeatureSettingNumber('interface.knowledge_search_debounce_ms', SEARCH_DEBOUNCE_MS);
 
   const [filters, setFilters] = useState<DrawerFilters>({ keyword: urlQuery, types: urlTypes, tagIds: [] });
   const [tags, setTags] = useState<KnowledgeTag[]>([]);
@@ -222,6 +236,8 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
   // R15：宽度持久化（localStorage，夹取 360~420）
   const handleWidthChange = useCallback((next: number) => {
     const clamped = clampDrawerWidth(next);
+    // 用户手动调宽后，本机记忆优先于设置面板默认值
+    hasStoredWidth.current = true;
     setWidth(clamped);
     try {
       window.localStorage.setItem(DRAWER_WIDTH_STORAGE_KEY, String(clamped));
@@ -229,6 +245,12 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
       /* localStorage 不可用时静默（偏好不持久化，不影响本次会话） */
     }
   }, []);
+
+  // 设置加载完成或默认宽度变化时，仅在用户尚未手动调宽时同步
+  useEffect(() => {
+    if (hasStoredWidth.current) return;
+    setWidth(clampDrawerWidth(configuredWidth));
+  }, [configuredWidth]);
 
   // R15：筛选状态写回 URL（?q=&type=；仅抽屉打开时同步，不残留脏参数）
   useEffect(() => {
@@ -325,13 +347,13 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
     });
   }, [activeScope, workId]);
 
-  /** 搜索防抖：输入后 300ms 才应用关键词筛选 */
+  /** 搜索防抖：输入后按设置的防抖时长应用关键词筛选（默认 300ms） */
   const handleKeywordChange = useCallback((value: string) => {
     if (debounceTimer.current) window.clearTimeout(debounceTimer.current);
     debounceTimer.current = window.setTimeout(() => {
       setFilters((prev) => (prev.keyword === value ? prev : { ...prev, keyword: value }));
-    }, SEARCH_DEBOUNCE_MS);
-  }, []);
+    }, searchDebounceMs);
+  }, [searchDebounceMs]);
 
   const handleSelect = useCallback((entryId: string) => {
     setSelectedId(entryId);

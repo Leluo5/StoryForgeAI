@@ -12,6 +12,8 @@
     "verify:m0": "node scripts/verify-m0.mjs",
     "verify:m1:db": "node scripts/verify-m1-db-failure.mjs",
     "verify:m1": "node scripts/verify-m1.mjs",
+    "perf:m5": "node tests/perf/m5/run.mjs",
+    "perf:m5:report": "node tests/perf/m5/report.mjs",
     "monitor:recommend": "node scripts/monitor-recommend-gray.mjs",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
@@ -27,5 +29,10 @@
     "dotenv": "^16.5.0",
     "jsdom": "^26.1.0",
     "vitest": "^3.2.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "cross-spawn": ">=7.1.1 <8"
+    }
   }
 }

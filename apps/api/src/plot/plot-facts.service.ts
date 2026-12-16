@@ -349,6 +349,19 @@ export class PlotFactsService {
     });
   }
 
+  /** 本章事件（编辑器「本章信息差」侧栏，设计 §7.3）：章节必须属于本作品（404），按创建时间升序 */
+  async listChapterEvents(workId: string, authorId: string, chapterId: string): Promise<PlotFactEvent[]> {
+    return this.dataSource.transaction(async (manager) => {
+      await this.assertOwnedWork(manager, authorId, workId);
+      await this.assertChapterInWork(manager, workId, chapterId);
+      const rows = await manager.getRepository(PlotFactEventEntity).find({
+        where: { work_id: workId, chapter_id: chapterId },
+        order: { created_at: 'ASC' }
+      });
+      return rows.map(toPlotFactEvent);
+    });
+  }
+
   /** 追加事件：章节/角色必须同作品（I-08），否则 404 不写入 */
   async addEvent(
     workId: string,

@@ -240,6 +240,8 @@ export const characterGrowthEventSchema = z.object({
   plot_node_id: id.nullable(),
   plot_node_title: z.string().trim().max(120).nullable(),
   chapter_id: id.nullable(),
+  // M3c-6 T14：绑定的弧光阶段；可空，旧数据与旧客户端缺省视为未绑定
+  arc_stage_id: id.nullable().optional(),
   status: growthEventStatusSchema,
   archived_at: timestamp.nullable(),
   origin: growthEventOriginSchema,
@@ -539,6 +541,7 @@ export const createCharacterGrowthEventRequestSchema = z.object({
   event_time: z.string().trim().max(120).nullable().optional(),
   plot_node_id: id.nullable().optional(),
   chapter_id: id.nullable().optional(),
+  arc_stage_id: id.nullable().optional(),
   expected_version: expectedVersion
 });
 
@@ -548,6 +551,7 @@ export const updateCharacterGrowthEventRequestSchema = z.object({
   event_time: z.string().trim().max(120).nullable().optional(),
   plot_node_id: id.nullable().optional(),
   chapter_id: id.nullable().optional(),
+  arc_stage_id: id.nullable().optional(),
   expected_version: expectedVersion
 });
 

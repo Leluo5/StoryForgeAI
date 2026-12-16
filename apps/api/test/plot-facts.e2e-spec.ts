@@ -191,6 +191,7 @@ describe('plot facts endpoints (M3c-6 T07, real PostgreSQL)', () => {
       await patch(factUrl('any-id'), { title: 'y' }).expect(404);
       await del(factUrl('any-id')).expect(404);
       await get(eventsUrl('any-id')).expect(404);
+      await get(`${factsUrl()}/events?chapter_id=${randomUUID()}`).expect(404);
       await post(eventsUrl('any-id'), { chapter_id: randomUUID(), event_type: 'reader_learn' }).expect(404);
       await del(eventUrl('any-id', 'any-event')).expect(404);
       await get(`${factsUrl()}/matrix?chapter_id=${randomUUID()}`).expect(404);
@@ -318,6 +319,40 @@ describe('plot facts endpoints (M3c-6 T07, real PostgreSQL)', () => {
       event_type: 'character_learn',
       character_id: alice
     });
+  });
+
+  it('本章事件：跨事实按章返回、缺参 422、未建章 404', async () => {
+    const chapters = await addChapters(2);
+    const alice = await addCharacter('爱丽丝');
+    const firstFact = await createFact({ title: '事实一' });
+    const secondFact = await createFact({ title: '事实二' });
+
+    await post(eventsUrl(firstFact), {
+      chapter_id: chapters[0]!,
+      event_type: 'reader_learn'
+    }).expect(201);
+    await post(eventsUrl(secondFact), {
+      chapter_id: chapters[0]!,
+      character_id: alice,
+      event_type: 'character_learn'
+    }).expect(201);
+    // 另一章的事件不应出现在本章结果中
+    await post(eventsUrl(firstFact), {
+      chapter_id: chapters[1]!,
+      event_type: 'reader_learn'
+    }).expect(201);
+
+    const current = await get(`${factsUrl()}/events?chapter_id=${chapters[0]!}`).expect(200);
+    expect(current.body.data.events).toHaveLength(2);
+    expect(new Set(current.body.data.events.map((event: { fact_id: string }) => event.fact_id))).toEqual(
+      new Set([firstFact, secondFact])
+    );
+    expect(
+      current.body.data.events.every((event: { chapter_id: string }) => event.chapter_id === chapters[0]!)
+    ).toBe(true);
+
+    await get(`${factsUrl()}/events`).expect(422); // 缺 chapter_id
+    await get(`${factsUrl()}/events?chapter_id=${randomUUID()}`).expect(404); // 未建章
   });
 
   it('事件追加校验：章节/角色跨作品 404 且不写入（I-08）', async () => {

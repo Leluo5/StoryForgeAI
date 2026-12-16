@@ -9,18 +9,33 @@ const timestamp = z.string().datetime();
 
 // ───────────────────────────── 枚举 ─────────────────────────────
 
-export const plotNodeOriginSchema = z.enum(['manual', 'derivation', 'outline', 'novel_text', 'import']);
+export const plotNodeOriginSchema = z.enum(['manual', 'derivation', 'outline', 'novel_text', 'import', 'template']);
 export const plotLinkTypeSchema = z.enum(['linear', 'non_linear']);
+// M3c-6 T10 因果链（因果链体检设计 §3.1/§3.2）：连线因果类型与节点因果角色。
+// 与 linear / non_linear 正交；不标注（null）的连线不参与因果体检。
+export const plotLinkCausalTypeSchema = z.enum(['cause', 'precondition', 'block']);
+export const plotNodeCausalRoleSchema = z.enum(['none', 'cause', 'effect']);
 export const plotGroupKindSchema = z.enum(['group', 'swimlane']);
 export const plotTreeSourceSchema = z.enum(['manual', 'outline', 'novel_text', 'import']);
 export const derivationStatusSchema = z.enum(['idle', 'running', 'paused', 'finished', 'failed']);
 export const candidateStatusSchema = z.enum(['pending', 'confirmed', 'rejected']);
 export const placementSchema = z.enum(['child', 'sibling']);
-export const plotGenerationSourceSchema = z.enum(['outline', 'novel_text']);
+export const plotGenerationSourceSchema = z.enum(['outline', 'novel_text', 'template']);
 export const plotGenerationStatusSchema = z.enum(['pending', 'succeeded', 'failed', 'committed', 'discarded']);
 
+// W17 树可观测性（剧情强化设计 §四）：节点落笔状态四态 + 来源。
+// derived_status 由 plot_node_text_anchors 推导，手改写 manual_status 并标记来源；
+// 不新增第二套状态机，生效状态 = manual_status ?? derived_status。
+export const PLOT_NODE_STATUSES = ['unwritten', 'writing', 'written', 'finalized'] as const;
+export const plotNodeStatusSchema = z.enum(PLOT_NODE_STATUSES);
+export const plotNodeStatusSourceSchema = z.enum(['derived', 'manual']);
+
+export type PlotNodeStatus = z.infer<typeof plotNodeStatusSchema>;
+export type PlotNodeStatusSource = z.infer<typeof plotNodeStatusSourceSchema>;
 export type PlotNodeOrigin = z.infer<typeof plotNodeOriginSchema>;
 export type PlotLinkType = z.infer<typeof plotLinkTypeSchema>;
+export type PlotLinkCausalType = z.infer<typeof plotLinkCausalTypeSchema>;
+export type PlotNodeCausalRole = z.infer<typeof plotNodeCausalRoleSchema>;
 export type DerivationStatus = z.infer<typeof derivationStatusSchema>;
 export type CandidateStatus = z.infer<typeof candidateStatusSchema>;
 export type PlotGenerationStatus = z.infer<typeof plotGenerationStatusSchema>;
@@ -41,7 +56,12 @@ export const plotNodeAttributesSchema = z
     time_point: z.string().trim().max(120).optional(),
     place: z.string().trim().max(120).optional(),
     status: z.string().trim().max(40).optional(),
-    sync_room_origin: z.string().trim().max(200).optional()
+    sync_room_origin: z.string().trim().max(200).optional(),
+    // M3c-6 T10：节点因果角色（设计 §4.2，复用 attributes JSONB，不加列）；缺省按 none
+    causal_role: plotNodeCausalRoleSchema.optional(),
+    // M3c-6 T18：模板落树来源（节拍表落树设计 §4.2，复用 attributes JSONB，不加列）
+    template_entry_id: z.string().uuid().optional(),
+    beat_order: z.number().int().positive().optional()
   })
   .strict();
 
@@ -87,6 +107,11 @@ export const plotNodeSchema = z.object({
   origin: plotNodeOriginSchema,
   // M3c-4 分支归属：为空即主线节点；旧响应缺此字段时按主线解析
   branch_id: id.nullable().optional(),
+  // W17 树可观测性：落笔状态。旧响应/旧版本快照缺此四字段时按未落笔解析
+  status: plotNodeStatusSchema.optional(),
+  derived_status: plotNodeStatusSchema.optional(),
+  manual_status: plotNodeStatusSchema.nullable().optional(),
+  status_source: plotNodeStatusSourceSchema.optional(),
   created_at: timestamp,
   updated_at: timestamp
 });
@@ -99,6 +124,9 @@ export const plotLinkSchema = z
     target_id: id,
     type: plotLinkTypeSchema,
     label: z.string().trim().max(255).nullable(),
+    // M3c-6 T10：因果类型可空。用 optional() 而非 default()：default 会让 z.infer 输出变必填，
+    // 破坏既有构造 PlotLink 的调用点；服务端 mapLink 始终回填 null 或枚举值（G-14）。
+    causal_type: plotLinkCausalTypeSchema.nullable().optional(),
     created_at: timestamp
   })
   .refine((v) => v.source_id !== v.target_id, { message: '关联两端不能是同一节点', path: ['target_id'] });
@@ -398,9 +426,23 @@ export const createPlotLinkRequestSchema = z
     target_id: id,
     type: plotLinkTypeSchema,
     label: z.string().trim().max(255).optional().nullable(),
+    // M3c-6 T10：可选因果类型；跨分支因果由服务层 409 拒绝（设计 §5.2）
+    causal_type: plotLinkCausalTypeSchema.nullable().optional(),
     expected_version: expectedVersion
   })
   .refine((v) => v.source_id !== v.target_id, { message: '关联两端不能是同一节点', path: ['target_id'] });
+
+// M3c-6 T10：修改连线因果类型或标签（设计 §5.1/§5.2 PATCH /links/:linkId）。
+// 至少提交 causal_type 或 label 之一；causal_type 传 null 表示清除因果标注。
+export const updatePlotLinkRequestSchema = z
+  .object({
+    causal_type: plotLinkCausalTypeSchema.nullable().optional(),
+    label: z.string().trim().max(255).nullable().optional(),
+    expected_version: expectedVersion
+  })
+  .refine((value) => value.causal_type !== undefined || value.label !== undefined, {
+    message: '至少修改因果类型或标签'
+  });
 
 export const createPlotGroupRequestSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -415,9 +457,66 @@ export const updatePlotGroupRequestSchema = z.object({
   expected_version: expectedVersion
 });
 
+// ───────────────────────────── 因果体检（M3c-6 T10） ─────────────────────────────
+
+// 因果链体检设计 §5.1/§6.2：C-01–C-05，按分支分组返回。
+export const PLOT_CAUSAL_CHECKUP_SEVERITIES = ['error', 'warning', 'info'] as const;
+export const plotCausalCheckupSeveritySchema = z.enum(PLOT_CAUSAL_CHECKUP_SEVERITIES);
+export type PlotCausalCheckupSeverity = z.infer<typeof plotCausalCheckupSeveritySchema>;
+
+// 每条问题都带 node_id / link_id 供前端定位（§6.3）；inferred 表示落笔判定退回正文推断（§6.2）。
+export const plotCausalIssueSchema = z
+  .object({
+    code: z.string().min(1),
+    severity: plotCausalCheckupSeveritySchema,
+    node_id: id.nullable(),
+    link_id: id.nullable(),
+    branch_id: id.nullable(),
+    message: z.string().min(1),
+    inferred: z.boolean().optional()
+  })
+  .strict();
+export type PlotCausalIssue = z.infer<typeof plotCausalIssueSchema>;
+
+export const plotCausalCheckupSummarySchema = z
+  .object({
+    total: z.number().int().min(0),
+    errors: z.number().int().min(0),
+    warnings: z.number().int().min(0),
+    infos: z.number().int().min(0)
+  })
+  .strict();
+export type PlotCausalCheckupSummary = z.infer<typeof plotCausalCheckupSummarySchema>;
+
+// 按分支分组：branch_id 为 null 即主线（设计 §5.2「结果按分支分组」）。
+export const plotCausalCheckupGroupSchema = z
+  .object({
+    branch_id: id.nullable(),
+    issues: z.array(plotCausalIssueSchema),
+    summary: plotCausalCheckupSummarySchema
+  })
+  .strict();
+export type PlotCausalCheckupGroup = z.infer<typeof plotCausalCheckupGroupSchema>;
+
+export const plotCausalCheckupResponseSchema = z
+  .object({
+    groups: z.array(plotCausalCheckupGroupSchema),
+    summary: plotCausalCheckupSummarySchema
+  })
+  .strict();
+export type PlotCausalCheckupResponse = z.infer<typeof plotCausalCheckupResponseSchema>;
+
+// 体检查询：branch_id 为空覆盖主线与全部分支（设计 §5.2）
+export const plotCausalCheckupQuerySchema = z
+  .object({
+    branch_id: id.optional()
+  })
+  .strict();
+export type PlotCausalCheckupQuery = z.infer<typeof plotCausalCheckupQuerySchema>;
+
 // ───────────────────────────── 导入 / 导出 ─────────────────────────────
 
-export const IMPORT_SCHEMA_VERSION = 2;
+export const IMPORT_SCHEMA_VERSION = 3;
 
 const importNodeSchema = z.object({
   id: id.optional(),
@@ -448,7 +547,9 @@ const importLinkSchema = z
     source_id: id,
     target_id: id,
     type: plotLinkTypeSchema,
-    label: z.string().trim().max(255).nullable().optional()
+    label: z.string().trim().max(255).nullable().optional(),
+    // M3c-6 T10：v3 起保留因果类型；旧 v1/v2 文件缺省按 null
+    causal_type: plotLinkCausalTypeSchema.nullable().optional()
   })
   .refine((v) => v.source_id !== v.target_id, { message: '关联两端不能是同一节点', path: ['target_id'] });
 
@@ -459,9 +560,9 @@ const importGroupSchema = z.object({
   order_index: z.number().int().nonnegative().default(0)
 });
 
-// 导入接受 v1（仅主线）与 v2（含分支）；v1 视为无分支
+// 导入接受 v1（仅主线）、v2（含分支）与 v3（含因果字段）；v1/v2 缺失因果字段按 null / none 处理
 export const importPlotTreeRequestSchema = z.object({
-  schema_version: z.union([z.literal(1), z.literal(2)]),
+  schema_version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   exported_at: timestamp.optional(),
   tree: z.object({ title }),
   nodes: z.array(importNodeSchema).min(1).max(2000),
@@ -616,6 +717,74 @@ export const confirmDerivationCandidateRequestSchema = z.object({
   expected_version: expectedVersion
 });
 
+// ───────────────────────────── 分叉推衍（W17，剧情强化设计 §2.2） ─────────────────────────────
+// 设计稿的 /plot/sessions/:id/forks 在实现里统一带 works/:workId 前缀（归属校验口径同推衍会话）。
+// 设计稿 result_revision_id 由 result_* 快照字段承载：推衍结果不产生章节正文修订，版本只存结构。
+
+export const PLOT_FORK_MAX_PER_STEP = 3;
+export const PLOT_FORK_MAX_PER_SESSION = 12;
+export const PLOT_FORK_LABELS = ['分叉 A', '分叉 B', '分叉 C'] as const;
+
+export const plotForkStatusSchema = z.enum(['draft', 'running', 'ready', 'adopted', 'discarded']);
+
+export const createPlotForksRequestSchema = z
+  .object({
+    parent_step_id: id,
+    count: z.number().int().min(2).max(PLOT_FORK_MAX_PER_STEP).default(2),
+    labels: z.array(z.string().trim().min(1).max(40)).max(PLOT_FORK_MAX_PER_STEP).optional()
+  })
+  .refine((value) => !value.labels || value.labels.length <= value.count, {
+    message: '分叉标签数不能超过分叉数',
+    path: ['labels']
+  });
+
+export const adoptPlotForkRequestSchema = z
+  .object({
+    target: z.enum(['tree', 'branch']).default('tree'),
+    placement: placementSchema.default('child'),
+    // 主树回写起点，缺省用会话起点；分支目标使用 branch_id，忽略该项
+    start_node_id: id.optional(),
+    branch_id: id.optional(),
+    title: title.optional(),
+    expected_version: expectedVersion
+  })
+  .refine((value) => value.target !== 'branch' || Boolean(value.branch_id), {
+    message: '落到剧情分支时必须指定 branch_id',
+    path: ['branch_id']
+  });
+
+export const plotDeriveForkSchema = z.object({
+  id,
+  session_id: id,
+  parent_step_id: id,
+  fork_index: z.number().int().min(1).max(PLOT_FORK_MAX_PER_STEP),
+  fork_label: z.string().trim().min(1).max(40),
+  status: plotForkStatusSchema,
+  result_content: z.string().nullable(),
+  result_event: derivationEventSchema.nullable(),
+  result_new_characters: z.array(derivationCharacterSchema),
+  result_branches: z.array(derivationBranchSchema),
+  // 生成该分叉结果的 AI 任务（Token 成本在任务详情可见）
+  result_task_id: id.nullable(),
+  last_error: z.record(z.unknown()).nullable(),
+  adopted_node_id: id.nullable(),
+  adopted_branch_id: id.nullable(),
+  adopted_at: timestamp.nullable(),
+  created_at: timestamp,
+  updated_at: timestamp
+});
+
+export const plotForkCompareResponseSchema = z.object({
+  session_id: id,
+  forks: z.array(plotDeriveForkSchema)
+});
+
+export const adoptPlotForkResponseSchema = z.object({
+  fork: plotDeriveForkSchema,
+  node_ids: z.array(id),
+  version: z.number().int().nonnegative()
+});
+
 // ───────────────────────────── 自动建树（第二阶段） ─────────────────────────────
 
 export const createPlotGenerationRequestSchema = z.discriminatedUnion('source', [
@@ -629,6 +798,15 @@ export const createPlotGenerationRequestSchema = z.discriminatedUnion('source', 
   })
 ]);
 
+// W17 增量建树的章节区间快照：草稿与差异响应共用（chapter_ids 按章序升序）
+export const PLOT_DIFF_MAX_RANGE_CHAPTERS = 20;
+
+export const plotGenerationSourceRangeSchema = z.object({
+  from_chapter_id: id,
+  to_chapter_id: id,
+  chapter_ids: z.array(id).min(1).max(PLOT_DIFF_MAX_RANGE_CHAPTERS)
+});
+
 export const plotGenerationDraftSchema = z.object({
   id,
   work_id: id,
@@ -639,12 +817,109 @@ export const plotGenerationDraftSchema = z.object({
   payload: plotTreeDraftPayloadSchema.nullable(),
   error: z.record(z.unknown()).nullable(),
   task_id: id.nullable(),
+  // W17 增量建树：章节区间草稿才有，旧草稿缺省（可选，不改变既有响应结构）
+  source_range: plotGenerationSourceRangeSchema.nullable().optional(),
   created_at: timestamp,
   updated_at: timestamp
 });
 
 export const updatePlotGenerationDraftRequestSchema = z.object({
   payload: plotTreeDraftPayloadSchema
+});
+
+// ───────────────────────────── 模板落树（M3c-6 T18，节拍表落树设计 §4.1 / §5.1） ─────────────────────────────
+
+export const PLOT_TEMPLATE_MAX_BEATS = 60;
+export const PLOT_TEMPLATE_DRAFT_TTL_DAYS = 7;
+
+export const plotTemplateDraftStatusSchema = z.enum(['pending', 'committed', 'discarded']);
+
+export const plotTemplateTargetSchema = z.discriminatedUnion('mode', [
+  z
+    .object({
+      mode: z.literal('branch'),
+      root_node_id: id,
+      branch_name: z.string().trim().min(1).max(120)
+    })
+    .strict(),
+  z.object({ mode: z.literal('tree') }).strict()
+]);
+
+export const plotTemplateBeatSnapshotSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    order: z.number().int().positive(),
+    description: z.string().max(4000),
+    purpose: z.string().max(120).optional()
+  })
+  .strict();
+
+export const plotTemplatePreviewNodeSchema = z
+  .object({
+    temp_id: z.string().min(1).max(40),
+    title: z.string().trim().min(1).max(120),
+    parent_temp_id: z.string().nullable(),
+    summary: z.string().max(255)
+  })
+  .strict();
+
+export const plotTemplateDraftPayloadSchema = z
+  .object({
+    template_entry_id: id,
+    structure_name: z.string().trim().min(1).max(120),
+    beats: z.array(plotTemplateBeatSnapshotSchema).min(1).max(PLOT_TEMPLATE_MAX_BEATS),
+    target: plotTemplateTargetSchema,
+    skipped_orders: z.array(z.number().int().positive()),
+    preview: z.array(plotTemplatePreviewNodeSchema).min(1).max(PLOT_TEMPLATE_MAX_BEATS),
+    // 提交结果：branch 模式有 branch_id，tree 模式为 null
+    committed: z
+      .object({
+        branch_id: id.nullable(),
+        node_ids: z.array(id),
+        version: z.number().int().positive()
+      })
+      .strict()
+      .optional()
+  })
+  .strict();
+
+export const plotTemplatePreviewRequestSchema = z
+  .object({
+    entry_id: id,
+    target: z.discriminatedUnion('mode', [
+      z
+        .object({
+          mode: z.literal('branch'),
+          root_node_id: id,
+          branch_name: z.string().trim().min(1).max(120).optional()
+        })
+        .strict(),
+      z.object({ mode: z.literal('tree') }).strict()
+    ]),
+    // 只应用这些 order；空表示全部。设计 §6.1 第 3 条
+    beat_orders: z.array(z.number().int().positive()).max(PLOT_TEMPLATE_MAX_BEATS).optional()
+  })
+  .strict();
+
+export const plotTemplateDraftSchema = z.object({
+  id,
+  work_id: id,
+  source: z.literal('template'),
+  input_text: z.string(),
+  status: plotTemplateDraftStatusSchema,
+  payload: plotTemplateDraftPayloadSchema,
+  created_at: timestamp,
+  updated_at: timestamp,
+  // 创建时间 + 7 天；过期后读取与提交均 410（设计 §6.3）
+  expires_at: timestamp
+});
+
+export const plotTemplateCommitResponseSchema = z.object({
+  draft_id: id,
+  branch_id: id.nullable(),
+  node_ids: z.array(id),
+  skipped_orders: z.array(z.number().int().positive()),
+  version: z.number().int().positive()
 });
 
 export const commitPlotGenerationRequestSchema = z
@@ -663,6 +938,184 @@ export const commitPlotGenerationRequestSchema = z
     }
   });
 
+// ───────────────────────────── 增量建树与差异合并（W17，剧情强化设计 §三） ─────────────────────────────
+// 选章节区间重新解析，产出「新增 / 修改 / 待删」三类差异；默认只追加，修改与删除必须逐条勾选。
+// 复用 plot_generate 草稿链路（source='novel_text'），草稿增加 diff_json 与 source_range。
+
+export const PLOT_DIFF_SIMILARITY_THRESHOLD = 0.75;
+
+export const plotGenerationDiffChangeSchema = z.enum(['added', 'modified', 'removed']);
+export const plotGenerationMatchReasonSchema = z.enum(['title', 'chapter', 'similarity']);
+export const plotGenerationMergeModeSchema = z.enum(['append_only', 'apply_selected']);
+export const plotGenerationMergeActionSchema = z.enum(['add', 'update', 'delete']);
+export const plotGenerationChangedFieldSchema = z.enum(['title', 'summary', 'content']);
+
+export const createPlotGenerationDiffRequestSchema = z.object({
+  from_chapter_id: id,
+  to_chapter_id: id
+});
+
+export const plotGenerationDiffItemSchema = z.object({
+  // 稳定差异项 id：add-<序号> / mod-<节点 id> / del-<节点 id>，合并时按它选择
+  id: z.string().trim().min(1).max(64),
+  change_type: plotGenerationDiffChangeSchema,
+  title,
+  summary: summary.nullable(),
+  content,
+  // 新增节点在本批新增中的父 item；null 表示按 parent_node_id 或树根挂载（只追加）
+  parent_item_id: z.string().trim().min(1).max(64).nullable(),
+  // 父节点已存在时的挂载点（父草稿节点命中既有节点且无需修改时使用）
+  parent_node_id: id.nullable(),
+  matched_node_id: id.nullable(),
+  matched_title: z.string().trim().max(120).nullable(),
+  match_reason: plotGenerationMatchReasonSchema.nullable(),
+  // 0–1，标题精确命中记 1
+  match_score: z.number().min(0).max(1).nullable(),
+  changed_fields: z.array(plotGenerationChangedFieldSchema)
+});
+
+export const plotGenerationDiffSchema = z.object({
+  draft_id: id,
+  work_id: id,
+  status: plotGenerationStatusSchema,
+  source_range: plotGenerationSourceRangeSchema,
+  added: z.array(plotGenerationDiffItemSchema),
+  modified: z.array(plotGenerationDiffItemSchema),
+  removed: z.array(plotGenerationDiffItemSchema),
+  counts: z.object({
+    added: z.number().int().nonnegative(),
+    modified: z.number().int().nonnegative(),
+    removed: z.number().int().nonnegative()
+  })
+});
+
+export const plotGenerationMergeItemSchema = z.object({
+  item_id: z.string().trim().min(1).max(64),
+  action: plotGenerationMergeActionSchema,
+  // 手工改挂：update / delete 的目标节点；缺省用差异项的 matched_node_id
+  node_id: id.optional()
+});
+
+export const mergePlotGenerationDiffRequestSchema = z
+  .object({
+    // append_only：只追加新增项（items 为空表示全部新增）；apply_selected：逐条应用所选差异
+    mode: plotGenerationMergeModeSchema.default('append_only'),
+    items: z.array(plotGenerationMergeItemSchema).max(200).default([])
+  })
+  .superRefine((value, ctx) => {
+    if (value.mode === 'apply_selected' && value.items.length === 0) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: '逐条应用必须至少选择一项差异', path: ['items'] });
+    }
+    if (value.mode === 'append_only' && value.items.some((item) => item.action !== 'add')) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: '只追加模式不支持修改或删除', path: ['items'] });
+    }
+    const ids = value.items.map((item) => item.item_id);
+    if (new Set(ids).size !== ids.length) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: '同一差异项不能重复提交', path: ['items'] });
+    }
+  });
+
+export const mergePlotGenerationDiffResponseSchema = z.object({
+  draft_id: id,
+  mode: plotGenerationMergeModeSchema,
+  changed: z.boolean(),
+  version: z.number().int().nonnegative(),
+  // 合并前自动存版，合并后可一键撤销（复用 M3c-4 版本回滚）
+  pre_merge_version: z.number().int().positive().nullable(),
+  post_merge_version: z.number().int().positive().nullable(),
+  added_node_ids: z.array(id),
+  updated_node_ids: z.array(id),
+  removed_node_ids: z.array(id),
+  removed_anchors: z.number().int().nonnegative(),
+  skipped_item_ids: z.array(z.string())
+});
+
+// ───────────────────────────── 树的可观测性（W17，剧情强化设计 §四） ─────────────────────────────
+// 体检只读：不写数据、不进任务队列、不阻断保存；问题都给 node_id 供前端跳转。
+// 500 节点以上按需计算并缓存 5 分钟，refresh=true 绕过缓存重新计算。
+
+export const PLOT_HEALTH_CACHE_TTL_MS = 5 * 60 * 1000;
+export const PLOT_HEALTH_CACHE_THRESHOLD = 500;
+
+export const PLOT_HEALTH_ISSUE_TYPES = ['isolated_node', 'linear_broken', 'time_inversion', 'branch_unclosed'] as const;
+export const plotHealthIssueTypeSchema = z.enum(PLOT_HEALTH_ISSUE_TYPES);
+export const plotHealthSeveritySchema = z.enum(['error', 'warning', 'info']);
+
+export type PlotHealthIssueType = z.infer<typeof plotHealthIssueTypeSchema>;
+export type PlotHealthSeverity = z.infer<typeof plotHealthSeveritySchema>;
+
+// id 为稳定标识（type + 定位键），前端用于忽略与去重；hint 为可读提示
+export const plotHealthIssueSchema = z
+  .object({
+    id: z.string().trim().min(1).max(120),
+    type: plotHealthIssueTypeSchema,
+    severity: plotHealthSeveritySchema,
+    node_id: id.nullable(),
+    branch_id: id.nullable(),
+    hint: z.string().trim().min(1).max(200)
+  })
+  .strict();
+export type PlotHealthIssue = z.infer<typeof plotHealthIssueSchema>;
+
+export const plotHealthSummarySchema = z
+  .object({
+    total: z.number().int().min(0),
+    errors: z.number().int().min(0),
+    warnings: z.number().int().min(0),
+    infos: z.number().int().min(0)
+  })
+  .strict();
+export type PlotHealthSummary = z.infer<typeof plotHealthSummarySchema>;
+
+export const plotHealthQuerySchema = z
+  .object({
+    refresh: queryBoolean(false)
+  })
+  .strict();
+export type PlotHealthQuery = z.infer<typeof plotHealthQuerySchema>;
+
+export const plotWorkHealthResponseSchema = z
+  .object({
+    work_id: id,
+    tree_id: id.nullable(),
+    generated_at: timestamp,
+    // 命中 5 分钟缓存时为 true（仅 ≥500 节点的工作启用缓存）
+    cached: z.boolean(),
+    issues: z.array(plotHealthIssueSchema),
+    summary: plotHealthSummarySchema
+  })
+  .strict();
+export type PlotWorkHealthResponse = z.infer<typeof plotWorkHealthResponseSchema>;
+
+// 手改状态：status 传 null 表示清除手改、回到锚点推导
+export const updatePlotNodeStatusRequestSchema = z
+  .object({
+    status: plotNodeStatusSchema.nullable(),
+    expected_version: expectedVersion
+  })
+  .strict();
+export type UpdatePlotNodeStatusRequest = z.infer<typeof updatePlotNodeStatusRequestSchema>;
+
+export const plotNodeStatusViewSchema = z
+  .object({
+    node_id: id,
+    status: plotNodeStatusSchema,
+    derived_status: plotNodeStatusSchema,
+    manual_status: plotNodeStatusSchema.nullable(),
+    source: plotNodeStatusSourceSchema
+  })
+  .strict();
+export type PlotNodeStatusView = z.infer<typeof plotNodeStatusViewSchema>;
+
+export const updatePlotNodeStatusResponseSchema = z
+  .object({
+    status: plotNodeStatusViewSchema,
+    node: plotNodeSchema,
+    version: z.number().int().nonnegative()
+  })
+  .strict();
+export type UpdatePlotNodeStatusResponse = z.infer<typeof updatePlotNodeStatusResponseSchema>;
+
 // ───────────────────────────── 类型导出 ─────────────────────────────
 
 export type PlotTree = z.infer<typeof plotTreeSchema>;
@@ -680,8 +1133,31 @@ export type DerivationBranch = z.infer<typeof derivationBranchSchema>;
 export type DerivationSession = z.infer<typeof derivationSessionSchema>;
 export type DerivationStep = z.infer<typeof derivationStepSchema>;
 export type DerivationCandidate = z.infer<typeof derivationCandidateSchema>;
+export type PlotForkStatus = z.infer<typeof plotForkStatusSchema>;
+export type PlotDeriveFork = z.infer<typeof plotDeriveForkSchema>;
+export type CreatePlotForksRequest = z.infer<typeof createPlotForksRequestSchema>;
+export type AdoptPlotForkRequest = z.infer<typeof adoptPlotForkRequestSchema>;
+export type PlotForkCompareResponse = z.infer<typeof plotForkCompareResponseSchema>;
+export type AdoptPlotForkResponse = z.infer<typeof adoptPlotForkResponseSchema>;
 export type PlotGenerationSource = z.infer<typeof plotGenerationSourceSchema>;
 export type PlotGenerationDraft = z.infer<typeof plotGenerationDraftSchema>;
+export type PlotGenerationSourceRange = z.infer<typeof plotGenerationSourceRangeSchema>;
+export type PlotGenerationDiffChange = z.infer<typeof plotGenerationDiffChangeSchema>;
+export type PlotGenerationMatchReason = z.infer<typeof plotGenerationMatchReasonSchema>;
+export type PlotGenerationDiffItem = z.infer<typeof plotGenerationDiffItemSchema>;
+export type PlotGenerationDiff = z.infer<typeof plotGenerationDiffSchema>;
+export type CreatePlotGenerationDiffRequest = z.infer<typeof createPlotGenerationDiffRequestSchema>;
+export type PlotGenerationMergeMode = z.infer<typeof plotGenerationMergeModeSchema>;
+export type PlotGenerationMergeItem = z.infer<typeof plotGenerationMergeItemSchema>;
+export type MergePlotGenerationDiffRequest = z.infer<typeof mergePlotGenerationDiffRequestSchema>;
+export type MergePlotGenerationDiffResponse = z.infer<typeof mergePlotGenerationDiffResponseSchema>;
+export type PlotTemplateTarget = z.infer<typeof plotTemplateTargetSchema>;
+export type PlotTemplateBeatSnapshot = z.infer<typeof plotTemplateBeatSnapshotSchema>;
+export type PlotTemplatePreviewNode = z.infer<typeof plotTemplatePreviewNodeSchema>;
+export type PlotTemplateDraftPayload = z.infer<typeof plotTemplateDraftPayloadSchema>;
+export type PlotTemplatePreviewRequest = z.infer<typeof plotTemplatePreviewRequestSchema>;
+export type PlotTemplateDraft = z.infer<typeof plotTemplateDraftSchema>;
+export type PlotTemplateCommitResponse = z.infer<typeof plotTemplateCommitResponseSchema>;
 export type SyncRoomAction = z.infer<typeof syncRoomActionSchema>;
 export type SyncRoomInput = z.input<typeof syncRoomSchema>;
 export type PlotBranch = z.infer<typeof plotBranchSchema>;
@@ -694,3 +1170,4 @@ export type UpdatePlotBranchInput = z.input<typeof updatePlotBranchRequestSchema
 export type RollbackPlotVersionInput = z.input<typeof rollbackPlotVersionRequestSchema>;
 export type CreatePlotTextAnchorInput = z.input<typeof createPlotTextAnchorRequestSchema>;
 export type PlotVersionDiffQuery = z.infer<typeof plotVersionDiffQuerySchema>;
+export type UpdatePlotLinkInput = z.input<typeof updatePlotLinkRequestSchema>;

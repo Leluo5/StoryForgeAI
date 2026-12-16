@@ -17,6 +17,7 @@ import {
 import { z } from 'zod';
 import {
   plotFactCreateRequestSchema,
+  plotFactEventChapterQuerySchema,
   plotFactEventCreateRequestSchema,
   plotFactListQuerySchema,
   plotFactMatrixQuerySchema,
@@ -43,6 +44,7 @@ type PlotFactPatchRequest = z.infer<typeof plotFactPatchRequestSchema>;
 type PlotFactListQuery = z.infer<typeof plotFactListQuerySchema>;
 type PlotFactMatrixQuery = z.infer<typeof plotFactMatrixQuerySchema>;
 type PlotFactEventCreateRequest = z.infer<typeof plotFactEventCreateRequestSchema>;
+type PlotFactEventChapterQuery = z.infer<typeof plotFactEventChapterQuerySchema>;
 type PlotFactCheckupQuery = z.infer<typeof plotFactCheckupQuerySchema>;
 
 @Controller()
@@ -92,8 +94,24 @@ export class PlotFactsController {
     return ok(request, await this.facts.checkup(workId, request.author.id, query.fact_id));
   }
 
-  // ── 事实登记册（§4.1） ──
+  /**
+   * 本章事件（编辑器「本章信息差」侧栏，设计 §7.3）。
+   * 路径静态段 events 必须先于 :factId 注册，否则会被当作事实 id（同 I-13）。
+   */
+  @Get('works/:workId/plot-facts/events')
+  async listChapterEvents(
+    @Req() request: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Query(new ZodValidationPipe(plotFactEventChapterQuerySchema))
+    query: PlotFactEventChapterQuery
+  ) {
+    this.assertEnabled();
+    return ok(request, {
+      events: await this.facts.listChapterEvents(workId, request.author.id, query.chapter_id)
+    });
+  }
 
+  // ── 事实登记册（§4.1） ──
   /** 事实列表：status 过滤（默认 active，I-09）+ q 标题/摘要模糊 */
   @Get('works/:workId/plot-facts')
   async list(

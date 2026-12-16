@@ -4,12 +4,18 @@ import type {
   PlotBranch,
   PlotBranchScope,
   PlotGroup,
+  PlotHealthIssueType,
+  PlotHealthSeverity,
   PlotLink,
+  PlotLinkCausalType,
+  PlotNodeCausalRole,
   PlotMountNode,
   PlotNode,
   PlotNodeAttributes,
   PlotNodeOrigin,
   PlotNodeOwner,
+  PlotNodeStatus,
+  PlotNodeStatusSource,
   PlotTree,
   PlotTreeResponse,
   PlotVersion,
@@ -118,13 +124,26 @@ export interface PlotStore {
   createTree(title?: string): Promise<boolean>;
   addNode(input: PlotNodeDraft): Promise<PlotNode | undefined>;
   patchNode(nodeId: string, patch: PlotNodePatch): Promise<boolean>;
+  /** W17 T06：手改落笔状态（null 清除手改、回到锚点推导） */
+  updateNodeStatus(nodeId: string, status: PlotNodeStatus | null): Promise<boolean>;
   removeNode(nodeId: string): Promise<boolean>;
   moveNode(nodeId: string, parentId: string | null, siblingOrder?: number): Promise<boolean>;
   assignGroup(nodeId: string, groupId: string | null): Promise<boolean>;
   savePositions(updates: PositionUpdate[]): Promise<boolean>;
   applyLayout(positions: Record<string, { x: number; y: number }>): Promise<boolean>;
   undoLayout(): Promise<void>;
-  addLink(sourceId: string, targetId: string, type: PlotLink['type'], label?: string | null): Promise<boolean>;
+  addLink(
+    sourceId: string,
+    targetId: string,
+    type: PlotLink['type'],
+    label?: string | null,
+    causalType?: PlotLinkCausalType | null
+  ): Promise<boolean>;
+  /** M3c-6 T12：修改连线因果类型 / 标签 */
+  updateLink(
+    linkId: string,
+    patch: { causal_type?: PlotLinkCausalType | null; label?: string | null }
+  ): Promise<boolean>;
   removeLink(linkId: string): Promise<boolean>;
   addGroup(name: string, kind: PlotGroup['kind']): Promise<boolean>;
   renameGroup(groupId: string, name: string): Promise<boolean>;
@@ -250,6 +269,8 @@ const ERROR_LABEL: Record<string, string> = {
   PLOT_LINK_CYCLE: '该关联会形成循环，请调整',
   PLOT_LINK_SELF: '关联两端不能是同一节点',
   PLOT_LINK_EXISTS: '该关联已存在',
+  PLOT_CAUSAL_BRANCH_MISMATCH: '因果连线不能跨分支，请在同一分支内建立',
+  PLOT_CAUSAL_DISABLED: '因果链体检未开启',
   PLOT_GROUP_NAME_EXISTS: '分组名称已存在',
   PLOT_START_NODE_MISSING: '起点节点已被删除，请重新选择挂接位置',
   PLOT_SESSION_RUNNING: '推衍会话正在生成中，请稍后',
@@ -288,7 +309,8 @@ export const ORIGIN_LABEL: Record<PlotNodeOrigin, string> = {
   derivation: '推衍',
   outline: '大纲',
   novel_text: '章节文本',
-  import: '导入'
+  import: '导入',
+  template: '模板'
 };
 
 export const LINK_TYPE_LABEL: Record<PlotLink['type'], string> = {
@@ -296,8 +318,47 @@ export const LINK_TYPE_LABEL: Record<PlotLink['type'], string> = {
   non_linear: '非线性关联（呼应）'
 };
 
+// M3c-6 T12 因果标注文案（因果链体检设计 §7.1/§7.2）
+export const CAUSAL_TYPE_LABEL: Record<PlotLinkCausalType, string> = {
+  cause: '导致',
+  precondition: '前提',
+  block: '阻断'
+};
+
+export const CAUSAL_ROLE_LABEL: Record<PlotNodeCausalRole, string> = {
+  none: '无',
+  cause: '前因',
+  effect: '后果'
+};
+
 export const VERSION_CHANGE_LABEL: Record<PlotVersion['change_type'], string> = {
   manual: '手动',
   auto: '自动',
   rollback: '回滚'
+};
+
+// W17 T06 树可观测性文案（剧情强化设计 §四）
+export const NODE_STATUS_LABEL: Record<PlotNodeStatus, string> = {
+  unwritten: '未落笔',
+  writing: '在写',
+  written: '已落笔',
+  finalized: '已定稿'
+};
+
+export const NODE_STATUS_SOURCE_LABEL: Record<PlotNodeStatusSource, string> = {
+  derived: '按锚点推导',
+  manual: '手动设置'
+};
+
+export const HEALTH_ISSUE_LABEL: Record<PlotHealthIssueType, string> = {
+  isolated_node: '孤立节点',
+  linear_broken: '线性断链',
+  time_inversion: '时间倒挂',
+  branch_unclosed: '分支未闭合'
+};
+
+export const HEALTH_SEVERITY_LABEL: Record<PlotHealthSeverity, string> = {
+  error: '错误',
+  warning: '警告',
+  info: '提示'
 };

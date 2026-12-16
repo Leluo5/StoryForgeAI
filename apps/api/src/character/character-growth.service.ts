@@ -10,6 +10,8 @@ import type { EntityManager } from 'typeorm';
 import { DataSource } from 'typeorm';
 import type { GrowthEventOrigin } from '../database/character-enums';
 import { ChapterEntity } from '../database/chapter.entity';
+import { CharacterArcEntity } from '../database/character-arc.entity';
+import { CharacterArcStageEntity } from '../database/character-arc-stage.entity';
 import { CharacterEntity } from '../database/character.entity';
 import { CharacterGrowthEventEntity } from '../database/character-growth-event.entity';
 import { PlotNodeEntity } from '../database/plot-node.entity';
@@ -23,6 +25,8 @@ export interface GrowthEventInput {
   event_time?: string | null;
   plot_node_id?: string | null;
   chapter_id?: string | null;
+  // M3c-6 T15：弧光阶段绑定；非空时须属于同角色 active 弧光（设计 §4.4）
+  arc_stage_id?: string | null;
   origin?: GrowthEventOrigin;
 }
 
@@ -59,6 +63,31 @@ export class CharacterGrowthService {
     }
   }
 
+  private async assertArcStage(
+    manager: EntityManager,
+    characterId: string,
+    arcStageId: string | null
+  ): Promise<void> {
+    if (!arcStageId) return;
+    const stage = await manager
+      .getRepository(CharacterArcStageEntity)
+      .createQueryBuilder('s')
+      .innerJoin(
+        CharacterArcEntity,
+        'a',
+        'a.id = s.arc_id AND a.character_id = :characterId AND a.status = :status',
+        { characterId, status: 'active' }
+      )
+      .where('s.id = :stageId', { stageId: arcStageId })
+      .getOne();
+    if (!stage) {
+      throw new BadRequestException({
+        code: 'ARC_STAGE_NOT_FOUND',
+        message: '弧光阶段不属于该角色的 active 弧光'
+      });
+    }
+  }
+
   async list(authorId: string, workId: string, characterId: string): Promise<CharacterGrowthEventEntity[]> {
     await this.dataSource.transaction(async (manager) => {
       await this.assertOwnedWork(manager, authorId, workId);
@@ -80,6 +109,7 @@ export class CharacterGrowthService {
       await this.assertCharacterWriteable(manager, characterId, workId);
 
       if (!input.title.trim()) throw new BadRequestException('title 不能为空');
+      await this.assertArcStage(manager, characterId, input.arc_stage_id ?? null);
 
       let plotNodeTitle: string | null = null;
       let warning: GrowthEventWarning | undefined;
@@ -121,6 +151,7 @@ export class CharacterGrowthService {
           plot_node_id: input.plot_node_id ?? null,
           plot_node_title: plotNodeTitle,
           chapter_id: input.chapter_id ?? null,
+          arc_stage_id: input.arc_stage_id ?? null,
           status: 'active',
           archived_at: null,
           origin: input.origin ?? 'manual'
@@ -181,6 +212,10 @@ export class CharacterGrowthService {
           if (!chapter) throw new NotFoundException('章节不存在或跨作品');
         }
         ev.chapter_id = input.chapter_id ?? null;
+      }
+      if (input.arc_stage_id !== undefined) {
+        await this.assertArcStage(manager, ev.character_id, input.arc_stage_id ?? null);
+        ev.arc_stage_id = input.arc_stage_id ?? null;
       }
       const saved = await repo.save(ev);
       await this.audit.record(

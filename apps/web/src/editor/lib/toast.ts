@@ -2,6 +2,7 @@
 // §3.7 添加待办：成功「已添加待办」+ 可撤销 3s；失败提示 + 重试。
 // 实现为订阅式纯函数：ToastHost 组件（宿主接入）订阅消息流，命令层只调 showToast。
 // 不 import React，保证可单测（与命令层解耦）。
+import { getRuntimeFeatureNumber } from '../../settings/runtime';
 
 export interface ToastMessage {
   id: number;
@@ -34,9 +35,9 @@ export function dismissToast(): void {
   emit();
 }
 
-/** 显示 Toast；durationMs 缺省 3000ms，0 表示常驻（不自动消失） */
+/** 显示 Toast；durationMs 缺省取设置面板的 interface.toast_duration_ms，0 表示常驻（不自动消失） */
 export function showToast(text: string, options: { durationMs?: number; onUndo?: () => void } = {}): void {
-  const { durationMs = 3000, onUndo } = options;
+  const { durationMs = getRuntimeFeatureNumber('interface.toast_duration_ms', 2200), onUndo } = options;
   // 新消息替换旧消息（§3.13 唯一性：同一时刻只显示一条）
   current = { id: ++seq, text, durationMs, onUndo };
   emit();

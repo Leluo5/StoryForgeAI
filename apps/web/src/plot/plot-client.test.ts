@@ -40,7 +40,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {})
   calls.push({ url, method: init.method ?? 'GET', body: init.body ? JSON.parse(String(init.body)) : undefined });
   if (url.endsWith('/export')) {
     return respond({
-      schema_version: 2,
+      schema_version: 3,
       exported_at: new Date().toISOString(),
       tree: { title: '主线' },
       nodes: [],
@@ -81,6 +81,42 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {})
     });
   }
   if (url.endsWith('/positions')) return respond({ updated: 2 });
+  if (url.includes('/health')) {
+    return respond({
+      work_id: workId,
+      tree_id: '33333333-3333-4333-8333-333333333333',
+      generated_at: new Date().toISOString(),
+      cached: false,
+      issues: [{
+        id: `isolated_node:${nodeId}`,
+        type: 'isolated_node',
+        severity: 'warning',
+        node_id: nodeId,
+        branch_id: null,
+        hint: '节点没有任何关联'
+      }],
+      summary: { total: 1, errors: 0, warnings: 1, infos: 0 }
+    });
+  }
+  if (url.endsWith('/status')) {
+    return respond({
+      status: {
+        node_id: nodeId,
+        status: 'finalized',
+        derived_status: 'unwritten',
+        manual_status: 'finalized',
+        source: 'manual'
+      },
+      node: {
+        id: nodeId, tree_id: '33333333-3333-4333-8333-333333333333', parent_id: null, sibling_order: 0,
+        title: '新节点', summary: null, content: '', attributes: {}, position: { x: 0, y: 0 },
+        group_id: null, origin: 'manual', status: 'finalized', derived_status: 'unwritten',
+        manual_status: 'finalized', status_source: 'manual',
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString()
+      },
+      version: 2
+    });
+  }
   if (url.endsWith('/import')) return respond({ tree: null, nodes: [], links: [], groups: [] });
   if (url.includes('/candidates/')) return respond({ nodes: [], version: 5 });
   if (url.includes('/nodes/')) return respond({ deleted: 3, version: 2 });
@@ -134,7 +170,7 @@ describe('plot-client', () => {
 
   it('exports and imports JSON through the plot-tree endpoints', async () => {
     const exported = await exportTree(workId);
-    expect(exported.schema_version).toBe(2);
+    expect(exported.schema_version).toBe(3);
     expect(calls[0]!.url).toBe(`/api/v1/works/${workId}/plot-tree/export`);
 
     await importTree(workId, {
@@ -195,8 +231,32 @@ describe('plot-client', () => {
     expect(calls[1]!.body).toEqual({ confirm: true, expected_version: 5 });
   });
 
-  it('surfaces API errors as ApiError with code', async () => {
-    fetchMock.mockImplementation(async () => new Response(JSON.stringify({
+  it('loads work health with optional cache refresh', async () => {
+    const result = await plotClient.workHealth(workId, true);
+    expect(result.summary.total).toBe(1);
+    expect(calls[0]).toMatchObject({
+      method: 'GET',
+      url: `/api/v1/works/${workId}/plot-tree/health?refresh=true`
+    });
+
+    await plotClient.workHealth(workId);
+    expect(calls[1]!.url).toBe(`/api/v1/works/${workId}/plot-tree/health`);
+  });
+
+  it('updates node status with manual override and expected version', async () => {
+    const result = await plotClient.updateNodeStatus(workId, nodeId, 'finalized', 3);
+    expect(result.status).toMatchObject({ status: 'finalized', source: 'manual' });
+    expect(calls[0]).toMatchObject({
+      method: 'PATCH',
+      url: `/api/v1/works/${workId}/plot-tree/nodes/${nodeId}/status`
+    });
+    expect(calls[0]!.body).toEqual({ status: 'finalized', expected_version: 3 });
+
+    await plotClient.updateNodeStatus(workId, nodeId, null);
+    expect(calls[1]!.body).toEqual({ status: null });
+  });
+
+  it('surfaces API errors as ApiError with code', async () => {    fetchMock.mockImplementation(async () => new Response(JSON.stringify({
       error: { code: 'PLOT_VERSION_CONFLICT', message: 'conflict', details: { current_version: 9 } },
       request_id: 'req-2'
     }), { status: 409, headers: { 'Content-Type': 'application/json' } }));

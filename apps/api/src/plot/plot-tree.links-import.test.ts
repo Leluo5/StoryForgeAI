@@ -100,7 +100,7 @@ describe('PlotTreeService · 导入导出', () => {
     await service.createLink(fixture.authorId, fixture.workId, { source_id: a.id, target_id: b.id, type: 'linear' });
 
     const exported: ExportPlotTree = await service.exportTree(fixture.authorId, fixture.workId);
-    expect(exported.schema_version).toBe(2);
+    expect(exported.schema_version).toBe(3);
     expect(exported.nodes).toHaveLength(2);
     expect(exported.links).toHaveLength(1);
     expect(exported.groups).toHaveLength(1);
@@ -139,7 +139,7 @@ describe('PlotTreeService · 导入导出', () => {
     });
 
     const exported = await service.exportTree(fixture.authorId, fixture.workId);
-    expect(exported.schema_version).toBe(2);
+    expect(exported.schema_version).toBe(3);
     expect(exported.branches).toHaveLength(1);
     expect(exported.nodes.find((item) => item.id === branchNode.node.id)!.branch_id).toBe(branch.id);
 

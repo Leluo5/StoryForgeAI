@@ -41,6 +41,24 @@ const envSchema = z.object({
   KNOWLEDGE_OPENAI_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   KNOWLEDGE_OPENAI_EMBED_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   KNOWLEDGE_OPENAI_EMBED_DIM: z.coerce.number().int().positive().max(8192).default(1024),
+  // ── B1 章节 / 剧情真实模型（OpenAI 兼容；未配置凭据时装配层回退 Mock） ──
+  // auto：有凭据走真实、缺失回退 Mock；openai：声明走真实（凭据缺失仍回退 Mock 并告警）；mock：强制 Mock。
+  // 测试环境（NODE_ENV=test）装配层固定 Mock，保证 CI 不调用外部服务。
+  AI_LLM_PROVIDER: z.preprocess(
+    (value) => value === '' ? undefined : value,
+    z.enum(['auto', 'openai', 'mock']).default('auto')
+  ),
+  PLOT_LLM_PROVIDER: z.preprocess(
+    (value) => value === '' ? undefined : value,
+    z.enum(['auto', 'openai', 'mock']).default('auto')
+  ),
+  AI_OPENAI_BASE_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
+  AI_OPENAI_API_KEY: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
+  AI_OPENAI_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
+  AI_OPENAI_TIMEOUT_MS: z.coerce.number().int().positive().max(600_000).default(120_000),
+  AI_OPENAI_MAX_RETRIES: z.coerce.number().int().nonnegative().max(5).default(2),
+  // 剧情模型名可选覆盖；未配置时复用 AI_OPENAI_MODEL。
+  PLOT_OPENAI_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   // ── M3c-5 知识库增强开关 ──
   // KNOWLEDGE_TAG_V2：双域标签新端点（POST 分域 / PATCH 治理 / merge）。
   // 生产默认关闭（按 02 §7 灰度）；测试环境默认开启以便覆盖新端点，旧端点行为不受开关影响。
@@ -138,6 +156,78 @@ const envSchema = z.object({
   // false（默认，生产灰度关闭）：plot-facts 全部端点 404，旧路径不变；
   // true：事实 CRUD、知情事件、矩阵 / 地图 / 体检可用。同 DUET：显式 'true'/'false' 转布尔。
   PLOT_INFO_GAP: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // PLOT_CAUSAL：M3c-6 因果链体检开关（因果链体检设计 §5.2 / 任务规划 G3 汇合点）。
+  // false（默认，生产灰度关闭）：因果体检与连线因果修改端点 404，旧路径不变；
+  // true：PATCH links/:linkId 与 causal-checkup 可用。同 DUET：显式 'true'/'false' 转布尔。
+  PLOT_CAUSAL: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // CHARACTER_ARC：M3c-6 角色弧光绑定开关（角色弧光绑定设计 §5.2 / 任务规划 G4 汇合点）。
+  // false（默认，生产灰度关闭）：弧光七端点 404，旧路径不变；
+  // true：弧光 / 阶段 / 事件绑定 / 体检 / 节点反查可用。同 DUET：显式 'true'/'false' 转布尔。
+  CHARACTER_ARC: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // PLOT_TEMPLATE_APPLY：M3c-6 节拍表落树开关（节拍表落树设计 §5.2 / 任务规划 G5 汇合点）。
+  // false（默认）：模板草稿四端点 404，旧 /generations 路径不变；
+  // true：预览 / 读取 / 提交 / 丢弃可用。同 DUET：显式 'true'/'false' 转布尔。
+  PLOT_TEMPLATE_APPLY: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // PLOT_READER_FEEDBACK：M3c-6 读者反馈闭环开关（读者反馈闭环设计 §5.2 / 任务规划 G6）。
+  // false（默认）：reader-signals 五端点 404；true：关联与汇总可用。
+  PLOT_READER_FEEDBACK: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // PLOT_DERIVE_FORK：W17 分叉推衍开关（剧情强化设计 §2.2 / §七 回滚）。
+  // false（默认，生产灰度关闭）：分叉四端点 404，线性推衍与回写候选路径不变；
+  // true：创建分叉 / 续推 / 并排比较 / 采纳回写可用。同 DUET：显式 'true'/'false' 转布尔。
+  PLOT_DERIVE_FORK: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // PLOT_DIFF_MERGE：W17 增量建树与差异合并开关（剧情强化设计 §3.2 / §七 回滚）。
+  // false（默认，生产灰度关闭）：差异三端点 404，既有 /generations 自动建树不变；
+  // true：章节区间解析 / 差异预览 / 事务合并可用。同 DUET：显式 'true'/'false' 转布尔。
+  PLOT_DIFF_MERGE: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // PLOT_NODE_HEALTH：W17 树可观测性开关（剧情强化设计 §4.2 / §七 回滚）。
+  // false（默认，生产灰度关闭）：体检与手改状态两端点 404，既有路径不变；
+  // true：GET 体检清单与 PATCH 节点状态可用。节点响应始终附带只读落笔状态字段（增量字段，旧页面忽略）。
+  // 同 DUET：显式 'true'/'false' 转布尔。
+  PLOT_NODE_HEALTH: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // KNOWLEDGE_PREVIEW：W18 T04 列表可扫读开关（知识库强化设计-P1P2 §三 / §六 回滚）。
+  // false（默认，生产灰度关闭）：列表/详情不输出 preview 与 flags，字段缺省即旧行为；
+  // true：服务端按 11 类条目计算 2–3 行预览与状态簇。同 DUET：显式 'true'/'false' 转布尔。
+  KNOWLEDGE_PREVIEW: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // FEATURE_SETTINGS_PANEL：W28 功能常量与设置面板开关（技术方案 v0.2 §八灰度）。
+  // false（默认，生产灰度关闭）：feature-settings 端点 404，旧 #admin 设置入口不变；
+  // true：GET/PUT/DELETE 可用，前端面板只开放基础 7 项（高级 26 项 P0 只读）。同 DUET：显式 'true'/'false' 转布尔。
+  FEATURE_SETTINGS_PANEL: z
     .enum(['true', 'false'])
     .optional()
     .default('false')

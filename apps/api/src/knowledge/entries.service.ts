@@ -30,6 +30,8 @@ import { KnowledgeEntryTagEntity } from '../database/knowledge-entry-tag.entity'
 import { KnowledgeWorkRefEntity } from '../database/knowledge-work-ref.entity';
 import { WorkEntity } from '../database/work.entity';
 import { classifyEntryType } from './classify';
+import { buildEntryFlags, buildEntryPreview } from './knowledge-preview';
+import { env } from '../config/env';
 import { normalizeTitleKey } from './knowledge.service';
 import { clearNovelCharacterLinks } from './novel-character-links';
 import { toTagDomainScope } from './tag-domain';
@@ -93,11 +95,20 @@ function computeSearchText(
 
 // 条目 → 摘要（列表 / 检索；不含原文）
 // refWorkCount：M3c-5 T11 引用计数；仅 >0 时输出 `ref_work_count`（0 不显示）。
+// W18 T04：KNOWLEDGE_PREVIEW 开启时附带服务端算好的 preview / flags（关闭时不输出，旧行为）。
+function hasOutline(outline: unknown): boolean {
+  if (!outline || typeof outline !== 'object' || Array.isArray(outline)) return false;
+  return Object.values(outline as Record<string, unknown>).some(
+    (value) => Array.isArray(value) && value.length > 0
+  );
+}
+
 function toSummary(
   entity: KnowledgeEntryEntity,
   tagNames: string[],
   refWorkCount?: number
 ): KnowledgeEntrySummary {
+  const previewEnabled = env.KNOWLEDGE_PREVIEW;
   return {
     kind: 'entry',
     id: entity.id,
@@ -113,6 +124,23 @@ function toSummary(
     favorite: entity.favorite,
     pinned: entity.pinned,
     ...(refWorkCount !== undefined && refWorkCount > 0 ? { ref_work_count: refWorkCount } : {}),
+    ...(previewEnabled
+      ? {
+          preview: buildEntryPreview({
+            entry_type: entity.entry_type,
+            structured: entity.structured,
+            original_text: entity.original_text,
+            has_outline: hasOutline(entity.outline)
+          }),
+          flags: buildEntryFlags({
+            ...(refWorkCount !== undefined ? { ref_work_count: refWorkCount } : {}),
+            tag_count: tagNames.length,
+            updated_at: entity.updated_at,
+            structure_status: entity.structure_status,
+            outline_status: entity.outline_status
+          })
+        }
+      : {}),
     created_at: entity.created_at.toISOString(),
     updated_at: entity.updated_at.toISOString()
   };

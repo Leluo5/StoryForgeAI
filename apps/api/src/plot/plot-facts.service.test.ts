@@ -252,4 +252,25 @@ describe('PlotFactsService', () => {
       service.getMatrix('00000000-0000-0000-0000-000000000000', fixture.authorId, at(chapters, 0).id)
     ).rejects.toThrow(NotFoundException);
   });
+
+  // T08：编辑器「本章信息差」侧栏依赖的本章事件查询（设计 §7.3），一次取回本章全部事实事件
+  it('本章事件：只返回本章事件，跨章事件不混入', async () => {
+    const alice = await createCharacter('爱丽丝');
+    const factA = await createFact({ title: 'A' });
+    const factB = await createFact({ title: 'B' });
+    await addEvent(factA.id, at(chapters, 0).id, 'reader_learn', null);
+    await addEvent(factA.id, at(chapters, 1).id, 'character_learn', alice.id);
+    await addEvent(factB.id, at(chapters, 0).id, 'character_use', alice.id);
+
+    const events = await service.listChapterEvents(fixture.workId, fixture.authorId, at(chapters, 0).id);
+    expect(events).toHaveLength(2);
+    expect(events.map((event) => event.fact_id).sort()).toEqual([factA.id, factB.id].sort());
+    expect(events.every((event) => event.chapter_id === at(chapters, 0).id)).toBe(true);
+  });
+
+  it('本章事件：章节不存在或跨作品 → 404', async () => {
+    await expect(
+      service.listChapterEvents(fixture.workId, fixture.authorId, '00000000-0000-0000-0000-000000000000')
+    ).rejects.toThrow(NotFoundException);
+  });
 });

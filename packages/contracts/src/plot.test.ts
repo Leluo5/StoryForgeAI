@@ -24,7 +24,31 @@ import {
   updatePlotBranchRequestSchema,
   rollbackPlotVersionRequestSchema,
   createPlotTextAnchorRequestSchema,
-  plotBranchScopeSchema
+  plotBranchScopeSchema,
+  plotLinkCausalTypeSchema,
+  plotLinkSchema,
+  plotNodeCausalRoleSchema,
+  updatePlotLinkRequestSchema,
+  plotCausalIssueSchema,
+  plotCausalCheckupResponseSchema,
+  plotCausalCheckupQuerySchema,
+  exportPlotTreeSchema,
+  IMPORT_SCHEMA_VERSION,
+  createPlotForksRequestSchema,
+  adoptPlotForkRequestSchema,
+  plotDeriveForkSchema,
+  plotForkCompareResponseSchema,
+  adoptPlotForkResponseSchema,
+  createPlotGenerationDiffRequestSchema,
+  plotGenerationDiffSchema,
+  mergePlotGenerationDiffRequestSchema,
+  mergePlotGenerationDiffResponseSchema,
+  plotNodeStatusSchema,
+  plotHealthIssueSchema,
+  plotWorkHealthResponseSchema,
+  plotHealthQuerySchema,
+  updatePlotNodeStatusRequestSchema,
+  updatePlotNodeStatusResponseSchema
 } from './plot';
 
 const uuid = () => crypto.randomUUID();
@@ -100,7 +124,9 @@ describe('plot contracts', () => {
       branches: [{ id: uuid(), parent_branch_id: null, parent_node_id: uuid(), name: '支线', sort_order: 0 }]
     };
     expect(importPlotTreeRequestSchema.safeParse(v2).success).toBe(true);
-    expect(importPlotTreeRequestSchema.safeParse({ ...payload, schema_version: 3 }).success).toBe(false);
+    // M3c-6 T10：v3（含因果字段）也接受；v4 未定义
+    expect(importPlotTreeRequestSchema.safeParse({ ...payload, schema_version: 3 }).success).toBe(true);
+    expect(importPlotTreeRequestSchema.safeParse({ ...payload, schema_version: 4 }).success).toBe(false);
     expect(
       importPlotTreeRequestSchema.safeParse({
         ...payload,
@@ -409,3 +435,337 @@ describe('plot contracts', () => {
     expect(plotVersionDiffSchema.safeParse({ ...diff, base_version_no: 0 }).success).toBe(false);
   });
 });
+
+// M3c-6 T10 因果链契约（因果链体检设计 §5.1）：因果类型 / 节点角色 / 连线 PATCH / 全分支体检。
+describe('plot causal contracts (M3c-6 T10)', () => {
+  const link = (overrides: Record<string, unknown> = {}) => ({
+    id: uuid(),
+    tree_id: uuid(),
+    source_id: uuid(),
+    target_id: uuid(),
+    type: 'linear',
+    label: null,
+    created_at: now,
+    ...overrides
+  });
+
+  it('接受三种因果类型，拒绝未知值', () => {
+    for (const causal of ['cause', 'precondition', 'block']) {
+      expect(plotLinkCausalTypeSchema.safeParse(causal).success).toBe(true);
+    }
+    expect(plotLinkCausalTypeSchema.safeParse('because').success).toBe(false);
+    expect(plotLinkCausalTypeSchema.safeParse(null).success).toBe(false);
+  });
+
+  it('旧连线响应缺少 causal_type 仍可解析，新响应为 null 或枚举', () => {
+    expect(plotLinkSchema.safeParse(link()).success).toBe(true);
+    expect(plotLinkSchema.parse(link()).causal_type).toBeUndefined();
+    expect(plotLinkSchema.safeParse(link({ causal_type: null })).success).toBe(true);
+    expect(plotLinkSchema.safeParse(link({ causal_type: 'cause' })).success).toBe(true);
+    expect(plotLinkSchema.safeParse(link({ causal_type: 'reason' })).success).toBe(false);
+  });
+
+  it('建连线请求可选因果类型，节点属性接受因果角色且拒绝未知键', () => {
+    const source = uuid();
+    const target = uuid();
+    expect(createPlotLinkRequestSchema.safeParse({ source_id: source, target_id: target, type: 'linear' }).success).toBe(true);
+    expect(
+      createPlotLinkRequestSchema.safeParse({ source_id: source, target_id: target, type: 'linear', causal_type: 'block' }).success
+    ).toBe(true);
+    expect(
+      createPlotLinkRequestSchema.safeParse({ source_id: source, target_id: target, type: 'linear', causal_type: 'x' }).success
+    ).toBe(false);
+    expect(plotNodeAttributesSchema.safeParse({ causal_role: 'effect', time_point: '第三夜' }).success).toBe(true);
+    expect(plotNodeAttributesSchema.safeParse({ causal_role: 'result' }).success).toBe(false);
+    for (const role of ['none', 'cause', 'effect']) {
+      expect(plotNodeCausalRoleSchema.safeParse(role).success).toBe(true);
+    }
+  });
+
+  it('连线 PATCH 至少修改因果类型或标签，允许清除因果类型', () => {
+    expect(updatePlotLinkRequestSchema.safeParse({ causal_type: 'cause' }).success).toBe(true);
+    expect(updatePlotLinkRequestSchema.safeParse({ causal_type: null }).success).toBe(true);
+    expect(updatePlotLinkRequestSchema.safeParse({ label: '伏笔' }).success).toBe(true);
+    expect(updatePlotLinkRequestSchema.safeParse({ expected_version: 3 }).success).toBe(false);
+    expect(updatePlotLinkRequestSchema.safeParse({ causal_type: 'because' }).success).toBe(false);
+  });
+
+  it('因果体检问题与分组响应可解析，branch_id 为空表示主线', () => {
+    const issue = {
+      code: 'C-01',
+      severity: 'error',
+      node_id: uuid(),
+      link_id: uuid(),
+      branch_id: null,
+      message: '因果环',
+      inferred: true
+    };
+    expect(plotCausalIssueSchema.safeParse(issue).success).toBe(true);
+    expect(plotCausalIssueSchema.safeParse({ ...issue, severity: 'fatal' }).success).toBe(false);
+    expect(plotCausalIssueSchema.safeParse({ ...issue, node_id: 'x' }).success).toBe(false);
+
+    const summary = { total: 1, errors: 1, warnings: 0, infos: 0 };
+    const group = { branch_id: null, issues: [issue], summary };
+    expect(plotCausalCheckupResponseSchema.safeParse({ groups: [group], summary }).success).toBe(true);
+    expect(plotCausalCheckupResponseSchema.safeParse({ groups: [group], summary: { ...summary, total: -1 } }).success).toBe(false);
+    expect(plotCausalCheckupQuerySchema.safeParse({}).success).toBe(true);
+    expect(plotCausalCheckupQuerySchema.safeParse({ branch_id: uuid() }).success).toBe(true);
+    expect(plotCausalCheckupQuerySchema.safeParse({ branch_id: 'main' }).success).toBe(false);
+  });
+
+  it('导出 schema 升到 v3，导入兼容 v1/v2/v3 且保留因果字段', () => {
+    expect(IMPORT_SCHEMA_VERSION).toBe(3);
+    const nodeA = uuid();
+    const nodeB = uuid();
+    const valid = {
+      schema_version: 3,
+      tree: { title: '因果树' },
+      nodes: [{ id: nodeA, title: 'A' }, { id: nodeB, title: 'B' }],
+      links: [{ source_id: nodeA, target_id: nodeB, type: 'linear', causal_type: 'precondition' }],
+      groups: [],
+      branches: []
+    };
+    expect(importPlotTreeRequestSchema.safeParse(valid).success).toBe(true);
+    expect(importPlotTreeRequestSchema.safeParse({ ...valid, schema_version: 2 }).success).toBe(true);
+    expect(importPlotTreeRequestSchema.safeParse({ ...valid, schema_version: 1 }).success).toBe(true);
+    expect(importPlotTreeRequestSchema.safeParse({ ...valid, schema_version: 4 }).success).toBe(false);
+    expect(exportPlotTreeSchema.safeParse({ ...valid, exported_at: now }).success).toBe(true);
+    expect(exportPlotTreeSchema.safeParse({ ...valid, schema_version: 2, exported_at: now }).success).toBe(false);
+  });
+});
+
+describe('plot derive fork contracts (W17)', () => {
+  const fork = () => ({
+    id: uuid(),
+    session_id: uuid(),
+    parent_step_id: uuid(),
+    fork_index: 1,
+    fork_label: '分叉 A',
+    status: 'ready',
+    result_content: '分叉正文',
+    result_event: { title: '突发变故', description: '' },
+    result_new_characters: [{ name: '神秘人', description: '身份不明' }],
+    result_branches: [
+      { id: 'branch_a', label: '追查', description: '' },
+      { id: 'branch_b', label: '对峙', description: '' }
+    ],
+    result_task_id: uuid(),
+    last_error: null,
+    adopted_node_id: null,
+    adopted_branch_id: null,
+    adopted_at: null,
+    created_at: now,
+    updated_at: now
+  });
+
+  it('创建分叉限 2–3 条且标签数不超过分叉数', () => {
+    const parent = uuid();
+    expect(createPlotForksRequestSchema.safeParse({ parent_step_id: parent }).success).toBe(true);
+    expect(createPlotForksRequestSchema.parse({ parent_step_id: parent }).count).toBe(2);
+    expect(createPlotForksRequestSchema.safeParse({ parent_step_id: parent, count: 3, labels: ['甲', '乙', '丙'] }).success).toBe(true);
+    expect(createPlotForksRequestSchema.safeParse({ parent_step_id: parent, count: 1 }).success).toBe(false);
+    expect(createPlotForksRequestSchema.safeParse({ parent_step_id: parent, count: 4 }).success).toBe(false);
+    expect(createPlotForksRequestSchema.safeParse({ parent_step_id: parent, count: 2, labels: ['甲', '乙', '丙'] }).success).toBe(false);
+    expect(createPlotForksRequestSchema.safeParse({ parent_step_id: 'x' }).success).toBe(false);
+  });
+
+  it('采纳目标限主树/分支，分支必须带 branch_id', () => {
+    expect(adoptPlotForkRequestSchema.parse({}).target).toBe('tree');
+    expect(adoptPlotForkRequestSchema.safeParse({ target: 'tree', placement: 'sibling' }).success).toBe(true);
+    expect(adoptPlotForkRequestSchema.safeParse({ target: 'branch', branch_id: uuid() }).success).toBe(true);
+    expect(adoptPlotForkRequestSchema.safeParse({ target: 'branch' }).success).toBe(false);
+    expect(adoptPlotForkRequestSchema.safeParse({ target: 'sideways' }).success).toBe(false);
+  });
+
+  it('分叉视图与比较响应对齐结果快照字段', () => {
+    expect(plotDeriveForkSchema.safeParse(fork()).success).toBe(true);
+    expect(plotDeriveForkSchema.safeParse({ ...fork(), status: 'failed' }).success).toBe(false);
+    expect(plotDeriveForkSchema.safeParse({ ...fork(), fork_index: 4 }).success).toBe(false);
+    const forks = { session_id: uuid(), forks: [fork()] };
+    expect(plotForkCompareResponseSchema.safeParse(forks).success).toBe(true);
+    expect(
+      adoptPlotForkResponseSchema.safeParse({ fork: fork(), node_ids: [uuid()], version: 3 }).success
+    ).toBe(true);
+  });
+
+  it('增量建树区间请求要求首末章节', () => {
+    const from = uuid();
+    expect(createPlotGenerationDiffRequestSchema.safeParse({ from_chapter_id: from, to_chapter_id: uuid() }).success).toBe(true);
+    expect(createPlotGenerationDiffRequestSchema.safeParse({ from_chapter_id: from }).success).toBe(false);
+    expect(createPlotGenerationDiffRequestSchema.safeParse({ from_chapter_id: 'x', to_chapter_id: uuid() }).success).toBe(false);
+  });
+
+  it('差异响应区分新增/修改/待删并保留匹配依据', () => {
+    const range = { from_chapter_id: uuid(), to_chapter_id: uuid(), chapter_ids: [uuid()] };
+    const item = {
+      id: 'add-0',
+      change_type: 'added' as const,
+      title: '新节点',
+      summary: null,
+      content: '正文',
+      parent_item_id: null,
+      parent_node_id: null,
+      matched_node_id: null,
+      matched_title: null,
+      match_reason: null,
+      match_score: null,
+      changed_fields: []
+    };
+    const diff = {
+      draft_id: uuid(),
+      work_id: uuid(),
+      status: 'succeeded' as const,
+      source_range: range,
+      added: [item],
+      modified: [
+        {
+          ...item,
+          id: `mod-${uuid()}`.slice(0, 64),
+          change_type: 'modified' as const,
+          matched_node_id: uuid(),
+          matched_title: '旧节点',
+          match_reason: 'title' as const,
+          match_score: 1,
+          changed_fields: ['content' as const]
+        }
+      ],
+      removed: [
+        {
+          ...item,
+          id: `del-${uuid()}`.slice(0, 64),
+          change_type: 'removed' as const,
+          matched_node_id: uuid(),
+          matched_title: '待删'
+        }
+      ],
+      counts: { added: 1, modified: 1, removed: 1 }
+    };
+    expect(plotGenerationDiffSchema.safeParse(diff).success).toBe(true);
+    expect(plotGenerationDiffSchema.safeParse({ ...diff, counts: undefined }).success).toBe(false);
+    expect(
+      plotGenerationDiffSchema.safeParse({ ...diff, added: [{ ...item, change_type: 'bogus' }] }).success
+    ).toBe(false);
+    expect(
+      plotGenerationDiffSchema.safeParse({ ...diff, added: [{ ...item, match_reason: 'guess' }] }).success
+    ).toBe(false);
+  });
+
+  it('合并请求默认只追加，逐条应用需显式选择且不允许重复项', () => {
+    expect(mergePlotGenerationDiffRequestSchema.parse({})).toEqual({ mode: 'append_only', items: [] });
+    expect(
+      mergePlotGenerationDiffRequestSchema.safeParse({ mode: 'append_only', items: [{ item_id: 'add-0', action: 'add' }] })
+        .success
+    ).toBe(true);
+    expect(
+      mergePlotGenerationDiffRequestSchema.safeParse({ mode: 'append_only', items: [{ item_id: 'mod-1', action: 'update' }] })
+        .success
+    ).toBe(false);
+    expect(mergePlotGenerationDiffRequestSchema.safeParse({ mode: 'apply_selected' }).success).toBe(false);
+    expect(
+      mergePlotGenerationDiffRequestSchema.safeParse({
+        mode: 'apply_selected',
+        items: [{ item_id: 'add-0', action: 'update', node_id: uuid() }]
+      }).success
+    ).toBe(true);
+    expect(
+      mergePlotGenerationDiffRequestSchema.safeParse({
+        mode: 'apply_selected',
+        items: [
+          { item_id: 'add-0', action: 'add' },
+          { item_id: 'add-0', action: 'add' }
+        ]
+      }).success
+    ).toBe(false);
+  });
+
+  it('合并响应保留合并前后版本号供一键撤销', () => {
+    const response = {
+      draft_id: uuid(),
+      mode: 'append_only' as const,
+      changed: true,
+      version: 4,
+      pre_merge_version: 2,
+      post_merge_version: 3,
+      added_node_ids: [uuid()],
+      updated_node_ids: [],
+      removed_node_ids: [],
+      removed_anchors: 0,
+      skipped_item_ids: ['mod-x']
+    };
+    expect(mergePlotGenerationDiffResponseSchema.safeParse(response).success).toBe(true);
+    expect(
+      mergePlotGenerationDiffResponseSchema.safeParse({ ...response, pre_merge_version: null, post_merge_version: null })
+        .success
+    ).toBe(true);
+    expect(mergePlotGenerationDiffResponseSchema.safeParse({ ...response, version: -1 }).success).toBe(false);
+  });
+
+  it('W17 T06：节点落笔状态四态与手改优先字段均可选，旧响应仍可解析', () => {
+    expect(plotNodeStatusSchema.options).toEqual(['unwritten', 'writing', 'written', 'finalized']);
+    expect(plotNodeSchema.safeParse(node()).success).toBe(true);
+    expect(
+      plotNodeSchema.safeParse(
+        node({
+          status: 'written',
+          derived_status: 'written',
+          manual_status: null,
+          status_source: 'derived'
+        })
+      ).success
+    ).toBe(true);
+    expect(
+      plotNodeSchema.safeParse(node({ status: 'writing', derived_status: 'unwritten', manual_status: 'writing', status_source: 'manual' }))
+        .success
+    ).toBe(true);
+    expect(plotNodeSchema.safeParse(node({ status: 'done' })).success).toBe(false);
+    expect(plotNodeSchema.safeParse(node({ status_source: 'guess' })).success).toBe(false);
+  });
+
+  it('W17 T06：体检问题与响应结构固定，refresh 查询默认 false', () => {
+    const issue = {
+      id: 'isolated_node:node-1',
+      type: 'isolated_node',
+      severity: 'warning',
+      node_id: uuid(),
+      branch_id: null,
+      hint: '节点没有任何关联'
+    };
+    expect(plotHealthIssueSchema.safeParse(issue).success).toBe(true);
+    expect(plotHealthIssueSchema.safeParse({ ...issue, type: 'unknown' }).success).toBe(false);
+    expect(plotHealthIssueSchema.safeParse({ ...issue, severity: 'fatal' }).success).toBe(false);
+    expect(plotHealthQuerySchema.parse({})).toEqual({ refresh: false });
+    expect(plotHealthResponseShape(issue)).toBe(true);
+  });
+
+  it('W17 T06：手改状态允许 null 清除手改，响应含生效状态与节点', () => {
+    expect(updatePlotNodeStatusRequestSchema.parse({ status: null })).toEqual({ status: null });
+    expect(updatePlotNodeStatusRequestSchema.safeParse({}).success).toBe(false);
+    expect(updatePlotNodeStatusRequestSchema.safeParse({ status: 'finalized', extra: 1 }).success).toBe(false);
+    const response = {
+      status: {
+        node_id: uuid(),
+        status: 'finalized',
+        derived_status: 'written',
+        manual_status: 'finalized',
+        source: 'manual'
+      },
+      node: node({ status: 'finalized', derived_status: 'written', manual_status: 'finalized', status_source: 'manual' }),
+      version: 3
+    };
+    expect(updatePlotNodeStatusResponseSchema.safeParse(response).success).toBe(true);
+    expect(
+      updatePlotNodeStatusResponseSchema.safeParse({ ...response, status: { ...response.status, source: 'guess' } }).success
+    ).toBe(false);
+  });
+});
+
+function plotHealthResponseShape(issue: Record<string, unknown>): boolean {
+  return plotWorkHealthResponseSchema.safeParse({
+    work_id: uuid(),
+    tree_id: uuid(),
+    generated_at: now,
+    cached: false,
+    issues: [issue],
+    summary: { total: 1, errors: 0, warnings: 1, infos: 0 }
+  }).success;
+}

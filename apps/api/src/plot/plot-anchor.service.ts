@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   UnprocessableEntityException
 } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
@@ -14,6 +15,7 @@ import { PlotNodeTextAnchorEntity } from '../database/plot-node-text-anchor.enti
 import { PlotTreeEntity } from '../database/plot-tree.entity';
 import { WorkEntity } from '../database/work.entity';
 import { AuditService } from '../revision/audit.service';
+import { PlotHealthService } from './plot-health.service';
 
 /** 单节点关联段落上限（设计稿 §3.2 / TC-NTA-10） */
 export const PLOT_ANCHOR_MAX = 50;
@@ -87,7 +89,9 @@ export class PlotAnchorService {
 
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
-    @Inject(AuditService) private readonly audit: AuditService
+    @Inject(AuditService) private readonly audit: AuditService,
+    // W17 T06：锚点变化后重算节点 derived_status（单测可省略）
+    @Optional() @Inject(PlotHealthService) private readonly health?: PlotHealthService
   ) {}
 
   /** 建立关联：pid 必须存在；重复关联返回既有行（幂等） */
@@ -142,6 +146,8 @@ export class PlotAnchorService {
       { node_id: node.id, chapter_id: chapter.id, paragraph_pid: input.paragraph_pid },
       workId
     );
+    // W17 T06：锚点建立后重算落笔状态（手改状态不受影响）
+    await this.health?.recomputeDerivedStatus(manager, workId, [node.id]);
     return { anchor: mapAnchor(saved), created: true };
   }
 
@@ -196,6 +202,8 @@ export class PlotAnchorService {
       { node_id: node.id, chapter_id: anchor.chapter_id, paragraph_pid: anchor.paragraph_pid },
       workId
     );
+    // W17 T06：锚点删除后节点状态回到「未落笔」（若已无 active 锚点）
+    await this.health?.recomputeDerivedStatus(manager, workId, [node.id]);
     return { deleted: true };
   }
 
@@ -289,12 +297,16 @@ export class PlotAnchorService {
         );
       });
       const invalidIds = new Set(corrections);
+      const affectedNodes: string[] = [];
       for (const anchor of anchors) {
         if (invalidIds.has(anchor.id)) {
           anchor.status = 'invalid';
           anchor.invalid_reason = 'paragraph_missing';
+          affectedNodes.push(anchor.node_id);
         }
       }
+      // W17 T06：段落缺失导致锚点失效，节点状态改判「在写」（best-effort）
+      await this.health?.recomputeDerivedStatus(this.dataSource.manager, workId, affectedNodes);
     } catch {
       // best-effort：判定落库失败不阻塞读取
     }

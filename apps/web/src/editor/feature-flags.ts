@@ -28,7 +28,21 @@ export type FeatureFlagKey =
   // M-Rec-1 T01：智能推荐（recommendation.v1 默认关闭，灰度按作者开启）
   | 'knowledge.recommend'
   // M3c-6 T03：章末钩子（默认关闭，按作者开启；关闭时三入口不渲染、API 404 优雅降级）
-  | 'plot.hooks';
+  | 'plot.hooks'
+  // M3c-6 T08：读者信息差（默认关闭，按作者开启；关闭时作品级「信息差」视图与编辑器侧栏不渲染）
+  | 'plot.infoGap'
+  // M3c-6 T12：因果链体检（默认关闭；关闭时「因果」面板不渲染，API 404 优雅降级）
+  | 'plot.causal'
+  // M3c-6 T16：角色弧光（默认关闭；关闭时角色面板「弧光」页签与成长事件阶段下拉不渲染）
+  | 'character.arc'
+  // M3c-6 T19：节拍模板落树（默认关闭；关闭时剧情侧栏「模板」页签不渲染）
+  | 'plot.template'
+  // M3c-6 T23：读者反馈闭环（默认关闭；关闭时作品级「反馈」页签、编辑器侧栏与节点反查不渲染）
+  | 'reader.feedback'
+  // W17 T06：树可观测性（默认关闭；关闭时「体检」面板与节点状态切换不渲染，API 404 优雅降级）
+  | 'plot.health'
+  // W18 T04-T05：知识库列表可扫读（默认关闭；关闭时不渲染 preview/状态簇与密度切换，保持旧卡片）
+  | 'knowledge.preview';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -43,6 +57,13 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'knowledge-refs': false,
   'knowledge.recommend': false,
   'plot.hooks': false,
+  'plot.infoGap': false,
+  'plot.causal': false,
+  'character.arc': false,
+  'plot.template': false,
+  'reader.feedback': false,
+  'plot.health': false,
+  'knowledge.preview': false
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -80,5 +101,12 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'knowledge-refs': readFeatureFlag('knowledge-refs', storage),
     'knowledge.recommend': readFeatureFlag('knowledge.recommend', storage),
     'plot.hooks': readFeatureFlag('plot.hooks', storage),
+    'plot.infoGap': readFeatureFlag('plot.infoGap', storage),
+    'plot.causal': readFeatureFlag('plot.causal', storage),
+    'character.arc': readFeatureFlag('character.arc', storage),
+    'plot.template': readFeatureFlag('plot.template', storage),
+    'reader.feedback': readFeatureFlag('reader.feedback', storage),
+    'plot.health': readFeatureFlag('plot.health', storage),
+    'knowledge.preview': readFeatureFlag('knowledge.preview', storage)
   };
 }

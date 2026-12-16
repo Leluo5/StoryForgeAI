@@ -4,6 +4,7 @@ import {
   createEntryPreview, commitEntry, searchEntries, getEntry, updateEntry, deleteEntry,
   linkEntry, extractOutline, exportMarkdown, importPreview, importMarkdown, validateMarkdown
 } from './knowledge-client';
+import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 import './knowledge-panel.css';
 
 const TYPE_LABEL: Record<KnowledgeType, string> = {
@@ -224,6 +225,8 @@ function SearchTab(): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // W28 T06：知识检索每页条数由设置面板控制（writing.knowledge_page_size），缺省 20
+  const pageSize = useFeatureSettingNumber('writing.knowledge_page_size', 20);
 
   const runSearch = useCallback(async (page = 1): Promise<void> => {
     setBusy(true); setError('');
@@ -232,7 +235,7 @@ function SearchTab(): JSX.Element {
         keyword: keyword || undefined,
         type: (type || undefined) as KnowledgeType | undefined,
         tag: tag || undefined,
-        page, page_size: 20
+        page, page_size: pageSize
       });
       setResult(res);
     } catch (cause) {
@@ -240,7 +243,7 @@ function SearchTab(): JSX.Element {
     } finally {
       setBusy(false);
     }
-  }, [keyword, type, tag]);
+  }, [keyword, type, tag, pageSize]);
 
   useEffect(() => { void runSearch(1); }, [runSearch]);
 

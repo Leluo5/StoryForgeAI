@@ -19,6 +19,9 @@ export class SiteConfigEntity {
   @Column({ type: 'jsonb', default: () => "'{}'" }) llm_config!: Record<string, unknown>;
   // 平台凭据（coze/flowise/fastgpt/n8n 的部署信息与令牌，作者级，消费方优先读取）
   @Column({ type: 'jsonb', default: () => "'{}'" }) platform_credentials!: Record<string, unknown>;
+  // W28 T02 功能设置覆盖值（只存 active 键的覆盖，未出现按注册表默认值）；
+  // 由 FeatureSettingsService 列级 UPDATE 读写，站点设置整实体保存不得覆盖该列。
+  @Column({ type: 'jsonb', default: () => "'{}'" }) feature_settings!: Record<string, unknown>;
   @CreateDateColumn({ type: 'timestamptz' }) created_at!: Date;
   @UpdateDateColumn({ type: 'timestamptz' }) updated_at!: Date;
 }

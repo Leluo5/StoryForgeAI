@@ -11,6 +11,7 @@ import { PlotNodeCharacterOwnerEntity } from '../database/plot-node-character-ow
 import { DerivationSessionEntity } from '../database/derivation-session.entity';
 import { DerivationStepEntity } from '../database/derivation-step.entity';
 import { DerivationCandidateEntity } from '../database/derivation-candidate.entity';
+import { PlotDeriveForkEntity } from '../database/plot-derive-fork.entity';
 import { AiTaskEntity } from '../database/ai-task.entity';
 import { AiTaskEventEntity } from '../database/ai-task-event.entity';
 import { AuditLogEntity } from '../database/audit-log.entity';
@@ -44,6 +45,18 @@ import { PlotHooksController } from './plot-hooks.controller';
 import { PlotHooksService } from './plot-hooks.service';
 import { PlotFactsController } from './plot-facts.controller';
 import { PlotFactsService } from './plot-facts.service';
+import { PlotCausalController } from './plot-causal.controller';
+import { PlotTemplateController } from './plot-template.controller';
+import { PlotTemplateService } from './plot-template.service';
+import { ReaderFeedbackController } from './reader-feedback.controller';
+import { ReaderFeedbackService } from './reader-feedback.service';
+import { ReaderFeedbackLinkEntity } from '../database/reader-feedback-link.entity';
+import { PlotForkController } from './plot-fork.controller';
+import { PlotForkService } from './plot-fork.service';
+import { PlotDiffController } from './plot-diff.controller';
+import { PlotDiffService } from './plot-diff.service';
+import { PlotHealthController } from './plot-health.controller';
+import { PlotHealthService } from './plot-health.service';
 
 // M3c-1/M3c-2 剧情模块：剧情树 + 归属 + 推衍 + 自动建树草稿
 @Module({
@@ -69,7 +82,9 @@ import { PlotFactsService } from './plot-facts.service';
       AuditLogEntity,
       ChapterHookEntity,
       PlotFactEntity,
-      PlotFactEventEntity
+      PlotFactEventEntity,
+      ReaderFeedbackLinkEntity,
+      PlotDeriveForkEntity
     ]),
     AuthModule,
     AgentModule,
@@ -87,6 +102,11 @@ import { PlotFactsService } from './plot-facts.service';
     PlotGenerationService,
     PlotHooksService,
     PlotFactsService,
+    PlotTemplateService,
+    ReaderFeedbackService,
+    PlotForkService,
+    PlotDiffService,
+    PlotHealthService,
     AuditService
   ],
   controllers: [
@@ -97,8 +117,14 @@ import { PlotFactsService } from './plot-facts.service';
     PlotVersionController,
     PlotAnchorController,
     PlotHooksController,
-    PlotFactsController
+    PlotFactsController,
+    PlotCausalController,
+    PlotTemplateController,
+    ReaderFeedbackController,
+    PlotForkController,
+    PlotDiffController,
+    PlotHealthController
   ],
-  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService]
+  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService, PlotTemplateService, ReaderFeedbackService, PlotForkService, PlotDiffService, PlotHealthService]
 })
 export class PlotModule {}

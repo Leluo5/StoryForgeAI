@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { documentToMarkdown } from '@storyforge/editor-schema';
 import type {
@@ -135,7 +135,13 @@ export class PlotGenerationService {
 
   async get(authorId: string, workId: string, draftId: string): Promise<{ draft: PlotGenerationDraft }> {
     await this.assertOwnedWork(this.dataSource.manager, authorId, workId);
-    const draft = await this.dataSource.getRepository(PlotGenerationDraftEntity).findOneBy({ id: draftId, work_id: workId });
+    const draft = await this.dataSource.getRepository(PlotGenerationDraftEntity).findOneBy({
+      id: draftId,
+      work_id: workId,
+      source: In(['outline', 'novel_text']),
+      // W17 区间差异草稿由 /generate/diff 路径处理，旧单章读取一律 404
+      source_range: IsNull()
+    });
     if (!draft) throw new NotFoundException('Plot generation draft not found');
     return { draft: mapDraft(draft) };
   }
@@ -153,6 +159,10 @@ export class PlotGenerationService {
         .setLock('pessimistic_write')
         .where('draft.id = :draftId', { draftId })
         .andWhere('draft.work_id = :workId', { workId })
+        // M3c-6 T18：模板草稿由 template-drafts 路径处理，旧 /generations 一律 404（B-11）
+        .andWhere("draft.source IN ('outline','novel_text')")
+        // W17：区间差异草稿由 /generate/diff 路径处理，旧单章草稿接口一律 404
+        .andWhere('draft.source_range IS NULL')
         .getOne();
       if (!draft) throw new NotFoundException('Plot generation draft not found');
       if (draft.status !== 'succeeded') {
@@ -177,6 +187,10 @@ export class PlotGenerationService {
         .setLock('pessimistic_write')
         .where('draft.id = :draftId', { draftId })
         .andWhere('draft.work_id = :workId', { workId })
+        // M3c-6 T18：模板草稿由 template-drafts 路径处理，旧 /generations 一律 404（B-11）
+        .andWhere("draft.source IN ('outline','novel_text')")
+        // W17：区间差异草稿由 /generate/diff 路径处理，旧单章草稿接口一律 404
+        .andWhere('draft.source_range IS NULL')
         .getOne();
       if (!draft) throw new NotFoundException('Plot generation draft not found');
       if (draft.status !== 'succeeded') {
@@ -277,6 +291,10 @@ export class PlotGenerationService {
         .setLock('pessimistic_write')
         .where('draft.id = :draftId', { draftId })
         .andWhere('draft.work_id = :workId', { workId })
+        // M3c-6 T18：模板草稿由 template-drafts 路径处理，旧 /generations 一律 404（B-11）
+        .andWhere("draft.source IN ('outline','novel_text')")
+        // W17：区间差异草稿由 /generate/diff 路径处理，旧单章草稿接口一律 404
+        .andWhere('draft.source_range IS NULL')
         .getOne();
       if (!draft) throw new NotFoundException('Plot generation draft not found');
       if (draft.status === 'committed') {

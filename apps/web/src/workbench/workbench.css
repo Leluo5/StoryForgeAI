@@ -176,6 +176,24 @@
   color: var(--text-tertiary); white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .tree-actions { margin: var(--sp-3) 0; }
+/* M5 T02：千级章节导航窗口化 —— 行高固定（32px），窗口切片按固定行高计算；
+   卷行不再用 margin-top 撑间距，避免行高不一致导致滚动窗口抖动。 */
+.workbench-left [data-chapter-tree], .workbench-dialog [data-chapter-tree] {
+  max-height: calc(100dvh - 300px); overflow-y: auto; overflow-x: hidden;
+  scrollbar-width: thin; padding-right: 2px;
+}
+.workbench-left [data-chapter-tree] > [role='treeitem'] {
+  height: 32px; display: flex; align-items: center; min-width: 0;
+}
+.workbench-left [data-chapter-tree] > .tree-spacer { list-style: none; margin: 0; padding: 0; }
+.workbench-left [data-chapter-tree] .volume-row { margin-top: 0; flex: 1; min-width: 0; }
+.volume-toggle {
+  display: flex; align-items: center; gap: var(--sp-1); flex: 1; min-width: 0;
+  padding: 0; background: transparent; border: 0; color: inherit; font: inherit;
+  text-align: left; cursor: pointer;
+}
+.volume-toggle:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--brand-100); border-radius: var(--radius-sm); }
+.tree-caret { flex: none; width: 12px; color: var(--text-tertiary); font-size: var(--fs-small); }
 .context-body { display: flex; flex-direction: column; gap: var(--sp-3); }
 .workbench-dialog > .sf-btn { margin-bottom: var(--sp-3); }
 .panel-trigger { display: none; }

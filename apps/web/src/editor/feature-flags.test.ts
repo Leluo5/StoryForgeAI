@@ -104,6 +104,20 @@ describe('readAllFeatureFlags', () => {
       'editor.multiTab': false,
       // M3c-6 T03：章末钩子开关默认关（plot.hooks 灰度）
       'plot.hooks': false,
+      // M3c-6 T08：读者信息差开关默认关（plot.infoGap 灰度）
+      'plot.infoGap': false,
+      // M3c-6 T12：因果链体检开关默认关（plot.causal 灰度）
+      'plot.causal': false,
+      // M3c-6 T16：角色弧光开关默认关（character.arc 灰度）
+      'character.arc': false,
+      // M3c-6 T19：节拍模板开关默认关（plot.template 灰度）
+      'plot.template': false,
+      // M3c-6 T23：读者反馈开关默认关（reader.feedback 灰度）
+      'reader.feedback': false,
+      // W17 T06：树可观测性开关默认关（plot.health 灰度）
+      'plot.health': false,
+      // W18 T04-T05：知识库可扫读开关默认关（knowledge.preview 灰度）
+      'knowledge.preview': false,
     });
   });
 
@@ -139,5 +153,47 @@ describe('readAllFeatureFlags', () => {
     const all = readAllFeatureFlags(storage({}));
     expect(all['plot.hooks']).toBe(false);
     expect(readAllFeatureFlags(storage({ 'plot.hooks': '1' }))['plot.hooks']).toBe(true);
+  });
+
+  it('M3c-6 T08：plot.infoGap 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['plot.infoGap']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['plot.infoGap']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'plot.infoGap': '1' }))['plot.infoGap']).toBe(true);
+  });
+
+  it('M3c-6 T12：plot.causal 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['plot.causal']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['plot.causal']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'plot.causal': '1' }))['plot.causal']).toBe(true);
+  });
+
+  it('M3c-6 T16：character.arc 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['character.arc']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['character.arc']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'character.arc': '1' }))['character.arc']).toBe(true);
+  });
+
+  it('M3c-6 T19：plot.template 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['plot.template']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['plot.template']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'plot.template': '1' }))['plot.template']).toBe(true);
+  });
+
+  it('M3c-6 T23：reader.feedback 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['reader.feedback']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['reader.feedback']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'reader.feedback': '1' }))['reader.feedback']).toBe(true);
+  });
+
+  it('W17 T06：plot.health 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['plot.health']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['plot.health']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'plot.health': '1' }))['plot.health']).toBe(true);
   });
 });

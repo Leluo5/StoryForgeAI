@@ -7,6 +7,7 @@ import type {
   PlotMountNode,
   PlotNodeOrigin,
   PlotNodeOwner,
+  PlotNodeStatus,
   PlotTreeResponse,
   PlotVersion
 } from '@storyforge/contracts';
@@ -190,8 +191,17 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     return true;
   }, [client, replaceNode, run, workId]);
 
-  const removeNode = useCallback(async (nodeId: string) => {
-    const result = await run(() => client.deleteNode(workId, nodeId));
+  // W17 T06：手改落笔状态；null 表示清除手改回到锚点推导
+  const updateNodeStatus = useCallback(async (nodeId: string, status: PlotNodeStatus | null) => {
+    const result = await run(() => client.updateNodeStatus(workId, nodeId, status, dataRef.current.version));
+    if (!result) return false;
+    replaceNode(result.node);
+    setData((prev) => ({ ...prev, version: result.version }));
+    setNotice(result.status.source === 'manual' ? '落笔状态已手动设置' : '落笔状态已回到锚点推导');
+    return true;
+  }, [client, replaceNode, run, workId]);
+
+  const removeNode = useCallback(async (nodeId: string) => {    const result = await run(() => client.deleteNode(workId, nodeId));
     if (!result) return false;
     const removed = new Set(subtreeIds(dataRef.current.nodes, nodeId));
     setData((prev) => ({
@@ -260,10 +270,37 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     }
   }, [lastLayoutSnapshot, savePositions]);
 
-  const addLink = useCallback(async (sourceId: string, targetId: string, type: PlotLink['type'], label?: string | null) => {
-    const result = await run(() => client.createLink(workId, { source_id: sourceId, target_id: targetId, type, label: label ?? null }, dataRef.current.version));
+  const addLink = useCallback(async (
+    sourceId: string,
+    targetId: string,
+    type: PlotLink['type'],
+    label?: string | null,
+    causalType?: PlotLink['causal_type']
+  ) => {
+    const result = await run(() => client.createLink(workId, {
+      source_id: sourceId,
+      target_id: targetId,
+      type,
+      label: label ?? null,
+      causal_type: causalType ?? null
+    }, dataRef.current.version));
     if (!result) return false;
     setData((prev) => ({ ...prev, links: [...prev.links, result.link], version: result.version }));
+    return true;
+  }, [client, run, workId]);
+
+  // M3c-6 T12：修改连线因果类型 / 标签（设计 §7.1）
+  const updateLink = useCallback(async (
+    linkId: string,
+    patch: { causal_type?: PlotLink['causal_type']; label?: string | null }
+  ) => {
+    const result = await run(() => client.updateLink(workId, linkId, patch, dataRef.current.version));
+    if (!result) return false;
+    setData((prev) => ({
+      ...prev,
+      links: prev.links.map((link) => (link.id === linkId ? result.link : link)),
+      version: result.version
+    }));
     return true;
   }, [client, run, workId]);
 
@@ -485,6 +522,7 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     createTree,
     addNode,
     patchNode,
+    updateNodeStatus,
     removeNode,
     moveNode,
     assignGroup,
@@ -492,6 +530,7 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     applyLayout,
     undoLayout,
     addLink,
+    updateLink,
     removeLink,
     addGroup,
     renameGroup,
@@ -522,11 +561,16 @@ export function PlotWorkspace({ focusNodeId }: PlotWorkspaceProps = {}): JSX.Ele
   const [linkType, setLinkType] = useState<PlotLink['type']>('linear');
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<string | null>(null);
+  // M3c-6 T12：只看因果 —— 隐藏未标注因果类型的连线（设计 §7.3）
+  const [causalOnly, setCausalOnly] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
 
   const filtered = filterPlotNodes(store.data.nodes, search, { origin: originFilter, groupId: groupFilter });
   const highlightIds = new Set(search.trim() ? filtered.map((node) => node.id) : []);
+  const visibleLinks = causalOnly
+    ? store.data.links.filter((link) => Boolean(link.causal_type))
+    : store.data.links;
   const linkSource = store.data.nodes.find((node) => node.id === linkSourceId) ?? null;
   const selectedNode = store.data.nodes.find((node) => node.id === store.selectedNodeId) ?? null;
 
@@ -680,6 +724,8 @@ export function PlotWorkspace({ focusNodeId }: PlotWorkspaceProps = {}): JSX.Ele
         onGenerate={() => setGenerating(true)}
         includeArchivedOwner={store.includeArchivedOwner}
         onIncludeArchivedOwner={(next) => void store.setIncludeArchivedOwner(next)}
+        causalOnly={causalOnly}
+        onCausalOnly={setCausalOnly}
         busy={store.busy}
       />
       <PlotBranchSwitcher
@@ -745,7 +791,7 @@ export function PlotWorkspace({ focusNodeId }: PlotWorkspaceProps = {}): JSX.Ele
         {store.view === 'canvas' ? (
           <PlotCanvas
             nodes={store.data.nodes}
-            links={store.data.links}
+            links={visibleLinks}
             groups={store.data.groups}
             archivedNodes={store.archivedOwnerNodes}
             selectedNodeId={store.selectedNodeId}

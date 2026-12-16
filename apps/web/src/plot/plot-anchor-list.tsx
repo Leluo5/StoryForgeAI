@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent, type JSX } from 'react';
-import type { PlotTextAnchor, ProseMirrorNode } from '@storyforge/contracts';
+import type { PlotTextAnchor, ProseMirrorNode, ReaderChapterSummary } from '@storyforge/contracts';
 import { getChapter, getTree } from '../works/writing-client';
+import { readFeatureFlag } from '../editor/feature-flags';
+import type { ReaderFeedbackClient } from './reader-feedback-client';
+import { readerFeedbackClient } from './reader-feedback-client';
 import type { PlotClient } from './plot-client';
 import { plotErrorMessage, usePlotStore } from './plot-state';
 import {
@@ -45,6 +48,17 @@ export interface PlotAnchorListProps {
   chapterDocumentSource?: PlotChapterDocumentSource;
   /** 点击关联段落：跳转正文并高亮该段 */
   onOpenChapter?: ((chapterId: string, paragraphPid: string) => void) | undefined;
+  /** M3c-6 T23 读者反馈反查（开关 reader.feedback 打开时按锚点章节显示反馈摘要） */
+  feedbackClient?: Pick<ReaderFeedbackClient, 'summary'> | undefined;
+}
+
+function feedbackLine(row: ReaderChapterSummary | undefined): string {
+  if (!row || row.feedback_count === 0) return '本章暂无反馈';
+  const parts = [`${row.feedback_count} 条反馈`];
+  if (row.drop_rate !== null) parts.push(`下滑 ${row.drop_rate}%`);
+  if (row.retention !== null) parts.push(`留存 ${row.retention}%`);
+  if (row.sentiment !== null) parts.push(`情绪 ${row.sentiment}`);
+  return parts.join(' · ');
 }
 
 export function PlotAnchorList({
@@ -53,7 +67,8 @@ export function PlotAnchorList({
   chapters: chaptersProp,
   chapterSource = defaultChapterSource,
   chapterDocumentSource = defaultChapterDocumentSource,
-  onOpenChapter
+  onOpenChapter,
+  feedbackClient: injectedFeedback
 }: PlotAnchorListProps): JSX.Element {
   const store = usePlotStore();
   const client = injectedClient ?? store.client;
@@ -68,6 +83,27 @@ export function PlotAnchorList({
   const [paragraphs, setParagraphs] = useState<PlotParagraphOption[]>([]);
   const [paragraphsLoading, setParagraphsLoading] = useState(false);
   const [replacingId, setReplacingId] = useState<string | null>(null);
+  // M3c-6 T23：节点反查所属章节反馈（仅开关打开时请求，失败静默降级）
+  const [feedbackEnabled] = useState(() => readFeatureFlag('reader.feedback'));
+  const [feedbackByChapter, setFeedbackByChapter] = useState<Map<string, ReaderChapterSummary>>(new Map());
+
+  useEffect(() => {
+    if (!feedbackEnabled) return;
+    let cancelled = false;
+    (injectedFeedback ?? readerFeedbackClient)
+      .summary(store.workId)
+      .then((result) => {
+        if (!cancelled) {
+          setFeedbackByChapter(new Map(result.chapters.map((chapter) => [chapter.chapter_id, chapter])));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setFeedbackByChapter(new Map());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [feedbackEnabled, injectedFeedback, store.workId]);
 
   useEffect(() => {
     if (chaptersProp) {
@@ -221,6 +257,9 @@ export function PlotAnchorList({
       {groups.map((group) => (
         <div key={group.chapterId} className="plot-anchor-group">
           <h4>{chapterLabel(chapters, group.chapterId)}</h4>
+          {feedbackEnabled ? (
+            <p className="plot-anchor-feedback">{feedbackLine(feedbackByChapter.get(group.chapterId))}</p>
+          ) : null}
           <ul className="plot-anchor-list">
             {group.anchors.map((anchor) => {
               const invalid = anchor.status === 'invalid';

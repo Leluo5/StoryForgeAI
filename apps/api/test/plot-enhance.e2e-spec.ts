@@ -297,7 +297,7 @@ describe('plot enhance endpoints (real PostgreSQL)', () => {
     const restoredBranch = await get(`${treeUrl()}?branch=${branchId}`).expect(200);
     expect(restoredBranch.body.data.nodes.map((node: { id: string }) => node.id)).toEqual([nodeC]);
 
-    // 5) 导入 v1（仅主线，无分支）：整棵替换、id 重建、树版本升 v2 口径
+    // 5) 导入 v1（仅主线，无分支）：整棵替换、id 重建，响应按当前 v3 口径
     const v1RootId = randomUUID();
     const importedV1 = await post(`${treeUrl()}/import`, {
       schema_version: 1,
@@ -312,14 +312,14 @@ describe('plot enhance endpoints (real PostgreSQL)', () => {
     expect(importedV1.body.data.tree).toMatchObject({
       title: '导入 v1',
       source: 'import',
-      schema_version: 2
+      schema_version: 3
     });
     expect(importedV1.body.data.nodes).toHaveLength(2);
     expect(importedV1.body.data.branches).toEqual([]);
 
-    // 6) 导出恒为 v2；再导入 v2（含分支），分支视图可用
+    // 6) 导出恒为 v3（M3c-6 因果字段）；再导入 v2（含分支），分支视图可用
     const exported = await get(`${treeUrl()}/export`).expect(200);
-    expect(exported.body.data.schema_version).toBe(2);
+    expect(exported.body.data.schema_version).toBe(3);
     expect(exported.body.data.branches).toEqual([]);
 
     const v2MainKey = randomUUID();

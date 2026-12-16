@@ -221,6 +221,11 @@
 .plot-node-title { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .plot-node-summary { color: var(--text-secondary); font-size: var(--fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plot-node-meta { margin-top: auto; color: var(--text-secondary); font-size: 11px; }
+/* W17 T06：落笔状态徽标（四态，手改加后缀；不只靠颜色区分） */
+.plot-node-status { align-self: flex-start; color: var(--text-secondary); font-size: 11px; border: 1px solid var(--border-color); border-radius: 999px; padding: 0 6px; }
+.plot-node-status[data-status='writing'] { border-color: var(--warning-500, #f59e0b); color: var(--warning-600, #d97706); }
+.plot-node-status[data-status='written'] { border-color: var(--brand-500); color: var(--brand-600, var(--brand-500)); }
+.plot-node-status[data-status='finalized'] { border-color: var(--success-600, #16a34a); color: var(--success-600, #16a34a); }
 /* 父节点属于归档角色剧情：文字提示（不只靠颜色/线型） */
 .plot-node.has-archived-parent { border-style: dashed; }
 .plot-node-archived-hint { color: var(--text-secondary); font-size: 11px; font-style: italic; }
@@ -527,3 +532,173 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 .hook-work-item__payoff, .hook-work-item__note { color: var(--text-primary); }
 .hook-work-item__note { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hook-work-item__time { margin-left: auto; color: var(--text-secondary); }
+
+/* ── M3c-6 T08 读者信息差（作品级视图 + 编辑器侧栏，设计 §7.1–§7.5） ── */
+.plot-facts-panel { display: flex; flex-direction: column; gap: var(--sp-2); }
+.plot-facts-views { display: flex; gap: var(--sp-1); }
+.plot-facts-views button { min-height: 26px; padding: 1px var(--sp-2); font-size: var(--fs-caption); }
+.plot-facts-views button[aria-pressed='true'] { background: var(--brand-500); color: #fff; border-color: var(--brand-500); }
+.fact-create { flex-direction: column; }
+.fact-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.fact-item {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: var(--sp-1); background: var(--bg-secondary);
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+}
+.fact-item.is-selected { border-color: var(--brand-500); }
+.fact-item.is-archived { opacity: 0.6; }
+.fact-item__head {
+  display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: baseline;
+  background: transparent; border: 0; padding: 0; text-align: left; cursor: pointer;
+  font-size: var(--fs-caption);
+}
+.fact-item__title { font-weight: 600; color: var(--text-primary); }
+.fact-item__meta, .fact-item__status { color: var(--text-secondary); }
+.fact-item__issues { display: flex; gap: 2px; }
+.fact-issue-tag {
+  padding: 0 4px; border-radius: 3px; font-size: var(--fs-caption);
+  background: var(--danger-100, #fee2e2); color: var(--danger-600, #dc2626);
+}
+.fact-detail {
+  display: flex; flex-direction: column; gap: var(--sp-1);
+  padding: var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+}
+.fact-detail__head { display: flex; gap: var(--sp-1); align-items: baseline; justify-content: space-between; }
+.fact-detail__head h4 { margin: 0; font-size: var(--fs-body); }
+.fact-detail h5 { margin: var(--sp-1) 0 0; font-size: var(--fs-caption); color: var(--text-secondary); }
+.fact-events, .fact-chapter-events {
+  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px;
+}
+.fact-event {
+  display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center;
+  padding: 2px var(--sp-1); font-size: var(--fs-caption);
+  background: var(--bg-secondary); border-radius: var(--radius-sm);
+}
+.fact-event__chapter, .fact-event__character { color: var(--text-secondary); }
+.fact-event__title, .fact-event__type { color: var(--text-primary); }
+.fact-event__note { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.fact-matrix { width: 100%; border-collapse: collapse; font-size: var(--fs-caption); }
+.fact-matrix th, .fact-matrix td { text-align: left; padding: 2px var(--sp-1); border-bottom: 1px solid var(--border-color); }
+.fact-matrix td.is-knows { color: var(--success-600, #15803d); }
+.fact-matrix td.is-false_belief { color: var(--warning-600, #d97706); }
+.fact-matrix__picker { font-size: var(--fs-caption); display: flex; gap: var(--sp-1); align-items: center; }
+.fact-map { display: flex; flex-direction: column; gap: var(--sp-1); }
+.fact-map__toolbar { display: flex; gap: var(--sp-1); align-items: center; justify-content: space-between; }
+.fact-map__scroll { overflow-x: auto; }
+.fact-map__table { border-collapse: collapse; font-size: var(--fs-caption); }
+.fact-map__table th, .fact-map__table td {
+  border: 1px solid var(--border-color); padding: 2px 4px; text-align: center; white-space: nowrap;
+}
+.fact-map__table th[scope='row'] { text-align: left; min-width: 120px; }
+.fact-map__table .is-current { background: var(--brand-100, #dbeafe); }
+.fact-map__label { background: transparent; border: 0; padding: 0; cursor: pointer; color: var(--text-primary); }
+.fact-map__cell { cursor: pointer; }
+.fact-map__learn { margin-left: 2px; color: var(--brand-600); }
+.fact-map__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.plot-chapter-facts { display: flex; flex-direction: column; }
+.plot-chapter-facts__body { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1) 0 0; }
+.fact-event-create { flex-direction: column; }
+
+/* M3c-6 T12 因果链：连线样式、只看因果筛选与体检面板（因果链体检设计 §7） */
+.plot-edge-causal { stroke-width: 3; }
+.plot-edge-causal-cause { stroke: var(--success-600, #15803d); }
+.plot-edge-causal-precondition { stroke: var(--warning-600, #d97706); stroke-dasharray: 10 4; }
+.plot-edge-causal-block { stroke: var(--danger-600, #dc2626); stroke-dasharray: 4 4; }
+.plot-arrow-head-causal { fill: var(--success-600, #15803d); }
+.plot-link-causal {
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 4px);
+  padding: 0 4px;
+}
+.plot-causal-panel { display: flex; flex-direction: column; gap: var(--sp-2); }
+.plot-causal-header { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); }
+.plot-causal-header h2 { margin: 0; font-size: var(--fs-body); }
+.plot-causal-summary { font-size: var(--fs-caption); color: var(--text-secondary); margin: 0; }
+.plot-causal-group { display: flex; flex-direction: column; gap: var(--sp-1); }
+.plot-causal-group h3 { margin: 0; font-size: var(--fs-caption); }
+.plot-causal-issues { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.plot-causal-issue {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1);
+  border: 1px solid var(--border-color); border-left-width: 3px; border-radius: var(--radius-sm, 4px);
+  padding: var(--sp-1); font-size: var(--fs-caption);
+}
+.plot-causal-issue.is-error { border-left-color: var(--danger-600, #dc2626); }
+.plot-causal-issue.is-warning { border-left-color: var(--warning-600, #d97706); }
+.plot-causal-issue.is-info { border-left-color: var(--brand-500); }
+.plot-causal-code { font-weight: 600; }
+.plot-causal-message { flex: 1 1 100%; color: var(--text-secondary); }
+.plot-causal-inferred { color: var(--warning-600, #d97706); }
+.plot-causal-severity { color: var(--text-secondary); }
+
+/* W17 T07 树体检面板（剧情强化设计 §4.1） */
+.plot-health-panel { display: flex; flex-direction: column; gap: var(--sp-2); }
+.plot-health-header { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); }
+.plot-health-header h2 { margin: 0; font-size: var(--fs-body); }
+.plot-health-summary { font-size: var(--fs-caption); color: var(--text-secondary); margin: 0; }
+.plot-health-issues { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.plot-health-issue {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1);
+  border: 1px solid var(--border-color); border-left-width: 3px; border-radius: var(--radius-sm, 4px);
+  padding: var(--sp-1); font-size: var(--fs-caption);
+}
+.plot-health-issue.is-error { border-left-color: var(--danger-600, #dc2626); }
+.plot-health-issue.is-warning { border-left-color: var(--warning-600, #d97706); }
+.plot-health-issue.is-info { border-left-color: var(--brand-500); }
+.plot-health-label { font-weight: 600; }
+.plot-health-hint { flex: 1 1 100%; color: var(--text-secondary); }
+.plot-health-severity { color: var(--text-secondary); }
+.plot-health-ignored { font-size: var(--fs-caption); color: var(--text-secondary); margin: 0; display: flex; align-items: center; gap: var(--sp-1); }
+
+/* M3c-6 T16 节点反查：角色推进区块 */
+.plot-node-progress { display: flex; flex-direction: column; gap: var(--sp-1); }
+.plot-node-progress h3 { margin: 0; font-size: var(--fs-caption); }
+.plot-node-progress__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-caption); }
+.plot-node-progress__list li { display: flex; flex-wrap: wrap; gap: var(--sp-1); border: 1px solid var(--border-color); border-radius: var(--radius-sm, 4px); padding: var(--sp-1); }
+
+/* M3c-6 T23 读者反馈闭环：作品级视图、编辑器侧栏与节点反查（读者反馈闭环设计 §7） */
+.reader-feedback-panel { display: flex; flex-direction: column; gap: var(--sp-2); }
+.reader-feedback-toolbar { flex-wrap: wrap; align-items: flex-end; }
+.reader-insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-1); }
+.reader-insight {
+  display: flex; flex-direction: column; gap: 2px;
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm, 4px);
+  padding: var(--sp-1); font-size: var(--fs-caption);
+}
+.reader-insight h4 { margin: 0; font-size: var(--fs-caption); color: var(--text-secondary); }
+.reader-insight p { margin: 0; color: var(--text-primary); }
+.reader-insight ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.reader-table { width: 100%; border-collapse: collapse; font-size: var(--fs-caption); }
+.reader-table th, .reader-table td {
+  border-bottom: 1px solid var(--border-color); padding: 2px var(--sp-1); text-align: left; white-space: nowrap;
+}
+.reader-table thead th { color: var(--text-secondary); font-weight: 500; }
+.reader-row.is-high-drop { background: var(--warning-100, #fef3c7); }
+.reader-row.is-negative { background: var(--danger-100, #fee2e2); }
+.reader-row.is-current { outline: 1px solid var(--brand-500); }
+.reader-row__title { background: transparent; border: 0; padding: 0; cursor: pointer; color: var(--text-primary); }
+.reader-row__volume { margin-left: var(--sp-1); color: var(--text-secondary); }
+.reader-detail, .reader-truncated {
+  display: flex; flex-direction: column; gap: var(--sp-1);
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm, 4px); padding: var(--sp-2);
+}
+.reader-detail__head { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: baseline; }
+.reader-detail__head h4 { margin: 0; font-size: var(--fs-body); }
+.reader-link-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.reader-link-item {
+  display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center;
+  padding: 2px var(--sp-1); font-size: var(--fs-caption);
+  background: var(--bg-secondary); border-radius: var(--radius-sm, 4px);
+}
+.reader-link-item.is-truncated { border-left: 3px solid var(--warning-600, #d97706); }
+.reader-link-item__entry { color: var(--text-primary); font-weight: 500; }
+.reader-link-item__signal, .reader-link-item__range { color: var(--text-secondary); }
+.reader-link-item__note { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.reader-metrics { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; font-size: var(--fs-caption); }
+.reader-metrics div { display: flex; flex-direction: column; gap: 2px; }
+.reader-metrics dt { color: var(--text-secondary); }
+.reader-metrics dd { margin: 0; color: var(--text-primary); }
+.plot-chapter-feedback { display: flex; flex-direction: column; }
+.plot-chapter-feedback__body { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1) 0 0; }
+.plot-anchor-feedback { margin: 0 0 var(--sp-1); font-size: var(--fs-caption); color: var(--text-secondary); }

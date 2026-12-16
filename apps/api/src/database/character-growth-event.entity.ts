@@ -13,6 +13,8 @@ export class CharacterGrowthEventEntity {
   @Column({ type: 'uuid', nullable: true }) plot_node_id!: string | null;
   @Column({ type: 'varchar', length: 120, nullable: true }) plot_node_title!: string | null;
   @Column({ type: 'uuid', nullable: true }) chapter_id!: string | null;
+  // M3c-6 T14：弧光阶段绑定（角色弧光绑定设计 §4.3）；可空，非空时须属于同角色 active 弧光
+  @Column({ type: 'uuid', nullable: true }) arc_stage_id!: string | null;
   @Column({ type: 'varchar', length: 16, default: 'active' }) status!: GrowthEventStatus;
   @Column({ type: 'timestamptz', nullable: true }) archived_at!: Date | null;
   @Column({ type: 'varchar', length: 16, default: 'manual' }) origin!: GrowthEventOrigin;

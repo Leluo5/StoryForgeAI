@@ -22,6 +22,8 @@ export interface DecorationConfig {
   l3AutoMs: number;
   /** 手动锁 L0 后仍可自动降级的硬 FPS 下限（低于此值无视锁定） */
   fpsHardFloor: number;
+  /** 自动降级预热：编辑器挂载后该窗口内的慢帧/FPS 不参与自动降级（首屏与首次排版不具代表性） */
+  autoTierWarmupMs: number;
 }
 
 export const DECORATION_CONFIG = Object.freeze({
@@ -34,5 +36,6 @@ export const DECORATION_CONFIG = Object.freeze({
   l2Fps: 30,
   l2RecoverMs: 60_000,
   l3AutoMs: 180_000,
-  fpsHardFloor: 15
+  fpsHardFloor: 15,
+  autoTierWarmupMs: 5_000
 } satisfies DecorationConfig);

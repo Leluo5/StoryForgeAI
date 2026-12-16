@@ -22,6 +22,11 @@ export class PlotNodeEntity {
   @Column({ type: 'uuid', nullable: true }) group_id!: string | null;
   // 来源：manual/derivation/outline/novel_text/import
   @Column({ type: 'varchar', length: 16, default: 'manual' }) origin!: string;
+  // W17 树可观测性：落笔状态（剧情强化设计 §4.2）。
+  // derived_status 由锚点推导，manual_status 为作者手改，status_source 标记生效来源
+  @Column({ type: 'varchar', length: 16, default: 'unwritten' }) derived_status!: string;
+  @Column({ type: 'varchar', length: 16, nullable: true }) manual_status!: string | null;
+  @Column({ type: 'varchar', length: 8, default: 'derived' }) status_source!: string;
   @CreateDateColumn({ type: 'timestamptz' }) created_at!: Date;
   @UpdateDateColumn({ type: 'timestamptz' }) updated_at!: Date;
 }

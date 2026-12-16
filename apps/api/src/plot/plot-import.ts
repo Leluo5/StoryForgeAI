@@ -125,6 +125,12 @@ export function validateImportPayload(payload: ExportPlotTree): ImportPlan {
     const key = `${link.type}:${link.source_id}->${link.target_id}`;
     if (linkKeys.has(key)) throw new PlotImportError('invalid_link');
     linkKeys.add(key);
+    // M3c-6 T10：因果连线不允许跨分支（设计 §5.2），导入与创建同口径拒绝
+    if (link.causal_type) {
+      const sourceBranch = nodeByKey.get(link.source_id)?.branch_id ?? null;
+      const targetBranch = nodeByKey.get(link.target_id)?.branch_id ?? null;
+      if (sourceBranch !== targetBranch) throw new PlotImportError('causal_branch_mismatch');
+    }
     links.push({ sourceKey: link.source_id, targetKey: link.target_id, input: link });
   }
 
@@ -147,7 +153,8 @@ function assertParentKeysAcyclic(nodes: ImportNodeEntry[]): void {
   }
 }
 
-// 线性关联用 Kahn 拓扑排序检测环；非线性关联允许成环，不参与判定
+// 线性关联用 Kahn 拓扑排序检测环；非线性关联与带因果类型的连线允许成环，不参与判定
+// （因果环由 C-01 体检暴露，导入不应拒绝合法的因果数据，G-08）
 function assertLinkKeysAcyclic(nodes: ImportNodeEntry[], links: ImportLinkEntry[]): void {
   const adjacency = new Map<string, Set<string>>();
   const indegree = new Map<string, number>();
@@ -156,7 +163,7 @@ function assertLinkKeysAcyclic(nodes: ImportNodeEntry[], links: ImportLinkEntry[
     indegree.set(node.key, 0);
   }
   for (const link of links) {
-    if (link.input.type !== 'linear') continue;
+    if (link.input.type !== 'linear' || link.input.causal_type) continue;
     const targets = adjacency.get(link.sourceKey);
     if (!targets || targets.has(link.targetKey)) continue;
     targets.add(link.targetKey);

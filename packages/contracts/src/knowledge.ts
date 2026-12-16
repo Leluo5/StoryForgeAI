@@ -34,6 +34,10 @@ export const KNOWLEDGE_KEYWORD_MAX = 80;
 export const KNOWLEDGE_TEXT_MAX_CHARS = 20_000_000; // 创建 text 上限 20 MB 字符
 export const KNOWLEDGE_REF_TARGET_MAX = 50; // 批量引用上限
 export const KNOWLEDGE_LINK_MAX = 50; // 关联列表上限
+// W18 T04 列表可扫读：服务端预览行上限 / 单行长度 / 长期未引用降权天数
+export const KNOWLEDGE_PREVIEW_LINE_MAX = 3;
+export const KNOWLEDGE_PREVIEW_LINE_LENGTH_MAX = 120;
+export const KNOWLEDGE_STALE_DAYS = 90;
 
 // ───────────────────────────── 枚举（§3.2） ─────────────────────────────
 
@@ -416,6 +420,21 @@ export type KnowledgeEntryOutline = z.infer<typeof knowledgeOutlineSchema>;
 const knowledgeTagNameSchema = z.string().trim().min(1).max(KNOWLEDGE_TAG_NAME_MAX);
 const knowledgeTagsSchema = z.array(knowledgeTagNameSchema).max(KNOWLEDGE_TAG_COUNT_MAX);
 
+// ── W18 T04 列表可扫读（知识库强化设计-P1P2 §三） ──
+// preview 由服务端按 11 类条目计算，前端只渲染；flags 为状态簇。
+// 两者均为可选字段：旧客户端忽略，服务端开关关闭时不输出。
+export const knowledgeEntryFlagSchema = z.enum(['has_refs', 'stale', 'private', 'needs_review']);
+export type KnowledgeEntryFlag = z.infer<typeof knowledgeEntryFlagSchema>;
+
+export const knowledgeEntryPreviewSchema = z
+  .object({
+    type: knowledgeEntryTypeSchema,
+    lines: z.array(z.string().max(KNOWLEDGE_PREVIEW_LINE_LENGTH_MAX)).max(KNOWLEDGE_PREVIEW_LINE_MAX),
+    badge: z.string().max(KNOWLEDGE_TAG_NAME_MAX).optional()
+  })
+  .strict();
+export type KnowledgeEntryPreview = z.infer<typeof knowledgeEntryPreviewSchema>;
+
 // 条目摘要（列表 / 检索结果）
 export const knowledgeEntrySummarySchema = z
   .object({
@@ -436,6 +455,9 @@ export const knowledgeEntrySummarySchema = z
     // M3c-5 T11 引用计数（02 §3.1 / §5.5）：被多少个不同作品引用。
     // 可选：0 时不输出该字段；旧调用方不传/不读均兼容。
     ref_work_count: z.number().int().nonnegative().optional(),
+    // W18 T04 可扫读：服务端计算的 2–3 行结构化预览与状态簇（开关关闭时不输出）
+    preview: knowledgeEntryPreviewSchema.optional(),
+    flags: z.array(knowledgeEntryFlagSchema).max(4).optional(),
     created_at: timestamp,
     updated_at: timestamp
   })

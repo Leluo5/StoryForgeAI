@@ -33,3 +33,13 @@
   margin-bottom: var(--sp-3);
 }
 .app-notice-head h2 { margin: 0; font-size: var(--fs-h3); }
+
+/* W28 T06 减弱动效（interface.reduce_motion）：开启后全局关闭过渡/动画，保留状态可见性 */
+html[data-reduce-motion='true'] *,
+html[data-reduce-motion='true'] *::before,
+html[data-reduce-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

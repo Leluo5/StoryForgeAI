@@ -27,6 +27,7 @@ import { PlotNodeTextAnchorEntity } from './plot-node-text-anchor.entity';
 import { DerivationSessionEntity } from './derivation-session.entity';
 import { DerivationStepEntity } from './derivation-step.entity';
 import { DerivationCandidateEntity } from './derivation-candidate.entity';
+import { PlotDeriveForkEntity } from './plot-derive-fork.entity';
 import { PlotGenerationDraftEntity } from './plot-generation-draft.entity';
 import { FlowProgressEntity } from './flow-progress.entity';
 import { AgentGroupOverrideEntity } from './agent-group-override.entity';
@@ -38,6 +39,8 @@ import { CharacterRelationEntity } from './character-relation.entity';
 import { CharacterViewEntity } from './character-view.entity';
 import { CharacterViewNodeEntity } from './character-view-node.entity';
 import { CharacterGrowthEventEntity } from './character-growth-event.entity';
+import { CharacterArcEntity } from './character-arc.entity';
+import { CharacterArcStageEntity } from './character-arc-stage.entity';
 import { CharacterAvatarAssetEntity } from './character-avatar-asset.entity';
 import { CharacterAiDraftEntity } from './character-ai-draft.entity';
 import { CharacterAiCandidateItemEntity } from './character-ai-candidate-item.entity';
@@ -128,6 +131,15 @@ import { ChapterHooks1762800000000 } from './migrations/1762800000000-chapter-ho
 import { PlotFactEntity } from './plot-fact.entity';
 import { PlotFactEventEntity } from './plot-fact-event.entity';
 import { PlotFacts1762800000100 } from './migrations/1762800000100-plot-facts';
+import { PlotLinkCausal1762800000200 } from './migrations/1762800000200-plot-link-causal';
+import { CharacterArcs1762800000300 } from './migrations/1762800000300-character-arcs';
+import { PlotTemplateApply1762800000400 } from './migrations/1762800000400-plot-template-apply';
+import { ReaderFeedbackLinks1762800000500 } from './migrations/1762800000500-reader-feedback-links';
+import { PlotDeriveForks1762800000700 } from './migrations/1762800000700-plot-derive-forks';
+import { PlotGenerationDiff1762800000800 } from './migrations/1762800000800-plot-generation-diff';
+import { PlotNodeStatus1762800000900 } from './migrations/1762800000900-plot-node-status';
+import { FeatureSettings1762800000600 } from './migrations/1762800000600-feature-settings';
+import { ReaderFeedbackLinkEntity } from './reader-feedback-link.entity';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -157,9 +169,11 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       PlotBranchEntity,
       PlotVersionEntity,
       PlotNodeTextAnchorEntity,
+      ReaderFeedbackLinkEntity,
       DerivationSessionEntity,
       DerivationStepEntity,
       DerivationCandidateEntity,
+      PlotDeriveForkEntity,
       PlotGenerationDraftEntity,
       FlowProgressEntity,
       AgentGroupOverrideEntity,
@@ -171,6 +185,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       CharacterViewEntity,
       CharacterViewNodeEntity,
       CharacterGrowthEventEntity,
+      CharacterArcEntity,
+      CharacterArcStageEntity,
       CharacterAvatarAssetEntity,
       CharacterAiDraftEntity,
       CharacterAiCandidateItemEntity,
@@ -262,7 +278,15 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       WorkCharacterBindingSnapshot1762600000400,
       RecommendationEvents1762700000000,
       ChapterHooks1762800000000,
-      PlotFacts1762800000100
+      PlotFacts1762800000100,
+      PlotLinkCausal1762800000200,
+      CharacterArcs1762800000300,
+      PlotTemplateApply1762800000400,
+      ReaderFeedbackLinks1762800000500,
+      PlotDeriveForks1762800000700,
+      PlotGenerationDiff1762800000800,
+      PlotNodeStatus1762800000900,
+      FeatureSettings1762800000600
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

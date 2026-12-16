@@ -151,7 +151,8 @@ test('T10 生成确认条：加入生成 → 按加入顺序展示 3 条 → 生
   const bar = page.getByTestId('generation-bar');
   await expect(bar).toBeVisible();
   const barList = page.getByTestId('generation-bar-list');
-  await expect(barList).toHaveText(/将带入：素材1（article）、素材2（article）、素材3（article）/);
+  // 每条后带移除按钮（×），文本断言只校验顺序与条目标识
+  await expect(barList).toHaveText(/将带入：素材1（article）.*素材2（article）.*素材3（article）/);
   // 注入包解析成功后展示已解析条数（服务端 refs 为升序，但 3 条均在预算内，故为 3）
   await expect(page.getByText('3 条已解析')).toBeVisible();
 

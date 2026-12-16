@@ -24,6 +24,9 @@ import {
   plotAnchorStatusSchema,
   plotBranchSchema,
   plotGenerationDraftSchema,
+  plotTemplateCommitResponseSchema,
+  plotTemplateDraftSchema,
+  plotTemplatePreviewRequestSchema,
   plotGroupSchema,
   plotLinkSchema,
   plotNodeSchema,
@@ -32,6 +35,8 @@ import {
   plotTreeSchema,
   plotVersionDiffSchema,
   plotVersionSchema,
+  plotWorkHealthResponseSchema,
+  plotCausalCheckupResponseSchema,
   reorderPlotBranchesRequestSchema,
   rollbackPlotVersionRequestSchema,
   updateDerivationSessionRequestSchema,
@@ -39,21 +44,28 @@ import {
   updatePlotBranchRequestSchema,
   updatePlotGenerationDraftRequestSchema,
   updatePlotGroupRequestSchema,
+  updatePlotLinkRequestSchema,
   updatePlotNodeRequestSchema,
+  updatePlotNodeStatusRequestSchema,
+  updatePlotNodeStatusResponseSchema,
   updatePlotPositionsRequestSchema,
   updatePlotTreeRequestSchema,
+  type PlotCausalCheckupResponse,
   type PlotBranch,
   type PlotBranchScope,
   type PlotGenerationDraft,
   type PlotGroup,
   type PlotLink,
   type PlotNode,
+  type PlotNodeStatus,
   type PlotTextAnchor,
   type PlotTree,
   type PlotTreeDraftPayload,
   type PlotTreeResponse,
   type PlotVersion,
-  type PlotVersionDiff
+  type PlotVersionDiff,
+  type PlotWorkHealthResponse,
+  type UpdatePlotNodeStatusResponse
 } from '@storyforge/contracts';
 import { apiRequest } from '../api/client';
 
@@ -85,6 +97,7 @@ const stepResultSchema = z.object({ step: derivationStepSchema });
 const candidateResultSchema = z.object({ candidate: derivationCandidateSchema });
 const confirmResultSchema = z.object({ nodes: z.array(plotNodeSchema), version: z.number().int() });
 const generationDraftResultSchema = z.object({ draft: plotGenerationDraftSchema });
+const templateDraftResultSchema = z.object({ draft: plotTemplateDraftSchema });
 const generationCommitResultSchema = z.object({ draft: plotGenerationDraftSchema, version: z.number().int() });
 const versionListResultSchema = z.object({ versions: z.array(plotVersionSchema) });
 const versionCreateResultSchema = z.object({ version: plotVersionSchema });
@@ -172,6 +185,15 @@ export interface PlotClient {
     input: z.input<typeof createPlotLinkRequestSchema>,
     expectedVersion?: number
   ): Promise<{ link: PlotLink; version: number }>;
+  /** M3c-6 T12：修改连线因果类型或标签 */
+  updateLink(
+    workId: string,
+    linkId: string,
+    patch: z.input<typeof updatePlotLinkRequestSchema>,
+    expectedVersion?: number
+  ): Promise<{ link: PlotLink; version: number }>;
+  /** M3c-6 T12：因果体检（branchId 省略覆盖全部分支） */
+  causalCheckup(workId: string, branchId?: string): Promise<PlotCausalCheckupResponse>;
   deleteLink(workId: string, linkId: string): Promise<{ version: number }>;
   createGroup(
     workId: string,
@@ -229,6 +251,23 @@ export interface PlotClient {
   deleteAnchor(workId: string, nodeId: string, anchorId: string): Promise<{ deleted: boolean }>;
   /** 章节反查：该章各段落被哪些剧情节点引用 */
   listChapterRefs(workId: string, chapterId: string): Promise<PlotChapterPlotNodeRefs>;
+  /** W17 T06：树可观测性体检清单（refresh 绕过 5 分钟缓存） */
+  workHealth(workId: string, refresh?: boolean): Promise<PlotWorkHealthResponse>;
+  /** W17 T06：手改落笔状态；status 传 null 清除手改、回到锚点推导 */
+  updateNodeStatus(
+    workId: string,
+    nodeId: string,
+    status: PlotNodeStatus | null,
+    expectedVersion?: number
+  ): Promise<UpdatePlotNodeStatusResponse>;
+  // M3c-6 T19：模板草稿（节拍表落树）
+  previewTemplateDraft(
+    workId: string,
+    input: z.input<typeof plotTemplatePreviewRequestSchema>
+  ): Promise<{ draft: z.output<typeof plotTemplateDraftSchema> }>;
+  getTemplateDraft(workId: string, draftId: string): Promise<{ draft: z.output<typeof plotTemplateDraftSchema> }>;
+  commitTemplateDraft(workId: string, draftId: string): Promise<z.output<typeof plotTemplateCommitResponseSchema>>;
+  discardTemplateDraft(workId: string, draftId: string): Promise<{ draft: z.output<typeof plotTemplateDraftSchema> }>;
   createDerivation(
     workId: string,
     input: z.input<typeof createDerivationSessionRequestSchema>
@@ -330,6 +369,17 @@ export const plotClient: PlotClient = {
     return apiRequest(`${root(workId)}/links`, linkResultSchema, json('POST', createPlotLinkRequestSchema.parse({
       ...input, expected_version: expectedVersion
     })));
+  },
+  updateLink(workId, linkId, patch, expectedVersion) {
+    return apiRequest(
+      `${root(workId)}/links/${part(linkId)}`,
+      linkResultSchema,
+      json('PATCH', updatePlotLinkRequestSchema.parse({ ...patch, expected_version: expectedVersion }))
+    );
+  },
+  causalCheckup(workId, branchId) {
+    const query = branchId ? `?branch_id=${part(branchId)}` : '';
+    return apiRequest(`${root(workId)}/causal-checkup${query}`, plotCausalCheckupResponseSchema);
   },
   deleteLink(workId, linkId) {
     return apiRequest(`${root(workId)}/links/${part(linkId)}`, versionResultSchema, { method: 'DELETE' });
@@ -435,6 +485,16 @@ export const plotClient: PlotClient = {
       chapterPlotNodeRefsSchema
     );
   },
+  workHealth(workId, refresh) {
+    return apiRequest(`${root(workId)}/health${refresh ? '?refresh=true' : ''}`, plotWorkHealthResponseSchema);
+  },
+  updateNodeStatus(workId, nodeId, status, expectedVersion) {
+    return apiRequest(
+      `${root(workId)}/nodes/${part(nodeId)}/status`,
+      updatePlotNodeStatusResponseSchema,
+      json('PATCH', updatePlotNodeStatusRequestSchema.parse({ status, expected_version: expectedVersion }))
+    );
+  },
   createDerivation(workId, input) {
     return apiRequest(`${root(workId)}/derivations`, sessionResultSchema, json('POST', createDerivationSessionRequestSchema.parse(input)));
   },
@@ -507,6 +567,30 @@ export const plotClient: PlotClient = {
     return apiRequest(
       `${root(workId)}/generations/${part(draftId)}/discard`,
       generationDraftResultSchema,
+      { method: 'POST' }
+    );
+  },
+  previewTemplateDraft(workId, input) {
+    return apiRequest(
+      `${root(workId)}/template-drafts`,
+      templateDraftResultSchema,
+      json('POST', plotTemplatePreviewRequestSchema.parse(input))
+    );
+  },
+  getTemplateDraft(workId, draftId) {
+    return apiRequest(`${root(workId)}/template-drafts/${part(draftId)}`, templateDraftResultSchema);
+  },
+  commitTemplateDraft(workId, draftId) {
+    return apiRequest(
+      `${root(workId)}/template-drafts/${part(draftId)}/commit`,
+      plotTemplateCommitResponseSchema,
+      { method: 'POST' }
+    );
+  },
+  discardTemplateDraft(workId, draftId) {
+    return apiRequest(
+      `${root(workId)}/template-drafts/${part(draftId)}/discard`,
+      templateDraftResultSchema,
       { method: 'POST' }
     );
   }
