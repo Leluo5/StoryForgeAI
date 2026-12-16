@@ -287,6 +287,7 @@ const ERROR_LABEL: Record<string, string> = {
   PLOT_BRANCH_NOT_EMPTY: '分支内仍有节点或子分支，不能删除',
   PLOT_ROLLBACK_CONFIRM_REQUIRED: '回滚需要二次确认',
   PLOT_NO_STEPS: '尚无推衍步骤',
+  PLOT_NODE_DRAFT_DISABLED: '起草功能尚未启用',
   AI_TOOL_DISABLED: '剧情推衍工具已停用，请在 Agent 管理中开启'
 };
 

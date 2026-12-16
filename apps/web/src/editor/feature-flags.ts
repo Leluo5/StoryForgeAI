@@ -41,6 +41,8 @@ export type FeatureFlagKey =
   | 'reader.feedback'
   // W17 T06：树可观测性（默认关闭；关闭时「体检」面板与节点状态切换不渲染，API 404 优雅降级）
   | 'plot.health'
+  // W17 T08：节点起草本章（默认关闭；关闭时节点检查器「起草本章」不渲染，API 404 优雅降级；后端切片待承接）
+  | 'plot.nodeDraft'
   // W18 T04-T05：知识库列表可扫读（默认关闭；关闭时不渲染 preview/状态簇与密度切换，保持旧卡片）
   | 'knowledge.preview';
 
@@ -63,6 +65,7 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'plot.template': false,
   'reader.feedback': false,
   'plot.health': false,
+  'plot.nodeDraft': false,
   'knowledge.preview': false
 };
 
@@ -107,6 +110,7 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'plot.template': readFeatureFlag('plot.template', storage),
     'reader.feedback': readFeatureFlag('reader.feedback', storage),
     'plot.health': readFeatureFlag('plot.health', storage),
+    'plot.nodeDraft': readFeatureFlag('plot.nodeDraft', storage),
     'knowledge.preview': readFeatureFlag('knowledge.preview', storage)
   };
 }

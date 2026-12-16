@@ -95,6 +95,33 @@ describe('PlotHealthPanel', () => {
     expect(onFocusNode).toHaveBeenCalledWith(nodeId);
   });
 
+  it('500 条问题可完整渲染并可定位（T09 前端烟测）', async () => {
+    const types = ['isolated_node', 'linear_broken', 'time_inversion', 'branch_unclosed'] as const;
+    const issues = Array.from({ length: 500 }, (_, index) => {
+      const type = types[index % types.length]!;
+      return {
+        id: `${type}:${index}`,
+        type,
+        severity: 'warning' as const,
+        node_id: nodeId,
+        branch_id: null,
+        hint: `问题 ${index}`
+      };
+    });
+    const large: PlotWorkHealthResponse = {
+      ...response,
+      issues,
+      summary: { total: 500, errors: 0, warnings: 500, infos: 0 }
+    };
+    const onFocusNode = vi.fn();
+    render(<PlotHealthPanel workId={workId} client={makeClient(vi.fn(async () => large)).client} onFocusNode={onFocusNode} />);
+
+    expect(await screen.findByText(/共 500 个问题（错误 0 \/ 警告 500 \/ 提示 0）/)).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(500);
+    await userEvent.click(screen.getAllByRole('button', { name: '定位' })[0]!);
+    expect(onFocusNode).toHaveBeenCalledWith(nodeId);
+  });
+
   it('忽略后隐藏并写入本机清单，可恢复全部', async () => {
     const { client } = makeClient();
     render(<PlotHealthPanel workId={workId} client={client} />);

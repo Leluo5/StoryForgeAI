@@ -116,6 +116,8 @@ describe('readAllFeatureFlags', () => {
       'reader.feedback': false,
       // W17 T06：树可观测性开关默认关（plot.health 灰度）
       'plot.health': false,
+      // W17 T08：节点起草开关默认关（plot.nodeDraft 灰度）
+      'plot.nodeDraft': false,
       // W18 T04-T05：知识库可扫读开关默认关（knowledge.preview 灰度）
       'knowledge.preview': false,
     });
@@ -195,5 +197,12 @@ describe('readAllFeatureFlags', () => {
     const all = readAllFeatureFlags(storage({}));
     expect(all['plot.health']).toBe(false);
     expect(readAllFeatureFlags(storage({ 'plot.health': '1' }))['plot.health']).toBe(true);
+  });
+
+  it('W17 T08：plot.nodeDraft 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['plot.nodeDraft']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['plot.nodeDraft']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'plot.nodeDraft': '1' }))['plot.nodeDraft']).toBe(true);
   });
 });

@@ -15,6 +15,7 @@ import {
 } from './plot-state';
 import { PlotAnchorList } from './plot-anchor-list';
 import { PlotNodeCharacterProgress } from './plot-node-character-progress';
+import { PlotNodeDraft } from './plot-node-draft';
 import {
   MAX_NODE_OWNERS,
   ownersFromServer,
@@ -61,6 +62,7 @@ export function PlotInspector(props: PlotInspectorProps = {}): JSX.Element {
       {node ? (
         <>
           <NodeForm key={`${node.id}-${node.updated_at}`} node={node} />
+          <PlotNodeDraft key={`draft-${node.id}`} workId={store.workId} node={node} />
           <PlotNodeStatusSection node={node} />
           <OwnerSection
             key={`owners-${node.id}-${node.updated_at}`}
