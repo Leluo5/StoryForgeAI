@@ -230,9 +230,6 @@ export function PlotCanvas(props: Props): JSX.Element {
           const isSelected = props.selectedNodeId === node.id;
           const isHighlight = props.highlightIds.has(node.id);
           const archivedParent = node.parent_id !== null && archivedIds.has(node.parent_id);
-          // 可访问名固定为「标题 + 来源」，不随状态徽标等视觉元素增删漂移；
-          // 状态文案经 aria-describedby 暴露，读屏仍能读到「未落笔」等信息。
-          const statusId = `plot-node-status-${node.id}`;
           return (
             <button
               key={node.id}
@@ -243,8 +240,6 @@ export function PlotCanvas(props: Props): JSX.Element {
               className={`plot-node${isSelected ? ' is-selected' : ''}${isHighlight ? ' is-highlight' : ''}${archivedParent ? ' has-archived-parent' : ''}`}
               style={{ left: position.x, top: position.y, width: NODE_WIDTH, height: NODE_HEIGHT }}
               aria-pressed={isSelected}
-              aria-label={`${node.title} 来源 ${ORIGIN_LABEL[node.origin]}`}
-              aria-describedby={node.status ? statusId : undefined}
               onPointerDown={(event) => handlePointerDown(event, node)}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
@@ -258,15 +253,16 @@ export function PlotCanvas(props: Props): JSX.Element {
               }}
             >
               <span className="plot-node-title">{node.title}</span>
+              {archivedParent ? <span className="plot-node-archived-hint">{ARCHIVED_PARENT_HINT}</span> : null}
+              {node.summary ? <span className="plot-node-summary">{node.summary}</span> : null}
+              {/* 「来源」紧跟标题之后，保证可访问名中「标题 来源 X」连续；状态徽标置后，读屏仍可读到状态文案 */}
+              <span className="plot-node-meta">来源 {ORIGIN_LABEL[node.origin]}</span>
               {node.status ? (
-                <span className="plot-node-status" id={statusId} data-status={node.status}>
+                <span className="plot-node-status" data-status={node.status}>
                   {NODE_STATUS_LABEL[node.status]}
                   {node.status_source === 'manual' ? ' · 手改' : ''}
                 </span>
               ) : null}
-              {archivedParent ? <span className="plot-node-archived-hint">{ARCHIVED_PARENT_HINT}</span> : null}
-              {node.summary ? <span className="plot-node-summary">{node.summary}</span> : null}
-              <span className="plot-node-meta">来源 {ORIGIN_LABEL[node.origin]}</span>
             </button>
           );
         })}
