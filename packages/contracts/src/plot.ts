@@ -23,6 +23,15 @@ export const placementSchema = z.enum(['child', 'sibling']);
 export const plotGenerationSourceSchema = z.enum(['outline', 'novel_text', 'template']);
 export const plotGenerationStatusSchema = z.enum(['pending', 'succeeded', 'failed', 'committed', 'discarded']);
 
+// W17 树可观测性（剧情强化设计 §四）：节点落笔状态四态 + 来源。
+// derived_status 由 plot_node_text_anchors 推导，手改写 manual_status 并标记来源；
+// 不新增第二套状态机，生效状态 = manual_status ?? derived_status。
+export const PLOT_NODE_STATUSES = ['unwritten', 'writing', 'written', 'finalized'] as const;
+export const plotNodeStatusSchema = z.enum(PLOT_NODE_STATUSES);
+export const plotNodeStatusSourceSchema = z.enum(['derived', 'manual']);
+
+export type PlotNodeStatus = z.infer<typeof plotNodeStatusSchema>;
+export type PlotNodeStatusSource = z.infer<typeof plotNodeStatusSourceSchema>;
 export type PlotNodeOrigin = z.infer<typeof plotNodeOriginSchema>;
 export type PlotLinkType = z.infer<typeof plotLinkTypeSchema>;
 export type PlotLinkCausalType = z.infer<typeof plotLinkCausalTypeSchema>;
@@ -98,6 +107,11 @@ export const plotNodeSchema = z.object({
   origin: plotNodeOriginSchema,
   // M3c-4 分支归属：为空即主线节点；旧响应缺此字段时按主线解析
   branch_id: id.nullable().optional(),
+  // W17 树可观测性：落笔状态。旧响应/旧版本快照缺此四字段时按未落笔解析
+  status: plotNodeStatusSchema.optional(),
+  derived_status: plotNodeStatusSchema.optional(),
+  manual_status: plotNodeStatusSchema.nullable().optional(),
+  status_source: plotNodeStatusSourceSchema.optional(),
   created_at: timestamp,
   updated_at: timestamp
 });
@@ -1015,6 +1029,92 @@ export const mergePlotGenerationDiffResponseSchema = z.object({
   removed_anchors: z.number().int().nonnegative(),
   skipped_item_ids: z.array(z.string())
 });
+
+// ───────────────────────────── 树的可观测性（W17，剧情强化设计 §四） ─────────────────────────────
+// 体检只读：不写数据、不进任务队列、不阻断保存；问题都给 node_id 供前端跳转。
+// 500 节点以上按需计算并缓存 5 分钟，refresh=true 绕过缓存重新计算。
+
+export const PLOT_HEALTH_CACHE_TTL_MS = 5 * 60 * 1000;
+export const PLOT_HEALTH_CACHE_THRESHOLD = 500;
+
+export const PLOT_HEALTH_ISSUE_TYPES = ['isolated_node', 'linear_broken', 'time_inversion', 'branch_unclosed'] as const;
+export const plotHealthIssueTypeSchema = z.enum(PLOT_HEALTH_ISSUE_TYPES);
+export const plotHealthSeveritySchema = z.enum(['error', 'warning', 'info']);
+
+export type PlotHealthIssueType = z.infer<typeof plotHealthIssueTypeSchema>;
+export type PlotHealthSeverity = z.infer<typeof plotHealthSeveritySchema>;
+
+// id 为稳定标识（type + 定位键），前端用于忽略与去重；hint 为可读提示
+export const plotHealthIssueSchema = z
+  .object({
+    id: z.string().trim().min(1).max(120),
+    type: plotHealthIssueTypeSchema,
+    severity: plotHealthSeveritySchema,
+    node_id: id.nullable(),
+    branch_id: id.nullable(),
+    hint: z.string().trim().min(1).max(200)
+  })
+  .strict();
+export type PlotHealthIssue = z.infer<typeof plotHealthIssueSchema>;
+
+export const plotHealthSummarySchema = z
+  .object({
+    total: z.number().int().min(0),
+    errors: z.number().int().min(0),
+    warnings: z.number().int().min(0),
+    infos: z.number().int().min(0)
+  })
+  .strict();
+export type PlotHealthSummary = z.infer<typeof plotHealthSummarySchema>;
+
+export const plotHealthQuerySchema = z
+  .object({
+    refresh: queryBoolean(false)
+  })
+  .strict();
+export type PlotHealthQuery = z.infer<typeof plotHealthQuerySchema>;
+
+export const plotWorkHealthResponseSchema = z
+  .object({
+    work_id: id,
+    tree_id: id.nullable(),
+    generated_at: timestamp,
+    // 命中 5 分钟缓存时为 true（仅 ≥500 节点的工作启用缓存）
+    cached: z.boolean(),
+    issues: z.array(plotHealthIssueSchema),
+    summary: plotHealthSummarySchema
+  })
+  .strict();
+export type PlotWorkHealthResponse = z.infer<typeof plotWorkHealthResponseSchema>;
+
+// 手改状态：status 传 null 表示清除手改、回到锚点推导
+export const updatePlotNodeStatusRequestSchema = z
+  .object({
+    status: plotNodeStatusSchema.nullable(),
+    expected_version: expectedVersion
+  })
+  .strict();
+export type UpdatePlotNodeStatusRequest = z.infer<typeof updatePlotNodeStatusRequestSchema>;
+
+export const plotNodeStatusViewSchema = z
+  .object({
+    node_id: id,
+    status: plotNodeStatusSchema,
+    derived_status: plotNodeStatusSchema,
+    manual_status: plotNodeStatusSchema.nullable(),
+    source: plotNodeStatusSourceSchema
+  })
+  .strict();
+export type PlotNodeStatusView = z.infer<typeof plotNodeStatusViewSchema>;
+
+export const updatePlotNodeStatusResponseSchema = z
+  .object({
+    status: plotNodeStatusViewSchema,
+    node: plotNodeSchema,
+    version: z.number().int().nonnegative()
+  })
+  .strict();
+export type UpdatePlotNodeStatusResponse = z.infer<typeof updatePlotNodeStatusResponseSchema>;
 
 // ───────────────────────────── 类型导出 ─────────────────────────────
 

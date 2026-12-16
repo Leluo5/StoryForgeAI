@@ -137,6 +137,7 @@ import { PlotTemplateApply1762800000400 } from './migrations/1762800000400-plot-
 import { ReaderFeedbackLinks1762800000500 } from './migrations/1762800000500-reader-feedback-links';
 import { PlotDeriveForks1762800000700 } from './migrations/1762800000700-plot-derive-forks';
 import { PlotGenerationDiff1762800000800 } from './migrations/1762800000800-plot-generation-diff';
+import { PlotNodeStatus1762800000900 } from './migrations/1762800000900-plot-node-status';
 import { FeatureSettings1762800000600 } from './migrations/1762800000600-feature-settings';
 import { ReaderFeedbackLinkEntity } from './reader-feedback-link.entity';
 
@@ -284,6 +285,7 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       ReaderFeedbackLinks1762800000500,
       PlotDeriveForks1762800000700,
       PlotGenerationDiff1762800000800,
+      PlotNodeStatus1762800000900,
       FeatureSettings1762800000600
     ],
     migrationsTableName: 'migrations',

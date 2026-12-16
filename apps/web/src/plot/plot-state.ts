@@ -4,6 +4,8 @@ import type {
   PlotBranch,
   PlotBranchScope,
   PlotGroup,
+  PlotHealthIssueType,
+  PlotHealthSeverity,
   PlotLink,
   PlotLinkCausalType,
   PlotNodeCausalRole,
@@ -12,6 +14,8 @@ import type {
   PlotNodeAttributes,
   PlotNodeOrigin,
   PlotNodeOwner,
+  PlotNodeStatus,
+  PlotNodeStatusSource,
   PlotTree,
   PlotTreeResponse,
   PlotVersion,
@@ -120,6 +124,8 @@ export interface PlotStore {
   createTree(title?: string): Promise<boolean>;
   addNode(input: PlotNodeDraft): Promise<PlotNode | undefined>;
   patchNode(nodeId: string, patch: PlotNodePatch): Promise<boolean>;
+  /** W17 T06：手改落笔状态（null 清除手改、回到锚点推导） */
+  updateNodeStatus(nodeId: string, status: PlotNodeStatus | null): Promise<boolean>;
   removeNode(nodeId: string): Promise<boolean>;
   moveNode(nodeId: string, parentId: string | null, siblingOrder?: number): Promise<boolean>;
   assignGroup(nodeId: string, groupId: string | null): Promise<boolean>;
@@ -329,4 +335,30 @@ export const VERSION_CHANGE_LABEL: Record<PlotVersion['change_type'], string> = 
   manual: '手动',
   auto: '自动',
   rollback: '回滚'
+};
+
+// W17 T06 树可观测性文案（剧情强化设计 §四）
+export const NODE_STATUS_LABEL: Record<PlotNodeStatus, string> = {
+  unwritten: '未落笔',
+  writing: '在写',
+  written: '已落笔',
+  finalized: '已定稿'
+};
+
+export const NODE_STATUS_SOURCE_LABEL: Record<PlotNodeStatusSource, string> = {
+  derived: '按锚点推导',
+  manual: '手动设置'
+};
+
+export const HEALTH_ISSUE_LABEL: Record<PlotHealthIssueType, string> = {
+  isolated_node: '孤立节点',
+  linear_broken: '线性断链',
+  time_inversion: '时间倒挂',
+  branch_unclosed: '分支未闭合'
+};
+
+export const HEALTH_SEVERITY_LABEL: Record<PlotHealthSeverity, string> = {
+  error: '错误',
+  warning: '警告',
+  info: '提示'
 };

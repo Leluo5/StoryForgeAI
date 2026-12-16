@@ -34,6 +34,8 @@ import { PlotOwnerService } from './plot-owner.service';
 import { mapPlotBranch } from './plot-branch.mapper';
 import { PlotVersionService } from './plot-version.service';
 import { buildCausalCheckupResponse, runCausalCheckup } from './plot-causal-checkup';
+// W17 T06：节点映射含落笔状态，与体检/状态接口共用同一口径
+import { mapPlotNode as mapNode } from './plot-node.mapper';
 
 export interface CreateTreeInput {
   title?: string | undefined;
@@ -170,25 +172,6 @@ function mapTree(entity: PlotTreeEntity): PlotTree {
     source: entity.source as PlotTree['source'],
     schema_version: entity.schema_version,
     version: entity.version,
-    created_at: entity.created_at.toISOString(),
-    updated_at: entity.updated_at.toISOString()
-  };
-}
-
-function mapNode(entity: PlotNodeEntity): PlotNode {
-  return {
-    id: entity.id,
-    tree_id: entity.tree_id,
-    parent_id: entity.parent_id,
-    branch_id: entity.branch_id,
-    sibling_order: entity.sibling_order,
-    title: entity.title,
-    summary: entity.summary,
-    content: entity.content,
-    attributes: entity.attributes as PlotNodeAttributes,
-    position: { x: entity.position_x, y: entity.position_y },
-    group_id: entity.group_id,
-    origin: entity.origin as PlotNode['origin'],
     created_at: entity.created_at.toISOString(),
     updated_at: entity.updated_at.toISOString()
   };

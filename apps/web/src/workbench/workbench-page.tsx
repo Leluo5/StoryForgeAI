@@ -57,6 +57,7 @@ import { plotHooksClient } from '../plot/plot-hooks-client';
 import { PlotFactsPanel } from '../plot/plot-facts-panel';
 import { ReaderFeedbackPanel } from '../plot/reader-feedback-panel';
 import { PlotCausalPanel } from '../plot/plot-causal-panel';
+import { PlotHealthPanel } from '../plot/plot-health-panel';
 import { PlotTemplatePanel } from '../plot/plot-template-panel';
 import { plotFactsClient } from '../plot/plot-facts-client';
 import type { ChapterHook } from '@storyforge/contracts';
@@ -674,10 +675,12 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
 
   // 合法右侧面板：chapter（章节信息）/ revision（修订）/ version（版本）/ comment（评论）/ todo（待办）/
   // ai（AI 创作）/ agent（Agent 管理）/ plot（剧情）/ plot-version（剧情版本）/ role（角色版图）/ hooks（章末钩子）
-  const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role', 'hooks', 'facts', 'causal', 'template', 'feedback'];
+  const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role', 'hooks', 'facts', 'causal', 'health', 'template', 'feedback'];
   const templatePanelEnabled = readFeatureFlag('plot.template');
   // M3c-6 T23：读者反馈（默认关闭）
   const readerFeedbackEnabled = readFeatureFlag('reader.feedback');
+  // W17 T06：树可观测性体检（默认关闭）
+  const healthPanelEnabled = readFeatureFlag('plot.health');
   const currentPanel = PANELS.includes(searchParams.get('panel') ?? '') ? (searchParams.get('panel') as string) : 'chapter';
   // 中央页签：写作 / 剧情 / 角色版图 / 创作工具；非法深链参数就地归一化
   const currentTab = searchParams.get('tab') === 'plot' ? 'plot'
@@ -882,6 +885,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         { key: 'hooks', label: '钩子' },
         { key: 'facts', label: '信息差' },
         { key: 'causal', label: '因果' },
+        ...(healthPanelEnabled ? [{ key: 'health', label: '体检' }] : []),
         ...(templatePanelEnabled ? [{ key: 'template', label: '模板' }] : []),
         ...(readerFeedbackEnabled ? [{ key: 'feedback', label: '反馈' }] : []),
       ]}
@@ -962,6 +966,15 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           workId={workId}
           client={client.plot ?? plotClient}
           onFocusNode={openPlotNode}
+        />
+      </section>;
+    } else if (currentPanel === 'health' && healthPanelEnabled) {
+      body = <section role="tabpanel" aria-label="剧情体检" className="plot-side">
+        <PlotHealthPanel
+          workId={workId}
+          client={client.plot ?? plotClient}
+          onFocusNode={openPlotNode}
+          onClose={() => switchPanel('plot')}
         />
       </section>;
     } else if (currentPanel === 'template' && templatePanelEnabled) {

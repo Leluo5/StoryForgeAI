@@ -42,7 +42,13 @@ import {
   createPlotGenerationDiffRequestSchema,
   plotGenerationDiffSchema,
   mergePlotGenerationDiffRequestSchema,
-  mergePlotGenerationDiffResponseSchema
+  mergePlotGenerationDiffResponseSchema,
+  plotNodeStatusSchema,
+  plotHealthIssueSchema,
+  plotWorkHealthResponseSchema,
+  plotHealthQuerySchema,
+  updatePlotNodeStatusRequestSchema,
+  updatePlotNodeStatusResponseSchema
 } from './plot';
 
 const uuid = () => crypto.randomUUID();
@@ -693,4 +699,73 @@ describe('plot derive fork contracts (W17)', () => {
     ).toBe(true);
     expect(mergePlotGenerationDiffResponseSchema.safeParse({ ...response, version: -1 }).success).toBe(false);
   });
+
+  it('W17 T06：节点落笔状态四态与手改优先字段均可选，旧响应仍可解析', () => {
+    expect(plotNodeStatusSchema.options).toEqual(['unwritten', 'writing', 'written', 'finalized']);
+    expect(plotNodeSchema.safeParse(node()).success).toBe(true);
+    expect(
+      plotNodeSchema.safeParse(
+        node({
+          status: 'written',
+          derived_status: 'written',
+          manual_status: null,
+          status_source: 'derived'
+        })
+      ).success
+    ).toBe(true);
+    expect(
+      plotNodeSchema.safeParse(node({ status: 'writing', derived_status: 'unwritten', manual_status: 'writing', status_source: 'manual' }))
+        .success
+    ).toBe(true);
+    expect(plotNodeSchema.safeParse(node({ status: 'done' })).success).toBe(false);
+    expect(plotNodeSchema.safeParse(node({ status_source: 'guess' })).success).toBe(false);
+  });
+
+  it('W17 T06：体检问题与响应结构固定，refresh 查询默认 false', () => {
+    const issue = {
+      id: 'isolated_node:node-1',
+      type: 'isolated_node',
+      severity: 'warning',
+      node_id: uuid(),
+      branch_id: null,
+      hint: '节点没有任何关联'
+    };
+    expect(plotHealthIssueSchema.safeParse(issue).success).toBe(true);
+    expect(plotHealthIssueSchema.safeParse({ ...issue, type: 'unknown' }).success).toBe(false);
+    expect(plotHealthIssueSchema.safeParse({ ...issue, severity: 'fatal' }).success).toBe(false);
+    expect(plotHealthQuerySchema.parse({})).toEqual({ refresh: false });
+    expect(plotHealthResponseShape(issue)).toBe(true);
+  });
+
+  it('W17 T06：手改状态允许 null 清除手改，响应含生效状态与节点', () => {
+    expect(updatePlotNodeStatusRequestSchema.parse({ status: null })).toEqual({ status: null });
+    expect(updatePlotNodeStatusRequestSchema.safeParse({}).success).toBe(false);
+    expect(updatePlotNodeStatusRequestSchema.safeParse({ status: 'finalized', extra: 1 }).success).toBe(false);
+    const response = {
+      status: {
+        node_id: uuid(),
+        status: 'finalized',
+        derived_status: 'written',
+        manual_status: 'finalized',
+        source: 'manual'
+      },
+      node: node({ status: 'finalized', derived_status: 'written', manual_status: 'finalized', status_source: 'manual' }),
+      version: 3
+    };
+    expect(updatePlotNodeStatusResponseSchema.safeParse(response).success).toBe(true);
+    expect(
+      updatePlotNodeStatusResponseSchema.safeParse({ ...response, status: { ...response.status, source: 'guess' } }).success
+    ).toBe(false);
+  });
 });
+
+function plotHealthResponseShape(issue: Record<string, unknown>): boolean {
+  return plotWorkHealthResponseSchema.safeParse({
+    work_id: uuid(),
+    tree_id: uuid(),
+    generated_at: now,
+    cached: false,
+    issues: [issue],
+    summary: { total: 1, errors: 0, warnings: 1, infos: 0 }
+  }).success;
+}

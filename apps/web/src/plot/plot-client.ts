@@ -35,6 +35,7 @@ import {
   plotTreeSchema,
   plotVersionDiffSchema,
   plotVersionSchema,
+  plotWorkHealthResponseSchema,
   plotCausalCheckupResponseSchema,
   reorderPlotBranchesRequestSchema,
   rollbackPlotVersionRequestSchema,
@@ -45,6 +46,8 @@ import {
   updatePlotGroupRequestSchema,
   updatePlotLinkRequestSchema,
   updatePlotNodeRequestSchema,
+  updatePlotNodeStatusRequestSchema,
+  updatePlotNodeStatusResponseSchema,
   updatePlotPositionsRequestSchema,
   updatePlotTreeRequestSchema,
   type PlotCausalCheckupResponse,
@@ -54,12 +57,15 @@ import {
   type PlotGroup,
   type PlotLink,
   type PlotNode,
+  type PlotNodeStatus,
   type PlotTextAnchor,
   type PlotTree,
   type PlotTreeDraftPayload,
   type PlotTreeResponse,
   type PlotVersion,
-  type PlotVersionDiff
+  type PlotVersionDiff,
+  type PlotWorkHealthResponse,
+  type UpdatePlotNodeStatusResponse
 } from '@storyforge/contracts';
 import { apiRequest } from '../api/client';
 
@@ -245,6 +251,15 @@ export interface PlotClient {
   deleteAnchor(workId: string, nodeId: string, anchorId: string): Promise<{ deleted: boolean }>;
   /** 章节反查：该章各段落被哪些剧情节点引用 */
   listChapterRefs(workId: string, chapterId: string): Promise<PlotChapterPlotNodeRefs>;
+  /** W17 T06：树可观测性体检清单（refresh 绕过 5 分钟缓存） */
+  workHealth(workId: string, refresh?: boolean): Promise<PlotWorkHealthResponse>;
+  /** W17 T06：手改落笔状态；status 传 null 清除手改、回到锚点推导 */
+  updateNodeStatus(
+    workId: string,
+    nodeId: string,
+    status: PlotNodeStatus | null,
+    expectedVersion?: number
+  ): Promise<UpdatePlotNodeStatusResponse>;
   // M3c-6 T19：模板草稿（节拍表落树）
   previewTemplateDraft(
     workId: string,
@@ -468,6 +483,16 @@ export const plotClient: PlotClient = {
     return apiRequest(
       `/api/v1/works/${part(workId)}/chapters/${part(chapterId)}/plot-node-refs`,
       chapterPlotNodeRefsSchema
+    );
+  },
+  workHealth(workId, refresh) {
+    return apiRequest(`${root(workId)}/health${refresh ? '?refresh=true' : ''}`, plotWorkHealthResponseSchema);
+  },
+  updateNodeStatus(workId, nodeId, status, expectedVersion) {
+    return apiRequest(
+      `${root(workId)}/nodes/${part(nodeId)}/status`,
+      updatePlotNodeStatusResponseSchema,
+      json('PATCH', updatePlotNodeStatusRequestSchema.parse({ status, expected_version: expectedVersion }))
     );
   },
   createDerivation(workId, input) {

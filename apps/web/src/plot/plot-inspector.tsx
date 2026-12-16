@@ -1,10 +1,13 @@
 import { useEffect, useState, type FormEvent, type JSX } from 'react';
-import type { PlotGroup, PlotLink, PlotLinkCausalType, PlotNode, PlotNodeCausalRole } from '@storyforge/contracts';
+import type { PlotGroup, PlotLink, PlotLinkCausalType, PlotNode, PlotNodeCausalRole, PlotNodeStatus } from '@storyforge/contracts';
 import { characterClient } from '../character/character-client';
+import { readFeatureFlag } from '../editor/feature-flags';
 import {
   CAUSAL_ROLE_LABEL,
   CAUSAL_TYPE_LABEL,
   LINK_TYPE_LABEL,
+  NODE_STATUS_LABEL,
+  NODE_STATUS_SOURCE_LABEL,
   nextSiblingOrder,
   plotErrorMessage,
   subtreeIds,
@@ -58,6 +61,7 @@ export function PlotInspector(props: PlotInspectorProps = {}): JSX.Element {
       {node ? (
         <>
           <NodeForm key={`${node.id}-${node.updated_at}`} node={node} />
+          <PlotNodeStatusSection node={node} />
           <OwnerSection
             key={`owners-${node.id}-${node.updated_at}`}
             node={node}
@@ -306,6 +310,43 @@ function OwnerSection(props: {
         <button type="button" disabled={saving} onClick={() => void save()}>保存归属</button>
       </div>
       {saveError ? <p className="plot-error" role="alert">{saveError}</p> : null}
+    </section>
+  );
+}
+
+/** W17 T06：落笔状态（默认由锚点推导，可手改；手改不被推导覆盖） */
+function PlotNodeStatusSection({ node }: { node: PlotNode }): JSX.Element | null {
+  const store = usePlotStore();
+  const enabled = readFeatureFlag('plot.health');
+  if (!enabled) return null;
+  const status = node.status ?? 'unwritten';
+  const derived = node.derived_status ?? 'unwritten';
+  const source = node.status_source ?? 'derived';
+  return (
+    <section className="plot-subsection" aria-label="落笔状态">
+      <h3>落笔状态</h3>
+      <p className="plot-hint">
+        当前「{NODE_STATUS_LABEL[status]}」（{NODE_STATUS_SOURCE_LABEL[source]}）；锚点推导为「{NODE_STATUS_LABEL[derived]}」。
+      </p>
+      <div className="plot-form-row">
+        <label>
+          手动设置
+          <select
+            aria-label="落笔状态"
+            value={node.manual_status ?? ''}
+            disabled={store.busy}
+            onChange={(event) => {
+              const value = event.target.value as '' | PlotNodeStatus;
+              void store.updateNodeStatus(node.id, value || null);
+            }}
+          >
+            <option value="">按锚点推导（{NODE_STATUS_LABEL[derived]}）</option>
+            {(['unwritten', 'writing', 'written', 'finalized'] as const).map((item) => (
+              <option key={item} value={item}>{NODE_STATUS_LABEL[item]}</option>
+            ))}
+          </select>
+        </label>
+      </div>
     </section>
   );
 }

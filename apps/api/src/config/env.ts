@@ -207,6 +207,15 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // PLOT_NODE_HEALTH：W17 树可观测性开关（剧情强化设计 §4.2 / §七 回滚）。
+  // false（默认，生产灰度关闭）：体检与手改状态两端点 404，既有路径不变；
+  // true：GET 体检清单与 PATCH 节点状态可用。节点响应始终附带只读落笔状态字段（增量字段，旧页面忽略）。
+  // 同 DUET：显式 'true'/'false' 转布尔。
+  PLOT_NODE_HEALTH: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   // FEATURE_SETTINGS_PANEL：W28 功能常量与设置面板开关（技术方案 v0.2 §八灰度）。
   // false（默认，生产灰度关闭）：feature-settings 端点 404，旧 #admin 设置入口不变；
   // true：GET/PUT/DELETE 可用，前端面板只开放基础 7 项（高级 26 项 P0 只读）。同 DUET：显式 'true'/'false' 转布尔。

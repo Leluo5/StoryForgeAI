@@ -114,6 +114,8 @@ describe('readAllFeatureFlags', () => {
       'plot.template': false,
       // M3c-6 T23：读者反馈开关默认关（reader.feedback 灰度）
       'reader.feedback': false,
+      // W17 T06：树可观测性开关默认关（plot.health 灰度）
+      'plot.health': false,
     });
   });
 
@@ -184,5 +186,12 @@ describe('readAllFeatureFlags', () => {
     const all = readAllFeatureFlags(storage({}));
     expect(all['reader.feedback']).toBe(false);
     expect(readAllFeatureFlags(storage({ 'reader.feedback': '1' }))['reader.feedback']).toBe(true);
+  });
+
+  it('W17 T06：plot.health 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['plot.health']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['plot.health']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'plot.health': '1' }))['plot.health']).toBe(true);
   });
 });

@@ -6,6 +6,7 @@ import { ApiError } from '../api/client';
 import type { PlotClient } from './plot-client';
 import { PlotStoreProvider, PlotWorkspace } from './plot-workspace';
 import { PlotInspector } from './plot-inspector';
+import { usePlotStore } from './plot-state';
 
 const workId = '11111111-1111-4111-8111-111111111111';
 const treeId = '22222222-2222-4222-8222-222222222222';
@@ -39,6 +40,7 @@ function makeClient(overrides: Record<string, unknown> = {}): PlotClient {
     updateTree: vi.fn(),
     createNode: vi.fn(),
     updateNode: vi.fn(),
+    updateNodeStatus: vi.fn(),
     deleteNode: vi.fn(),
     moveNode: vi.fn(),
     assignGroup: vi.fn(),
@@ -410,4 +412,49 @@ describe('PlotWorkspace 归档角色剧情（T40）', () => {
     await waitFor(() => expect(screen.getByRole('checkbox', { name: '角色0' })).not.toBeChecked());
     expect(screen.getByRole('checkbox', { name: '角色10' })).not.toBeDisabled();
   }, 20_000);
+
+  it('手改落笔状态后替换本地节点（W17 T06）', async () => {
+    const a = node({ id: 'a', title: 'A' });
+    const updateNodeStatus = vi.fn(async () => ({
+      status: {
+        node_id: 'a',
+        status: 'finalized' as const,
+        derived_status: 'unwritten' as const,
+        manual_status: 'finalized' as const,
+        source: 'manual' as const
+      },
+      node: node({
+        id: 'a',
+        title: 'A',
+        status: 'finalized',
+        derived_status: 'unwritten',
+        manual_status: 'finalized',
+        status_source: 'manual'
+      }),
+      version: 2
+    }));
+    const client = makeClient({
+      fetchTree: vi.fn(async () => ({ tree, nodes: [a], links: [], groups: [] })),
+      updateNodeStatus
+    });
+    render(
+      <PlotStoreProvider workId={workId} client={client}>
+        <StatusProbe />
+      </PlotStoreProvider>
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: '设置定稿' }));
+    await waitFor(() => expect(updateNodeStatus).toHaveBeenCalledWith(workId, 'a', 'finalized', 1));
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('finalized'));
+  });
 });
+
+function StatusProbe() {
+  const store = usePlotStore();
+  return (
+    <>
+      <button type="button" onClick={() => void store.updateNodeStatus('a', 'finalized')}>设置定稿</button>
+      <span data-testid="status">{store.data.nodes[0]?.status ?? ''}</span>
+    </>
+  );
+}

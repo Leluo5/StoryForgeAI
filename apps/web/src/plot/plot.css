@@ -221,6 +221,11 @@
 .plot-node-title { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .plot-node-summary { color: var(--text-secondary); font-size: var(--fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plot-node-meta { margin-top: auto; color: var(--text-secondary); font-size: 11px; }
+/* W17 T06：落笔状态徽标（四态，手改加后缀；不只靠颜色区分） */
+.plot-node-status { align-self: flex-start; color: var(--text-secondary); font-size: 11px; border: 1px solid var(--border-color); border-radius: 999px; padding: 0 6px; }
+.plot-node-status[data-status='writing'] { border-color: var(--warning-500, #f59e0b); color: var(--warning-600, #d97706); }
+.plot-node-status[data-status='written'] { border-color: var(--brand-500); color: var(--brand-600, var(--brand-500)); }
+.plot-node-status[data-status='finalized'] { border-color: var(--success-600, #16a34a); color: var(--success-600, #16a34a); }
 /* 父节点属于归档角色剧情：文字提示（不只靠颜色/线型） */
 .plot-node.has-archived-parent { border-style: dashed; }
 .plot-node-archived-hint { color: var(--text-secondary); font-size: 11px; font-style: italic; }
@@ -626,6 +631,25 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 .plot-causal-message { flex: 1 1 100%; color: var(--text-secondary); }
 .plot-causal-inferred { color: var(--warning-600, #d97706); }
 .plot-causal-severity { color: var(--text-secondary); }
+
+/* W17 T07 树体检面板（剧情强化设计 §4.1） */
+.plot-health-panel { display: flex; flex-direction: column; gap: var(--sp-2); }
+.plot-health-header { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); }
+.plot-health-header h2 { margin: 0; font-size: var(--fs-body); }
+.plot-health-summary { font-size: var(--fs-caption); color: var(--text-secondary); margin: 0; }
+.plot-health-issues { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.plot-health-issue {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1);
+  border: 1px solid var(--border-color); border-left-width: 3px; border-radius: var(--radius-sm, 4px);
+  padding: var(--sp-1); font-size: var(--fs-caption);
+}
+.plot-health-issue.is-error { border-left-color: var(--danger-600, #dc2626); }
+.plot-health-issue.is-warning { border-left-color: var(--warning-600, #d97706); }
+.plot-health-issue.is-info { border-left-color: var(--brand-500); }
+.plot-health-label { font-weight: 600; }
+.plot-health-hint { flex: 1 1 100%; color: var(--text-secondary); }
+.plot-health-severity { color: var(--text-secondary); }
+.plot-health-ignored { font-size: var(--fs-caption); color: var(--text-secondary); margin: 0; display: flex; align-items: center; gap: var(--sp-1); }
 
 /* M3c-6 T16 节点反查：角色推进区块 */
 .plot-node-progress { display: flex; flex-direction: column; gap: var(--sp-1); }

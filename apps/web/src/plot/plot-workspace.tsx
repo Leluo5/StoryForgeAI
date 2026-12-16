@@ -7,6 +7,7 @@ import type {
   PlotMountNode,
   PlotNodeOrigin,
   PlotNodeOwner,
+  PlotNodeStatus,
   PlotTreeResponse,
   PlotVersion
 } from '@storyforge/contracts';
@@ -190,8 +191,17 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     return true;
   }, [client, replaceNode, run, workId]);
 
-  const removeNode = useCallback(async (nodeId: string) => {
-    const result = await run(() => client.deleteNode(workId, nodeId));
+  // W17 T06：手改落笔状态；null 表示清除手改回到锚点推导
+  const updateNodeStatus = useCallback(async (nodeId: string, status: PlotNodeStatus | null) => {
+    const result = await run(() => client.updateNodeStatus(workId, nodeId, status, dataRef.current.version));
+    if (!result) return false;
+    replaceNode(result.node);
+    setData((prev) => ({ ...prev, version: result.version }));
+    setNotice(result.status.source === 'manual' ? '落笔状态已手动设置' : '落笔状态已回到锚点推导');
+    return true;
+  }, [client, replaceNode, run, workId]);
+
+  const removeNode = useCallback(async (nodeId: string) => {    const result = await run(() => client.deleteNode(workId, nodeId));
     if (!result) return false;
     const removed = new Set(subtreeIds(dataRef.current.nodes, nodeId));
     setData((prev) => ({
@@ -512,6 +522,7 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
     createTree,
     addNode,
     patchNode,
+    updateNodeStatus,
     removeNode,
     moveNode,
     assignGroup,

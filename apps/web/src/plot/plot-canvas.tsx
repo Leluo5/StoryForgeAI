@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type JSX, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ArchivedOwnerNode, PlotGroup, PlotLink, PlotNode } from '@storyforge/contracts';
 import { NODE_HEIGHT, NODE_WIDTH, clampPosition, type PositionUpdate } from './plot-layout';
-import { ORIGIN_LABEL } from './plot-state';
+import { ORIGIN_LABEL, NODE_STATUS_LABEL } from './plot-state';
 import {
   ARCHIVED_EDGE_LABEL,
   ARCHIVED_PARENT_HINT,
@@ -253,6 +253,12 @@ export function PlotCanvas(props: Props): JSX.Element {
               }}
             >
               <span className="plot-node-title">{node.title}</span>
+              {node.status ? (
+                <span className="plot-node-status" data-status={node.status}>
+                  {NODE_STATUS_LABEL[node.status]}
+                  {node.status_source === 'manual' ? ' · 手改' : ''}
+                </span>
+              ) : null}
               {archivedParent ? <span className="plot-node-archived-hint">{ARCHIVED_PARENT_HINT}</span> : null}
               {node.summary ? <span className="plot-node-summary">{node.summary}</span> : null}
               <span className="plot-node-meta">来源 {ORIGIN_LABEL[node.origin]}</span>

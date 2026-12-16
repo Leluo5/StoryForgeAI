@@ -38,7 +38,9 @@ export type FeatureFlagKey =
   // M3c-6 T19：节拍模板落树（默认关闭；关闭时剧情侧栏「模板」页签不渲染）
   | 'plot.template'
   // M3c-6 T23：读者反馈闭环（默认关闭；关闭时作品级「反馈」页签、编辑器侧栏与节点反查不渲染）
-  | 'reader.feedback';
+  | 'reader.feedback'
+  // W17 T06：树可观测性（默认关闭；关闭时「体检」面板与节点状态切换不渲染，API 404 优雅降级）
+  | 'plot.health';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -58,6 +60,7 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'character.arc': false,
   'plot.template': false,
   'reader.feedback': false,
+  'plot.health': false
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -100,5 +103,6 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'character.arc': readFeatureFlag('character.arc', storage),
     'plot.template': readFeatureFlag('plot.template', storage),
     'reader.feedback': readFeatureFlag('reader.feedback', storage),
+    'plot.health': readFeatureFlag('plot.health', storage)
   };
 }
