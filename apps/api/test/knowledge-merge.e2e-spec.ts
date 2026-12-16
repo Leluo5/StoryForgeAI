@@ -138,8 +138,9 @@ describe('knowledge merge suggestions (W18 T01, real PostgreSQL)', () => {
     const { env } = await import('../src/config/env');
     env.KNOWLEDGE_MERGE_SUGGESTIONS = true;
     try {
+      // 标题归一后相同（书名号差异），但 title_key 不同，可绕过条目去重创建两条
       await addEntry('同名条目');
-      await addEntry('同名条目');
+      await addEntry('《同名条目》');
 
       const scan = await post(`${base}/scan`, { dry_run: true }).expect(202);
       await runJob(scan.body.data.job_id as string);
