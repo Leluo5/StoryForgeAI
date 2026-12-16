@@ -237,3 +237,31 @@ export const chapterNavSearchResponseSchema = z
   })
   .strict();
 export type ChapterNavSearchResponse = z.infer<typeof chapterNavSearchResponseSchema>;
+
+// ───────────────────────────── 字数目标（T06） ─────────────────────────────
+
+/**
+ * 目标字数上限（防误填；0 表示未设目标，前端不渲染进度点）。
+ * 字数本身只读、由服务端 countDocumentCharacters 计算；目标字段作者可写（01 §四）。
+ */
+export const NAV_WORD_TARGET_MAX = 1_000_000;
+
+/**
+ * 章 / 卷目标字数写入请求（开关复用 CHAPTER_NAV_AGGREGATE，默认关）。
+ * 目标为 0 表示清空目标；导航接口不自动改写目标（01 §2.5）。
+ */
+export const chapterNavWordTargetRequestSchema = z
+  .object({
+    word_target: z.number().int().min(0).max(NAV_WORD_TARGET_MAX)
+  })
+  .strict();
+export type ChapterNavWordTargetRequest = z.infer<typeof chapterNavWordTargetRequestSchema>;
+
+/** 目标写入响应：返回被更新的章或卷 id 与新的目标值（字数仍以导航接口为准） */
+export const chapterNavWordTargetResponseSchema = z
+  .object({
+    id,
+    word_target: z.number().int().min(0).max(NAV_WORD_TARGET_MAX)
+  })
+  .strict();
+export type ChapterNavWordTargetResponse = z.infer<typeof chapterNavWordTargetResponseSchema>;

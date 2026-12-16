@@ -7,11 +7,14 @@ import {
   NAV_BATCH_MAX_IDS,
   NAV_SEARCH_GROUP_DEFAULT,
   NAV_SEARCH_LIMIT,
+  NAV_WORD_TARGET_MAX,
   chapterNavBatchRequestSchema,
   chapterNavBatchResponseSchema,
   chapterNavSearchQuerySchema,
   chapterNavSearchResponseSchema,
   chapterNavVolumeNodeSchema,
+  chapterNavWordTargetRequestSchema,
+  chapterNavWordTargetResponseSchema,
   chapterNavigationResponseSchema
 } from './chapter-navigation';
 
@@ -177,5 +180,24 @@ describe('chapter-navigation search contracts', () => {
 
   it('无结果时两组为空数组也合法（不报错）', () => {
     expect(chapterNavSearchResponseSchema.parse({ query: '不存在的词', titles: [], body: [] })).toBeTruthy();
+  });
+});
+
+describe('chapter-navigation word target contracts', () => {
+  it('目标写入接受 0 与上限值，拒绝负数、小数与超上限', () => {
+    expect(chapterNavWordTargetRequestSchema.parse({ word_target: 0 })).toEqual({ word_target: 0 });
+    expect(chapterNavWordTargetRequestSchema.parse({ word_target: NAV_WORD_TARGET_MAX }))
+      .toEqual({ word_target: NAV_WORD_TARGET_MAX });
+    for (const invalid of [-1, 1.5, NAV_WORD_TARGET_MAX + 1, '3000']) {
+      expect(chapterNavWordTargetRequestSchema.safeParse({ word_target: invalid }).success).toBe(false);
+    }
+    expect(chapterNavWordTargetRequestSchema.safeParse({}).success).toBe(false);
+    expect(chapterNavWordTargetRequestSchema.safeParse({ word_target: 0, title: '越权字段' }).success).toBe(false);
+  });
+
+  it('目标写入响应返回 id 与目标值', () => {
+    const id = uuid();
+    expect(chapterNavWordTargetResponseSchema.parse({ id, word_target: 3000 })).toBeTruthy();
+    expect(chapterNavWordTargetResponseSchema.safeParse({ id, word_target: -1 }).success).toBe(false);
   });
 });

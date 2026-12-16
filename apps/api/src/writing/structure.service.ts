@@ -1,4 +1,4 @@
-import type { Chapter, ChapterSummary, TreeResponse, Volume } from '@storyforge/contracts';
+import type { Chapter, ChapterNavWordTargetResponse, ChapterSummary, TreeResponse, Volume } from '@storyforge/contracts';
 import { Inject, Injectable, BadRequestException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
@@ -161,6 +161,39 @@ export class StructureService {
       await assertOwnedWork(manager, workId, authorId);
       const chapter = await ownedChapter(manager, workId, chapterId);
       return { ...toChapterSummary(chapter), document: chapter.document };
+    });
+  }
+
+  /**
+   * M3c-9 T06：写入章目标字数（0 表示清空目标）。
+   * 目标只影响导航进度点展示；字数本身仍由 countDocumentCharacters 只读计算。
+   */
+  setChapterWordTarget(
+    authorId: string,
+    workId: string,
+    chapterId: string,
+    wordTarget: number
+  ): Promise<ChapterNavWordTargetResponse> {
+    return this.dataSource.transaction(async (manager) => {
+      await assertOwnedWork(manager, workId, authorId);
+      const chapter = await ownedChapter(manager, workId, chapterId);
+      await manager.getRepository(ChapterEntity).update({ id: chapter.id, work_id: workId }, { word_target: wordTarget });
+      return { id: chapter.id, word_target: wordTarget };
+    });
+  }
+
+  /** M3c-9 T06：写入卷目标字数（卷汇总仍为卷内章之和，不另算一套） */
+  setVolumeWordTarget(
+    authorId: string,
+    workId: string,
+    volumeId: string,
+    wordTarget: number
+  ): Promise<ChapterNavWordTargetResponse> {
+    return this.dataSource.transaction(async (manager) => {
+      await assertOwnedWork(manager, workId, authorId);
+      const volume = await ownedVolume(manager, workId, volumeId);
+      await manager.getRepository(VolumeEntity).update({ id: volume.id, work_id: workId }, { word_target: wordTarget });
+      return { id: volume.id, word_target: wordTarget };
     });
   }
 }

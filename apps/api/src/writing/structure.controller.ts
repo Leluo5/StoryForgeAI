@@ -1,16 +1,34 @@
 import type { ChapterInput, VolumeInput } from './structure-input.types';
-import { chapterInputSchema, reorderRequestSchema, volumeInputSchema } from '@storyforge/contracts';
-import { Body, Controller, Get, Inject, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
+import type { ChapterNavWordTargetRequest } from '@storyforge/contracts';
+import {
+  chapterInputSchema,
+  chapterNavWordTargetRequestSchema,
+  reorderRequestSchema,
+  volumeInputSchema
+} from '@storyforge/contracts';
+import { Body, Controller, Get, Inject, NotFoundException, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { SessionGuard } from '../auth/session.guard';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { CsrfGuard } from '../auth/csrf.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { env } from '../config/env';
+import { CHAPTER_NAV_AGGREGATE_DISABLED } from './navigation.service';
 import { StructureService } from './structure.service';
 
 @Controller('works/:workId')
 @UseGuards(SessionGuard)
 export class StructureController {
   constructor(@Inject(StructureService) private readonly service: StructureService) {}
+
+  /** M3c-9 T06：目标字数写入复用聚合开关，关闭时与 /navigation 一样 404 */
+  private assertNavMetaEnabled(): void {
+    if (!env.CHAPTER_NAV_AGGREGATE) {
+      throw new NotFoundException({
+        code: CHAPTER_NAV_AGGREGATE_DISABLED,
+        message: '章节导航聚合功能未开启'
+      });
+    }
+  }
 
   @Get('tree')
   async tree(@Req() request: AuthenticatedRequest, @Param('workId') workId: string) {
@@ -63,5 +81,24 @@ export class StructureController {
   async getChapter(@Req() request: AuthenticatedRequest, @Param('workId') workId: string,
     @Param('chapterId') chapterId: string) {
     return ok(request, await this.service.getChapter(request.author.id, workId, chapterId));
+  }
+
+  // M3c-9 T06 目标字数写入（章 / 卷）；字数只读，目标可写，导航不自动改目标
+  @Patch('chapters/:chapterId/word-target')
+  @UseGuards(CsrfGuard)
+  async setChapterWordTarget(@Req() request: AuthenticatedRequest, @Param('workId') workId: string,
+    @Param('chapterId') chapterId: string,
+    @Body(new ZodValidationPipe(chapterNavWordTargetRequestSchema)) input: ChapterNavWordTargetRequest) {
+    this.assertNavMetaEnabled();
+    return ok(request, await this.service.setChapterWordTarget(request.author.id, workId, chapterId, input.word_target));
+  }
+
+  @Patch('volumes/:volumeId/word-target')
+  @UseGuards(CsrfGuard)
+  async setVolumeWordTarget(@Req() request: AuthenticatedRequest, @Param('workId') workId: string,
+    @Param('volumeId') volumeId: string,
+    @Body(new ZodValidationPipe(chapterNavWordTargetRequestSchema)) input: ChapterNavWordTargetRequest) {
+    this.assertNavMetaEnabled();
+    return ok(request, await this.service.setVolumeWordTarget(request.author.id, workId, volumeId, input.word_target));
   }
 }

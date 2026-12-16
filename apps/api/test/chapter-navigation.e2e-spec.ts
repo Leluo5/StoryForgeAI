@@ -17,8 +17,10 @@ describe('chapter navigation aggregate (M3c-9 T01, real PostgreSQL)', () => {
   let app: INestApplication;
   let dataSource: DataSource;
   let migrationDataSource: DataSource;
-  let session: { cookie: string; csrf: string };
+  let session: { cookie: string; csrf: string; token: string };
   let workId: string;
+  let chapterId: string;
+  let volumeId: string;
   let originalFlag: boolean;
 
   beforeAll(async () => {
@@ -76,13 +78,26 @@ describe('chapter navigation aggregate (M3c-9 T01, real PostgreSQL)', () => {
     const cookies = (login.headers['set-cookie'] as unknown as string[]) ?? [];
     session = {
       cookie: cookies.find((c) => c.startsWith('storyforge_session='))!.split(';')[0]!,
-      csrf: cookies.find((c) => c.startsWith('storyforge_csrf='))!.split(';')[0]!
+      csrf: cookies.find((c) => c.startsWith('storyforge_csrf='))!.split(';')[0]!,
+      token: login.body.data.csrf_token as string
     };
     const created = await new WorkService(dataSource).create(author.id, { title: '导航作品', description: '' });
     workId = created.work.id;
+    chapterId = created.first_chapter_id;
+    const rows = await dataSource.query<Array<{ volume_id: string }>>(
+      'SELECT volume_id FROM chapters WHERE id = $1',
+      [chapterId]
+    );
+    volumeId = rows[0]!.volume_id;
   }
 
   const get = (url: string) => request(app.getHttpServer()).get(url).set('Cookie', [session.cookie, session.csrf]);
+  const patch = (url: string, body: Record<string, unknown> = {}) =>
+    request(app.getHttpServer())
+      .patch(url)
+      .set('Cookie', [session.cookie, session.csrf])
+      .set('x-csrf-token', session.token)
+      .send(body);
 
   it('开关默认关：/navigation 返回 404 CHAPTER_NAV_DISABLED，/tree 不受影响', async () => {
     const disabled = await get(`/api/v1/works/${workId}/navigation`).expect(404);
@@ -117,5 +132,32 @@ describe('chapter navigation aggregate (M3c-9 T01, real PostgreSQL)', () => {
     const { env } = await import('../src/config/env');
     env.CHAPTER_NAV_AGGREGATE = true;
     await get(`/api/v1/works/${randomUUID()}/navigation`).expect(404);
+  });
+
+  it('T06 目标写入：开关关闭 404，开启后章/卷目标可写并原样回读', async () => {
+    const { env } = await import('../src/config/env');
+    env.CHAPTER_NAV_AGGREGATE = false;
+
+    const blocked = await patch(`/api/v1/works/${workId}/chapters/${chapterId}/word-target`, { word_target: 3000 })
+      .expect(404);
+    expect(blocked.body.error?.details?.code).toBe('CHAPTER_NAV_DISABLED');
+    await patch(`/api/v1/works/${workId}/volumes/${volumeId}/word-target`, { word_target: 8000 }).expect(404);
+
+    env.CHAPTER_NAV_AGGREGATE = true;
+    const chapterTarget = await patch(`/api/v1/works/${workId}/chapters/${chapterId}/word-target`, { word_target: 3000 })
+      .expect(200);
+    expect(chapterTarget.body.data).toEqual({ id: chapterId, word_target: 3000 });
+    const volumeTarget = await patch(`/api/v1/works/${workId}/volumes/${volumeId}/word-target`, { word_target: 8000 })
+      .expect(200);
+    expect(volumeTarget.body.data).toEqual({ id: volumeId, word_target: 8000 });
+
+    const navigation = await get(`/api/v1/works/${workId}/navigation`).expect(200);
+    const parsed = chapterNavigationResponseSchema.parse(navigation.body.data);
+    expect(parsed.volumes[0]!.wordTarget).toBe(8000);
+    expect(parsed.volumes[0]!.chapters[0]!.wordTarget).toBe(3000);
+
+    // 目标写 0 即清空；越界值 400
+    await patch(`/api/v1/works/${workId}/chapters/${chapterId}/word-target`, { word_target: 0 }).expect(200);
+    await patch(`/api/v1/works/${workId}/chapters/${chapterId}/word-target`, { word_target: -1 }).expect(400);
   });
 });

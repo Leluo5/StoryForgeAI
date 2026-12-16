@@ -5,8 +5,9 @@ import { NavigationService } from './navigation.service';
 import { StructureService } from './structure.service';
 import { countDocumentCharacters } from './work.service';
 
-// M3c-9 T01 聚合接口数据库级用例（需真实 PostgreSQL，待 CI 执行）：
-// 覆盖未处理修订/待办/评论计数口径、阶段与目标列回读、卷汇总 = 章之和、跨作者 404。
+// M3c-9 T01/T06 聚合接口数据库级用例（需真实 PostgreSQL，待 CI 执行）：
+// 覆盖未处理修订/待办/评论计数口径、阶段与目标列回读、卷汇总 = 章之和、跨作者 404；
+// T06：章/卷目标写入与清空、字数与 /tree 及单章读取同源。
 // 本地无 PostgreSQL 时该文件随 api 项目整体不跑（globalSetup 依赖测试库）。
 let fixture: WritingFixture;
 let service: NavigationService;
@@ -101,6 +102,49 @@ describe('NavigationService（真实 PostgreSQL）', () => {
     await expect(service.getNavigation(fixture.otherAuthorId, fixture.workId))
       .rejects.toMatchObject({ status: 404 });
     await expect(service.getNavigation(fixture.authorId, randomUUID()))
+      .rejects.toMatchObject({ status: 404 });
+  });
+
+  it('M3c-9 T06：章/卷目标可写并原样回读，字数与 /tree、单章读取同源', async () => {
+    await fixture.dataSource.query(
+      'UPDATE chapters SET document = $2::jsonb WHERE id = $1',
+      [fixture.chapterId, JSON.stringify({
+        type: 'doc',
+        content: [{ type: 'paragraph', attrs: { pid: randomUUID() }, content: [{ type: 'text', text: '雨夜 归人' }] }]
+      })]
+    );
+    const structure = new StructureService(fixture.dataSource);
+    const volumeTarget = await structure.setVolumeWordTarget(fixture.authorId, fixture.workId, fixture.volumeId, 8000);
+    expect(volumeTarget).toEqual({ id: fixture.volumeId, word_target: 8000 });
+    const chapterTarget = await structure.setChapterWordTarget(fixture.authorId, fixture.workId, fixture.chapterId, 3000);
+    expect(chapterTarget).toEqual({ id: fixture.chapterId, word_target: 3000 });
+
+    const navigation = await service.getNavigation(fixture.authorId, fixture.workId);
+    const volume = navigation.volumes[0]!;
+    const node = volume.chapters.find((chapter) => chapter.id === fixture.chapterId)!;
+    expect(node.wordTarget).toBe(3000);
+    expect(volume.wordTarget).toBe(8000);
+    // 目标为 0 的原样返回 0（前端据此不渲染进度点）
+    expect(volume.chapters.find((chapter) => chapter.id === secondChapterId)!.wordTarget).toBe(0);
+
+    const tree = await structure.tree(fixture.authorId, fixture.workId);
+    const treeChapter = tree.chapters.find((chapter) => chapter.id === fixture.chapterId)!;
+    const single = await structure.getChapter(fixture.authorId, fixture.workId, fixture.chapterId);
+    expect(node.wordCount).toBe(treeChapter.word_count);
+    expect(node.wordCount).toBe(single.word_count);
+    expect(volume.wordCount).toBe(volume.chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0));
+  });
+
+  it('M3c-9 T06：目标写 0 即清空，跨作者写入 404', async () => {
+    const structure = new StructureService(fixture.dataSource);
+    await structure.setChapterWordTarget(fixture.authorId, fixture.workId, fixture.chapterId, 1200);
+    await structure.setChapterWordTarget(fixture.authorId, fixture.workId, fixture.chapterId, 0);
+    const navigation = await service.getNavigation(fixture.authorId, fixture.workId);
+    expect(navigation.volumes[0]!.chapters.find((chapter) => chapter.id === fixture.chapterId)!.wordTarget).toBe(0);
+
+    await expect(structure.setChapterWordTarget(fixture.otherAuthorId, fixture.workId, fixture.chapterId, 500))
+      .rejects.toMatchObject({ status: 404 });
+    await expect(structure.setVolumeWordTarget(fixture.authorId, fixture.workId, randomUUID(), 500))
       .rejects.toMatchObject({ status: 404 });
   });
 });
