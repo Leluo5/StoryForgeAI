@@ -108,6 +108,42 @@
 .panel-collapse-toggle:focus-visible { box-shadow: 0 0 0 2px var(--brand-100); color: var(--text-primary); }
 .panel-collapse-toggle svg { flex: none; }
 .panel-collapse-toggle__label { flex: 1; text-align: left; }
+
+/* ───────── M3c-9 T03：左栏三面板（章节 / 知识库 / 大纲） ─────────
+   一次只显示一个，共享同一份 --left-width 与折叠状态；切换只改面板选择，
+   不改 :chapterId、不改中央页签、不动编辑器选区。 */
+.left-panels { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; }
+/* hidden 属性优先于 .left-panels 的 flex（折叠时保留面板状态、不卸载） */
+.left-panels[hidden] { display: none; }
+.left-panels__bar { display: flex; align-items: center; gap: var(--sp-1); }
+.left-panels__tabs {
+  flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 2px;
+  padding: 3px; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-tertiary);
+}
+.left-panels__tab {
+  flex: 1 1 0; min-width: 0; padding: 4px 8px; border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--fs-small);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.left-panels__tab[aria-selected='true'] {
+  background: var(--bg-secondary); color: var(--text-primary); font-weight: var(--fw-semibold);
+  box-shadow: var(--shadow-sm);
+}
+.left-panels__tab:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--brand-100); }
+.left-panels__width {
+  display: flex; align-items: center; gap: var(--sp-1);
+  font-size: var(--fs-caption); color: var(--text-secondary);
+}
+.left-panels__width input { flex: 1 1 auto; min-width: 0; accent-color: var(--brand-500); }
+.left-panels__width-value { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+.left-panels__body { flex: 1 1 auto; min-height: 0; }
+/* 窄屏 sheet 的关闭按钮：仅窄屏可见（见文件末尾媒体查询） */
+.left-panels__sheet-close { display: none; }
+
+/* 大纲面板（首版只读空态，O1 数据源未接入） */
+.left-outline { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 0; }
+.left-outline__empty { margin: 0; font-size: var(--fs-body); color: var(--text-secondary); }
+.left-outline__hint { margin: 0; font-size: var(--fs-small); color: var(--text-tertiary); }
 .workbench-right { border-left: 1px solid var(--border-color); }
 .workbench-center { min-width: 0; overflow: auto; padding: var(--sp-5); }
 /* 需求4：正文区章节信息模块 —— 左对齐；章名视觉强调（加粗 + 标题字号 + 品牌色），字数小字淡灰。
@@ -220,6 +256,23 @@
   .workbench-header h1 { width: 100%; font-size: var(--fs-h3); }
   .workbench-grid { grid-template-columns: minmax(0, 1fr); }
   .workbench-left { display: none; }
+  /* M3c-9 T03：nav.panels 开时左栏降级为底部 sheet（非模态，不抢编辑器焦点） */
+  .workbench-left.has-nav-panels { display: none; }
+  .workbench-left.has-nav-panels.is-sheet-open {
+    display: flex; flex-direction: column;
+    position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 120;
+    max-height: 65dvh; padding: var(--sp-3);
+    border-right: 0; border-top: 1px solid var(--border-color);
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    box-shadow: 0 -8px 24px rgb(15 23 42 / 18%);
+    overflow: auto;
+  }
+  .workbench-left.has-nav-panels .left-panels__sheet-close {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; flex: none; padding: 0;
+    border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+    background: transparent; color: var(--text-secondary); font: inherit; cursor: pointer;
+  }
   .workbench-center { padding: var(--sp-3); }
   .ProseMirror { padding: var(--sp-4); }
   .left-trigger { display: inline-flex; }

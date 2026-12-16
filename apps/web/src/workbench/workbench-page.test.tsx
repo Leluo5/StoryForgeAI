@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import type { Chapter, TreeResponse } from '@storyforge/contracts';
 import { createEmptyDocument } from '@storyforge/editor-schema';
 import { WorkbenchRoute, type WorkbenchClient } from './workbench-page';
@@ -315,5 +315,103 @@ describe('WorkbenchRoute generation bar', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+// ============================================================================
+// M3c-9 T03（W21）：左栏三面板 —— 章节 / 知识库 / 大纲，共享宽度与折叠；
+// nav.panels 默认关（回退知识库抽屉 + 单栏章节树），开启后知识库改为面板。
+// ============================================================================
+describe('WorkbenchRoute left panels (nav.panels)', () => {
+  function leftPanelTabs(): HTMLElement {
+    return screen.getByRole('tablist', { name: '左栏面板' });
+  }
+
+  beforeEach(() => {
+    localStorage.setItem('nav.panels', '1');
+    // 知识库面板复用抽屉逻辑，选中即拉列表/标签；用空结果避免真实网络
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+      const data = String(input).includes('/knowledge/tags')
+        ? []
+        : { items: [], next_cursor: null, total: 0 };
+      return new Response(JSON.stringify({ data, request_id: 'req-kb' }), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      });
+    }));
+  });
+
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('renders three panels with a shared width slider and no knowledge dialog', async () => {
+    renderPage(client());
+    await screen.findByRole('heading', { name: '深链作品' });
+    const tabs = leftPanelTabs();
+    expect(within(tabs).getByRole('tab', { name: '章节' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(tabs).getByRole('tab', { name: '知识库' })).toBeInTheDocument();
+    expect(within(tabs).getByRole('tab', { name: '大纲' })).toBeInTheDocument();
+    // 章节面板默认可见；知识库不再以 dialog 常驻
+    expect(screen.getByRole('tree')).toBeVisible();
+    expect(screen.queryByRole('dialog', { name: '知识库' })).toBeNull();
+    // 三面板共用同一份左栏宽度
+    expect(screen.getByLabelText('左栏面板宽度')).toHaveValue('264');
+  });
+
+  it('switches in place to the knowledge panel, keeping the chapter route and editor', async () => {
+    const view = renderPage(client());
+    await waitFor(() => expect(view.container.querySelector('.ProseMirror')).not.toBeNull());
+    const routeBefore = screen.getByTestId('location').textContent;
+
+    await userEvent.click(within(leftPanelTabs()).getByRole('tab', { name: '知识库' }));
+    const panel = await screen.findByRole('tabpanel', { name: '知识库' });
+    expect(within(panel).getByRole('searchbox', { name: '搜索知识条目' })).toBeVisible();
+    expect(within(panel).getByRole('group', { name: '筛选条件' })).toBeVisible();
+    expect(within(panel).getByRole('button', { name: '+ 快速录入' })).toBeVisible();
+
+    // 切面板不改当前章节与路由，编辑器保持挂载
+    expect(screen.getByTestId('location').textContent).toBe(routeBefore);
+    expect(view.container.querySelector('.ProseMirror')).not.toBeNull();
+  });
+
+  it('renders the read-only outline empty state', async () => {
+    renderPage(client());
+    await screen.findByRole('heading', { name: '深链作品' });
+    await userEvent.click(within(leftPanelTabs()).getByRole('tab', { name: '大纲' }));
+    const panel = await screen.findByRole('tabpanel', { name: '大纲' });
+    expect(within(panel).getByText('暂无大纲。')).toBeVisible();
+    expect(screen.getByTestId('location')).toHaveTextContent('panel=chapter');
+  });
+
+  it('persists the shared width and the selected panel per work', async () => {
+    renderPage(client());
+    await screen.findByRole('heading', { name: '深链作品' });
+    fireEvent.change(screen.getByLabelText('左栏面板宽度'), { target: { value: '320' } });
+    await userEvent.click(within(leftPanelTabs()).getByRole('tab', { name: '大纲' }));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(`storyforge-workbench:${workId}`)!))
+      .toMatchObject({ leftWidth: 320, leftPanel: 'outline' }));
+  });
+
+  it('opens the narrow-screen sheet without a modal dialog or editor focus', async () => {
+    const view = renderPage(client());
+    await waitFor(() => expect(view.container.querySelector('.ProseMirror')).not.toBeNull());
+    const aside = screen.getByRole('complementary', { name: '左栏面板' });
+    expect(aside).not.toHaveClass('is-sheet-open');
+
+    await userEvent.click(screen.getByRole('button', { name: '打开章节导航' }));
+    await waitFor(() => expect(screen.getByRole('complementary', { name: '左栏面板' })).toHaveClass('is-sheet-open'));
+    // 非模态 sheet：不产生 dialog，也不把焦点移进编辑器
+    expect(screen.queryByRole('dialog', { name: '章节导航' })).toBeNull();
+    expect(view.container.querySelector('.ProseMirror')?.contains(document.activeElement)).toBe(false);
+
+    await userEvent.click(screen.getByRole('button', { name: '收起左栏面板' }));
+    expect(screen.getByRole('complementary', { name: '左栏面板' })).not.toHaveClass('is-sheet-open');
+  });
+
+  it('keeps the knowledge drawer fallback when nav.panels is off', async () => {
+    localStorage.setItem('nav.panels', '0');
+    renderPage(client());
+    await screen.findByRole('heading', { name: '深链作品' });
+    expect(screen.queryByRole('tablist', { name: '左栏面板' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '知识库' }));
+    expect(screen.getByRole('dialog', { name: '知识库' })).toBeVisible();
   });
 });

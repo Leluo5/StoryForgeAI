@@ -324,3 +324,41 @@ describe('KnowledgeDrawer（方案 D）', () => {
     expect(selected).toHaveAttribute('aria-current', 'true');
   });
 });
+
+// ============================================================================
+// M3c-9 T03：知识库由 <dialog> 迁为左栏面板（nav.panels），复用同一套检索/筛选/收录逻辑
+// ============================================================================
+describe('KnowledgeDrawer panel mode', () => {
+  it('panel 模式渲染为面板而非 dialog，并保留检索 / 筛选 / 收录入口', async () => {
+    render(
+      <MemoryRouter>
+        <KnowledgeDrawer workId="w1" mode="panel" active />
+      </MemoryRouter>
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const panel = screen.getByRole('region', { name: '知识库' });
+    expect(within(panel).getByRole('searchbox', { name: '搜索知识条目' })).toBeVisible();
+    expect(within(panel).getByRole('tab', { name: '本作品' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(panel).getByRole('group', { name: '筛选条件' })).toBeVisible();
+    expect(within(panel).getByRole('button', { name: '+ 快速录入' })).toBeVisible();
+    expect(within(panel).getByRole('button', { name: '导入 Markdown' })).toBeVisible();
+    // 宽度由左栏共享滑块统一控制，面板内不再渲染抽屉宽度控件
+    expect(screen.queryByRole('button', { name: '调宽抽屉' })).toBeNull();
+    await waitFor(() => expect(listEntries).toHaveBeenCalled());
+  });
+
+  it('panel 模式下 open(entryId) 请求切到知识库面板并定位条目', async () => {
+    const onRequestPanel = vi.fn();
+    const ref = createRef<KnowledgeDrawerHandle>();
+    render(
+      <MemoryRouter>
+        <KnowledgeDrawer ref={ref} workId="w1" mode="panel" onRequestPanel={onRequestPanel} />
+      </MemoryRouter>
+    );
+    ref.current!.open('e2');
+    expect(onRequestPanel).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(fetchEntry).toHaveBeenCalledWith('e2', { workId: 'w1' }));
+    const selected = screen.getByText('人物小传').closest('[data-entry-id="e2"]');
+    expect(selected).toHaveAttribute('aria-current', 'true');
+  });
+});

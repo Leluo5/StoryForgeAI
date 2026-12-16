@@ -95,6 +95,15 @@ interface Props {
   /** 当前作品 id；为 null 时抽屉只允许全局素材库（无作品上下文） */
   workId: string | null;
   onClose?: () => void;
+  /**
+   * M3c-9 T03：'panel' 在左栏面板内渲染（无 <dialog>、无抽屉宽度控件），
+   * 缺省 'dialog' 保留原抽屉（nav.panels 关闭时的回退路径）。
+   */
+  mode?: 'dialog' | 'panel';
+  /** panel 模式下本面板是否被选中（首次选中后才拉列表，切走保留状态不卸载） */
+  active?: boolean;
+  /** panel 模式下外部请求打开（推荐面板「查看」、生成确认条「知识库」）→ 由工作台切到知识库面板 */
+  onRequestPanel?: () => void;
 }
 
 /** 抽屉内部筛选（在 knowledgeReducer 之外，供 Chip 行即时切换） */
@@ -120,9 +129,10 @@ function buildManageHref(filters: DrawerFilters, entryId: string | null): string
  * 左缘 380px 滑出，主内容区不被替换；Esc / 关闭按钮归还焦点到「知识库」触发按钮。
  */
 export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function KnowledgeDrawer(
-  { workId, onClose },
+  { workId, onClose, mode = 'dialog', active = false, onRequestPanel },
   ref
 ) {
+  const isPanel = mode === 'panel';
   // R15：筛选状态 URL 记忆（方案 D §5.4）——打开时从 ?q=&type= 直达还原，变化写回
   const [searchParams, setSearchParams] = useSearchParams();
   const urlQuery = searchParams.get('q') ?? '';
@@ -161,6 +171,8 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
   const [toast, setToast] = useState<string | null>(null);
   /** dialog 是否处于打开态（打开后才拉列表 / 标签，关闭后停止请求） */
   const [opened, setOpened] = useState(false);
+  /** panel 模式：外部 open(entryId) 重复定位时触发一次（opened 已为 true 不会变） */
+  const [focusTick, setFocusTick] = useState(0);
 
   // M3c-5 T10：生成前知识注入开关——关闭时抽屉卡片不渲染「加入生成」（D18，行为与改造前一致）
   const injectionEnabled = Boolean(workId) && readAllFeatureFlags()['knowledge-injection'];
@@ -186,8 +198,24 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
   const listScrollRef = useRef<HTMLDivElement>(null);
   const listScrollTopRef = useRef(0);
 
+  // M3c-9 T03：panel 模式首次选中即视为「打开」——拉列表与标签；切走不卸载，状态保留
+  useEffect(() => {
+    if (isPanel && active) setOpened(true);
+  }, [isPanel, active]);
+
   useImperativeHandle(ref, () => ({
     open(entryId?: string) {
+      if (isPanel) {
+        // panel 模式没有 dialog：由工作台切换到知识库面板，再定位条目
+        onRequestPanel?.();
+        setOpened(true);
+        setFocusTick((tick) => tick + 1);
+        if (entryId) {
+          pendingFocusId.current = entryId;
+          setFilters((prev) => ({ ...prev, keyword: '', types: [], tagIds: [] }));
+        }
+        return;
+      }
       const dialog = dialogRef.current;
       if (!dialog) return;
       // 已打开且再次 open(entryId) 时直接定位
@@ -207,9 +235,13 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
       });
     },
     close() {
+      if (isPanel) {
+        onClose?.();
+        return;
+      }
       dialogRef.current?.close();
     }
-  }), []);
+  }), [isPanel, onRequestPanel, onClose]);
 
   const handleDialogClose = useCallback(() => {
     // M-Rec-1 T06：关闭时保存滚动位置（列表仍挂载，滚动值此刻有效）
@@ -321,7 +353,7 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
       // 定位失败不阻断抽屉打开
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opened]);
+  }, [opened, focusTick]);
 
   // 标签云（Chip 行数据源；失败不阻断检索）
   useEffect(() => {
@@ -447,184 +479,192 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
   const detailOpen = selectedId !== null && (state.detailLoading || state.detail !== null);
   const detailError = state.detailError instanceof Error ? state.detailError.message : null;
 
-  return (
-    <>
-      <dialog ref={dialogRef} className="kb-drawer" style={{ width }} aria-labelledby="kb-drawer-title" onClose={handleDialogClose}>
-        {/* 头部：标题 + 宽度调节 + 关闭 + 全屏管理 → */}
-        <div className="kb-drawer__header">
-          <h2 id="kb-drawer-title" className="kb-drawer__title">知识库</h2>
-          <div className="kb-drawer__width" aria-label="抽屉宽度">
-            <button
-              type="button"
-              className="kb-drawer__width-btn"
-              aria-label="调窄抽屉"
-              disabled={width <= DRAWER_WIDTH_MIN}
-              onClick={() => handleWidthChange(width - 20)}
-            >
-              −
-            </button>
-            <input
-              type="range"
-              className="kb-drawer__width-range"
-              aria-label="抽屉宽度滑块"
-              min={DRAWER_WIDTH_MIN}
-              max={DRAWER_WIDTH_MAX}
-              step={20}
-              value={width}
-              onChange={(e) => handleWidthChange(Number(e.target.value))}
-            />
-            <span className="kb-drawer__width-value">{width}px</span>
-            <button
-              type="button"
-              className="kb-drawer__width-btn"
-              aria-label="调宽抽屉"
-              disabled={width >= DRAWER_WIDTH_MAX}
-              onClick={() => handleWidthChange(width + 20)}
-            >
-              +
-            </button>
-          </div>
-          <div className="kb-drawer__actions">
-            <Button variant="ghost" size="sm" onClick={() => dialogRef.current?.close()}>关闭知识库</Button>
-            <Button variant="ghost" size="sm" onClick={() => openFullManager(selectedId)}>全屏管理 →</Button>
-          </div>
-        </div>
-
-        {/* 库切换：本作品（当前作品引用关系）/ 全局素材库 */}
-        <div className="kb-drawer__lib">
-          <div className="kb-drawer__tabs" role="tablist" aria-label="知识库切换">
-            {workId && (
-              <button
-                type="button"
-                role="tab"
-                className="kb-drawer__tab"
-                aria-selected={activeScope === 'work'}
-                onClick={() => handleScopeChange('work')}
-              >
-                本作品
-              </button>
-            )}
-            <button
-              type="button"
-              role="tab"
-              className="kb-drawer__tab"
-              aria-selected={activeScope === 'global'}
-              onClick={() => handleScopeChange('global')}
-            >
-              全局库
-            </button>
-          </div>
-        </div>
-
-        {/* 搜索（防抖） */}
-        <div className="kb-drawer__search">
+  // M3c-9 T03：panel 模式复用同一套检索/筛选/收录逻辑，只换容器（无 dialog、无抽屉宽度控件）
+  const header = (
+    <div className="kb-drawer__header">
+      <h2 id="kb-drawer-title" className="kb-drawer__title">知识库</h2>
+      {!isPanel && (
+        <div className="kb-drawer__width" aria-label="抽屉宽度">
+          <button
+            type="button"
+            className="kb-drawer__width-btn"
+            aria-label="调窄抽屉"
+            disabled={width <= DRAWER_WIDTH_MIN}
+            onClick={() => handleWidthChange(width - 20)}
+          >
+            −
+          </button>
           <input
-            type="search"
-            className="kb-drawer__search-field"
-            placeholder="搜索标题 / 正文 / 标签"
-            aria-label="搜索知识条目"
-            disabled={state.loading}
-            onChange={(event) => handleKeywordChange(event.target.value)}
+            type="range"
+            className="kb-drawer__width-range"
+            aria-label="抽屉宽度滑块"
+            min={DRAWER_WIDTH_MIN}
+            max={DRAWER_WIDTH_MAX}
+            step={20}
+            value={width}
+            onChange={(e) => handleWidthChange(Number(e.target.value))}
           />
+          <span className="kb-drawer__width-value">{width}px</span>
+          <button
+            type="button"
+            className="kb-drawer__width-btn"
+            aria-label="调宽抽屉"
+            disabled={width >= DRAWER_WIDTH_MAX}
+            onClick={() => handleWidthChange(width + 20)}
+          >
+            +
+          </button>
         </div>
+      )}
+      <div className="kb-drawer__actions">
+        {!isPanel && <Button variant="ghost" size="sm" onClick={() => dialogRef.current?.close()}>关闭知识库</Button>}
+        <Button variant="ghost" size="sm" onClick={() => openFullManager(selectedId)}>全屏管理 →</Button>
+      </div>
+    </div>
+  );
 
-        {/* 类型 / 标签 Chip 筛选（可一键清除） */}
-        <div className="kb-drawer__filters" role="group" aria-label="筛选条件">
-          {TYPE_CHIPS.map((chip) => (
-            <button
-              key={chip.value}
-              type="button"
-              className="kb-drawer__chip"
-              aria-pressed={filters.types.includes(chip.value)}
-              onClick={() => toggleType(chip.value)}
-            >
-              {chip.label}
-            </button>
-          ))}
-          {tags.slice(0, 6).map((tag) => (
-            <button
-              key={tag.id}
-              type="button"
-              className="kb-drawer__chip"
-              aria-pressed={filters.tagIds.includes(tag.id)}
-              onClick={() => toggleTag(tag.id)}
-            >
-              #{tag.name}
-              <span className="kb-drawer__chip-count">{tag.entry_count}</span>
-            </button>
-          ))}
-          {hasFilter && (
-            <button type="button" className="kb-drawer__clear" onClick={clearFilters}>清除</button>
-          )}
-        </div>
+  const body = (
+    <>
 
-        {/* 紧凑卡片列表 */}
-        <div ref={listScrollRef} className="kb-drawer__list" data-work-id={workId ?? ''}>
-          {state.loading ? (
-            <>
-              <div className="kb-drawer__skeleton" aria-hidden="true" />
-              <div className="kb-drawer__skeleton" aria-hidden="true" />
-              <div className="kb-drawer__state" role="status">正在加载…</div>
-            </>
-          ) : listError ? (
-            <div className="kb-drawer__state" role="alert">
-              <p>{listError}</p>
-              <Button variant="secondary" size="sm" onClick={() => loadList()}>重试</Button>
-            </div>
-          ) : state.items.length === 0 ? (
-            <div className="kb-drawer__state">
-              <p>{activeScope === 'work' ? '本作品暂无引用知识' : '全局库为空'}</p>
-              <p className="kb-drawer__state-role">用底部「快速录入」加一条素材。</p>
-            </div>
-          ) : (
-            <>
-              <div className="kb-drawer__list-head">
-                <span>共 {state.total} 条</span>
-                <span>最近更新优先</span>
-              </div>
-              {state.items.map((item) => (
-                <DrawerEntryCard
-                  key={item.id}
-                  entry={item}
-                  current={selectedId === item.id}
-                  referenced={referencedId === item.id}
-                  onSelect={handleSelect}
-                  onReference={handleReference}
-                  // M3c-5 T10：开关关闭时不传该回调，卡片 DOM 与改造前一致
-                  {...(injectionEnabled ? { onAddToGeneration: handleAddToGeneration } : {})}
-                />
-              ))}
-              {state.nextCursor && (
-                <div className="kb-drawer__more">
-                  <Button variant="ghost" size="sm" onClick={() => loadList({ append: true })}>加载更多</Button>
-                </div>
-              )}
-            </>
-          )}
-          {formError && <p className="kb-drawer__state" role="alert">{formError}</p>}
-        </div>
-
-        {/* 抽屉内简易详情（不跳全页） */}
-        {detailOpen && (
-          <DrawerEntryPreview
-            detail={state.detail}
-            loading={state.detailLoading}
-            error={detailError}
-            canReference={Boolean(workId)}
-            referencing={referencingId === selectedId}
-            onClose={closePreview}
-            onReference={() => selectedId && handleReference(selectedId)}
-            onOpenFull={() => selectedId && openFullManager(selectedId)}
-            onEdit={() => selectedId && openFullManager(selectedId)}
-          />
+    {/* 库切换：本作品（当前作品引用关系）/ 全局素材库 */}
+    <div className="kb-drawer__lib">
+      <div className="kb-drawer__tabs" role="tablist" aria-label="知识库切换">
+        {workId && (
+          <button
+            type="button"
+            role="tab"
+            className="kb-drawer__tab"
+            aria-selected={activeScope === 'work'}
+            onClick={() => handleScopeChange('work')}
+          >
+            本作品
+          </button>
         )}
+        <button
+          type="button"
+          role="tab"
+          className="kb-drawer__tab"
+          aria-selected={activeScope === 'global'}
+          onClick={() => handleScopeChange('global')}
+        >
+          全局库
+        </button>
+      </div>
+    </div>
 
-        {/* 固定底部操作区 */}
-        <div className="kb-drawer__footer">
-          <Button variant="primary" size="sm" onClick={() => openPanel('create')}>+ 快速录入</Button>
-          <Button variant="secondary" size="sm" onClick={() => openPanel('import')}>导入 Markdown</Button>
+    {/* 搜索（防抖） */}
+    <div className="kb-drawer__search">
+      <input
+        type="search"
+        className="kb-drawer__search-field"
+        placeholder="搜索标题 / 正文 / 标签"
+        aria-label="搜索知识条目"
+        disabled={state.loading}
+        onChange={(event) => handleKeywordChange(event.target.value)}
+      />
+    </div>
+
+    {/* 类型 / 标签 Chip 筛选（可一键清除） */}
+    <div className="kb-drawer__filters" role="group" aria-label="筛选条件">
+      {TYPE_CHIPS.map((chip) => (
+        <button
+          key={chip.value}
+          type="button"
+          className="kb-drawer__chip"
+          aria-pressed={filters.types.includes(chip.value)}
+          onClick={() => toggleType(chip.value)}
+        >
+          {chip.label}
+        </button>
+      ))}
+      {tags.slice(0, 6).map((tag) => (
+        <button
+          key={tag.id}
+          type="button"
+          className="kb-drawer__chip"
+          aria-pressed={filters.tagIds.includes(tag.id)}
+          onClick={() => toggleTag(tag.id)}
+        >
+          #{tag.name}
+          <span className="kb-drawer__chip-count">{tag.entry_count}</span>
+        </button>
+      ))}
+      {hasFilter && (
+        <button type="button" className="kb-drawer__clear" onClick={clearFilters}>清除</button>
+      )}
+    </div>
+
+    {/* 紧凑卡片列表 */}
+    <div ref={listScrollRef} className="kb-drawer__list" data-work-id={workId ?? ''}>
+      {state.loading ? (
+        <>
+          <div className="kb-drawer__skeleton" aria-hidden="true" />
+          <div className="kb-drawer__skeleton" aria-hidden="true" />
+          <div className="kb-drawer__state" role="status">正在加载…</div>
+        </>
+      ) : listError ? (
+        <div className="kb-drawer__state" role="alert">
+          <p>{listError}</p>
+          <Button variant="secondary" size="sm" onClick={() => loadList()}>重试</Button>
         </div>
-      </dialog>
+      ) : state.items.length === 0 ? (
+        <div className="kb-drawer__state">
+          <p>{activeScope === 'work' ? '本作品暂无引用知识' : '全局库为空'}</p>
+          <p className="kb-drawer__state-role">用底部「快速录入」加一条素材。</p>
+        </div>
+      ) : (
+        <>
+          <div className="kb-drawer__list-head">
+            <span>共 {state.total} 条</span>
+            <span>最近更新优先</span>
+          </div>
+          {state.items.map((item) => (
+            <DrawerEntryCard
+              key={item.id}
+              entry={item}
+              current={selectedId === item.id}
+              referenced={referencedId === item.id}
+              onSelect={handleSelect}
+              onReference={handleReference}
+              // M3c-5 T10：开关关闭时不传该回调，卡片 DOM 与改造前一致
+              {...(injectionEnabled ? { onAddToGeneration: handleAddToGeneration } : {})}
+            />
+          ))}
+          {state.nextCursor && (
+            <div className="kb-drawer__more">
+              <Button variant="ghost" size="sm" onClick={() => loadList({ append: true })}>加载更多</Button>
+            </div>
+          )}
+        </>
+      )}
+      {formError && <p className="kb-drawer__state" role="alert">{formError}</p>}
+    </div>
+
+    {/* 抽屉内简易详情（不跳全页） */}
+    {detailOpen && (
+      <DrawerEntryPreview
+        detail={state.detail}
+        loading={state.detailLoading}
+        error={detailError}
+        canReference={Boolean(workId)}
+        referencing={referencingId === selectedId}
+        onClose={closePreview}
+        onReference={() => selectedId && handleReference(selectedId)}
+        onOpenFull={() => selectedId && openFullManager(selectedId)}
+        onEdit={() => selectedId && openFullManager(selectedId)}
+      />
+    )}
+
+    {/* 固定底部操作区 */}
+    <div className="kb-drawer__footer">
+      <Button variant="primary" size="sm" onClick={() => openPanel('create')}>+ 快速录入</Button>
+      <Button variant="secondary" size="sm" onClick={() => openPanel('import')}>导入 Markdown</Button>
+    </div>
+    </>
+  );
+
+  const overlays = (
+    <>
 
       {/* 快速录入：轻量面板（粘贴文本 + 类型选择） */}
       {panel === 'create' && (
@@ -688,6 +728,28 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
           {toast}
         </div>
       )}
+    </>
+  );
+
+  if (isPanel) {
+    return (
+      <>
+        <section className="kb-drawer kb-drawer--panel" aria-label="知识库">
+          {header}
+          {body}
+        </section>
+        {overlays}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <dialog ref={dialogRef} className="kb-drawer" style={{ width }} aria-labelledby="kb-drawer-title" onClose={handleDialogClose}>
+        {header}
+        {body}
+      </dialog>
+      {overlays}
     </>
   );
 });

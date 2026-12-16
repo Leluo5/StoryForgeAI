@@ -118,6 +118,8 @@ describe('readAllFeatureFlags', () => {
       'plot.health': false,
       // W18 T04-T05：知识库可扫读开关默认关（knowledge.preview 灰度）
       'knowledge.preview': false,
+      // M3c-9 T03：左栏三面板开关默认关（nav.panels 灰度）
+      'nav.panels': false,
     });
   });
 
@@ -195,5 +197,12 @@ describe('readAllFeatureFlags', () => {
     const all = readAllFeatureFlags(storage({}));
     expect(all['plot.health']).toBe(false);
     expect(readAllFeatureFlags(storage({ 'plot.health': '1' }))['plot.health']).toBe(true);
+  });
+
+  it('M3c-9 T03：nav.panels 默认关，且快照含该 key', () => {
+    expect(DEFAULT_FEATURE_FLAGS['nav.panels']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['nav.panels']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'nav.panels': '1' }))['nav.panels']).toBe(true);
   });
 });

@@ -26,6 +26,7 @@ import {
 } from '../works/writing-client';
 import { ApiError } from '../api/client';
 import { ChapterTree, type TreeAction } from './chapter-tree';
+import { LeftOutlinePanel } from './left-outline-panel';
 import { LinkageSelectionCard } from './linkage-selection-card';
 import { PanelCollapseToggle } from './panel-collapse-toggle';
 import { EditorModeSlotContext } from '../editor/editor-mode-slot';
@@ -381,13 +382,24 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
   );
 }
 
+/** M3c-9 T03：左栏三面板（章节 / 知识库 / 大纲），一次只显示一个 */
+type LeftPanelKey = 'chapters' | 'knowledge' | 'outline';
+const LEFT_PANEL_ITEMS: ReadonlyArray<{ key: LeftPanelKey; label: string }> = [
+  { key: 'chapters', label: '章节' },
+  { key: 'knowledge', label: '知识库' },
+  { key: 'outline', label: '大纲' }
+];
+
 interface PanelState {
   leftWidth: number;
   rightWidth: number;
   leftCollapsed: boolean;
   rightCollapsed: boolean;
+  leftPanel: LeftPanelKey;
 }
-const defaults: PanelState = { leftWidth: 264, rightWidth: 280, leftCollapsed: false, rightCollapsed: false };
+const defaults: PanelState = {
+  leftWidth: 264, rightWidth: 280, leftCollapsed: false, rightCollapsed: false, leftPanel: 'chapters'
+};
 // 只接受合法区间内的持久化宽度，损坏数据回退默认值
 function readPanelState(workId: string): PanelState {
   try {
@@ -396,7 +408,8 @@ function readPanelState(workId: string): PanelState {
       leftWidth: typeof value.leftWidth === 'number' && value.leftWidth >= 200 && value.leftWidth <= 400 ? value.leftWidth : 264,
       rightWidth: typeof value.rightWidth === 'number' && value.rightWidth >= 220 && value.rightWidth <= 420 ? value.rightWidth : 280,
       leftCollapsed: value.leftCollapsed === true,
-      rightCollapsed: value.rightCollapsed === true
+      rightCollapsed: value.rightCollapsed === true,
+      leftPanel: LEFT_PANEL_ITEMS.some((item) => item.key === value.leftPanel) ? value.leftPanel as LeftPanelKey : 'chapters'
     };
   } catch { return defaults; }
 }
@@ -441,6 +454,11 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
 
   // M-Ed-5 T03：多页签开关（D08 默认关；关时行为与单页签完全一致）
   const multiTab = readFeatureFlag('editor.multiTab');
+  // M3c-9 T03：左栏三面板开关（默认关；关时保留知识库抽屉与单栏章节树，作为回退路径）
+  const navPanelsEnabled = readFeatureFlag('nav.panels');
+  const leftPanel = panels.leftPanel;
+  // 窄屏底部 sheet 是否展开（非模态，不抢编辑器焦点）
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   // 章节标题解析（页签打开/恢复用）：优先已加载树，回退「章节 N」占位
   const getChapterTitle = useCallback((chapterId: string): string => {
@@ -810,6 +828,16 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     } finally { setExporting(false); }
   }
 
+  // M3c-9 T03：切左栏面板 —— 只改本机面板选择，不改 :chapterId / 中央页签 / 编辑器选区
+  function switchLeftPanel(panel: LeftPanelKey): void {
+    updatePanels({ leftPanel: panel });
+  }
+  // 从外部入口（页头「知识库」、推荐「查看」、生成确认条）打开左栏面板：同时展开折叠态并掀开窄屏 sheet
+  function openLeftPanel(panel: LeftPanelKey): void {
+    updatePanels({ leftPanel: panel, leftCollapsed: false });
+    setSheetOpen(true);
+  }
+
   const navigation = tree ? <ChapterTree tree={tree} currentChapterId={activeChapterId}
     hooksByChapter={readFeatureFlag('plot.hooks') ? chapterHooks : undefined}
     onOpen={(id) => {
@@ -823,6 +851,51 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         navigate(chapterUrl(workId, id));
       }
     }} onAction={performAction} /> : <p role="status">正在加载章节</p>;
+
+  // M3c-9 T03：三面板骨架 —— 一次只显示一个，共享宽度滑块与折叠；知识库面板复用抽屉内部检索/筛选/收录，
+  // 三个面板都保持挂载（hidden）以保留各自状态，切面板不重置当前章节与编辑器选区。
+  const leftPanels = (
+    <div className="left-panels">
+      <div className="left-panels__bar">
+        <div className="left-panels__tabs" role="tablist" aria-label="左栏面板">
+          {LEFT_PANEL_ITEMS.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              role="tab"
+              id={`left-panel-tab-${item.key}`}
+              aria-selected={leftPanel === item.key}
+              aria-controls={`left-panel-${item.key}`}
+              className="left-panels__tab"
+              onClick={() => switchLeftPanel(item.key)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="left-panels__sheet-close" aria-label="收起左栏面板"
+          onClick={() => setSheetOpen(false)}>×</button>
+      </div>
+      {/* 共享宽度滑块：三面板共用同一 --left-width，写入本机偏好 */}
+      <div className="left-panels__width">
+        <label htmlFor="left-panel-width">宽度</label>
+        <input id="left-panel-width" aria-label="左栏面板宽度" type="range" min="200" max="400" step="8"
+          value={panels.leftWidth} onChange={(event) => updatePanels({ leftWidth: Number(event.target.value) })} />
+        <span className="left-panels__width-value">{panels.leftWidth}px</span>
+      </div>
+      <div className="left-panels__body">
+        <section id="left-panel-chapters" role="tabpanel" aria-labelledby="left-panel-tab-chapters"
+          hidden={leftPanel !== 'chapters'}>{navigation}</section>
+        <section id="left-panel-knowledge" role="tabpanel" aria-labelledby="left-panel-tab-knowledge"
+          hidden={leftPanel !== 'knowledge'}>
+          <KnowledgeDrawer ref={knowledgeDrawer} workId={workId} mode="panel"
+            active={leftPanel === 'knowledge'} onRequestPanel={() => openLeftPanel('knowledge')} />
+        </section>
+        <section id="left-panel-outline" role="tabpanel" aria-labelledby="left-panel-tab-outline"
+          hidden={leftPanel !== 'outline'}><LeftOutlinePanel /></section>
+      </div>
+    </div>
+  );
   // 当前章节信息（需求4）：章名 + 字数，正文区左侧展示；章名双击可重命名（复用现有 prompt 编辑规范）
   const currentChapter = tree?.chapters.find((chapter) => chapter.id === activeChapterId);
   function renameCurrentChapter(): void {
@@ -1074,8 +1147,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       <div className="workbench-header-row workbench-header-actions">
         {writerView.readOnly && <Button variant="ghost" size="sm" onClick={() => writerApiRef.current?.takeover()}>接管写入</Button>}
         <Button variant="primary" size="sm" disabled={exporting} onClick={() => void downloadRecovery()}>{exporting ? '导出中' : '导出恢复数据'}</Button>
-        <Button variant="ghost" size="sm" className="panel-trigger left-trigger" onClick={() => openDialog(leftDialog.current)}>打开章节导航</Button>
-        <Button variant="ghost" size="sm" className="panel-trigger knowledge-trigger" onClick={() => knowledgeDrawer.current?.open()}>知识库</Button>
+        <Button variant="ghost" size="sm" className="panel-trigger left-trigger"
+          onClick={() => { if (navPanelsEnabled) openLeftPanel(leftPanel); else openDialog(leftDialog.current); }}>打开章节导航</Button>
+        <Button variant="ghost" size="sm" className="panel-trigger knowledge-trigger"
+          onClick={() => { if (navPanelsEnabled) openLeftPanel('knowledge'); else knowledgeDrawer.current?.open(); }}>知识库</Button>
         <Button variant="primary" size="sm" className="panel-trigger right-trigger" onClick={() => openDialog(rightDialog.current)}>打开{currentPanel === 'revision' ? '修订' : currentPanel === 'version' ? '版本' : currentPanel === 'comment' ? '评论' : currentPanel === 'todo' ? '待办' : currentPanel === 'ai' ? 'AI 创作' : currentPanel === 'agent' ? 'Agent 管理' : currentPanel === 'plot' ? '剧情' : currentPanel === 'plot-version' ? '剧情版本' : '章节信息'}</Button>
         {/* 右侧功能区：入口组（写作/角色版图/剧情树/创作工具）+ 返回作品库。
             整体作为单一 flex item，margin-left:auto 推到最右；容器宽度不足换行时整组仍强制右对齐（需求2），
@@ -1101,10 +1176,14 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     {error && <p role="alert">{error}</p>}
     <div className="workbench-grid" style={style}>
       {/* 需求9：角色版图/剧情树/创作工具时隐藏左侧章节导航栏（grid 列宽 0 + display:none 彻底移除，避免 padding 残留窄缝） */}
-      <aside className={`workbench-left${leftNavHidden ? ' is-hidden' : ''}${panels.leftCollapsed ? ' is-collapsed' : ''}`} aria-label="章节导航栏">
+      <aside className={`workbench-left${leftNavHidden ? ' is-hidden' : ''}${panels.leftCollapsed ? ' is-collapsed' : ''}${navPanelsEnabled ? ' has-nav-panels' : ''}${sheetOpen ? ' is-sheet-open' : ''}`}
+        aria-label={navPanelsEnabled ? '左栏面板' : '章节导航栏'}>
         {/* 折叠/展开按钮：与左侧共享导航工具栏的「展开/收起」同款样式（图标 + 文字 + 悬停底） */}
         <PanelCollapseToggle collapsed={panels.leftCollapsed} onToggle={() => updatePanels({ leftCollapsed: !panels.leftCollapsed })} />
-        {!panels.leftCollapsed && navigation}
+        {/* nav.panels 开：三面板容器（折叠时用 hidden 保留状态）；关：原单栏章节树（回退路径） */}
+        {navPanelsEnabled
+          ? <div hidden={panels.leftCollapsed}>{leftPanels}</div>
+          : !panels.leftCollapsed && navigation}
       </aside>
       <main className="workbench-center" aria-label="正文工作区">
         {/* M-Ed-5 T02/T03：多页签编辑页签栏 —— 仅在开启时渲染；关时行为与单页签完全一致（D08） */}
@@ -1235,23 +1314,29 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         )}
       </aside>
     </div>
-    <dialog ref={leftDialog} className="workbench-dialog left-dialog" aria-labelledby="left-dialog-title" onClose={restoreDialogFocus}>
-      <h2 id="left-dialog-title">章节导航</h2>
-      <Button variant="ghost" size="sm" block onClick={() => leftDialog.current?.close()}>关闭章节导航</Button>
-      {navigation}
-    </dialog>
+    {/* nav.panels 关闭时保留窄屏章节导航 dialog（回退路径）；开启时由左栏面板 + 底部 sheet 承担 */}
+    {!navPanelsEnabled && (
+      <dialog ref={leftDialog} className="workbench-dialog left-dialog" aria-labelledby="left-dialog-title" onClose={restoreDialogFocus}>
+        <h2 id="left-dialog-title">章节导航</h2>
+        <Button variant="ghost" size="sm" block onClick={() => leftDialog.current?.close()}>关闭章节导航</Button>
+        {navigation}
+      </dialog>
+    )}
     <dialog ref={rightDialog} className="workbench-dialog right-dialog" aria-labelledby="right-dialog-title" onClose={restoreDialogFocus}>
       <h2 id="right-dialog-title">{currentPanel === 'revision' ? '修订' : currentPanel === 'version' ? '版本历史' : currentPanel === 'comment' ? '评论' : currentPanel === 'todo' ? '待办' : currentPanel === 'agent' ? 'Agent 管理' : currentPanel === 'plot' ? '剧情' : currentPanel === 'plot-version' ? '剧情版本' : currentPanel === 'role' ? '角色版图' : '章节信息'}</h2>
       <Button variant="ghost" size="sm" block onClick={() => rightDialog.current?.close()}>关闭右侧面板</Button>
       {context('dialog')}
     </dialog>
-    {/* 知识库抽屉（T29）：浮层覆盖，不改三栏宽度；关闭后焦点归还「知识库」触发按钮，正文编辑器保持挂载（D01） */}
-    <KnowledgeDrawer ref={knowledgeDrawer} workId={workId}
-      onClose={() => {
-        // 归还焦点到触发按钮（复用 returnFocus 机制，与左右侧栏 dialog 一致）
-        const trigger = window.document.querySelector<HTMLElement>('.knowledge-trigger');
-        trigger?.focus();
-      }} />
+    {/* 知识库抽屉（T29）：浮层覆盖，不改三栏宽度；关闭后焦点归还「知识库」触发按钮，正文编辑器保持挂载（D01）。
+        M3c-9 T03：nav.panels 开时改由左栏知识库面板承载，不再挂载抽屉（抽屉仅作关闭开关时的回退）。 */}
+    {!navPanelsEnabled && (
+      <KnowledgeDrawer ref={knowledgeDrawer} workId={workId}
+        onClose={() => {
+          // 归还焦点到触发按钮（复用 returnFocus 机制，与左右侧栏 dialog 一致）
+          const trigger = window.document.querySelector<HTMLElement>('.knowledge-trigger');
+          trigger?.focus();
+        }} />
+    )}
     <ConflictDialog conflict={writerView.conflict}
       onResolve={(doc) => writerApiRef.current?.resolveConflict(doc) ?? Promise.resolve()}
       onRestore={() => writerApiRef.current?.restoreFromServer() ?? Promise.resolve()}

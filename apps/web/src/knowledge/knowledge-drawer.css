@@ -49,6 +49,37 @@ dialog.kb-drawer:not([open]) {
   dialog.kb-drawer { width: 100vw; border-right: 0; box-shadow: none; }
 }
 
+/* ───────── M3c-9 T03：左栏面板形态（nav.panels） ─────────
+   与抽屉复用同一套检索/筛选/收录逻辑，只换容器：不再 fixed 覆盖，随左栏宽度伸缩；
+   头部的抽屉宽度控件与「关闭知识库」按钮在面板模式不渲染（宽度由左栏共享滑块统一控制）。 */
+.kb-drawer--panel {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+}
+
+.kb-drawer--panel .kb-drawer__header,
+.kb-drawer--panel .kb-drawer__lib,
+.kb-drawer--panel .kb-drawer__search,
+.kb-drawer--panel .kb-drawer__filters,
+.kb-drawer--panel .kb-drawer__list,
+.kb-drawer--panel .kb-drawer__footer {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.kb-drawer--panel .kb-drawer__header { box-shadow: none; }
+.kb-drawer--panel .kb-drawer__list { flex: 1 1 auto; }
+
 /* ───────────────────────── 头部（48–56px） ───────────────────────── */
 
 .kb-drawer__header {
