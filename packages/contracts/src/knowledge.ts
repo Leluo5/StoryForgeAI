@@ -575,6 +575,62 @@ export const knowledgeRefCleanupResponseSchema = z
   .strict();
 export type KnowledgeRefCleanupResponse = z.infer<typeof knowledgeRefCleanupResponseSchema>;
 
+// ── W18 T03 旧 structured 分批迁移（知识库强化设计-P1P2 §2.1 / §2.3） ──
+// 只处理旧一代 4 类（article / paper / novel / inspiration）；按类型分批、dry_run 预览，
+// 转换失败不覆盖原结构化，标记 failed 后由前端回退原文展示。
+export const KNOWLEDGE_STRUCTURED_MIGRATION_TYPES = ['article', 'paper', 'novel', 'inspiration'] as const;
+export const knowledgeStructuredMigrationTypeSchema = z.enum(KNOWLEDGE_STRUCTURED_MIGRATION_TYPES);
+export type KnowledgeStructuredMigrationType = z.infer<typeof knowledgeStructuredMigrationTypeSchema>;
+export const KNOWLEDGE_STRUCTURED_MIGRATION_BATCH_MAX = 200; // 单类型单批上限
+
+export const knowledgeStructuredMigrationRequestSchema = z
+  .object({
+    dry_run: z.boolean().optional(),
+    entry_types: z.array(knowledgeStructuredMigrationTypeSchema).min(1).max(4).optional(),
+    limit: z.number().int().min(1).max(KNOWLEDGE_STRUCTURED_MIGRATION_BATCH_MAX).optional()
+  })
+  .strict();
+export type KnowledgeStructuredMigrationRequest = z.infer<typeof knowledgeStructuredMigrationRequestSchema>;
+
+export const knowledgeStructuredMigrationSampleSchema = z
+  .object({
+    entry_id: id,
+    title: z.string().max(KNOWLEDGE_TITLE_MAX),
+    // migrated：已转换（dry_run 时为「可转换」）；failed：转换失败，保留原结构并回退原文
+    status: z.enum(['migrated', 'failed']),
+    reason: z.string().max(200).optional()
+  })
+  .strict();
+export type KnowledgeStructuredMigrationSample = z.infer<typeof knowledgeStructuredMigrationSampleSchema>;
+
+export const knowledgeStructuredMigrationTypeResultSchema = z
+  .object({
+    entry_type: knowledgeStructuredMigrationTypeSchema,
+    scanned: z.number().int().nonnegative(),
+    migrated: z.number().int().nonnegative(),
+    failed: z.number().int().nonnegative(),
+    skipped: z.number().int().nonnegative(),
+    samples: z.array(knowledgeStructuredMigrationSampleSchema).max(5)
+  })
+  .strict();
+export type KnowledgeStructuredMigrationTypeResult = z.infer<typeof knowledgeStructuredMigrationTypeResultSchema>;
+
+export const knowledgeStructuredMigrationResponseSchema = z
+  .object({
+    dry_run: z.boolean(),
+    items: z.array(knowledgeStructuredMigrationTypeResultSchema).max(4),
+    totals: z
+      .object({
+        scanned: z.number().int().nonnegative(),
+        migrated: z.number().int().nonnegative(),
+        failed: z.number().int().nonnegative(),
+        skipped: z.number().int().nonnegative()
+      })
+      .strict()
+  })
+  .strict();
+export type KnowledgeStructuredMigrationResponse = z.infer<typeof knowledgeStructuredMigrationResponseSchema>;
+
 // 条目摘要（列表 / 检索结果）
 export const knowledgeEntrySummarySchema = z
   .object({

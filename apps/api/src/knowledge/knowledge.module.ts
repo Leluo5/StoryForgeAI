@@ -46,6 +46,7 @@ import { KnowledgeTagsService } from './tags.service';
 import { KnowledgeTagSuggestionService } from './tag-suggestion.service';
 import { KnowledgeMergeSuggestionsService } from './merge-suggestions.service';
 import { KnowledgeMergeActionsService } from './merge-actions.service';
+import { KnowledgeStructuredMigrationService } from './structured-migration.service';
 import { KnowledgeLinksService } from './links.service';
 import { KnowledgeRefsService } from './refs.service';
 import { KnowledgeReferencesService } from './references.service';
@@ -153,6 +154,7 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgeTagSuggestionService,
     KnowledgeMergeSuggestionsService,
     KnowledgeMergeActionsService,
+    KnowledgeStructuredMigrationService,
     KnowledgeLinksService,
     KnowledgeRefsService,
     KnowledgeReferencesService,

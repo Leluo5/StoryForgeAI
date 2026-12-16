@@ -121,6 +121,7 @@ describe('knowledge merge suggestions (W18 T01, real PostgreSQL)', () => {
     await post(`${base}/${randomUUID()}/ignore`).expect(404);
     await post('/api/v1/knowledge/entries/00000000-0000-4000-8000-000000000000/merge/undo').expect(404);
     await post('/api/v1/knowledge/maintenance/cleanup-refs', { dry_run: true }).expect(404);
+    await post('/api/v1/knowledge/maintenance/migrate-structured', {}).expect(404);
   });
 
   it('扫描任务执行后生成 pending 建议并可按列表读取', async () => {
@@ -246,6 +247,45 @@ describe('knowledge merge suggestions (W18 T01, real PostgreSQL)', () => {
       // 条目仍在回收站，清理只删引用关系
       const trash = await get('/api/v1/knowledge/entries?scope=global&deleted=true').expect(200);
       expect(trash.body.data.items.map((item: { id: string }) => item.id)).toContain(entry);
+    } finally {
+      env.KNOWLEDGE_MERGE_SUGGESTIONS = false;
+    }
+  });
+
+  it('旧 structured 迁移默认 dry_run 预览，显式 false 才写回新结构', async () => {
+    const { env } = await import('../src/config/env');
+    env.KNOWLEDGE_MERGE_SUGGESTIONS = true;
+    try {
+      const longText =
+        '这是一段足够长的原文内容，用于在旧摘要不足一百字时补齐摘要长度。写作素材的结构化迁移需要保证摘要字段满足一百到三百字的契约区间，因此测试数据必须足够长。若原文本身偏短，转换会因摘要不足而失败，并由服务层标记待人工处理。';
+      const legacy = {
+        paragraphs: ['第一段旧内容。', '第二段旧内容。'],
+        key_points: ['要点一', '要点二', '要点三'],
+        summary: '旧摘要。',
+        tag_list: []
+      };
+      const rows: Array<{ id: string }> = await dataSource.query(
+        `INSERT INTO knowledge_entries
+           (id, owner_id, library_scope, entry_type, title, title_key, original_text, content_hash, structured, structure_status)
+         VALUES (gen_random_uuid(), $1, 'global', 'article', '旧文章', '旧文章', $2,
+                 md5(random()::text) || md5(random()::text), $3::jsonb, 'ready')
+         RETURNING id`,
+        [authorId, longText, JSON.stringify(legacy)]
+      );
+      const entryId = rows[0]!.id;
+
+      const preview = await post('/api/v1/knowledge/maintenance/migrate-structured', {}).expect(200);
+      expect(preview.body.data).toMatchObject({ dry_run: true, totals: { scanned: 1, migrated: 1, failed: 0 } });
+      const before = await get(`/api/v1/knowledge/entries/${entryId}`).expect(200);
+      expect(before.body.data.structured).toEqual(legacy);
+
+      const migrated = await post('/api/v1/knowledge/maintenance/migrate-structured', { dry_run: false }).expect(200);
+      expect(migrated.body.data.totals).toMatchObject({ migrated: 1, failed: 0 });
+      const after = await get(`/api/v1/knowledge/entries/${entryId}`).expect(200);
+      expect(after.body.data.structured.paragraphs).toEqual([
+        { order: 1, content: '第一段旧内容。' },
+        { order: 2, content: '第二段旧内容。' }
+      ]);
     } finally {
       env.KNOWLEDGE_MERGE_SUGGESTIONS = false;
     }
