@@ -103,6 +103,26 @@ describe('PlotWorkspace', () => {
     expect(await screen.findByRole('button', { name: '开场 来源 手动' })).toBeVisible();
   });
 
+  it('节点按钮可访问名与状态徽标解耦，状态经 aria-describedby 暴露', async () => {
+    const a = node({ id: 'a', title: '开场', status: 'unwritten' });
+    const client = makeClient({
+      createNode: vi.fn(async () => ({ node: a, version: 2 }))
+    });
+    renderWorkspace(client);
+
+    await userEvent.click(await screen.findByRole('button', { name: '新建空树' }));
+    await userEvent.click(screen.getByRole('button', { name: '新增节点' }));
+
+    const button = await screen.findByRole('button', { name: '开场 来源 手动' });
+    // 可访问名固定为「标题 + 来源」，不随状态徽标文案漂移
+    expect(button.getAttribute('aria-label')).toBe('开场 来源 手动');
+    expect(button.getAttribute('aria-label')).not.toContain('未落笔');
+    // 徽标仍在界面上可见，并通过 aria-describedby 暴露给读屏
+    expect(within(button).getByText('未落笔')).toBeVisible();
+    expect(button.getAttribute('aria-describedby')).toBe('plot-node-status-a');
+    expect(document.getElementById('plot-node-status-a')?.textContent).toBe('未落笔');
+  });
+
   it('renders distinct styles for parent, linear and non-linear edges', async () => {
     const a = node({ id: 'a', title: 'A' });
     const b = node({ id: 'b', title: 'B', parent_id: 'a' });
