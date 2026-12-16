@@ -17,6 +17,10 @@ export class PlotNodeTextAnchorEntity {
   @Column({ type: 'varchar', length: 40, nullable: true }) invalid_reason!: string | null;
   // W17 T08：锚点来源 manual（手工关联）/ draft（节点起草接受后回写）
   @Column({ type: 'varchar', length: 16, default: 'manual' }) source!: 'manual' | 'draft';
+  // W25b §2.11 生命周期元信息：旧行为不写，保持为空
+  @Column({ type: 'timestamptz', nullable: true }) invalidated_at!: Date | null;
+  @Column({ type: 'timestamptz', nullable: true }) last_verified_at!: Date | null;
+  @Column({ type: 'int', nullable: true }) verified_chapter_version!: number | null;
   @Column({ type: 'uuid' }) created_by!: string;
   @CreateDateColumn({ type: 'timestamptz' }) created_at!: Date;
   @UpdateDateColumn({ type: 'timestamptz' }) updated_at!: Date;

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Inject, Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, ConflictException, Optional } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { applyOperations, canonicalizeContent } from '@storyforge/editor-schema';
@@ -11,11 +11,13 @@ import type {
   RevisionOperation,
   RevisionStatus
 } from '@storyforge/contracts';
+import { AiTaskEntity } from '../database/ai-task.entity';
 import { RevisionSetEntity } from '../database/revision-set.entity';
 import { WorkEntity } from '../database/work.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { VersionSnapshotEntity } from '../database/version-snapshot.entity';
 import { AuditService } from './audit.service';
+import { DraftOriginService } from './draft-origin.service';
 import { extractPlainText, normalizePlainText } from '../writing/chapter-text';
 
 export const OP_STATUS = ['pending', 'accepted', 'rejected'] as const;
@@ -83,7 +85,9 @@ async function assertOwnedChapter(manager: EntityManager, workId: string, chapte
 export class RevisionService {
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
-    @Inject(AuditService) private readonly auditService: AuditService
+    @Inject(AuditService) private readonly auditService: AuditService,
+    // W25b §2.12：接受 AI 修订后写段落来源（开关关闭时 no-op；单测可省略）
+    @Optional() @Inject(DraftOriginService) private readonly draftOrigins?: DraftOriginService
   ) {}
 
   /**
@@ -185,6 +189,7 @@ export class RevisionService {
         const chapter = await manager.getRepository(ChapterEntity).findOneBy({ id: revisionSet.chapter_id });
         if (chapter) {
           try {
+            const beforeDocument = chapter.document;
             const nextDoc = applyOperations(chapter.document, [toSteps([target.step])[0]!]);
             chapter.document = nextDoc.toJSON();
             chapter.version = chapter.version + 1;
@@ -193,6 +198,34 @@ export class RevisionService {
             chapter.search_text = normalizePlainText(extractPlainText(nextDoc.toJSON()));
             chapter.last_edited_at = new Date();
             await manager.save(chapter);
+            // W25b §2.12：接受 AI 修订写来源（ai_task + 任务 id）；保存点隔离，失败不回滚正文
+            try {
+              const task = await manager
+                .getRepository(AiTaskEntity)
+                .findOneBy({ result_revision_set_id: revisionSet.id });
+              await manager.transaction(async (originManager) =>
+                this.draftOrigins?.recordDocumentChange(originManager, {
+                  workId,
+                  chapterId: chapter.id,
+                  sourceType: 'ai_task',
+                  sourceId: task?.id ?? null,
+                  fromVersion: chapter.version - 1,
+                  toVersion: chapter.version,
+                  summary: '接受 AI 修订',
+                  before: beforeDocument,
+                  after: chapter.document
+                })
+              );
+            } catch {
+              await this.auditService.record(
+                authorId,
+                'origin_write_failed',
+                'chapter',
+                chapter.id,
+                { revision_set_id: revisionSet.id },
+                workId
+              );
+            }
           } catch {
             // 占位/非法 step（前端「创建 AI 修订集」占位操作、或测试构造的假 step）无法应用为真实正文变更：
             // 仅推进修订集状态，不写正文、不改版本。真实 AI replace step 才走上方写入分支。

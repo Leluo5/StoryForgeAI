@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import type { Work } from '@storyforge/contracts';
 import { Button, Card, Input, Modal, Spinner, Textarea } from '@storyforge/ui';
 import { createWork, getTree, listWorks, updateWork } from './writing-client';
+import { readFeatureFlag } from '../editor/feature-flags';
+import { WorkBackupDialog } from './work-backup-dialog';
 import './works-page.css';
 
 function formatDate(value: Work['created_at']): string {
@@ -35,6 +37,9 @@ export function WorksPage() {
   const [accessCode, setAccessCode] = useState('');
   const [archivingId, setArchivingId] = useState<string>();
   const [openingId, setOpeningId] = useState<string>();
+  // W25b §2.13：作品备份入口（前端开关 work.backup，默认关）
+  const [backupWork, setBackupWork] = useState<Work | null>(null);
+  const [backupEnabled] = useState(() => readFeatureFlag('work.backup'));
   const [error, setError] = useState('');
 
   const load = useCallback(async (search = '') => {
@@ -194,6 +199,19 @@ export function WorksPage() {
                     >
                       {archivingId === work.id ? '归档中' : '归档'}
                     </Button>
+                    {backupEnabled ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`备份${work.title}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setBackupWork(work);
+                        }}
+                      >
+                        备份
+                      </Button>
+                    ) : null}
                   </div>
                 </div>
               </Card>
@@ -263,6 +281,15 @@ export function WorksPage() {
           ) : null}
         </form>
       </Modal>
+
+      {backupWork ? (
+        <WorkBackupDialog
+          workId={backupWork.id}
+          workTitle={backupWork.title}
+          open
+          onClose={() => setBackupWork(null)}
+        />
+      ) : null}
     </main>
   );
 }

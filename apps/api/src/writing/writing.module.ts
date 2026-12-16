@@ -24,14 +24,16 @@ import { ChapterSaveService } from './chapter-save.service';
 import { ExperienceController } from './experience.controller';
 import { ExperienceService } from './experience.service';
 import { RevisionModule } from '../revision/revision.module';
+import { PlotModule } from '../plot/plot.module';
 import { env } from '../config/env';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([WorkEntity, VolumeEntity, ChapterEntity, ChapterChangeEntity]),
     AuthModule,
-    // W19 T05：阶段流转审计复用 M2 的 AuditService
-    RevisionModule
+    // W19 T05：阶段流转审计复用 M2 的 AuditService；W25b：锚点校验调度复用剧情模块
+    RevisionModule,
+    PlotModule
   ],
   providers: [
     WorkService,

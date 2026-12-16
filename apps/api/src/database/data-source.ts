@@ -150,6 +150,12 @@ import { ChapterNavigationVolumeTarget1762800001600 } from './migrations/1762800
 import { ChapterStagePipeline1762800001700 } from './migrations/1762800001700-chapter-stage-pipeline';
 import { FeatureSettings1762800000600 } from './migrations/1762800000600-feature-settings';
 import { ReaderFeedbackLinkEntity } from './reader-feedback-link.entity';
+import { PlotAnchorLifecycle1762800001800 } from './migrations/1762800001800-plot-anchor-lifecycle';
+import { ChapterDraftOrigins1762800001900 } from './migrations/1762800001900-chapter-draft-origins';
+import { WorkBackups1762800002000 } from './migrations/1762800002000-work-backups';
+import { PlotAnchorEventEntity } from './plot-anchor-event.entity';
+import { ChapterDraftOriginEntity } from './chapter-draft-origin.entity';
+import { WorkBackupEntity } from './work-backup.entity';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -237,7 +243,10 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       ChatRoomEntity,
       ChatRoomEventEntity,
       AgentVersionEntity,
-      LegacyIdMapEntity
+      LegacyIdMapEntity,
+      PlotAnchorEventEntity,
+      ChapterDraftOriginEntity,
+      WorkBackupEntity
     ],
     migrations: [
       AuthBase1736899200000,
@@ -306,6 +315,9 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       ChapterNavigationMeta1762800001500,
       ChapterNavigationVolumeTarget1762800001600,
       ChapterStagePipeline1762800001700,
+      PlotAnchorLifecycle1762800001800,
+      ChapterDraftOrigins1762800001900,
+      WorkBackups1762800002000,
       FeatureSettings1762800000600
     ],
     migrationsTableName: 'migrations',

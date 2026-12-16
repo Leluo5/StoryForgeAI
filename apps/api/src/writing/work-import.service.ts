@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { canonicalizeContent, markdownToDocument } from '@storyforge/editor-schema';
@@ -10,6 +10,7 @@ import type {
 import { WorkEntity } from '../database/work.entity';
 import { VolumeEntity } from '../database/volume.entity';
 import { ChapterEntity } from '../database/chapter.entity';
+import { DraftOriginService } from '../revision/draft-origin.service';
 import { countDocumentCharacters } from './work.service';
 import { toChapterSummary } from './structure.service';
 import { extractPlainText, normalizePlainText } from './chapter-text';
@@ -30,7 +31,11 @@ interface ParsedVolume {
 // 新卷排在现有卷之后，章内顺序按请求顺序；不写锚点、不改既有章节。
 @Injectable()
 export class WorkImportService {
-  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
+  constructor(
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    // W25b §2.12：导入章节写 import 来源（开关关闭时 no-op；单测可省略）
+    @Optional() @Inject(DraftOriginService) private readonly draftOrigins?: DraftOriginService
+  ) {}
 
   async import(authorId: string, workId: string, input: WorkImportRequest): Promise<WorkImportResponse> {
     return this.dataSource.transaction(async (manager) => {
@@ -55,6 +60,7 @@ export class WorkImportService {
       const createdVolumeIds: string[] = [];
       const createdChapterIds: string[] = [];
       const createdChapters: WorkImportResponse['created_chapters'] = [];
+      const importBatchId = randomUUID();
       let volumePosition = await nextVolumePosition(manager, workId);
       for (const volume of parsed) {
         const volumeEntity = await manager.getRepository(VolumeEntity).save(
@@ -86,6 +92,22 @@ export class WorkImportService {
           );
           createdChapterIds.push(saved.id);
           createdChapters.push(toChapterSummary(saved));
+          try {
+            // 保存点隔离：来源写入失败不影响导入事务
+            await manager.transaction(async (originManager) =>
+              this.draftOrigins?.recordChapterImport(originManager, {
+                workId,
+                chapterId: saved.id,
+                fromVersion: 0,
+                toVersion: 0,
+                after: saved.document,
+                importBatchId,
+                summary: '导入'
+              })
+            );
+          } catch {
+            // 来源写入失败不影响导入事务结果；页面显示未知
+          }
         }
       }
 

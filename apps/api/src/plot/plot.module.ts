@@ -7,6 +7,7 @@ import { PlotVersionEntity } from '../database/plot-version.entity';
 import { PlotLinkEntity } from '../database/plot-link.entity';
 import { PlotGroupEntity } from '../database/plot-group.entity';
 import { PlotNodeTextAnchorEntity } from '../database/plot-node-text-anchor.entity';
+import { PlotAnchorEventEntity } from '../database/plot-anchor-event.entity';
 import { PlotNodeCharacterOwnerEntity } from '../database/plot-node-character-owner.entity';
 import { DerivationSessionEntity } from '../database/derivation-session.entity';
 import { DerivationStepEntity } from '../database/derivation-step.entity';
@@ -41,6 +42,8 @@ import { PlotOwnerController } from './plot-owner.controller';
 import { PlotBranchController } from './plot-branch.controller';
 import { PlotVersionController } from './plot-version.controller';
 import { PlotAnchorController } from './plot-anchor.controller';
+import { PlotAnchorLifecycleController } from './plot-anchor-lifecycle.controller';
+import { PlotAnchorLifecycleService } from './plot-anchor-lifecycle.service';
 import { PlotHooksController } from './plot-hooks.controller';
 import { PlotHooksService } from './plot-hooks.service';
 import { PlotFactsController } from './plot-facts.controller';
@@ -72,6 +75,7 @@ import { RevisionModule } from '../revision/revision.module';
       PlotLinkEntity,
       PlotGroupEntity,
       PlotNodeTextAnchorEntity,
+      PlotAnchorEventEntity,
       PlotNodeCharacterOwnerEntity,
       DerivationSessionEntity,
       DerivationStepEntity,
@@ -112,6 +116,7 @@ import { RevisionModule } from '../revision/revision.module';
     PlotDiffService,
     PlotHealthService,
     PlotNodeDraftService,
+    PlotAnchorLifecycleService,
     AuditService
   ],
   controllers: [
@@ -121,6 +126,7 @@ import { RevisionModule } from '../revision/revision.module';
     PlotBranchController,
     PlotVersionController,
     PlotAnchorController,
+    PlotAnchorLifecycleController,
     PlotHooksController,
     PlotFactsController,
     PlotCausalController,
@@ -131,6 +137,6 @@ import { RevisionModule } from '../revision/revision.module';
     PlotHealthController,
     PlotNodeDraftController
   ],
-  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService, PlotTemplateService, ReaderFeedbackService, PlotForkService, PlotDiffService, PlotHealthService, PlotNodeDraftService]
+  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotAnchorLifecycleService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService, PlotTemplateService, ReaderFeedbackService, PlotForkService, PlotDiffService, PlotHealthService, PlotNodeDraftService]
 })
 export class PlotModule {}

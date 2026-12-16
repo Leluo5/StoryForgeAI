@@ -34,6 +34,9 @@ import { useShortcuts } from './shortcuts/use-shortcuts';
 import { createShortcutPersistence } from './shortcuts/persistence';
 import { ShortcutsSettingsModal } from './shortcuts/shortcuts-settings';
 import { useCharacterCount } from './status-bar/use-character-count';
+import { DraftOriginBadge } from './draft-origin-badge';
+import { paragraphPidAt } from './draft-origin';
+import { readFeatureFlag } from './feature-flags';
 import { EditorToolbar, type ToolbarAction } from './toolbar/editor-toolbar';
 import { useToolbarCollapse } from './toolbar/use-toolbar-collapse';
 import './toolbar/editor-toolbar.css';
@@ -110,6 +113,25 @@ export function EditorPane({
   // 状态栏展示 + 手动控制（性能模式/恢复装饰）经 editorRef 转发回编辑器。
   const [decorationTier, setDecorationTier] = useState<DecorationTier>('L0');
   const editorRef = useRef<ProseMirrorEditorHandle>(null);
+  // W25b §2.12：当前光标所在段落 pid（开关 plot.draftTrace 打开时用于显示来源小标）
+  const [draftTraceEnabled] = useState(() => readFeatureFlag('plot.draftTrace'));
+  const [activePid, setActivePid] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!draftTraceEnabled) return;
+    const handleSelection = (): void => {
+      const view = editorRef.current?.getView();
+      if (!view) {
+        setActivePid(undefined);
+        return;
+      }
+      setActivePid(paragraphPidAt(view.state.doc, view.state.selection.from));
+    };
+    window.document.addEventListener('selectionchange', handleSelection);
+    return () => window.document.removeEventListener('selectionchange', handleSelection);
+  }, [draftTraceEnabled]);
+  useEffect(() => {
+    setActivePid(undefined);
+  }, [chapterId]);
   // M-Ed-5 T03：把内部编辑器句柄同步给外层（多页签切换前读 selection/scrollTop）。
   // editorRef.current 在 ProseMirrorEditor 挂载后才被赋值，这里用 effect 在每次渲染后同步；
   // 卸载时置 null，避免外层持用已销毁的视图。
@@ -390,6 +412,10 @@ export function EditorPane({
         只写 reader_feedback_links，不触发章节版本，不改正文。 */}
     {menu ? <PlotChapterFeedback workId={menu.workId} chapterId={menu.chapterId}
       onNotify={(message, kind) => menu.showToast(message, { durationMs: kind === 'error' ? 0 : 3000 })} /> : null}
+    {/* W25b §2.12：段落来源小标（开关 plot.draftTrace，只读；无记录显示未知） */}
+    {draftTraceEnabled && menu && chapterId && activePid ? (
+      <DraftOriginBadge workId={menu.workId} chapterId={chapterId} pid={activePid} />
+    ) : null}
     {/* 底栏（T13）：本章字数 / 今日新增 / 目标进度（§3.11 + D10）；T08：装饰档位与手动控制 */}
     <EditorStatusBar chars={count.chars} todayChars={count.todayChars} isFocus={isFocus}
       decorationTier={decorationTier}

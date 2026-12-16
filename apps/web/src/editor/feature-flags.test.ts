@@ -133,6 +133,10 @@ describe('readAllFeatureFlags', () => {
       'workbench.rhythm': false,
       'workbench.import': false,
       'workbench.voice': false,
+      // W25b：锚点生命周期 / 草稿来源 / 作品备份开关默认关
+      'plot.anchorLifecycle': false,
+      'plot.draftTrace': false,
+      'work.backup': false,
     });
   });
 
@@ -226,5 +230,15 @@ describe('readAllFeatureFlags', () => {
     const all = readAllFeatureFlags(storage({}));
     expect(all['plot.health']).toBe(false);
     expect(readAllFeatureFlags(storage({ 'plot.health': '1' }))['plot.health']).toBe(true);
+  });
+
+  it('W25b：三开关默认关，逐个开启只影响自身', () => {
+    for (const key of ['plot.anchorLifecycle', 'plot.draftTrace', 'work.backup'] as const) {
+      expect(DEFAULT_FEATURE_FLAGS[key]).toBe(false);
+      expect(readAllFeatureFlags(storage({}))[key]).toBe(false);
+      const enabled = readAllFeatureFlags(storage({ [key]: '1' }));
+      expect(enabled[key]).toBe(true);
+      expect(Object.values(enabled).filter(Boolean)).toHaveLength(4);
+    }
   });
 });

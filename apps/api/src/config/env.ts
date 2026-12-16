@@ -298,6 +298,27 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // W25b F4 §2.11 锚点后半程（剧情强化设计-2.8至2.13 §五）。
+  // 默认关：关闭态失效列表/重挂/解除/批量四端点 404，既有锚点 CRUD 与惰性判定行为不变。
+  PLOT_ANCHOR_LIFECYCLE: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // W25b F5 §2.12 草稿可追溯（剧情强化设计-2.8至2.13 §六）。
+  // 默认关：关闭态来源两端点 404，且接受修订/保存/导入不写 chapter_draft_origins。
+  PLOT_DRAFT_TRACE: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // W25b F6 §2.13 作品备份（剧情强化设计-2.8至2.13 §七）。
+  // 默认关：关闭态备份四端点 404，既有树导出（schema_version=2/3，不含版本与锚点）不变。
+  WORK_BACKUP: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

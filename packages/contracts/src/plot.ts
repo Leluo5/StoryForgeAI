@@ -188,7 +188,8 @@ const queryBoolean = (defaultValue: boolean) =>
 // 变更类型：manual（手动保存）/ auto（回写确认、建树提交、导入）/ rollback（回滚）
 export const plotChangeTypeSchema = z.enum(['manual', 'auto', 'rollback']);
 export const plotAnchorStatusSchema = z.enum(['active', 'invalid']);
-export const plotAnchorReasonSchema = z.enum(['paragraph_missing']);
+// W25b §2.11：段落缺失自动失效 / 手工解除；旧数据只有 paragraph_missing
+export const plotAnchorReasonSchema = z.enum(['paragraph_missing', 'manual_detach']);
 // W17 T08 节点到正文：锚点来源 manual（正文选区/节点详情手工关联）| draft（节点起草接受后回写）
 export const plotAnchorSourceSchema = z.enum(['manual', 'draft']);
 export const plotBranchScopeSchema = z.union([z.literal('main'), id]);

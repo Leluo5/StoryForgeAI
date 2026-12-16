@@ -57,7 +57,11 @@ export type FeatureFlagKey =
   | 'workbench.stage'
   | 'workbench.rhythm'
   | 'workbench.import'
-  | 'workbench.voice';
+  | 'workbench.voice'
+  // W25b 剧情 §2.11–§2.13（默认关闭；关闭时不渲染失效重挂/来源徽标/备份入口）
+  | 'plot.anchorLifecycle'
+  | 'plot.draftTrace'
+  | 'work.backup';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -91,7 +95,10 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'workbench.stage': false,
   'workbench.rhythm': false,
   'workbench.import': false,
-  'workbench.voice': false
+  'workbench.voice': false,
+  'plot.anchorLifecycle': false,
+  'plot.draftTrace': false,
+  'work.backup': false
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -148,6 +155,9 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'workbench.stage': readFeatureFlag('workbench.stage', storage),
     'workbench.rhythm': readFeatureFlag('workbench.rhythm', storage),
     'workbench.import': readFeatureFlag('workbench.import', storage),
-    'workbench.voice': readFeatureFlag('workbench.voice', storage)
+    'workbench.voice': readFeatureFlag('workbench.voice', storage),
+    'plot.anchorLifecycle': readFeatureFlag('plot.anchorLifecycle', storage),
+    'plot.draftTrace': readFeatureFlag('plot.draftTrace', storage),
+    'work.backup': readFeatureFlag('work.backup', storage)
   };
 }

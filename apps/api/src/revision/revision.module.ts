@@ -9,7 +9,10 @@ import { NotificationEntity } from '../database/notification.entity';
 import { AuditLogEntity } from '../database/audit-log.entity';
 import { WorkEntity } from '../database/work.entity';
 import { ChapterEntity } from '../database/chapter.entity';
+import { ChapterDraftOriginEntity } from '../database/chapter-draft-origin.entity';
 import { RevisionService } from './revision.service';
+import { DraftOriginService } from './draft-origin.service';
+import { DraftOriginController } from './draft-origin.controller';
 import { VersionService } from './version.service';
 import { CommentService } from './comment.service';
 import { TodoService } from './todo.service';
@@ -27,12 +30,13 @@ import { NotificationController, RevisionController } from './revision.controlle
       NotificationEntity,
       AuditLogEntity,
       WorkEntity,
-      ChapterEntity
+      ChapterEntity,
+      ChapterDraftOriginEntity
     ]),
     AuthModule
   ],
-  controllers: [RevisionController, NotificationController],
-  providers: [RevisionService, VersionService, CommentService, TodoService, NotificationService, AuditService],
-  exports: [RevisionService, VersionService, CommentService, TodoService, NotificationService, AuditService]
+  controllers: [RevisionController, NotificationController, DraftOriginController],
+  providers: [RevisionService, DraftOriginService, VersionService, CommentService, TodoService, NotificationService, AuditService],
+  exports: [RevisionService, DraftOriginService, VersionService, CommentService, TodoService, NotificationService, AuditService]
 })
 export class RevisionModule {}
