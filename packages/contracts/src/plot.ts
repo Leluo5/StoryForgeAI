@@ -784,6 +784,15 @@ export const createPlotGenerationRequestSchema = z.discriminatedUnion('source', 
   })
 ]);
 
+// W17 增量建树的章节区间快照：草稿与差异响应共用（chapter_ids 按章序升序）
+export const PLOT_DIFF_MAX_RANGE_CHAPTERS = 20;
+
+export const plotGenerationSourceRangeSchema = z.object({
+  from_chapter_id: id,
+  to_chapter_id: id,
+  chapter_ids: z.array(id).min(1).max(PLOT_DIFF_MAX_RANGE_CHAPTERS)
+});
+
 export const plotGenerationDraftSchema = z.object({
   id,
   work_id: id,
@@ -794,6 +803,8 @@ export const plotGenerationDraftSchema = z.object({
   payload: plotTreeDraftPayloadSchema.nullable(),
   error: z.record(z.unknown()).nullable(),
   task_id: id.nullable(),
+  // W17 增量建树：章节区间草稿才有，旧草稿缺省（可选，不改变既有响应结构）
+  source_range: plotGenerationSourceRangeSchema.nullable().optional(),
   created_at: timestamp,
   updated_at: timestamp
 });
@@ -913,6 +924,98 @@ export const commitPlotGenerationRequestSchema = z
     }
   });
 
+// ───────────────────────────── 增量建树与差异合并（W17，剧情强化设计 §三） ─────────────────────────────
+// 选章节区间重新解析，产出「新增 / 修改 / 待删」三类差异；默认只追加，修改与删除必须逐条勾选。
+// 复用 plot_generate 草稿链路（source='novel_text'），草稿增加 diff_json 与 source_range。
+
+export const PLOT_DIFF_SIMILARITY_THRESHOLD = 0.75;
+
+export const plotGenerationDiffChangeSchema = z.enum(['added', 'modified', 'removed']);
+export const plotGenerationMatchReasonSchema = z.enum(['title', 'chapter', 'similarity']);
+export const plotGenerationMergeModeSchema = z.enum(['append_only', 'apply_selected']);
+export const plotGenerationMergeActionSchema = z.enum(['add', 'update', 'delete']);
+export const plotGenerationChangedFieldSchema = z.enum(['title', 'summary', 'content']);
+
+export const createPlotGenerationDiffRequestSchema = z.object({
+  from_chapter_id: id,
+  to_chapter_id: id
+});
+
+export const plotGenerationDiffItemSchema = z.object({
+  // 稳定差异项 id：add-<序号> / mod-<节点 id> / del-<节点 id>，合并时按它选择
+  id: z.string().trim().min(1).max(64),
+  change_type: plotGenerationDiffChangeSchema,
+  title,
+  summary: summary.nullable(),
+  content,
+  // 新增节点在本批新增中的父 item；null 表示按 parent_node_id 或树根挂载（只追加）
+  parent_item_id: z.string().trim().min(1).max(64).nullable(),
+  // 父节点已存在时的挂载点（父草稿节点命中既有节点且无需修改时使用）
+  parent_node_id: id.nullable(),
+  matched_node_id: id.nullable(),
+  matched_title: z.string().trim().max(120).nullable(),
+  match_reason: plotGenerationMatchReasonSchema.nullable(),
+  // 0–1，标题精确命中记 1
+  match_score: z.number().min(0).max(1).nullable(),
+  changed_fields: z.array(plotGenerationChangedFieldSchema)
+});
+
+export const plotGenerationDiffSchema = z.object({
+  draft_id: id,
+  work_id: id,
+  status: plotGenerationStatusSchema,
+  source_range: plotGenerationSourceRangeSchema,
+  added: z.array(plotGenerationDiffItemSchema),
+  modified: z.array(plotGenerationDiffItemSchema),
+  removed: z.array(plotGenerationDiffItemSchema),
+  counts: z.object({
+    added: z.number().int().nonnegative(),
+    modified: z.number().int().nonnegative(),
+    removed: z.number().int().nonnegative()
+  })
+});
+
+export const plotGenerationMergeItemSchema = z.object({
+  item_id: z.string().trim().min(1).max(64),
+  action: plotGenerationMergeActionSchema,
+  // 手工改挂：update / delete 的目标节点；缺省用差异项的 matched_node_id
+  node_id: id.optional()
+});
+
+export const mergePlotGenerationDiffRequestSchema = z
+  .object({
+    // append_only：只追加新增项（items 为空表示全部新增）；apply_selected：逐条应用所选差异
+    mode: plotGenerationMergeModeSchema.default('append_only'),
+    items: z.array(plotGenerationMergeItemSchema).max(200).default([])
+  })
+  .superRefine((value, ctx) => {
+    if (value.mode === 'apply_selected' && value.items.length === 0) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: '逐条应用必须至少选择一项差异', path: ['items'] });
+    }
+    if (value.mode === 'append_only' && value.items.some((item) => item.action !== 'add')) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: '只追加模式不支持修改或删除', path: ['items'] });
+    }
+    const ids = value.items.map((item) => item.item_id);
+    if (new Set(ids).size !== ids.length) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: '同一差异项不能重复提交', path: ['items'] });
+    }
+  });
+
+export const mergePlotGenerationDiffResponseSchema = z.object({
+  draft_id: id,
+  mode: plotGenerationMergeModeSchema,
+  changed: z.boolean(),
+  version: z.number().int().nonnegative(),
+  // 合并前自动存版，合并后可一键撤销（复用 M3c-4 版本回滚）
+  pre_merge_version: z.number().int().positive().nullable(),
+  post_merge_version: z.number().int().positive().nullable(),
+  added_node_ids: z.array(id),
+  updated_node_ids: z.array(id),
+  removed_node_ids: z.array(id),
+  removed_anchors: z.number().int().nonnegative(),
+  skipped_item_ids: z.array(z.string())
+});
+
 // ───────────────────────────── 类型导出 ─────────────────────────────
 
 export type PlotTree = z.infer<typeof plotTreeSchema>;
@@ -938,6 +1041,16 @@ export type PlotForkCompareResponse = z.infer<typeof plotForkCompareResponseSche
 export type AdoptPlotForkResponse = z.infer<typeof adoptPlotForkResponseSchema>;
 export type PlotGenerationSource = z.infer<typeof plotGenerationSourceSchema>;
 export type PlotGenerationDraft = z.infer<typeof plotGenerationDraftSchema>;
+export type PlotGenerationSourceRange = z.infer<typeof plotGenerationSourceRangeSchema>;
+export type PlotGenerationDiffChange = z.infer<typeof plotGenerationDiffChangeSchema>;
+export type PlotGenerationMatchReason = z.infer<typeof plotGenerationMatchReasonSchema>;
+export type PlotGenerationDiffItem = z.infer<typeof plotGenerationDiffItemSchema>;
+export type PlotGenerationDiff = z.infer<typeof plotGenerationDiffSchema>;
+export type CreatePlotGenerationDiffRequest = z.infer<typeof createPlotGenerationDiffRequestSchema>;
+export type PlotGenerationMergeMode = z.infer<typeof plotGenerationMergeModeSchema>;
+export type PlotGenerationMergeItem = z.infer<typeof plotGenerationMergeItemSchema>;
+export type MergePlotGenerationDiffRequest = z.infer<typeof mergePlotGenerationDiffRequestSchema>;
+export type MergePlotGenerationDiffResponse = z.infer<typeof mergePlotGenerationDiffResponseSchema>;
 export type PlotTemplateTarget = z.infer<typeof plotTemplateTargetSchema>;
 export type PlotTemplateBeatSnapshot = z.infer<typeof plotTemplateBeatSnapshotSchema>;
 export type PlotTemplatePreviewNode = z.infer<typeof plotTemplatePreviewNodeSchema>;

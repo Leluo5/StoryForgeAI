@@ -38,7 +38,11 @@ import {
   adoptPlotForkRequestSchema,
   plotDeriveForkSchema,
   plotForkCompareResponseSchema,
-  adoptPlotForkResponseSchema
+  adoptPlotForkResponseSchema,
+  createPlotGenerationDiffRequestSchema,
+  plotGenerationDiffSchema,
+  mergePlotGenerationDiffRequestSchema,
+  mergePlotGenerationDiffResponseSchema
 } from './plot';
 
 const uuid = () => crypto.randomUUID();
@@ -576,5 +580,117 @@ describe('plot derive fork contracts (W17)', () => {
     expect(
       adoptPlotForkResponseSchema.safeParse({ fork: fork(), node_ids: [uuid()], version: 3 }).success
     ).toBe(true);
+  });
+
+  it('增量建树区间请求要求首末章节', () => {
+    const from = uuid();
+    expect(createPlotGenerationDiffRequestSchema.safeParse({ from_chapter_id: from, to_chapter_id: uuid() }).success).toBe(true);
+    expect(createPlotGenerationDiffRequestSchema.safeParse({ from_chapter_id: from }).success).toBe(false);
+    expect(createPlotGenerationDiffRequestSchema.safeParse({ from_chapter_id: 'x', to_chapter_id: uuid() }).success).toBe(false);
+  });
+
+  it('差异响应区分新增/修改/待删并保留匹配依据', () => {
+    const range = { from_chapter_id: uuid(), to_chapter_id: uuid(), chapter_ids: [uuid()] };
+    const item = {
+      id: 'add-0',
+      change_type: 'added' as const,
+      title: '新节点',
+      summary: null,
+      content: '正文',
+      parent_item_id: null,
+      parent_node_id: null,
+      matched_node_id: null,
+      matched_title: null,
+      match_reason: null,
+      match_score: null,
+      changed_fields: []
+    };
+    const diff = {
+      draft_id: uuid(),
+      work_id: uuid(),
+      status: 'succeeded' as const,
+      source_range: range,
+      added: [item],
+      modified: [
+        {
+          ...item,
+          id: `mod-${uuid()}`.slice(0, 64),
+          change_type: 'modified' as const,
+          matched_node_id: uuid(),
+          matched_title: '旧节点',
+          match_reason: 'title' as const,
+          match_score: 1,
+          changed_fields: ['content' as const]
+        }
+      ],
+      removed: [
+        {
+          ...item,
+          id: `del-${uuid()}`.slice(0, 64),
+          change_type: 'removed' as const,
+          matched_node_id: uuid(),
+          matched_title: '待删'
+        }
+      ],
+      counts: { added: 1, modified: 1, removed: 1 }
+    };
+    expect(plotGenerationDiffSchema.safeParse(diff).success).toBe(true);
+    expect(plotGenerationDiffSchema.safeParse({ ...diff, counts: undefined }).success).toBe(false);
+    expect(
+      plotGenerationDiffSchema.safeParse({ ...diff, added: [{ ...item, change_type: 'bogus' }] }).success
+    ).toBe(false);
+    expect(
+      plotGenerationDiffSchema.safeParse({ ...diff, added: [{ ...item, match_reason: 'guess' }] }).success
+    ).toBe(false);
+  });
+
+  it('合并请求默认只追加，逐条应用需显式选择且不允许重复项', () => {
+    expect(mergePlotGenerationDiffRequestSchema.parse({})).toEqual({ mode: 'append_only', items: [] });
+    expect(
+      mergePlotGenerationDiffRequestSchema.safeParse({ mode: 'append_only', items: [{ item_id: 'add-0', action: 'add' }] })
+        .success
+    ).toBe(true);
+    expect(
+      mergePlotGenerationDiffRequestSchema.safeParse({ mode: 'append_only', items: [{ item_id: 'mod-1', action: 'update' }] })
+        .success
+    ).toBe(false);
+    expect(mergePlotGenerationDiffRequestSchema.safeParse({ mode: 'apply_selected' }).success).toBe(false);
+    expect(
+      mergePlotGenerationDiffRequestSchema.safeParse({
+        mode: 'apply_selected',
+        items: [{ item_id: 'add-0', action: 'update', node_id: uuid() }]
+      }).success
+    ).toBe(true);
+    expect(
+      mergePlotGenerationDiffRequestSchema.safeParse({
+        mode: 'apply_selected',
+        items: [
+          { item_id: 'add-0', action: 'add' },
+          { item_id: 'add-0', action: 'add' }
+        ]
+      }).success
+    ).toBe(false);
+  });
+
+  it('合并响应保留合并前后版本号供一键撤销', () => {
+    const response = {
+      draft_id: uuid(),
+      mode: 'append_only' as const,
+      changed: true,
+      version: 4,
+      pre_merge_version: 2,
+      post_merge_version: 3,
+      added_node_ids: [uuid()],
+      updated_node_ids: [],
+      removed_node_ids: [],
+      removed_anchors: 0,
+      skipped_item_ids: ['mod-x']
+    };
+    expect(mergePlotGenerationDiffResponseSchema.safeParse(response).success).toBe(true);
+    expect(
+      mergePlotGenerationDiffResponseSchema.safeParse({ ...response, pre_merge_version: null, post_merge_version: null })
+        .success
+    ).toBe(true);
+    expect(mergePlotGenerationDiffResponseSchema.safeParse({ ...response, version: -1 }).success).toBe(false);
   });
 });

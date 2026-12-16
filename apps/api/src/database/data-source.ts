@@ -136,6 +136,7 @@ import { CharacterArcs1762800000300 } from './migrations/1762800000300-character
 import { PlotTemplateApply1762800000400 } from './migrations/1762800000400-plot-template-apply';
 import { ReaderFeedbackLinks1762800000500 } from './migrations/1762800000500-reader-feedback-links';
 import { PlotDeriveForks1762800000700 } from './migrations/1762800000700-plot-derive-forks';
+import { PlotGenerationDiff1762800000800 } from './migrations/1762800000800-plot-generation-diff';
 import { FeatureSettings1762800000600 } from './migrations/1762800000600-feature-settings';
 import { ReaderFeedbackLinkEntity } from './reader-feedback-link.entity';
 
@@ -282,6 +283,7 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       PlotTemplateApply1762800000400,
       ReaderFeedbackLinks1762800000500,
       PlotDeriveForks1762800000700,
+      PlotGenerationDiff1762800000800,
       FeatureSettings1762800000600
     ],
     migrationsTableName: 'migrations',
