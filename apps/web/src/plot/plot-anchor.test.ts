@@ -15,6 +15,8 @@ function anchor(overrides: Partial<PlotTextAnchor> & Pick<PlotTextAnchor, 'id' |
     excerpt: '摘要',
     status: 'active',
     invalid_reason: null,
+    // 契约新增来源字段（缺省 manual，旧响应兼容）
+    source: 'manual',
     created_at: new Date().toISOString(),
     ...overrides
   };

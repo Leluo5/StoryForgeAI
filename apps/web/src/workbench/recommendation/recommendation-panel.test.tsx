@@ -62,6 +62,7 @@ function mockItem(overrides: Partial<RecommendItem> = {}): RecommendItem {
     reason_detail: { primary: '标签命中本作品', signals: [] },
     actions: ['cite', 'add_to_generation', 'open'],
     in_generation: false,
+    downranked: false,
     ...overrides
   };
 }

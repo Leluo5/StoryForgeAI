@@ -218,7 +218,7 @@ describe('resolveCitationTarget / findParagraphPosition（T08 创建入口）', 
   it('finds the paragraph position for panel jumps', () => {
     const doc = documentWith(['AAA', 'BBB']);
     const index = buildParagraphIndex(doc);
-    expect(findParagraphPosition(doc, PIDS[1])).toBe(index.paragraphs[1]!.from);
+    expect(findParagraphPosition(doc, PIDS[1]!)).toBe(index.paragraphs[1]!.from);
     expect(findParagraphPosition(doc, '00000000-0000-4000-8000-0000000000ff')).toBeUndefined();
   });
 });

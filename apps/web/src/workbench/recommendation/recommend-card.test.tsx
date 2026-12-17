@@ -23,6 +23,7 @@ function item(overrides: Partial<RecommendItem> = {}): RecommendItem {
     },
     actions: ['cite', 'add_to_generation', 'open'],
     in_generation: false,
+    downranked: false,
     ...overrides
   };
 }
