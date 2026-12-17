@@ -111,3 +111,28 @@ export const castResponseSchema = z.object({
   entries: z.array(castEntrySchema)
 });
 export type CastResponse = z.infer<typeof castResponseSchema>;
+
+/**
+ * W20 T04 角色卡「最近出场」：以 chapter_character_appearances 为权威数据源，
+ * 按全书章序（卷序 → 章序）倒序取最近 5 章；同章多条来源取最早出现时间。
+ */
+const timestamp = z.string().datetime();
+
+export const characterRecentAppearanceSchema = z
+  .object({
+    chapter_id: id,
+    chapter_title: z.string().trim().min(1).max(200),
+    chapter_position: z.number().int().nonnegative(),
+    source: appearanceSourceSchema,
+    seen_at: timestamp
+  })
+  .strict();
+export type CharacterRecentAppearance = z.infer<typeof characterRecentAppearanceSchema>;
+
+export const characterRecentAppearancesSchema = z
+  .object({
+    character_id: id,
+    items: z.array(characterRecentAppearanceSchema).max(5)
+  })
+  .strict();
+export type CharacterRecentAppearances = z.infer<typeof characterRecentAppearancesSchema>;

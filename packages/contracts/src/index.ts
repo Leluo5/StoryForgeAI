@@ -1,12 +1,21 @@
 export * from './api';
 export * from './auth';
 export * from './writing';
+export * from './chapter-navigation';
+export * from './workbench-import';
 export * from './revision';
 export * from './ai-task';
 export * from './agent-config';
 export * from './workflow';
 export * from './model';
 export * from './plot';
+export * from './plot-anchor-lifecycle';
+// W25a 剧情 §2.8–§2.10：伏笔台账 / 时间线 / 一致性检查
+export * from './foreshadow';
+export * from './timeline';
+export * from './consistency';
+export * from './draft-origin';
+export * from './work-backup';
 export * from './character';
 export * from './character-anchor';
 export * from './character-ai';
@@ -34,3 +43,7 @@ export * from './chat-room';
 export * from './coze-import';
 export * from './experience';
 export * from './editor-ai';
+// W22 选区菜单强化 P1/P2：设定词索引 / 阈值 / 耗时三档 / 语义分类结果
+export * from './selection';
+// M-Ed-6 正文批注与知识引用：统一批注读模型（七类 kind / 三种锚点 / 聚合响应）
+export * from './annotation';

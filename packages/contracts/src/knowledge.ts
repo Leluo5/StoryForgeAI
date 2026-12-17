@@ -54,6 +54,12 @@ const coerceQueryBoolean = (value: unknown) => {
 export const knowledgeScopeSchema = z.enum(['global', 'work']);
 export type KnowledgeScope = z.infer<typeof knowledgeScopeSchema>;
 
+// ── W18 T06 可见性（知识库强化设计-P1P2 §四） ──
+// visibility='global'（默认）：进全局库与全局推荐/注入候选；
+// visibility='work'：作品私有，只有 home_work_id 对应作品可见，不可被其他作品引用。
+export const knowledgeVisibilitySchema = z.enum(['global', 'work']);
+export type KnowledgeVisibility = z.infer<typeof knowledgeVisibilitySchema>;
+
 // 条目类型：核心 5 类 + 扩展 6 类，共 11 类（06-设计更新 §2.1）
 export const KNOWLEDGE_ENTRY_TYPES = [
   'article',
@@ -435,6 +441,202 @@ export const knowledgeEntryPreviewSchema = z
   .strict();
 export type KnowledgeEntryPreview = z.infer<typeof knowledgeEntryPreviewSchema>;
 
+// ── W18 T01 条目生命周期：合并建议（知识库强化设计-P1P2 §2.2） ──
+// 只建议不自动合并：相似度任务落 knowledge_merge_suggestions，接受/忽略在 T02。
+export const KNOWLEDGE_MERGE_THRESHOLD = 0.85; // 摘要/标题相似度阈值
+export const KNOWLEDGE_MERGE_EXPIRES_DAYS = 30; // 建议有效期（天）
+
+export const knowledgeMergeSuggestionStatusSchema = z.enum(['pending', 'accepted', 'ignored', 'expired']);
+export type KnowledgeMergeSuggestionStatus = z.infer<typeof knowledgeMergeSuggestionStatusSchema>;
+
+// 建议两端的条目引用（列表展示足够；详情由条目端点获取）
+export const knowledgeMergeSuggestionEntrySchema = z
+  .object({
+    id,
+    title: z.string().max(KNOWLEDGE_TITLE_MAX),
+    entry_type: knowledgeEntryTypeSchema
+  })
+  .strict();
+export type KnowledgeMergeSuggestionEntry = z.infer<typeof knowledgeMergeSuggestionEntrySchema>;
+
+export const knowledgeMergeSuggestionSchema = z
+  .object({
+    id,
+    // source：被合并（较新）；target：保留（较早）
+    source: knowledgeMergeSuggestionEntrySchema,
+    target: knowledgeMergeSuggestionEntrySchema,
+    score: z.number().min(0).max(1),
+    status: knowledgeMergeSuggestionStatusSchema,
+    expires_at: timestamp,
+    created_at: timestamp
+  })
+  .strict();
+export type KnowledgeMergeSuggestion = z.infer<typeof knowledgeMergeSuggestionSchema>;
+
+export const knowledgeMergeSuggestionListQuerySchema = z.object({
+  status: knowledgeMergeSuggestionStatusSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional()
+});
+export type KnowledgeMergeSuggestionListQuery = z.infer<typeof knowledgeMergeSuggestionListQuerySchema>;
+
+export const knowledgeMergeSuggestionListResponseSchema = z
+  .object({
+    items: z.array(knowledgeMergeSuggestionSchema),
+    total: z.number().int().nonnegative()
+  })
+  .strict();
+export type KnowledgeMergeSuggestionListResponse = z.infer<typeof knowledgeMergeSuggestionListResponseSchema>;
+
+// 相似度任务：异步作业（kind=merge_scan），dry_run 只算不落库（迁移/灰度预检）
+export const knowledgeMergeSuggestionScanRequestSchema = z
+  .object({
+    dry_run: z.boolean().optional()
+  })
+  .strict();
+export type KnowledgeMergeSuggestionScanRequest = z.infer<typeof knowledgeMergeSuggestionScanRequestSchema>;
+
+export const knowledgeMergeSuggestionScanResponseSchema = z
+  .object({
+    job_id: id
+  })
+  .strict();
+export type KnowledgeMergeSuggestionScanResponse = z.infer<typeof knowledgeMergeSuggestionScanResponseSchema>;
+
+// ── W18 T02 合并 / 撤销 / 失效引用清理（知识库强化设计-P1P2 §2.1~§2.3） ──
+// 合并只保留目标条目：来源条目的标签、作品引用、跨条目关联迁移到目标，来源软删；
+// 合并前来源快照保留 30 天，撤销窗口内可完整恢复（标签/引用/关联按迁移清单回退）。
+export const KNOWLEDGE_MERGE_UNDO_DAYS = 30; // 合并可撤销窗口（天）
+export const KNOWLEDGE_REF_CLEANUP_PREVIEW_MAX = 100; // 失效引用清理预览行上限
+
+export const knowledgeMergeAcceptRequestSchema = z.object({}).strict();
+export type KnowledgeMergeAcceptRequest = z.infer<typeof knowledgeMergeAcceptRequestSchema>;
+
+export const knowledgeMergeAcceptResponseSchema = z
+  .object({
+    suggestion_id: id,
+    // source：已被合并并软删；target：保留
+    source: knowledgeMergeSuggestionEntrySchema,
+    target: knowledgeMergeSuggestionEntrySchema,
+    moved_tags: z.number().int().nonnegative(),
+    moved_refs: z.number().int().nonnegative(),
+    moved_links: z.number().int().nonnegative(),
+    undo_expires_at: timestamp
+  })
+  .strict();
+export type KnowledgeMergeAcceptResponse = z.infer<typeof knowledgeMergeAcceptResponseSchema>;
+
+export const knowledgeMergeIgnoreResponseSchema = z
+  .object({
+    suggestion_id: id,
+    status: z.literal('ignored')
+  })
+  .strict();
+export type KnowledgeMergeIgnoreResponse = z.infer<typeof knowledgeMergeIgnoreResponseSchema>;
+
+export const knowledgeMergeUndoResponseSchema = z
+  .object({
+    // 恢复后的来源条目（重新出现在原库）
+    entry_id: id,
+    target_entry_id: id,
+    suggestion_id: id,
+    restored_tags: z.number().int().nonnegative(),
+    restored_refs: z.number().int().nonnegative(),
+    restored_links: z.number().int().nonnegative()
+  })
+  .strict();
+export type KnowledgeMergeUndoResponse = z.infer<typeof knowledgeMergeUndoResponseSchema>;
+
+// 失效引用清理：只删引用关系不删条目；dry_run 默认 true（显式 false 才真实删除）。
+export const knowledgeRefCleanupRequestSchema = z
+  .object({
+    dry_run: z.boolean().optional(),
+    work_id: id.optional(),
+    limit: z.number().int().min(1).max(KNOWLEDGE_REF_CLEANUP_PREVIEW_MAX).optional()
+  })
+  .strict();
+export type KnowledgeRefCleanupRequest = z.infer<typeof knowledgeRefCleanupRequestSchema>;
+
+export const knowledgeRefCleanupCandidateSchema = z
+  .object({
+    ref_id: id,
+    work_id: id,
+    work_title: z.string().max(KNOWLEDGE_TITLE_MAX),
+    entry_id: id.nullable(),
+    title: z.string().max(KNOWLEDGE_TITLE_MAX),
+    // source_deleted：来源条目已软删；invalid：来源条目已彻底删除（entry_id 置空）
+    status: z.enum(['source_deleted', 'invalid'])
+  })
+  .strict();
+export type KnowledgeRefCleanupCandidate = z.infer<typeof knowledgeRefCleanupCandidateSchema>;
+
+export const knowledgeRefCleanupResponseSchema = z
+  .object({
+    dry_run: z.boolean(),
+    scanned: z.number().int().nonnegative(),
+    invalid: z.number().int().nonnegative(),
+    candidates: z.array(knowledgeRefCleanupCandidateSchema).max(KNOWLEDGE_REF_CLEANUP_PREVIEW_MAX),
+    deleted: z.number().int().nonnegative(),
+    work_id: id.nullable()
+  })
+  .strict();
+export type KnowledgeRefCleanupResponse = z.infer<typeof knowledgeRefCleanupResponseSchema>;
+
+// ── W18 T03 旧 structured 分批迁移（知识库强化设计-P1P2 §2.1 / §2.3） ──
+// 只处理旧一代 4 类（article / paper / novel / inspiration）；按类型分批、dry_run 预览，
+// 转换失败不覆盖原结构化，标记 failed 后由前端回退原文展示。
+export const KNOWLEDGE_STRUCTURED_MIGRATION_TYPES = ['article', 'paper', 'novel', 'inspiration'] as const;
+export const knowledgeStructuredMigrationTypeSchema = z.enum(KNOWLEDGE_STRUCTURED_MIGRATION_TYPES);
+export type KnowledgeStructuredMigrationType = z.infer<typeof knowledgeStructuredMigrationTypeSchema>;
+export const KNOWLEDGE_STRUCTURED_MIGRATION_BATCH_MAX = 200; // 单类型单批上限
+
+export const knowledgeStructuredMigrationRequestSchema = z
+  .object({
+    dry_run: z.boolean().optional(),
+    entry_types: z.array(knowledgeStructuredMigrationTypeSchema).min(1).max(4).optional(),
+    limit: z.number().int().min(1).max(KNOWLEDGE_STRUCTURED_MIGRATION_BATCH_MAX).optional()
+  })
+  .strict();
+export type KnowledgeStructuredMigrationRequest = z.infer<typeof knowledgeStructuredMigrationRequestSchema>;
+
+export const knowledgeStructuredMigrationSampleSchema = z
+  .object({
+    entry_id: id,
+    title: z.string().max(KNOWLEDGE_TITLE_MAX),
+    // migrated：已转换（dry_run 时为「可转换」）；failed：转换失败，保留原结构并回退原文
+    status: z.enum(['migrated', 'failed']),
+    reason: z.string().max(200).optional()
+  })
+  .strict();
+export type KnowledgeStructuredMigrationSample = z.infer<typeof knowledgeStructuredMigrationSampleSchema>;
+
+export const knowledgeStructuredMigrationTypeResultSchema = z
+  .object({
+    entry_type: knowledgeStructuredMigrationTypeSchema,
+    scanned: z.number().int().nonnegative(),
+    migrated: z.number().int().nonnegative(),
+    failed: z.number().int().nonnegative(),
+    skipped: z.number().int().nonnegative(),
+    samples: z.array(knowledgeStructuredMigrationSampleSchema).max(5)
+  })
+  .strict();
+export type KnowledgeStructuredMigrationTypeResult = z.infer<typeof knowledgeStructuredMigrationTypeResultSchema>;
+
+export const knowledgeStructuredMigrationResponseSchema = z
+  .object({
+    dry_run: z.boolean(),
+    items: z.array(knowledgeStructuredMigrationTypeResultSchema).max(4),
+    totals: z
+      .object({
+        scanned: z.number().int().nonnegative(),
+        migrated: z.number().int().nonnegative(),
+        failed: z.number().int().nonnegative(),
+        skipped: z.number().int().nonnegative()
+      })
+      .strict()
+  })
+  .strict();
+export type KnowledgeStructuredMigrationResponse = z.infer<typeof knowledgeStructuredMigrationResponseSchema>;
+
 // 条目摘要（列表 / 检索结果）
 export const knowledgeEntrySummarySchema = z
   .object({
@@ -452,12 +654,17 @@ export const knowledgeEntrySummarySchema = z
     favorite: z.boolean(),
     pinned: z.boolean(),
     ref_status: knowledgeRefStatusSchema.optional(),
+    // M-Ed-6 T01：仅 kind='reference' 返回来源；缺省不输出，旧响应可解析
+    origin: z.enum(['manual', 'citation']).optional(),
     // M3c-5 T11 引用计数（02 §3.1 / §5.5）：被多少个不同作品引用。
     // 可选：0 时不输出该字段；旧调用方不传/不读均兼容。
     ref_work_count: z.number().int().nonnegative().optional(),
     // W18 T04 可扫读：服务端计算的 2–3 行结构化预览与状态簇（开关关闭时不输出）
     preview: knowledgeEntryPreviewSchema.optional(),
     flags: z.array(knowledgeEntryFlagSchema).max(4).optional(),
+    // W18 T06 可见性：global 默认；work 为作品私有（home_work_id 指向所属作品）
+    visibility: knowledgeVisibilitySchema.optional(),
+    home_work_id: id.nullable().optional(),
     created_at: timestamp,
     updated_at: timestamp
   })
@@ -526,6 +733,10 @@ export const knowledgeLinkSchema = z
   .strict();
 export type KnowledgeLink = z.infer<typeof knowledgeLinkSchema>;
 
+// M-Ed-6 T01：作品库引用来源（手动加入 / 正文引用自动收录）；存量默认 manual
+export const knowledgeRefOriginSchema = z.enum(['manual', 'citation']);
+export type KnowledgeRefOrigin = z.infer<typeof knowledgeRefOriginSchema>;
+
 // 作品引用（快照）
 export const knowledgeRefSchema = z
   .object({
@@ -538,10 +749,126 @@ export const knowledgeRefSchema = z
     status: knowledgeRefStatusSchema,
     favorite: z.boolean(),
     pinned: z.boolean(),
+    // M-Ed-6 T01：来源徽标；缺省 manual（兼容旧数据与旧响应）
+    origin: knowledgeRefOriginSchema.default('manual'),
     created_at: timestamp
   })
   .strict();
 export type KnowledgeRef = z.infer<typeof knowledgeRefSchema>;
+
+// M-Ed-6 T01：作品库引用列表过滤（不传 origin 返回全部，兼容旧客户端）
+export const knowledgeRefsQuerySchema = z
+  .object({
+    origin: knowledgeRefOriginSchema.optional()
+  })
+  .strict();
+export type KnowledgeRefsQuery = z.infer<typeof knowledgeRefsQuerySchema>;
+
+// ───────────────────── M-Ed-6 T01：正文知识引用（knowledge_text_citations） ─────────────────────
+// 口径（02 §2.2 / §五）：
+//   - citation_type：reference（引用）/ excerpt（摘录，不改正文）/ inspiration（灵感，不自动收录）；
+//   - status 不落库，读取时派生：detached_at → detached；entry_id 为空 → invalid；
+//     条目 deleted_at → source_deleted；否则 active；
+//   - excerpt ≤120 字，任何类型都不写正文、不改 content_hash。
+
+export const KNOWLEDGE_CITATION_EXCERPT_MAX = 120;
+
+export const knowledgeCitationTypeSchema = z.enum(['reference', 'excerpt', 'inspiration']);
+export type KnowledgeCitationType = z.infer<typeof knowledgeCitationTypeSchema>;
+
+export const knowledgeCitationStatusSchema = z.enum(['active', 'source_deleted', 'invalid', 'detached']);
+export type KnowledgeCitationStatus = z.infer<typeof knowledgeCitationStatusSchema>;
+
+export const knowledgeTextCitationSchema = z
+  .object({
+    id,
+    work_id: id,
+    entry_id: id.nullable(),
+    entry_title: z.string().max(KNOWLEDGE_TITLE_MAX),
+    entry_type: z.string().max(32),
+    chapter_id: id,
+    paragraph_pid: id,
+    range_start: z.number().int().nonnegative().nullable(),
+    range_end: z.number().int().nonnegative().nullable(),
+    excerpt: z.string().max(KNOWLEDGE_CITATION_EXCERPT_MAX),
+    citation_type: knowledgeCitationTypeSchema,
+    status: knowledgeCitationStatusSchema,
+    created_at: timestamp,
+    updated_at: timestamp
+  })
+  .strict();
+export type KnowledgeTextCitation = z.infer<typeof knowledgeTextCitationSchema>;
+
+const citationRangeShape = {
+  paragraph_pid: id,
+  range_start: z.number().int().nonnegative().nullable().optional(),
+  range_end: z.number().int().nonnegative().nullable().optional(),
+  excerpt: z.string().max(KNOWLEDGE_CITATION_EXCERPT_MAX).optional()
+};
+
+function assertCitationRange(value: {
+  range_start?: number | null | undefined;
+  range_end?: number | null | undefined;
+}): boolean {
+  if (value.range_start === undefined || value.range_start === null) return true;
+  if (value.range_end === undefined || value.range_end === null) return true;
+  return value.range_end >= value.range_start;
+}
+
+/** 创建引用（幂等：同 entry + 章 + 段落已存在则更新并返回 created=false） */
+export const knowledgeCitationCreateRequestSchema = z
+  .object({
+    entry_id: id,
+    ...citationRangeShape,
+    citation_type: knowledgeCitationTypeSchema.default('reference')
+  })
+  .strict()
+  .refine(assertCitationRange, { message: 'range_end 必须不小于 range_start', path: ['range_end'] });
+export type KnowledgeCitationCreateRequest = z.infer<typeof knowledgeCitationCreateRequestSchema>;
+
+export const knowledgeCitationCreateResponseSchema = z
+  .object({
+    citation: knowledgeTextCitationSchema,
+    /** true=新建（201），false=幂等更新/恢复（200） */
+    created: z.boolean()
+  })
+  .strict();
+export type KnowledgeCitationCreateResponse = z.infer<typeof knowledgeCitationCreateResponseSchema>;
+
+/** 重挂到同章新段落（跨章 409；已解除引用拒绝，需重新创建） */
+export const knowledgeCitationRebindRequestSchema = z
+  .object({
+    ...citationRangeShape
+  })
+  .strict()
+  .refine(assertCitationRange, { message: 'range_end 必须不小于 range_start', path: ['range_end'] });
+export type KnowledgeCitationRebindRequest = z.infer<typeof knowledgeCitationRebindRequestSchema>;
+
+export const knowledgeCitationDetachResponseSchema = z
+  .object({
+    citation: knowledgeTextCitationSchema
+  })
+  .strict();
+export type KnowledgeCitationDetachResponse = z.infer<typeof knowledgeCitationDetachResponseSchema>;
+
+/** 删除响应：citation_count 顶层可选，不依赖 referenced_by；旧响应可解析 */
+export const knowledgeDeleteResponseSchema = z
+  .object({
+    referenced_by: z
+      .array(
+        z
+          .object({
+            work_id: id,
+            work_title: z.string().max(200),
+            ref_count: z.number().int().nonnegative()
+          })
+          .strict()
+      )
+      .max(1000),
+    citation_count: z.number().int().nonnegative().optional().default(0)
+  })
+  .strict();
+export type KnowledgeDeleteResponse = z.infer<typeof knowledgeDeleteResponseSchema>;
 
 // ───────────────────────────── 请求 Schema（§3.3 / §3.4） ─────────────────────────────
 
@@ -557,10 +884,34 @@ export const knowledgeEntryCreateRequestSchema = z
     title: z.string().max(KNOWLEDGE_TITLE_MAX).optional(),
     text: z.string().min(1).max(KNOWLEDGE_TEXT_MAX_CHARS),
     tags: knowledgeTagsSchema.optional(),
-    allow_structure: z.boolean().optional()
+    allow_structure: z.boolean().optional(),
+    // W18 T06：默认 global；visibility='work' 时必须给 home_work_id（或 scope='work' + work_id）
+    visibility: knowledgeVisibilitySchema.optional(),
+    home_work_id: id.optional()
   })
   .strict();
 export type KnowledgeEntryCreateRequest = z.infer<typeof knowledgeEntryCreateRequestSchema>;
+
+// W18 T06 切换可见性：必须显式 confirm（前端二次确认），服务端写审计
+export const knowledgeEntryVisibilityRequestSchema = z
+  .object({
+    visibility: knowledgeVisibilitySchema,
+    home_work_id: id.optional(),
+    confirm: z.literal(true)
+  })
+  .strict();
+export type KnowledgeEntryVisibilityRequest = z.infer<typeof knowledgeEntryVisibilityRequestSchema>;
+
+export const knowledgeEntryVisibilityResponseSchema = z
+  .object({
+    id,
+    visibility: knowledgeVisibilitySchema,
+    home_work_id: id.nullable(),
+    library_scope: knowledgeScopeSchema,
+    work_id: id.nullable()
+  })
+  .strict();
+export type KnowledgeEntryVisibilityResponse = z.infer<typeof knowledgeEntryVisibilityResponseSchema>;
 
 // 修改条目（乐观锁；structured / outline 为受控结构）
 export const knowledgeEntryPatchRequestSchema = z
