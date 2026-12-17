@@ -174,15 +174,16 @@ test.describe('M-Ed-6 正文批注与知识引用', () => {
     const panel = page.getByRole('region', { name: '批注' });
     await expect(panel.getByRole('status')).toContainText('共 3 条批注');
 
-    // 四类筛选逐一点击
+    // 四类筛选逐一点击：限定到「按类型筛选」组并 exact 匹配，避免命中「引用知识到当前段落」等含相同字的按钮
+    const kindFilters = panel.getByRole('group', { name: '按类型筛选' });
     for (const [label, count] of [['全部', 3], ['评论', 1], ['角色', 1], ['知识', 1]] as const) {
-      await panel.getByRole('button', { name: label }).click();
-      await expect(panel.getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true');
+      await kindFilters.getByRole('button', { name: label, exact: true }).click();
+      await expect(kindFilters.getByRole('button', { name: label, exact: true })).toHaveAttribute('aria-pressed', 'true');
       await expect(panel.getByRole('status')).toContainText(`共 ${count} 条批注`);
     }
 
     // 定位正文：滚动聚焦到锚点段落，URL 回写 pid 供高亮
-    await panel.getByRole('button', { name: '知识' }).click();
+    await kindFilters.getByRole('button', { name: '知识', exact: true }).click();
     await panel.getByRole('button', { name: '定位正文' }).click();
     await expect(page).toHaveURL(new RegExp(`pid=${pidA}`));
   });
