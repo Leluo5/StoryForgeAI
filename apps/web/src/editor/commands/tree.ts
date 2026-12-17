@@ -8,6 +8,7 @@ import {
   resolveAvailability,
 } from '../types';
 import { formatParamLabel } from './params';
+import { formatDurationHint } from '../selection/first-run-hint';
 import type { CommandRegistry } from './registry';
 
 // ───────────────────────────── 命令树构建与搜索（T05） ─────────────────────────────
@@ -78,6 +79,10 @@ function toMenuItem(command: EditorCommand, ctx: EditorCommandContext): MenuItem
     ...(command.recommended === true && { recommended: true }),
     // M3c-14 T03：副标题（实体「名字 · 身份」）
     ...(subtitle !== undefined && { subtitle }),
+    // M3c-14 T06：耗时档位（仅可发现性开关开启时展示）
+    ...(ctx.discover === true && command.durationTier !== undefined && {
+      durationHint: formatDurationHint(command.durationTier),
+    }),
   };
 }
 

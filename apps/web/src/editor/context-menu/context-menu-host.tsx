@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import { buildCommandContext } from '../commands/context';
@@ -22,6 +22,11 @@ import type {
   ToastOptions,
 } from '../types';
 import { buildSelectionMetadata, type SelectionFlags } from '../selection/selection-metadata';
+import {
+  SELECTION_HINT_TEXT,
+  markSelectionHintSeen,
+  shouldShowSelectionHint,
+} from '../selection/first-run-hint';
 import type { UndoToken } from '../undo/undo-bar';
 import { EditorContextMenuPortal, type PortalAnchor } from './portal';
 import './context-menu.css';
@@ -152,7 +157,7 @@ export function EditorContextMenuHost({ view, request, deps, onClose }: EditorCo
           entityMatches: latest.matchEntityCandidates?.(request.payload.snapshot.text) ?? [],
         })
       : undefined;
-    return buildCommandContext(
+    const base = buildCommandContext(
       {
         snapshot: request.payload.snapshot,
         readonly: latest.readonly,
@@ -164,7 +169,19 @@ export function EditorContextMenuHost({ view, request, deps, onClose }: EditorCo
       },
       typeof localStorage !== 'undefined' ? localStorage : undefined
     );
+    // M3c-14 T06：可发现性开关随快照冻结（关闭时不标耗时档位）
+    return { ...base, discover: latest.selectionFlags?.discover === true };
   }, [view, request]);
+
+  // M3c-14 T06：首次使用一次轻提示（只出现一次，写入本机标记后不再出现，SEL-09）
+  useEffect(() => {
+    if (!request) return;
+    const latest = depsRef.current;
+    if (!latest.selectionFlags?.discover) return;
+    if (!shouldShowSelectionHint()) return;
+    latest.showToast(SELECTION_HINT_TEXT, { durationMs: 4000 });
+    markSelectionHintSeen();
+  }, [request]);
 
   const groups = useMemo(
     () => (context ? buildCommandTree(context, registry).filter((group) => group.items.length > 0) : []),
@@ -225,6 +242,7 @@ export function EditorContextMenuHost({ view, request, deps, onClose }: EditorCo
       onInvoke={invoke}
       onRestoreFocus={restoreFocus}
       onMeasure={setSize}
+      discoverEnabled={depsRef.current.selectionFlags?.discover === true}
     />
   );
 }

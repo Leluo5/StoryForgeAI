@@ -97,6 +97,13 @@
   white-space: nowrap;
 }
 
+/* M3c-14 T06：搜索无匹配提示 */
+.editor-menu-empty {
+  margin: var(--sp-2) var(--sp-3);
+  color: var(--text-tertiary);
+  font-size: var(--fs-caption);
+}
+
 /* M3c-14 T02：推荐项标记（不重排主组，只在项尾标「推荐」） */
 .editor-menu-item-badge {
   margin-left: var(--sp-1);

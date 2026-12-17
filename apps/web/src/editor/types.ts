@@ -197,6 +197,11 @@ export interface EditorCommandContext {
    * 仅 `selection.granularity` 开启时由粒度宿主注入，编辑器普通菜单不传。
    */
   granularity?: EditorGranularity;
+  /**
+   * 可发现性开关（M3c-14 T06）：开启时菜单给 AI 动作标注耗时档位；
+   * 关闭时不加任何提示，菜单与现状一致。
+   */
+  discover?: boolean;
 }
 
 /** 剪贴板适配器（T10 编辑组：§3.7 剪切/复制/粘贴/复制 Markdown 走原生剪贴板） */

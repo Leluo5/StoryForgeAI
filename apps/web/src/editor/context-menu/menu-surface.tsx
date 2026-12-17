@@ -38,6 +38,8 @@ export interface MenuSurfaceProps {
   onBack?: () => void;
   /** 挂载时是否聚焦激活项（鼠标悬停打开的子菜单不抢焦点，C-08） */
   autoFocus?: boolean;
+  /** M3c-14 T06：搜索无匹配时提示「无匹配，回车执行首项」（关闭时不渲染） */
+  showEmptyHint?: boolean;
 }
 
 /** 扁平化当前可见命令（保持五组顺序），供 roving 遍历 */
@@ -76,6 +78,7 @@ export function MenuSurface({
   onEscape,
   onBack,
   autoFocus = true,
+  showEmptyHint = false,
 }: MenuSurfaceProps) {
   const [activeIndex, setActiveIndex] = useState(() => firstAvailableIndex(flattenVisible(groups)));
   const listRef = useRef<HTMLDivElement>(null);
@@ -204,6 +207,10 @@ export function MenuSurface({
             e.stopPropagation();
           }}
         />
+      )}
+      {/* M3c-14 T06：搜索无匹配提示（Enter 行为不变，SEL-10） */}
+      {showEmptyHint && searchActive && query.trim().length > 0 && visibleItems.length === 0 && (
+        <p className="editor-menu-empty" role="status">无匹配，回车执行首项</p>
       )}
       {renderedGroups.map(({ group, items }, index) => (
         <Fragment key={group.id}>

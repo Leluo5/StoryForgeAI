@@ -43,6 +43,8 @@ export interface EditorContextMenuPortalProps {
   hasSubmenuOpen?: boolean;
   /** 菜单渲染后回报实测尺寸（宿主据此重算翻转/clamp；未提供时沿用 anchor.size） */
   onMeasure?: (size: Size) => void;
+  /** M3c-14 T06：可发现性开关（搜索无匹配提示）；关闭时不渲染提示 */
+  discoverEnabled?: boolean;
 }
 
 /** 子菜单悬停展开延迟（C-07：299ms 不出现，300ms 出现） */
@@ -62,6 +64,7 @@ export function EditorContextMenuPortal({
   onInvoke,
   onRestoreFocus,
   onMeasure,
+  discoverEnabled = false,
 }: EditorContextMenuPortalProps) {
   const [searchActive, setSearchActive] = useState(false);
   const [query, setQuery] = useState('');
@@ -244,6 +247,7 @@ export function EditorContextMenuPortal({
             groups={groups}
             searchActive={searchActive}
             query={query}
+            showEmptyHint={discoverEnabled}
             onQueryChange={(q) => {
               setQuery(q);
               if (!searchActive) setSearchActive(true);
