@@ -702,3 +702,34 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 .plot-chapter-feedback { display: flex; flex-direction: column; }
 .plot-chapter-feedback__body { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1) 0 0; }
 .plot-anchor-feedback { margin: 0 0 var(--sp-1); font-size: var(--fs-caption); color: var(--text-secondary); }
+
+/* ── W25a 剧情 §2.8–§2.10：伏笔 / 时间线 / 一致性 ─────────────────────── */
+.plot-extra-entries { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-bottom: var(--sp-1); }
+.plot-extra-entries button { font-size: var(--fs-caption); }
+.plot-foreshadow-panel, .plot-timeline-panel, .plot-consistency-panel { display: flex; flex-direction: column; gap: var(--sp-2); }
+.plot-foreshadow-form { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: flex-end; }
+.plot-foreshadow-form label { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-caption); }
+.plot-foreshadow-form input, .plot-foreshadow-form select { min-width: 0; }
+.plot-foreshadow-filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); font-size: var(--fs-caption); }
+.plot-foreshadow-list, .plot-timeline-list, .plot-consistency-findings, .plot-consistency-runs, .plot-consistency-stats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.plot-foreshadow-item { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-1); background: var(--bg-secondary); border-radius: var(--radius-sm, 4px); }
+.plot-foreshadow-title { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: baseline; font-size: var(--fs-body); }
+.plot-foreshadow-badge { font-size: var(--fs-caption); color: var(--text-secondary); border: 1px solid var(--border-subtle, #ddd); border-radius: 999px; padding: 0 6px; }
+.plot-foreshadow-overdue { font-size: var(--fs-caption); color: var(--warning-600, #d97706); }
+.plot-foreshadow-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; font-size: var(--fs-caption); }
+.plot-timeline-filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); font-size: var(--fs-caption); align-items: flex-end; }
+.plot-timeline-filters label { display: flex; flex-direction: column; gap: 2px; }
+.plot-timeline-kinds { border: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.plot-timeline-item button { width: 100%; text-align: left; display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: baseline; background: var(--bg-secondary); border: none; border-radius: var(--radius-sm, 4px); padding: var(--sp-1); cursor: pointer; }
+.plot-timeline-position { font-size: var(--fs-caption); color: var(--text-secondary); }
+.plot-timeline-kind { font-size: var(--fs-caption); color: var(--accent-600, #2563eb); }
+.plot-timeline-summary { font-size: var(--fs-caption); color: var(--text-secondary); }
+.plot-timeline-undated ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.plot-consistency-rules { border: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); font-size: var(--fs-caption); }
+.plot-consistency-summary { font-size: var(--fs-caption); }
+.plot-consistency-summary ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.plot-consistency-severity { margin-left: var(--sp-1); font-size: var(--fs-caption); color: var(--text-secondary); }
+.plot-consistency-findings li { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-1); background: var(--bg-secondary); border-radius: var(--radius-sm, 4px); font-size: var(--fs-caption); }
+.plot-consistency-findings p { margin: 0; }
+.plot-consistency-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+.plot-consistency-status { color: var(--text-secondary); }

@@ -23,6 +23,18 @@ import { PlotGenerationDraftEntity } from '../database/plot-generation-draft.ent
 import { ChapterHookEntity } from '../database/chapter-hook.entity';
 import { PlotFactEntity } from '../database/plot-fact.entity';
 import { PlotFactEventEntity } from '../database/plot-fact-event.entity';
+// W25a 剧情 §2.8–§2.10
+import { PlotForeshadowEntity } from '../database/plot-foreshadow.entity';
+import { PlotForeshadowEventEntity } from '../database/plot-foreshadow-event.entity';
+import { ConsistencyRunEntity } from '../database/consistency-run.entity';
+import { ConsistencyFindingEntity } from '../database/consistency-finding.entity';
+import { ConsistencyIgnoreStatEntity } from '../database/consistency-ignore-stat.entity';
+import { ForeshadowController } from './foreshadow.controller';
+import { ForeshadowService } from './foreshadow.service';
+import { TimelineController } from './timeline.controller';
+import { TimelineService } from './timeline.service';
+import { ConsistencyController } from './consistency.controller';
+import { ConsistencyService } from './consistency.service';
 import { AuditService } from '../revision/audit.service';
 import { AuthModule } from '../auth/auth.module';
 import { AgentModule } from '../agent/agent.module';
@@ -91,7 +103,12 @@ import { RevisionModule } from '../revision/revision.module';
       PlotFactEntity,
       PlotFactEventEntity,
       ReaderFeedbackLinkEntity,
-      PlotDeriveForkEntity
+      PlotDeriveForkEntity,
+      PlotForeshadowEntity,
+      PlotForeshadowEventEntity,
+      ConsistencyRunEntity,
+      ConsistencyFindingEntity,
+      ConsistencyIgnoreStatEntity
     ]),
     AuthModule,
     AgentModule,
@@ -117,6 +134,9 @@ import { RevisionModule } from '../revision/revision.module';
     PlotHealthService,
     PlotNodeDraftService,
     PlotAnchorLifecycleService,
+    ForeshadowService,
+    TimelineService,
+    ConsistencyService,
     AuditService
   ],
   controllers: [
@@ -135,7 +155,10 @@ import { RevisionModule } from '../revision/revision.module';
     PlotForkController,
     PlotDiffController,
     PlotHealthController,
-    PlotNodeDraftController
+    PlotNodeDraftController,
+    ForeshadowController,
+    TimelineController,
+    ConsistencyController
   ],
   exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotAnchorLifecycleService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService, PlotTemplateService, ReaderFeedbackService, PlotForkService, PlotDiffService, PlotHealthService, PlotNodeDraftService]
 })

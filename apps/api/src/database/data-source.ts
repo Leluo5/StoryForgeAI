@@ -156,6 +156,13 @@ import { WorkBackups1762800002000 } from './migrations/1762800002000-work-backup
 import { PlotAnchorEventEntity } from './plot-anchor-event.entity';
 import { ChapterDraftOriginEntity } from './chapter-draft-origin.entity';
 import { WorkBackupEntity } from './work-backup.entity';
+import { PlotForeshadows1762800002100 } from './migrations/1762800002100-plot-foreshadows';
+import { ConsistencyChecks1762800002200 } from './migrations/1762800002200-consistency-checks';
+import { PlotForeshadowEntity } from './plot-foreshadow.entity';
+import { PlotForeshadowEventEntity } from './plot-foreshadow-event.entity';
+import { ConsistencyRunEntity } from './consistency-run.entity';
+import { ConsistencyFindingEntity } from './consistency-finding.entity';
+import { ConsistencyIgnoreStatEntity } from './consistency-ignore-stat.entity';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -246,7 +253,12 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       LegacyIdMapEntity,
       PlotAnchorEventEntity,
       ChapterDraftOriginEntity,
-      WorkBackupEntity
+      WorkBackupEntity,
+      PlotForeshadowEntity,
+      PlotForeshadowEventEntity,
+      ConsistencyRunEntity,
+      ConsistencyFindingEntity,
+      ConsistencyIgnoreStatEntity
     ],
     migrations: [
       AuthBase1736899200000,
@@ -318,6 +330,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       PlotAnchorLifecycle1762800001800,
       ChapterDraftOrigins1762800001900,
       WorkBackups1762800002000,
+      PlotForeshadows1762800002100,
+      ConsistencyChecks1762800002200,
       FeatureSettings1762800000600
     ],
     migrationsTableName: 'migrations',

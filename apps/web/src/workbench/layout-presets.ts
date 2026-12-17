@@ -7,7 +7,9 @@ export type LayoutLeftPanel = 'chapters' | 'knowledge' | 'outline';
 export type LayoutCenterTab = 'manuscript' | 'plot' | 'roles' | 'tools';
 export type LayoutRightPanel =
   | 'chapter' | 'revision' | 'version' | 'comment' | 'todo'
-  | 'ai' | 'agent' | 'plot' | 'plot-version' | 'role';
+  | 'ai' | 'agent' | 'plot' | 'plot-version' | 'role'
+  // W25a 剧情 §2.8–§2.10：伏笔 / 时间线 / 一致性
+  | 'foreshadow' | 'timeline' | 'consistency';
 
 export interface LayoutPreset {
   id: string;
@@ -56,7 +58,8 @@ const FALLBACK_PRESET = BUILTIN_LAYOUT_PRESETS[0]!;
 const LEFT_TABS: readonly LayoutLeftPanel[] = ['chapters', 'knowledge', 'outline'];
 const CENTER_TABS: readonly LayoutCenterTab[] = ['manuscript', 'plot', 'roles', 'tools'];
 const RIGHT_PANELS: readonly LayoutRightPanel[] = [
-  'chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role'
+  'chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role',
+  'foreshadow', 'timeline', 'consistency'
 ];
 
 export interface LayoutStorage {

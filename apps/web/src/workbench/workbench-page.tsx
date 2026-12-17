@@ -90,6 +90,13 @@ import { PlotCausalPanel } from '../plot/plot-causal-panel';
 import { PlotHealthPanel } from '../plot/plot-health-panel';
 import { PlotTemplatePanel } from '../plot/plot-template-panel';
 import { plotFactsClient } from '../plot/plot-facts-client';
+// W25a 剧情 §2.8–§2.10：伏笔 / 时间线 / 一致性（一致性入口两处共用同一页面）
+import { ForeshadowPanel } from '../plot/foreshadow-panel';
+import { foreshadowClient } from '../plot/foreshadow-client';
+import { TimelinePanel } from '../plot/timeline-panel';
+import { timelineClient } from '../plot/timeline-client';
+import { ConsistencyPanel } from '../plot/consistency-panel';
+import { consistencyClient } from '../plot/consistency-client';
 import type { ChapterHook } from '@storyforge/contracts';
 import { plotClient, type PlotClient } from '../plot/plot-client';
 import { CharacterWorkspace } from '../character/character-workspace';
@@ -119,6 +126,10 @@ export interface WorkbenchClient {
   /** W21：导航聚合与批量操作客户端（测试可注入） */
   getNavigation?: typeof getNavigation;
   batchChapters?: typeof batchChapters;
+  /** W25a：伏笔 / 时间线 / 一致性客户端（测试可注入） */
+  foreshadow?: typeof foreshadowClient;
+  timeline?: typeof timelineClient;
+  consistency?: typeof consistencyClient;
 }
 
 // Esc 链当前无其它浮层（菜单/子菜单各自的 Esc 在组件内消费），保持稳定引用
@@ -126,7 +137,8 @@ const EMPTY_ESC_STACK = [] as const;
 
 const defaultClient: WorkbenchClient = {
   getTree, createVolume, renameVolume, reorderVolumes, createChapter, renameChapter,
-  reorderChapters, getChapter, saveChange, plot: plotClient, getNavigation, batchChapters
+  reorderChapters, getChapter, saveChange, plot: plotClient, getNavigation, batchChapters,
+  foreshadow: foreshadowClient, timeline: timelineClient, consistency: consistencyClient
 };
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -787,13 +799,15 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
 
   // 合法右侧面板：chapter（章节信息）/ revision（修订）/ version（版本）/ comment（评论）/ todo（待办）/
   // ai（AI 创作）/ agent（Agent 管理）/ plot（剧情）/ plot-version（剧情版本）/ role（角色版图）/ hooks（章末钩子）
-  const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role', 'hooks', 'facts', 'causal', 'health', 'template', 'feedback'];
+  const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role', 'hooks', 'facts', 'causal', 'health', 'template', 'feedback', 'foreshadow', 'timeline', 'consistency'];
   const templatePanelEnabled = readFeatureFlag('plot.template');
   // M3c-6 T23：读者反馈（默认关闭）
   const readerFeedbackEnabled = readFeatureFlag('reader.feedback');
   // W17 T06：树可观测性体检（默认关闭）
   const healthPanelEnabled = readFeatureFlag('plot.health');
   const currentPanel = PANELS.includes(searchParams.get('panel') ?? '') ? (searchParams.get('panel') as string) : 'chapter';
+  // W25a：检查器「标记伏笔」把节点带进伏笔面板（一次性的上下文，切换面板不重复携带）
+  const [foreshadowNodeId, setForeshadowNodeId] = useState<string | null>(null);
   // 中央页签：写作 / 剧情 / 角色版图 / 创作工具；非法深链参数就地归一化
   const currentTab = searchParams.get('tab') === 'plot' ? 'plot'
     : searchParams.get('tab') === 'roles' ? 'roles'
@@ -1058,6 +1072,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   // 切换右侧面板：持久化到 ?panel= 查询参数，刷新/深链不丢
   function switchPanel(panel: string): void {
     if (!PANELS.includes(panel)) return;
+    if (panel !== 'foreshadow') setForeshadowNodeId(null);
     const next = new URLSearchParams(searchParams);
     next.set('panel', panel);
     setSearchParams(next);
@@ -1203,6 +1218,9 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         { key: 'hooks', label: '钩子' },
         { key: 'facts', label: '信息差' },
         { key: 'causal', label: '因果' },
+        { key: 'foreshadow', label: '伏笔' },
+        { key: 'timeline', label: '时间线' },
+        { key: 'consistency', label: '一致性' },
         ...(healthPanelEnabled ? [{ key: 'health', label: '体检' }] : []),
         ...(templatePanelEnabled ? [{ key: 'template', label: '模板' }] : []),
         ...(readerFeedbackEnabled ? [{ key: 'feedback', label: '反馈' }] : []),
@@ -1229,13 +1247,71 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       </section>;
     } else if (currentPanel === 'plot') {
       body = <section role="tabpanel" aria-label="剧情" className="plot-side">
+        {/* W25a：剧情面板作为伏笔/时间线/一致性的第二入口（与工作台「体检」共用同一页面） */}
+        <div className="plot-extra-entries" aria-label="剧情强化入口">
+          <button type="button" onClick={() => switchPanel('foreshadow')}>伏笔台账</button>
+          <button type="button" onClick={() => switchPanel('timeline')}>时间线</button>
+          <button type="button" onClick={() => switchPanel('consistency')}>一致性检查</button>
+        </div>
         <PlotInspector
           chapters={characterChapters}
           onOpenChapter={(chapterId, paragraphPid) => {
             navigate(`/works/${workId}/write/${chapterId}?pid=${paragraphPid}`);
           }}
+          onMarkForeshadow={(nodeId) => {
+            setForeshadowNodeId(nodeId);
+            switchPanel('foreshadow');
+          }}
         />
         <PlotDerivationPanel workId={workId} client={client.plot ?? plotClient} />
+      </section>;
+    } else if (currentPanel === 'foreshadow') {
+      body = <section role="tabpanel" aria-label="伏笔台账" className="plot-side">
+        <ForeshadowPanel
+          workId={workId}
+          client={client.foreshadow ?? foreshadowClient}
+          chapters={factChapters}
+          currentChapterId={activeChapterId}
+          nodeId={foreshadowNodeId ?? undefined}
+          onNotice={(message) => showToast(message, { durationMs: 2000 })}
+        />
+      </section>;
+    } else if (currentPanel === 'timeline') {
+      body = <section role="tabpanel" aria-label="时间线" className="plot-side">
+        <TimelinePanel
+          workId={workId}
+          client={client.timeline ?? timelineClient}
+          chapters={factChapters}
+          onOpenChapter={(targetChapterId) => {
+            if (multiTab) {
+              const result = editorTabs.open(targetChapterId);
+              if (!result.ok && result.reason === 'limit_reached') {
+                showToast(`最多同时打开 ${editorTabs.MAX_TABS} 个页签`, { durationMs: 3000 });
+              }
+            } else {
+              navigate(chapterUrl(workId, targetChapterId));
+            }
+          }}
+          onFocusNode={openPlotNode}
+        />
+      </section>;
+    } else if (currentPanel === 'consistency') {
+      body = <section role="tabpanel" aria-label="一致性检查" className="plot-side">
+        <ConsistencyPanel
+          workId={workId}
+          client={client.consistency ?? consistencyClient}
+          onFocusNode={openPlotNode}
+          onOpenChapter={(targetChapterId) => {
+            if (multiTab) {
+              const result = editorTabs.open(targetChapterId);
+              if (!result.ok && result.reason === 'limit_reached') {
+                showToast(`最多同时打开 ${editorTabs.MAX_TABS} 个页签`, { durationMs: 3000 });
+              }
+            } else {
+              navigate(chapterUrl(workId, targetChapterId));
+            }
+          }}
+        />
       </section>;
     } else if (currentPanel === 'plot-version') {
       body = <section role="tabpanel" aria-label="剧情版本" className="plot-side">
@@ -1288,6 +1364,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       </section>;
     } else if (currentPanel === 'health' && healthPanelEnabled) {
       body = <section role="tabpanel" aria-label="剧情体检" className="plot-side">
+        {/* W25a：工作台「体检」入口 → 同一一致性页面（与剧情面板共用） */}
+        <div className="plot-extra-entries" aria-label="一致性入口">
+          <button type="button" onClick={() => switchPanel('consistency')}>一致性检查</button>
+        </div>
         <PlotHealthPanel
           workId={workId}
           client={client.plot ?? plotClient}

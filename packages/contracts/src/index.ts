@@ -10,6 +10,10 @@ export * from './workflow';
 export * from './model';
 export * from './plot';
 export * from './plot-anchor-lifecycle';
+// W25a 剧情 §2.8–§2.10：伏笔台账 / 时间线 / 一致性检查
+export * from './foreshadow';
+export * from './timeline';
+export * from './consistency';
 export * from './draft-origin';
 export * from './work-backup';
 export * from './character';
