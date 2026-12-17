@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { CommandPalette } from './command-palette';
 import type { PaletteCommand } from './commands/palette-items';
 
@@ -174,7 +174,7 @@ describe('CommandPalette 键盘与 a11y（M3c-12 T05）', () => {
     expect(document.activeElement).toBe(input);
   });
 
-  it('关闭后焦点归还触发元素', () => {
+  it('关闭后焦点归还触发元素', async () => {
     const onClose = vi.fn();
     const view = render(<button type="button">触发入口</button>);
     const trigger = screen.getByRole('button', { name: '触发入口' });
@@ -182,7 +182,8 @@ describe('CommandPalette 键盘与 a11y（M3c-12 T05）', () => {
     view.rerender(<><button type="button">触发入口</button><CommandPalette open items={ITEMS} onClose={onClose} onExecute={vi.fn()} /></>);
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledWith('esc');
-    expect(document.activeElement).toBe(trigger);
+    // 焦点归还延后到关闭之后（下一帧），避免弹层卸载/同帧 DOM 重建把焦点冲掉
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
   it('aria-live 播报高亮项与结果数', () => {

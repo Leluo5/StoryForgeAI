@@ -26,9 +26,9 @@ async function readTree(page: Page, workId: string): Promise<PlotTreePayload> {
   return (await response.json() as { data: PlotTreePayload }).data;
 }
 
-/** 工作区与右栏检查器共享 store，提示会同时出现；统一按主工作区定位 */
+/** 工作区与检查器共享 store，提示会同时出现；W20 起检查器移入 main，限定剧情工作区本身定位 */
 function notice(page: Page, text: string) {
-  return page.getByRole('main').getByRole('status').filter({ hasText: text });
+  return page.locator('.plot-workspace').getByRole('status').filter({ hasText: text });
 }
 
 async function buildTree(page: Page, firstNodeTitle: string): Promise<void> {
@@ -36,7 +36,8 @@ async function buildTree(page: Page, firstNodeTitle: string): Promise<void> {
   await page.getByRole('button', { name: '新建空树', exact: true }).click();
   await expect(notice(page, '剧情树已创建').first()).toBeVisible();
 
-  const aside = page.locator('aside.workbench-right');
+  // W20 起节点检查器不再占右栏，随中央剧情页签就地渲染在 aside.plot-tab-inspector
+  const aside = page.locator('aside.plot-tab-inspector');
   for (const title of [firstNodeTitle, '转折']) {
     await page.getByRole('button', { name: '新增节点', exact: true }).click();
     await page.getByRole('button', { name: '新节点 来源 手动' }).first().click();
@@ -69,8 +70,8 @@ test('builds, edits, links, lays out and audits the plot canvas', async ({ page 
   const nodeCount = page.locator('.plot-canvas [data-node-id]');
   await expect(nodeCount).toHaveCount(2);
 
-  // 建立线性关联（必须先发生）
-  await page.getByRole('main').getByRole('button', { name: '建立关联', exact: true }).click();
+  // 建立线性关联（必须先发生）；W20 起检查器也渲染在 main 内，限定剧情工作区避免与检查器同名按钮冲突
+  await page.locator('.plot-workspace').getByRole('button', { name: '建立关联', exact: true }).click();
   await expect(notice(page, '点击起始节点')).toBeVisible();
   await page.getByRole('button', { name: '开端 来源 手动' }).click();
   await page.getByRole('button', { name: '转折 来源 手动' }).click();
@@ -165,14 +166,14 @@ test('exports and imports the plot tree JSON', async ({ page }) => {
     mimeType: 'application/json',
     buffer: Buffer.from('{ not json')
   });
-  await expect(page.getByRole('main').getByRole('alert').filter({ hasText: '文件不是合法 JSON' })).toBeVisible();
+  await expect(page.locator('.plot-workspace').getByRole('alert').filter({ hasText: '文件不是合法 JSON' })).toBeVisible();
   await expect(page.getByRole('button', { name: '导入节点 来源 导入' })).toBeVisible();
 });
 
 test('derives a step and writes the confirmed candidate into the tree', async ({ page }) => {
   const { workId } = await loginAndOpenChapter(page, `M3c 推衍 ${Date.now()}`);
   await buildTree(page, '开端');
-  const aside = page.locator('aside.workbench-right');
+  const aside = page.locator('aside.plot-tab-inspector');
 
   await page.getByRole('button', { name: '开端 来源 手动' }).click();
   await aside.getByLabel('场所', { exact: true }).fill('客栈');

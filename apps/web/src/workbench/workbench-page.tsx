@@ -1752,14 +1752,19 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       // W20 T01：章节信息不再占右栏（字数/目标/状态在左栏章节行与底栏）；这里只保留宽度记忆入口
       body = <section aria-label="面板设置">
         <h2>面板设置</h2>
-        {linkageEnabled ? <LinkageSelectionCard /> : null}
         <p>章节信息已移到左侧章节行与底栏。</p>
         <label htmlFor={widthId}>右侧栏宽度</label>
         <input id={widthId} aria-label="右侧栏宽度" type="range" min="220" max="420" step="8"
           value={panels.rightWidth} onChange={(event) => updatePanels({ rightWidth: Number(event.target.value) })} />
       </section>;
     }
-    return <div className="context-body">{tabs}{body}</div>;
+    return <div className="context-body">
+      {tabs}
+      {/* M-Ed-4 D10：选区联动卡片只读订阅联动总线，固定在右栏任一身份之上展示；
+          W20 收口五个身份后若只放在旧「面板设置」兜底分支，默认推荐面板下永远不会出现。 */}
+      {linkageEnabled ? <LinkageSelectionCard /> : null}
+      {body}
+    </div>;
   }
   // 需求9：访问角色版图 / 剧情树 / 创作工具（独立中央视图）时，自动隐藏写作工作台左侧章节导航栏，
   // 让这些功能获得整宽展示空间；回到写作页签时恢复。复用 leftCollapsed 的 0px 宽度机制，不改 DOM。

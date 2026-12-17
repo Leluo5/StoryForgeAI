@@ -51,6 +51,17 @@ function isComposing(event: React.KeyboardEvent): boolean {
   return native.isComposing || native.keyCode === 229;
 }
 
+/** 编辑器兜底焦点：触发元素卸载时归还到这里 */
+function focusEditor(): void {
+  document.querySelector<HTMLElement>('.ProseMirror')?.focus();
+}
+
+/** 归还后焦点是否仍在弹层内或落到 body（关闭同帧 DOM 重建的典型表现） */
+function isFocusLost(): boolean {
+  const active = document.activeElement as HTMLElement | null;
+  return !active || active === document.body || active.closest('.command-palette-overlay') !== null;
+}
+
 export function CommandPalette({
   open,
   items,
@@ -104,13 +115,29 @@ export function CommandPalette({
     const target = returnFocusRef.current;
     if (target && target.isConnected) { target.focus(); return; }
     // 触发元素已卸载：回编辑器（无编辑器时焦点交回 body，不抛错）
-    document.querySelector<HTMLElement>('.ProseMirror')?.focus();
+    focusEditor();
+  }, []);
+
+  /** 关闭完成后再归还焦点：等弹层卸载/同帧 DOM 重建结束，失焦时逐帧重试编辑器（编辑器可能短暂 readOnly 不可聚焦） */
+  const restoreFocusAfterClose = useCallback((target: HTMLElement | null): void => {
+    if (typeof document === 'undefined') return;
+    let attempts = 0;
+    const tryFocus = (): void => {
+      attempts += 1;
+      if (target && target.isConnected) target.focus();
+      if (isFocusLost()) focusEditor();
+      if (!isFocusLost() || attempts >= 90) return;
+      requestAnimationFrame(tryFocus);
+    };
+    requestAnimationFrame(tryFocus);
   }, []);
 
   const close = useCallback((reason: PaletteCloseReason): void => {
-    restoreFocus();
+    // 先关闭、后归还：弹层仍挂载时聚焦会被随后的卸载/重建冲掉，activeElement 落回 body
+    const target = returnFocusRef.current;
     onClose(reason);
-  }, [onClose, restoreFocus]);
+    restoreFocusAfterClose(target);
+  }, [onClose, restoreFocusAfterClose]);
 
   const handleQueryChange = useCallback((value: string): void => {
     setQuery(value);

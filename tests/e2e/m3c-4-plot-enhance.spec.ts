@@ -58,9 +58,9 @@ async function readTree(page: Page, workId: string): Promise<PlotTreePayload> {
   return apiGet<PlotTreePayload>(page, `/works/${part(workId)}/plot-tree`);
 }
 
-/** 主工作区与右栏共享 store，提示会同时出现；统一按主工作区定位 */
+/** 主工作区与检查器共享 store，提示会同时出现；W20 起检查器移入 main，限定剧情工作区本身定位 */
 function notice(page: Page, text: string) {
-  return page.getByRole('main').getByRole('status').filter({ hasText: text });
+  return page.locator('.plot-workspace').getByRole('status').filter({ hasText: text });
 }
 
 async function buildTree(page: Page, firstNodeTitle: string): Promise<void> {
@@ -68,7 +68,8 @@ async function buildTree(page: Page, firstNodeTitle: string): Promise<void> {
   await page.getByRole('button', { name: '新建空树', exact: true }).click();
   await expect(notice(page, '剧情树已创建').first()).toBeVisible();
 
-  const aside = page.locator('aside.workbench-right');
+  // W20 起节点检查器不再占右栏，随中央剧情页签就地渲染在 aside.plot-tab-inspector
+  const aside = page.locator('aside.plot-tab-inspector');
   for (const title of [firstNodeTitle, '转折']) {
     await page.getByRole('button', { name: '新增节点', exact: true }).click();
     await page.getByRole('button', { name: '新节点 来源 手动' }).first().click();
@@ -149,12 +150,14 @@ test('switches between main and branch scopes and keeps the mount point read-onl
 });
 
 test('saves, compares and rolls back plot versions after explicit confirmation', async ({ page }) => {
-  const { workId } = await loginAndOpenChapter(page, `M3c4 版本 ${Date.now()}`);
+  const { workId, chapterId } = await loginAndOpenChapter(page, `M3c4 版本 ${Date.now()}`);
   await buildTree(page, '开端');
   const aside = page.locator('aside.workbench-right');
 
-  await page.getByRole('tab', { name: '剧情版本' }).click();
+  // W20 起辅助视图不再固定挂在右栏条带，保留深链进入；剧情版本面板深链为 ?tab=plot&panel=plot-version
+  await page.goto(`/works/${part(workId)}/write/${part(chapterId)}?tab=plot&panel=plot-version`);
   await expect(page).toHaveURL(/panel=plot-version/);
+  await expect(aside.locator('.plot-version-panel')).toBeVisible();
 
   // V1：两节点结构
   await aside.getByLabel('备注（可选）').fill('初始结构');
@@ -208,7 +211,7 @@ test('auto-fills the derivation cast from node owners and allows removal', async
     owners: [{ character_id: character.id, is_exclusive: false }]
   });
 
-  const aside = page.locator('aside.workbench-right');
+  const aside = page.locator('aside.plot-tab-inspector');
   await page.getByRole('button', { name: '开端 来源 手动' }).click();
   await expect(aside.getByRole('status').filter({ hasText: '已带入 1 人，上限 6' })).toBeVisible();
 
@@ -260,7 +263,7 @@ test('links a paragraph, jumps with highlight, and relinks after the paragraph i
   await buildTree(page, '开端');
   await page.getByRole('button', { name: '开端 来源 手动' }).click();
 
-  const aside = page.locator('aside.workbench-right');
+  const aside = page.locator('aside.plot-tab-inspector');
   const anchorSection = aside.getByRole('region', { name: '关联段落' });
   await anchorSection.getByRole('button', { name: '添加关联段落', exact: true }).click();
   // label 包裹 select 时选项文本会污染可访问名，章节/段落按表单内顺序定位
@@ -355,8 +358,8 @@ test('keeps the plot enhancement workspace usable at 375/768/1024/1440', async (
     }
   }
 
-  // 版本面板单独做一次 a11y 扫描（窄栏列表 + 操作按钮）
-  await page.getByRole('tab', { name: '剧情版本' }).click();
+  // 版本面板单独做一次 a11y 扫描（窄栏列表 + 操作按钮）；W20 起辅助视图走深链进入
+  await page.goto(`/works/${part(workId)}/write/${part(chapterId)}?tab=plot&panel=plot-version`);
   const aside = page.locator('aside.workbench-right');
   await expect(aside.locator('.plot-version-row').first()).toBeVisible();
   await audit(page, testInfo, 'plot-version-panel', 'aside.workbench-right');

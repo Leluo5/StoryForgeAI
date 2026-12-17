@@ -128,7 +128,12 @@ test.describe('M-Ed-2 AI 内联（T29）', () => {
       await page.keyboard.press('Shift+End');
       const bar = page.getByRole('toolbar', { name: '划词快捷操作' });
       await expect(bar).toBeVisible();
-      expect((await bar.innerText()).replace(/\s+/g, '')).toContain('润色扩写缩写改写更多');
+      // W22：每个快捷动作带耗时档位徽标「中」，innerText 为「润色中扩写中缩写中改写中更多」；
+      // 按按钮可访问名断言，避免把耗时徽标当成加载态文案。
+      for (const label of [/润色/, /扩写/, /缩写/, /改写/]) {
+        await expect(bar.getByRole('button', { name: label })).toBeVisible();
+      }
+      await expect(bar.getByRole('button', { name: /更多操作/ })).toBeVisible();
 
       const barBox = await bar.boundingBox();
       expect(barBox).not.toBeNull();

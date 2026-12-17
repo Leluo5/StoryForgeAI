@@ -23,6 +23,7 @@ import {
   type ChapterLocation
 } from './m1-helpers';
 import { csrfTokenFromPage, resolveVersionConflictIfPresent } from './m3a-helpers';
+import { openPanel } from './m2-helpers';
 
 test.setTimeout(180_000);
 
@@ -74,7 +75,8 @@ test.describe('M3a AI 创作基座 · 端到端', () => {
     const location = await loginAndOpenChapter(page, `M3a 全链路 ${Date.now()}-${randomUUID().slice(0, 8)}`);
     await postServerText(page, location, '正文基准，用于 AI 续写验证。');
     await page.goto(`/works/${location.workId}/write/${location.chapterId}?panel=ai`);
-    await expect(page.getByRole('tab', { name: 'AI 创作' })).toBeVisible();
+    // W20 起右侧身份页签固定为 推荐/角色/生成/待处理/知识，原「AI 创作」页签并入「生成」。
+    await expect(page.getByRole('tab', { name: '生成', exact: true })).toBeVisible();
     // postServerText 已把服务端版本推到 1，前端重载时基准 0 → 版本冲突弹窗会拦截 tab 点击；采用服务端版本
     await resolveVersionConflictIfPresent(page);
 
@@ -125,8 +127,8 @@ test.describe('M3a AI 创作基座 · 端到端', () => {
     expect(aiSet).toBeTruthy();
     expect(String(aiSet.status)).toBe('pending');
 
-    // 修订面板可见 AI 修订集（动态重渲染间隙可能出现重复节点，用 .first() 消除 strict 歧义）
-    await page.getByRole('tab', { name: '修订' }).click();
+    // 修订分组可见 AI 修订集（W20 起修订收口到「待处理」面板分组；动态重渲染间隙可能出现重复节点，用 .first() 消除 strict 歧义）
+    await openPanel(page, '修订');
     await expect(page.getByLabel(/修订集 ai/i).first()).toBeVisible();
 
     // 接受写入：定位待处理 AI 修订集，点击「接受」
