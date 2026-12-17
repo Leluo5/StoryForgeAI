@@ -317,3 +317,65 @@ describe('WorkbenchRoute generation bar', () => {
     }
   });
 });
+
+describe('WorkbenchRoute 命令面板（M3c-12 T04）', () => {
+  const secondChapterId = crypto.randomUUID();
+  const secondChapter = {
+    ...tree.chapters[0]!, id: secondChapterId, title: '第二章', position: 1
+  };
+  function paletteClient(): WorkbenchClient {
+    const base = client();
+    return {
+      ...base,
+      getTree: vi.fn().mockResolvedValue({ ...tree, chapters: [...tree.chapters, secondChapter] }),
+      getChapter: vi.fn(async (_workId: string, targetChapterId: string) => ({
+        ...chapter,
+        id: targetChapterId,
+        title: targetChapterId === secondChapterId ? '第二章' : '第一章'
+      }))
+    };
+  }
+
+  it('palette.enabled 关闭时 Ctrl/Cmd+K 不唤起（回滚口径）', async () => {
+    renderPage(paletteClient());
+    await screen.findByRole('heading', { name: '深链作品' });
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(screen.queryByRole('dialog', { name: '命令面板' })).toBeNull();
+  });
+
+  it('开启后 Ctrl+K 唤起并可执行应用命令（导航 replace）', async () => {
+    localStorage.setItem('palette.enabled', '1');
+    renderPage(paletteClient());
+    await screen.findByRole('heading', { name: '深链作品' });
+    await waitFor(() => expect(document.querySelector('.ProseMirror')).not.toBeNull());
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: '命令面板' });
+    const input = within(dialog).getByRole('textbox', { name: '搜索命令' });
+    fireEvent.change(input, { target: { value: '剧情树' } });
+    fireEvent.mouseDown(within(dialog).getByText('打开剧情树'));
+
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('tab=plot&panel=plot'));
+    expect(screen.queryByRole('dialog', { name: '命令面板' })).toBeNull();
+  });
+
+  it('章节动态项只来自已加载章节，执行后跳到目标章节', async () => {
+    localStorage.setItem('palette.enabled', '1');
+    const api = paletteClient();
+    renderPage(api);
+    await screen.findByRole('heading', { name: '深链作品' });
+    await waitFor(() => expect(document.querySelector('.ProseMirror')).not.toBeNull());
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: '命令面板' });
+    const input = within(dialog).getByRole('textbox', { name: '搜索命令' });
+
+    // 未加载的章节不产生动态项
+    fireEvent.change(input, { target: { value: '第三章' } });
+    expect(within(dialog).queryByText(/跳到：/)).toBeNull();
+
+    fireEvent.change(input, { target: { value: '第二章' } });
+    fireEvent.mouseDown(within(dialog).getByText('跳到：第二章'));
+    await waitFor(() => expect(api.getChapter).toHaveBeenCalledWith(workId, secondChapterId));
+  });
+});

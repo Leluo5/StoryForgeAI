@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  PALETTE_CHAPTER_LIMIT,
+  PALETTE_CHAPTER_RECENT,
   PALETTE_PER_GROUP,
   PALETTE_RECENT_LIMIT_SHOWN,
   PALETTE_SUGGESTED_LIMIT,
@@ -7,7 +9,9 @@ import {
   RECENT_LIMIT,
   RECENT_STORAGE_KEY,
   buildAppPaletteItems,
+  buildChapterPaletteItems,
   clearRecentUsage,
+  composePaletteItems,
   readRecentUsage,
   recordRecentUsage,
   scoreItem,
@@ -85,14 +89,15 @@ describe('selectPaletteItems（M3c-12 T02）', () => {
     expect(result.truncated).toBe(false);
   });
 
-  it('空查询无最近使用时只给建议且不含章节项', () => {
+  it('空查询：章节项独立成组，不混入建议', () => {
     const items = [
-      item({ itemId: 'chapter:c1', label: '第一章', group: 'chapter' }),
+      item({ itemId: 'chapter:c1', label: '跳到：第一章', group: 'chapter', chapterId: 'c1' }),
       item({ itemId: 'app.settings.open', label: '打开设置' }),
     ];
     const result = selectPaletteItems(items, { query: '', recent: [], now: NOW });
-    expect(result.total).toBe(1);
-    expect(result.groups[0]?.items[0]?.itemId).toBe('app.settings.open');
+    expect(result.groups.map((group) => group.id)).toEqual(['suggested', 'chapter']);
+    expect(result.groups[0]?.items.map((entry) => entry.itemId)).toEqual(['app.settings.open']);
+    expect(result.total).toBe(2);
   });
 
   it('非空查询按分数排序，同分按组顺序', () => {
@@ -177,6 +182,51 @@ describe('最近使用存储（M3c-12 T02）', () => {
     recordRecentUsage('app.item.1', storage, NOW);
     clearRecentUsage(storage);
     expect(readRecentUsage(storage)).toEqual([]);
+  });
+});
+
+describe('buildChapterPaletteItems（M3c-12 T04）', () => {
+  const chapters = Array.from({ length: 12 }, (_, index) => ({ id: `c${index}`, title: `第 ${index + 1} 章` }));
+
+  it('查询非空时按标题匹配且最多 8 条', () => {
+    const items = buildChapterPaletteItems(chapters, '第', vi.fn());
+    expect(items).toHaveLength(PALETTE_CHAPTER_LIMIT);
+    expect(items[0]?.itemId).toBe('chapter:c0');
+    expect(items[0]?.commandId).toBe('app.chapter.open');
+    expect(items[0]?.group).toBe('chapter');
+  });
+
+  it('查询为空时只取最近 3 章，不铺全量', () => {
+    const items = buildChapterPaletteItems(chapters, '', vi.fn());
+    expect(items).toHaveLength(PALETTE_CHAPTER_RECENT);
+    expect(items.map((entry) => entry.chapterId)).toEqual(['c9', 'c10', 'c11']);
+  });
+
+  it('执行时把章节 id 交给跳章入口', () => {
+    const open = vi.fn();
+    const items = buildChapterPaletteItems(chapters, '第 2 章', open);
+    expect(items).toHaveLength(1);
+    items[0]?.run();
+    expect(open).toHaveBeenCalledWith('c1');
+  });
+
+  it('只使用传入的已加载章节（不自行拉取/补全）', () => {
+    const items = buildChapterPaletteItems([{ id: 'only', title: '唯一章节' }], '唯一', vi.fn());
+    expect(items.map((entry) => entry.chapterId)).toEqual(['only']);
+    expect(buildChapterPaletteItems([], '任一', vi.fn())).toEqual([]);
+  });
+});
+
+describe('composePaletteItems（M3c-12 T04）', () => {
+  it('按来源顺序合并并按 itemId 去重（先出现者优先）', () => {
+    const app = [item({ itemId: 'app.settings.open', label: '打开设置' })];
+    const editor = [
+      item({ itemId: 'edit.bold', label: '加粗', group: 'editor' }),
+      item({ itemId: 'app.settings.open', label: '重复项' }),
+    ];
+    const merged = composePaletteItems(app, editor);
+    expect(merged.map((entry) => entry.itemId)).toEqual(['app.settings.open', 'edit.bold']);
+    expect(merged[0]?.label).toBe('打开设置');
   });
 });
 

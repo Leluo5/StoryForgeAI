@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type JSX, type MutableRefObject, type RefObject } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type JSX, type MutableRefObject, type RefObject } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { TextSelection } from 'prosemirror-state';
@@ -11,6 +11,18 @@ import { useEditorTabs, SWITCH_FLUSH_TIMEOUT_MS, type TabViewState } from '../ed
 import { ConflictDialog } from '../editor/conflict-dialog';
 import { EditorPane } from '../editor/editor-pane';
 import type { EditorBridgeRef, EditorBridgeState } from '../editor/command-bridge';
+import { buildEditorPaletteItems } from '../editor/command-bridge';
+import { useCommandPalette } from './use-command-palette';
+import {
+  buildAppPaletteItems,
+  buildChapterPaletteItems,
+  composePaletteItems,
+  readRecentUsage,
+  recordRecentUsage,
+  type PaletteCommand,
+  type RecentEntry,
+} from './commands/palette-items';
+import type { AppCommandUi } from './commands/app-commands';
 import { SaveStatusView } from '../editor/save-status';
 import { useChapterWriter, type SaveStatus, type WriterConflict } from '../editor/use-chapter-writer';
 import type { EditorMenuHostDeps } from '../editor/context-menu/context-menu-host';
@@ -71,8 +83,11 @@ import '../plot/plot.css';
 import '../character/character.css';
 import './workbench.css';
 
-export interface WorkbenchClient {
-  getTree: typeof getTree;
+// M3c-12 T04：命令面板壳按需加载（开关关闭时不下载、不渲染）
+const LazyCommandPalette = lazy(() =>
+  import('./command-palette').then((mod) => ({ default: mod.CommandPalette })));
+
+export interface WorkbenchClient {  getTree: typeof getTree;
   createVolume: typeof createVolume;
   renameVolume: typeof renameVolume;
   reorderVolumes: typeof reorderVolumes;
@@ -844,14 +859,117 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     setSearchParams(next);
   }
   // 切换中央页签：进入剧情/角色时同步打开对应右侧面板；回到写作时若面板停留在剧情/角色则回到章节信息
-  function switchTab(tab: 'manuscript' | 'plot' | 'roles' | 'tools'): void {
+  // replace=true 供命令面板使用（§5.4：导航不堆历史）
+  function switchTab(tab: 'manuscript' | 'plot' | 'roles' | 'tools', replace = false): void {
     const next = new URLSearchParams(searchParams);
     next.set('tab', tab);
     if (tab === 'plot') next.set('panel', 'plot');
     else if (tab === 'roles') next.set('panel', 'role');
     else if (next.get('panel') === 'plot' || next.get('panel') === 'role') next.set('panel', 'chapter');
-    setSearchParams(next);
+    setSearchParams(next, replace ? { replace: true } : undefined);
   }
+  // 命令面板跳章（T04）：复用多页签口径；只接受已加载章节（防过期项）
+  function openChapterFromPalette(targetChapterId: string): void {
+    if (!tree?.chapters.some((chapter) => chapter.id === targetChapterId)) {
+      showToast('章节尚未加载，无法跳转', { durationMs: 3000 });
+      return;
+    }
+    if (multiTab) {
+      const result = editorTabs.open(targetChapterId);
+      if (!result.ok && result.reason === 'limit_reached') {
+        showToast(`最多同时打开 ${editorTabs.MAX_TABS} 个页签`, { durationMs: 3000 });
+      }
+    } else {
+      navigate(chapterUrl(workId, targetChapterId), { replace: true });
+    }
+  }
+
+  // ─────────────────────── M3c-12 T04：命令面板接线（应用命令 / 编辑器桥接 / 章节动态项） ───────────────────────
+  // 真源：02-技术方案 §5.2 §5.4 §六。`palette.enabled` 关闭时不监听、不渲染入口（回滚只需关开关）。
+  const paletteEnabled = readFeatureFlag('palette.enabled');
+  const palette = useCommandPalette(paletteEnabled);
+  const [paletteItems, setPaletteItems] = useState<readonly PaletteCommand[]>([]);
+  const [recentUsage, setRecentUsage] = useState<RecentEntry[]>(() => readRecentUsage());
+  // 打开时冻结的上下文：执行前校验 active 页签未变化（多页签只对 active 生效）
+  const paletteFrozenRef = useRef<{ chapterId: string } | null>(null);
+  const prevActiveChapterRef = useRef(activeChapterId);
+
+  function makeAppCommandUi(): AppCommandUi {
+    return {
+      openTab: (tab) => switchTab(tab, true),
+      toggleLeftPanel: () => updatePanels({ leftCollapsed: !panels.leftCollapsed }),
+      toggleRightPanel: () => updatePanels({ rightCollapsed: !panels.rightCollapsed }),
+      openKnowledge: () => knowledgeDrawer.current?.open(),
+      openSettings: () => {
+        const returnTo = chapterUrl(workId, activeChapterId);
+        navigate(`/settings?returnTo=${encodeURIComponent(returnTo)}`);
+      },
+      // 快捷键帮助由 EditorPane 内的键位弹窗承载，用事件解耦（不引全局键位）
+      openShortcutsHelp: () => { window.dispatchEvent(new Event('storyforge:open-shortcuts')); },
+      toggleTheme: () => { window.dispatchEvent(new Event('storyforge:toggle-theme')); },
+      toggleFocusMode: () => mode.toggleFocus(),
+      openChapter: (targetChapterId) => openChapterFromPalette(targetChapterId),
+    };
+  }
+
+  // 打开瞬间构建并冻结条目（列表存活期间不随编辑器状态变化，§5.1）
+  useEffect(() => {
+    if (!palette.open) return;
+    const chapters = (tree?.chapters ?? []).map((chapter) => ({ id: chapter.id, title: chapter.title }));
+    const appItems = buildAppPaletteItems({
+      ui: makeAppCommandUi(),
+      chapters,
+      knowledgeMounted: knowledgeDrawer.current !== null,
+    });
+    const editorItems = buildEditorPaletteItems(
+      editorBridgeRef.current,
+      typeof localStorage === 'undefined' ? undefined : localStorage
+    );
+    const chapterItems = buildChapterPaletteItems(chapters, '', openChapterFromPalette);
+    setPaletteItems(composePaletteItems(appItems, editorItems, chapterItems));
+    setRecentUsage(readRecentUsage());
+    paletteFrozenRef.current = { chapterId: activeChapterId };
+    // 只在打开瞬间重建：其余依赖刻意不列入，保证面板存活期间上下文冻结
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [palette.open]);
+
+  // 切页签即关闭面板并提示重开（不跨页签执行旧命令，§六.1）
+  useEffect(() => {
+    if (prevActiveChapterRef.current === activeChapterId) return;
+    prevActiveChapterRef.current = activeChapterId;
+    if (!palette.open) return;
+    palette.closePalette();
+    showToast('页签已切换，请重新打开命令面板', { durationMs: 3000 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeChapterId]);
+
+  // 执行条目：校验冻结上下文 → 执行 → 成功才写最近使用；失败给提示不吞错
+  function executePaletteItem(item: PaletteCommand): void {
+    const frozen = paletteFrozenRef.current;
+    if (!frozen || frozen.chapterId !== activeChapterId) {
+      showToast('上下文已变化，请重开命令面板', { durationMs: 3000 });
+      return;
+    }
+    if (item.chapterId !== undefined && !tree?.chapters.some((chapter) => chapter.id === item.chapterId)) {
+      showToast('章节尚未加载，无法跳转', { durationMs: 3000 });
+      return;
+    }
+    try {
+      const result = item.run();
+      if (result instanceof Promise) {
+        void result
+          .then((consumed) => { if (consumed) setRecentUsage(recordRecentUsage(item.itemId)); })
+          .catch((cause: unknown) => {
+            showToast(cause instanceof Error ? cause.message : '命令执行失败', { durationMs: 0 });
+          });
+      } else if (result) {
+        setRecentUsage(recordRecentUsage(item.itemId));
+      }
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : '命令执行失败', { durationMs: 0 });
+    }
+  }
+
   // 打开角色详情：切到角色页签与角色面板，并把 characterId 写入深链，返回/刷新不丢
   function openCharacter(characterId: string): void {
     const next = new URLSearchParams(searchParams);
@@ -1082,6 +1200,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         <Button variant="primary" size="sm" disabled={exporting} onClick={() => void downloadRecovery()}>{exporting ? '导出中' : '导出恢复数据'}</Button>
         <Button variant="ghost" size="sm" className="panel-trigger left-trigger" onClick={() => openDialog(leftDialog.current)}>打开章节导航</Button>
         <Button variant="ghost" size="sm" className="panel-trigger knowledge-trigger" onClick={() => knowledgeDrawer.current?.open()}>知识库</Button>
+        {paletteEnabled && (
+          <Button variant="ghost" size="sm" className="panel-trigger palette-trigger"
+            title="打开命令面板（Ctrl/Cmd+K）" onClick={palette.openPalette}>命令面板</Button>
+        )}
         <Button variant="primary" size="sm" className="panel-trigger right-trigger" onClick={() => openDialog(rightDialog.current)}>打开{currentPanel === 'revision' ? '修订' : currentPanel === 'version' ? '版本' : currentPanel === 'comment' ? '评论' : currentPanel === 'todo' ? '待办' : currentPanel === 'ai' ? 'AI 创作' : currentPanel === 'agent' ? 'Agent 管理' : currentPanel === 'plot' ? '剧情' : currentPanel === 'plot-version' ? '剧情版本' : '章节信息'}</Button>
         {/* 右侧功能区：入口组（写作/角色版图/剧情树/创作工具）+ 返回作品库。
             整体作为单一 flex item，margin-left:auto 推到最右；容器宽度不足换行时整组仍强制右对齐（需求2），
@@ -1268,6 +1390,18 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       <CommentComposer workId={workId} chapterId={chapterId} payload={composer}
         onClose={() => setComposer(null)} />
     ) : null}
+    {/* M3c-12 T04：命令面板（palette.enabled 关闭时不渲染入口与浮层，回滚只需关开关） */}
+    {paletteEnabled && (
+      <Suspense fallback={null}>
+        <LazyCommandPalette
+          open={palette.open}
+          items={paletteItems}
+          recent={recentUsage}
+          onClose={palette.closePalette}
+          onExecute={executePaletteItem}
+        />
+      </Suspense>
+    )}
     {/* 全局 Toast 宿主（T09）：命令层与状态栏共用 */}
     <ToastHost />
     {/* 剧情锚点浮层（T15）：命令触发，Provider 内渲染以复用整树与提示 */}

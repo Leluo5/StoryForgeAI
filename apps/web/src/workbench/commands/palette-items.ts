@@ -68,6 +68,10 @@ export const PALETTE_TOTAL_LIMIT = 50;
 export const PALETTE_RECENT_LIMIT_SHOWN = 5;
 /** 空查询：建议条数 */
 export const PALETTE_SUGGESTED_LIMIT = 6;
+/** 章节动态项上限 */
+export const PALETTE_CHAPTER_LIMIT = 8;
+/** 空查询：章节项只取最近 3 章 */
+export const PALETTE_CHAPTER_RECENT = 3;
 /** 最近使用存储键（只存 id 与时间） */
 export const RECENT_STORAGE_KEY = 'editor.palette.recent';
 /** 最近使用最多保留条数 */
@@ -222,11 +226,13 @@ export function selectPaletteItems(items: readonly PaletteCommand[], options: Se
       .sort((a, b) => groupRank(a.group) - groupRank(b.group) || a.itemId.localeCompare(b.itemId))
       .slice(0, PALETTE_SUGGESTED_LIMIT)
       .map((item) => ({ ...item, group: 'suggested' as const }));
+    // 空查询的章节项只取最近 3 章（由 buildChapterPaletteItems 在打开时已裁剪）
+    const chapters = items.filter((item) => item.group === 'chapter').slice(0, PALETTE_CHAPTER_RECENT);
     const groups = groupPaletteItems(
-      [...recentItems.map((item) => ({ ...item, group: 'recent' as const })), ...suggested],
-      ['recent', 'suggested']
+      [...recentItems.map((item) => ({ ...item, group: 'recent' as const })), ...suggested, ...chapters],
+      ['recent', 'suggested', 'chapter']
     );
-    const total = recentItems.length + suggested.length;
+    const total = recentItems.length + suggested.length + chapters.length;
     return { groups, total, truncated: false };
   }
 
@@ -257,8 +263,7 @@ export function selectPaletteItems(items: readonly PaletteCommand[], options: Se
   };
 }
 
-/** 把静态应用命令适配成列表项（hidden 的章节占位不进入列表） */
-export function buildAppPaletteItems(
+/** 把静态应用命令适配成列表项（hidden 的章节占位不进入列表） */export function buildAppPaletteItems(
   context: AppCommandContext,
   commands: readonly AppCommand[] = visibleAppCommands()
 ): PaletteCommand[] {
@@ -272,4 +277,45 @@ export function buildAppPaletteItems(
     availability: command.when ? command.when(context) : { available: true },
     run: () => command.run(context),
   }));
+}
+
+/**
+ * 章节动态项（T04）：数据源只用已加载的 `tree.chapters`，面板打开不发网络请求。
+ * - 查询非空：按标题包含匹配，最多 8 条；
+ * - 查询为空：只取树顺序末尾 3 章（最近章节），不铺全量。
+ * 执行前由上层再校验章节仍在已加载树中（防过期跳转）。
+ */
+export function buildChapterPaletteItems(
+  chapters: ReadonlyArray<{ id: string; title: string }>,
+  query: string,
+  openChapter: (chapterId: string) => void
+): PaletteCommand[] {
+  const normalized = normalizeQuery(query);
+  const matched = normalized
+    ? chapters.filter((chapter) => normalizeQuery(chapter.title).includes(normalized))
+    : chapters.slice(-PALETTE_CHAPTER_RECENT);
+  return matched.slice(0, PALETTE_CHAPTER_LIMIT).map((chapter) => ({
+    itemId: `chapter:${chapter.id}`,
+    commandId: 'app.chapter.open',
+    label: `跳到：${chapter.title}`,
+    group: 'chapter',
+    keywords: [chapter.title],
+    availability: { available: true },
+    chapterId: chapter.id,
+    run: () => { openChapter(chapter.id); return true; },
+  }));
+}
+
+/** 合并多来源条目并按 itemId 去重（先出现者优先：应用命令 → 编辑器 → 章节） */
+export function composePaletteItems(...sources: ReadonlyArray<readonly PaletteCommand[]>): PaletteCommand[] {
+  const seen = new Set<string>();
+  const merged: PaletteCommand[] = [];
+  for (const source of sources) {
+    for (const item of source) {
+      if (seen.has(item.itemId)) continue;
+      seen.add(item.itemId);
+      merged.push(item);
+    }
+  }
+  return merged;
 }

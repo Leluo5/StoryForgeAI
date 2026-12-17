@@ -324,6 +324,12 @@ export function EditorPane({
     typeof localStorage !== 'undefined' ? createShortcutPersistence(localStorage).load() : {}
   );
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // M3c-12 T04：命令面板「键盘快捷键帮助」经事件打开键位弹窗（不注册全局键位、不改 M-Ed-4 键位表）
+  useEffect(() => {
+    const handler = (): void => setShortcutsOpen(true);
+    window.addEventListener('storyforge:open-shortcuts', handler);
+    return () => window.removeEventListener('storyforge:open-shortcuts', handler);
+  }, []);
   const shortcutPersistence = useMemo(
     () => (typeof localStorage !== 'undefined' ? createShortcutPersistence(localStorage) : null),
     []

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { applyTheme, initialTheme, type Theme } from '@storyforge/design-tokens';
 import type { SessionResponse } from '@storyforge/contracts';
@@ -47,11 +47,19 @@ export function App() {
     return () => { active = false; };
   }, [session]);
 
-  function toggleTheme(): void {
-    const next = theme === 'light' ? 'dark' : 'light';
+  // 主题切换供命令面板（app.theme.toggle）调用：事件解耦，避免工作台直接依赖 App 内部状态
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+  const toggleTheme = useCallback((): void => {
+    const next = themeRef.current === 'light' ? 'dark' : 'light';
     setTheme(next);
     applyTheme(next);
-  }
+  }, []);
+  useEffect(() => {
+    const handler = (): void => { toggleTheme(); };
+    window.addEventListener('storyforge:toggle-theme', handler);
+    return () => window.removeEventListener('storyforge:toggle-theme', handler);
+  }, [toggleTheme]);
   function openNotice(): void {
     // 每次打开刷新角标，并强制通知中心重新拉取最新通知
     void unreadCount().then((count) => setNoticeUnread(count.unread)).catch(() => {});
