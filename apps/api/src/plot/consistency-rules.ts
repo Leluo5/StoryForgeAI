@@ -3,7 +3,7 @@
 //   - foreshadow_overdue：逾期按全书跨卷最大章序，含空章与未发布章；
 //   - relation_interval_overlap：「同类型」按 type_id 或标签任一相同即判定；
 //   - anchor_invalid：锚点 invalid 且节点仍存在（节点删除时锚点已 CASCADE）；
-//   - node_without_anchor：排除 manual_detach 的失效锚点（手工解除视为没有锚点）；
+//   - node_without_anchor：有 manual_detach 失效锚点的节点不报（作者有意解除）；
 //   - chapter_empty：只读文档，图片节点算内容，装饰/锚点不计入；
 //   - link_cycle：只有 linear 边参与环检测。
 import { createHash } from 'node:crypto';
@@ -176,14 +176,18 @@ export function findNodeWithoutAnchor(
   anchors: Array<Pick<AnchorRow, 'node_id' | 'status' | 'invalid_reason'>>
 ): RuleCandidate[] {
   const covered = new Set<string>();
+  const detached = new Set<string>();
   for (const anchor of anchors) {
-    // manual_detach 的失效锚点视为没有锚点（产品口径 7）
-    if (anchor.status === 'invalid' && anchor.invalid_reason === 'manual_detach') continue;
+    // manual_detach 是作者有意解除，该节点不再报 node_without_anchor（产品口径 7）
+    if (anchor.status === 'invalid' && anchor.invalid_reason === 'manual_detach') {
+      detached.add(anchor.node_id);
+      continue;
+    }
     covered.add(anchor.node_id);
   }
   const out: RuleCandidate[] = [];
   for (const node of nodes) {
-    if (covered.has(node.id)) continue;
+    if (covered.has(node.id) || detached.has(node.id)) continue;
     out.push({
       rule_code: 'node_without_anchor',
       entity_type: 'plot_node',

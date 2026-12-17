@@ -37,7 +37,7 @@
 | 4 | 逾期按全书跨卷最大章序，含空章 / 未发布章，重排即时重算 | `ForeshadowService.buildView` + `overdueOf`，不落库 |
 | 5 | 时间线区间支持 id 与 position，有 id 优先 | `TimelineService.resolveRange`（id 解析失败回退 position） |
 | 6 | `relation_interval_overlap` 同类型按 type_id 或标签任一相同 | `sameRelationType` |
-| 7 | `node_without_anchor` 排除 `manual_detach` 失效锚点 | `findNodeWithoutAnchor`：`manual_detach` 视为没有锚点 |
+| 7 | `node_without_anchor` 不报 `manual_detach` 节点 | `findNodeWithoutAnchor`：`manual_detach` 视为作者有意解除，该节点不产生 finding |
 | 8 | `chapter_empty` 图片章节不算空章 | `isChapterDocumentEmpty`：text 或 image 任一即算有内容 |
 | 9 | ignored 计数单独按作品统计，不随 run 清理 | `consistency_ignore_stats`（PK `work_id + rule_code + fingerprint`） |
 | 10 | 伏笔 500 条硬限制，界面引导清理 | 服务层事务内 count → 409 `FORESHADOW_LIMIT`；面板显示 `n / 500` 并禁用新增 |

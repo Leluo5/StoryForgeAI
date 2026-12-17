@@ -121,7 +121,7 @@ describe('ConsistencyService', () => {
     expect(first.run.summary.by_rule).not.toHaveProperty('node_without_anchor');
   });
 
-  it('node_without_anchor 排除 manual_detach，anchor_invalid 仍上报失效锚点', async () => {
+  it('node_without_anchor 不报 manual_detach 节点，anchor_invalid 仍上报失效锚点', async () => {
     const treeId = await ensureTree();
     const chapter = await addChapter(
       '有正文',
@@ -163,7 +163,7 @@ describe('ConsistencyService', () => {
       rules: ['node_without_anchor', 'anchor_invalid']
     });
     const withoutAnchor = result.findings.filter((item) => item.rule_code === 'node_without_anchor');
-    expect(withoutAnchor.map((item) => item.entity_id)).toEqual([detached.id]);
+    expect(withoutAnchor).toHaveLength(0);
     const invalid = result.findings.filter((item) => item.rule_code === 'anchor_invalid');
     expect(invalid).toHaveLength(1);
     expect(invalid[0]?.severity).toBe('P1');

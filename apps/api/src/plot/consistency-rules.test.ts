@@ -118,12 +118,13 @@ describe('consistency-rules', () => {
       expect(findings[1]?.message).toContain('已手工解除');
     });
 
-    it('active 或段落缺失的失效锚点算有锚点；manual_detach 视为没有锚点（产品口径 7）', () => {
+    it('active 或段落缺失的失效锚点算有锚点；manual_detach 视为作者有意解除，不报（产品口径 7）', () => {
       const findings = findNodeWithoutAnchor(
         [
           { id: 'n1', title: '夜访' },
           { id: 'n2', title: '断剑' },
-          { id: 'n3', title: '无锚点' }
+          { id: 'n3', title: '已解除' },
+          { id: 'n4', title: '无锚点' }
         ],
         [
           { node_id: 'n1', status: 'active', invalid_reason: null },
@@ -131,7 +132,7 @@ describe('consistency-rules', () => {
           { node_id: 'n3', status: 'invalid', invalid_reason: 'manual_detach' }
         ]
       );
-      expect(findings.map((item) => item.entity_id)).toEqual(['n3']);
+      expect(findings.map((item) => item.entity_id)).toEqual(['n4']);
     });
   });
 
