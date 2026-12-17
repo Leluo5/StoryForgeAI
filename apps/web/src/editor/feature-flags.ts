@@ -9,6 +9,7 @@
 //   knowledge-tag-v2  关 —— 标签治理（管理页分类/搜索/合并/禁用 + 建议区）：关时隐藏治理入口与建议区，保持旧行为
 //   knowledge-injection 关 —— M3c-5 T10 生成前知识注入：关时抽屉不渲染「加入生成」、不渲染生成前确认条（D18）
 //   knowledge-refs      关 —— M3c-5 T13 引用展示：关时卡片/详情不显示引用信息，删除不预检引用（与改造前一致，D18）
+//   palette.enabled     关 —— M3c-12 命令面板：关时不监听 Ctrl/Cmd+K 与备用键、不渲染入口（G1 前不开）
 // 本文件为纯函数 + 常量，不依赖 React；storage 可注入以便测试。
 
 export type FeatureFlagKey =
@@ -44,7 +45,9 @@ export type FeatureFlagKey =
   // W17 T08：节点起草本章（默认关闭；关闭时节点检查器「起草本章」不渲染，API 404 优雅降级；后端切片待承接）
   | 'plot.nodeDraft'
   // W18 T04-T05：知识库列表可扫读（默认关闭；关闭时不渲染 preview/状态簇与密度切换，保持旧卡片）
-  | 'knowledge.preview';
+  | 'knowledge.preview'
+  // M3c-12 T01：命令面板（默认关闭；关闭时不监听 Ctrl/Cmd+K 与备用键、不渲染入口，右键/浮条保持旧行为）
+  | 'palette.enabled';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -66,7 +69,8 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'reader.feedback': false,
   'plot.health': false,
   'plot.nodeDraft': false,
-  'knowledge.preview': false
+  'knowledge.preview': false,
+  'palette.enabled': false
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -111,6 +115,7 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'reader.feedback': readFeatureFlag('reader.feedback', storage),
     'plot.health': readFeatureFlag('plot.health', storage),
     'plot.nodeDraft': readFeatureFlag('plot.nodeDraft', storage),
-    'knowledge.preview': readFeatureFlag('knowledge.preview', storage)
+    'knowledge.preview': readFeatureFlag('knowledge.preview', storage),
+    'palette.enabled': readFeatureFlag('palette.enabled', storage)
   };
 }
