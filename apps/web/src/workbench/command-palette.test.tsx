@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { CommandPalette } from './command-palette';
 import type { PaletteCommand } from './commands/palette-items';
 
@@ -43,7 +43,7 @@ describe('CommandPalette（M3c-12 T02）', () => {
 
   it('打开时渲染输入框与建议列表，输入自动聚焦', () => {
     setup();
-    const input = screen.getByRole('textbox', { name: '搜索命令' }) as HTMLInputElement;
+    const input = screen.getByRole('combobox', { name: '搜索命令' }) as HTMLInputElement;
     expect(input.value).toBe('');
     expect(screen.getByText('建议')).toBeTruthy();
     expect(screen.getByText('打开写作页签')).toBeTruthy();
@@ -52,7 +52,7 @@ describe('CommandPalette（M3c-12 T02）', () => {
   it('输入查询后过滤列表并上报查询桶', () => {
     const onQueryBucket = vi.fn();
     setup({ onQueryBucket });
-    fireEvent.change(screen.getByRole('textbox', { name: '搜索命令' }), { target: { value: '设置' } });
+    fireEvent.change(screen.getByRole('combobox', { name: '搜索命令' }), { target: { value: '设置' } });
     expect(screen.queryByText('打开写作页签')).toBeNull();
     expect(screen.getByText('打开设置')).toBeTruthy();
     expect(onQueryBucket).toHaveBeenLastCalledWith('1-3');
@@ -76,7 +76,7 @@ describe('CommandPalette（M3c-12 T02）', () => {
   it('禁用项带原因且点击不执行', () => {
     const onExecute = vi.fn();
     setup({ onExecute });
-    fireEvent.change(screen.getByRole('textbox', { name: '搜索命令' }), { target: { value: '知识库' } });
+    fireEvent.change(screen.getByRole('combobox', { name: '搜索命令' }), { target: { value: '知识库' } });
     expect(screen.getByText('知识库尚未就绪')).toBeTruthy();
     fireEvent.mouseDown(screen.getByText('打开知识库'));
     expect(onExecute).not.toHaveBeenCalled();
@@ -104,7 +104,91 @@ describe('CommandPalette（M3c-12 T02）', () => {
 
   it('无匹配时显示空态', () => {
     setup();
-    fireEvent.change(screen.getByRole('textbox', { name: '搜索命令' }), { target: { value: '不存在的命令' } });
-    expect(screen.getByText('没有匹配的命令')).toBeTruthy();
+    fireEvent.change(screen.getByRole('combobox', { name: '搜索命令' }), { target: { value: '不存在的命令' } });
+    // 空态 + aria-live 各播报一次
+    expect(screen.getAllByText('没有匹配的命令').length).toBeGreaterThan(0);
+  });
+});
+
+describe('CommandPalette 键盘与 a11y（M3c-12 T05）', () => {
+  function activeOption(): string | null {
+    const dialog = screen.getByRole('dialog');
+    const input = within(dialog).getByRole('combobox', { name: '搜索命令' });
+    const id = input.getAttribute('aria-activedescendant');
+    return id ? document.getElementById(id)?.textContent ?? null : null;
+  }
+
+  it('↑↓/Home/End 移动高亮并维护 aria-activedescendant', () => {
+    setup();
+    const dialog = screen.getByRole('dialog');
+    expect(activeOption()).toContain('打开写作页签');
+
+    fireEvent.keyDown(dialog, { key: 'ArrowDown' });
+    expect(activeOption()).toContain('打开知识库');
+
+    fireEvent.keyDown(dialog, { key: 'End' });
+    expect(activeOption()).toContain('打开设置');
+
+    fireEvent.keyDown(dialog, { key: 'Home' });
+    expect(activeOption()).toContain('打开写作页签');
+
+    // 边界钳制：首项再向上仍停留首项
+    fireEvent.keyDown(dialog, { key: 'ArrowUp' });
+    expect(activeOption()).toContain('打开写作页签');
+  });
+
+  it('高亮项标记 aria-selected，禁用项标记 aria-disabled 与原因', () => {
+    setup();
+    fireEvent.change(screen.getByRole('combobox', { name: '搜索命令' }), { target: { value: '知识库' } });
+    const option = screen.getByRole('option', { name: /打开知识库/ });
+    expect(option).toHaveAttribute('aria-disabled', 'true');
+    expect(option).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('Enter 执行高亮项（键盘导航后）', () => {
+    const onExecute = vi.fn();
+    setup({ onExecute });
+    const dialog = screen.getByRole('dialog');
+    fireEvent.keyDown(dialog, { key: 'ArrowDown' });
+    fireEvent.keyDown(dialog, { key: 'ArrowDown' });
+    fireEvent.keyDown(dialog, { key: 'Enter' });
+    expect(onExecute).toHaveBeenCalledWith(expect.objectContaining({ itemId: 'app.settings.open' }));
+  });
+
+  it('IME 组合中 Enter 不误执行', () => {
+    const onExecute = vi.fn();
+    setup({ onExecute });
+    const dialog = screen.getByRole('dialog');
+    fireEvent.keyDown(dialog, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(dialog, { key: 'Enter', keyCode: 229 });
+    expect(onExecute).not.toHaveBeenCalled();
+  });
+
+  it('Tab 焦点陷阱：不逃逸出面板，焦点留在搜索框', () => {
+    setup();
+    const input = screen.getByRole('combobox', { name: '搜索命令' });
+    input.focus();
+    const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    fireEvent(screen.getByRole('dialog'), event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('关闭后焦点归还触发元素', () => {
+    const onClose = vi.fn();
+    const view = render(<button type="button">触发入口</button>);
+    const trigger = screen.getByRole('button', { name: '触发入口' });
+    trigger.focus();
+    view.rerender(<><button type="button">触发入口</button><CommandPalette open items={ITEMS} onClose={onClose} onExecute={vi.fn()} /></>);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledWith('esc');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('aria-live 播报高亮项与结果数', () => {
+    setup();
+    const live = screen.getByRole('dialog').querySelector('[aria-live="polite"]');
+    expect(live?.textContent).toContain('打开写作页签');
+    expect(live?.textContent).toContain('共 3 项');
   });
 });

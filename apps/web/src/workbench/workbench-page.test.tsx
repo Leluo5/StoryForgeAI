@@ -351,7 +351,7 @@ describe('WorkbenchRoute 命令面板（M3c-12 T04）', () => {
 
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const dialog = await screen.findByRole('dialog', { name: '命令面板' });
-    const input = within(dialog).getByRole('textbox', { name: '搜索命令' });
+    const input = within(dialog).getByRole('combobox', { name: '搜索命令' });
     fireEvent.change(input, { target: { value: '剧情树' } });
     fireEvent.mouseDown(within(dialog).getByText('打开剧情树'));
 
@@ -368,7 +368,7 @@ describe('WorkbenchRoute 命令面板（M3c-12 T04）', () => {
 
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const dialog = await screen.findByRole('dialog', { name: '命令面板' });
-    const input = within(dialog).getByRole('textbox', { name: '搜索命令' });
+    const input = within(dialog).getByRole('combobox', { name: '搜索命令' });
 
     // 未加载的章节不产生动态项
     fireEvent.change(input, { target: { value: '第三章' } });
