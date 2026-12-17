@@ -13,6 +13,7 @@ import { useSelectionTask, type StartSelectionTaskInput } from './ai/use-selecti
 import { buildCommandContext } from './commands/context';
 import { createEditCommands } from './commands/edit';
 import { createCommandRegistry } from './commands/registry';
+import { syncEditorBridge, type EditorBridgeRef } from './command-bridge';
 import type { AiSelectionTaskInput, CommandId } from './types';
 import {
   createEditorCommandHost,
@@ -91,13 +92,18 @@ export interface EditorPaneProps {
   editorHandleRef?: MutableRefObject<ProseMirrorEditorHandle | null> | undefined;
   /** 本章钩子回收章节候选（M3c-6 T03 §6.2）：同作品章节 {id,title}，来自 tree.chapters */
   hookChapterOptions?: ReadonlyArray<{ id: string; title: string }> | undefined;
+  /**
+   * 命令面板桥接（M3c-12 T03）：富文本且 view 就绪时注册，Markdown / 未挂载时置空，
+   * 面板据此整组隐藏编辑器命令；不传时行为与改造前一致。
+   */
+  commandBridgeRef?: EditorBridgeRef | undefined;
 }
 
 export function EditorPane({
   initialDocument, readOnly, onDocument, onMarkdownDraft, roleMarks, chapterMarks, onDismissMark,
   menu, contextMenuEnabled = true, linkageEnabled = false, chapterId, isFocus = false, typewriter = false, onAiAccepted,
   documentVersion, hasPendingWrites = false, selectionBar = false, highlightPid, commentAnchors, onOpenComment,
-  perfDecorationsEnabled = true, editorHandleRef, hookChapterOptions,
+  perfDecorationsEnabled = true, editorHandleRef, hookChapterOptions, commandBridgeRef,
   annotationLayerEnabled = false, annotations, onOpenAnnotation
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
@@ -146,6 +152,12 @@ export function EditorPane({
     if (editorHandleRef) editorHandleRef.current = editorRef.current;
     return () => { if (editorHandleRef) editorHandleRef.current = null; };
   }, [editorHandleRef]);
+  // M3c-12 T03：命令面板桥接。子组件先于本组件完成挂载，effect 执行时 view 已就绪；
+  // 切到 Markdown 时置空，面板随即整组隐藏编辑器命令（02-技术方案 §六.3）。
+  useEffect(() => {
+    if (!commandBridgeRef) return;
+    syncEditorBridge(commandBridgeRef, mode, editorRef.current?.getView() ?? null, menu ?? null);
+  }, [commandBridgeRef, mode, menu]);
   const toolbar = useToolbarCollapse({ isFocus });
   // 三入口共用注册表（D12）：工具栏只暴露编辑组的格式动作
   const toolbarRegistry = useMemo(() => createCommandRegistry(createEditCommands()), []);
@@ -341,6 +353,12 @@ export function EditorPane({
     typeof localStorage !== 'undefined' ? createShortcutPersistence(localStorage).load() : {}
   );
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // M3c-12 T04：命令面板「键盘快捷键帮助」经事件打开键位弹窗（不注册全局键位、不改 M-Ed-4 键位表）
+  useEffect(() => {
+    const handler = (): void => setShortcutsOpen(true);
+    window.addEventListener('storyforge:open-shortcuts', handler);
+    return () => window.removeEventListener('storyforge:open-shortcuts', handler);
+  }, []);
   const shortcutPersistence = useMemo(
     () => (typeof localStorage !== 'undefined' ? createShortcutPersistence(localStorage) : null),
     []

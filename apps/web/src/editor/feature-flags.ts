@@ -69,7 +69,9 @@ export type FeatureFlagKey =
   | 'editor.selectionSemantic'
   | 'editor.selectionEntity'
   | 'editor.selectionGranularity'
-  | 'editor.selectionDiscoverability';
+  | 'editor.selectionDiscoverability'
+  // M3c-12 T01：命令面板（默认关闭；关时不监听 Ctrl/Cmd+K 与备用键、不渲染入口）
+  | 'palette.enabled';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -112,7 +114,9 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'editor.selectionSemantic': false,
   'editor.selectionEntity': false,
   'editor.selectionGranularity': false,
-  'editor.selectionDiscoverability': false
+  'editor.selectionDiscoverability': false,
+  // M3c-12：命令面板（G1 前不开）
+  'palette.enabled': false
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -177,6 +181,7 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'editor.selectionSemantic': readFeatureFlag('editor.selectionSemantic', storage),
     'editor.selectionEntity': readFeatureFlag('editor.selectionEntity', storage),
     'editor.selectionGranularity': readFeatureFlag('editor.selectionGranularity', storage),
-    'editor.selectionDiscoverability': readFeatureFlag('editor.selectionDiscoverability', storage)
+    'editor.selectionDiscoverability': readFeatureFlag('editor.selectionDiscoverability', storage),
+    'palette.enabled': readFeatureFlag('palette.enabled', storage)
   };
 }

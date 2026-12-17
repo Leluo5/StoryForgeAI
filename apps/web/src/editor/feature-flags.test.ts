@@ -143,6 +143,8 @@ describe('readAllFeatureFlags', () => {
       'editor.selectionEntity': false,
       'editor.selectionGranularity': false,
       'editor.selectionDiscoverability': false,
+      // M3c-12 T01：命令面板开关默认关（palette.enabled，G1 前不开）
+      'palette.enabled': false,
     });
   });
 

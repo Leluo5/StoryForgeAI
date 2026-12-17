@@ -6,15 +6,9 @@ import type {
   SelectionKnowledgeEntry,
   SelectionThresholds
 } from '@storyforge/contracts';
-import { createAiCommands } from '../commands/ai';
-import { createAnnotateCommands } from '../commands/annotate';
 import { buildCommandContext } from '../commands/context';
-import { createEditCommands } from '../commands/edit';
-import { createEntityCommands } from '../commands/entity';
-import { createExportCommands } from '../commands/export';
-import { createPlotCommands } from '../commands/plot';
 import { applyParamChoice } from '../commands/params';
-import { createCommandRegistry } from '../commands/registry';
+import { createEditorCommandRegistry } from '../commands/registry';
 import { buildCommandTree } from '../commands/tree';
 import { recommendationForMenu } from '../selection/recommendations';
 import { countSelectionBlocks } from '../selection/semantic';
@@ -158,18 +152,9 @@ export function EditorContextMenuHost({ view, request, deps, onClose }: EditorCo
   const depsRef = useRef(deps);
   depsRef.current = deps;
 
-  // 三入口共用同一注册表（D12）：注释 + AI + 编辑 + 导出 + 实体联动（W22）
-  const registry = useMemo(
-    () => createCommandRegistry([
-      ...createAnnotateCommands({ createTodo }),
-      ...createAiCommands(),
-      ...createEditCommands(),
-      ...createExportCommands(),
-      ...createPlotCommands(),
-      ...createEntityCommands(),
-    ]),
-    []
-  );
+  // 三入口共用同一注册表（D12）：注释 + AI + 编辑 + 导出 + 剧情 + 实体联动（W22）
+  // M3c-12 T03：组合提升为 `createEditorCommandRegistry()`，命令面板复用同一份命令对象
+  const registry = useMemo(() => createEditorCommandRegistry(), []);
 
   const context = useMemo<EditorCommandContext | null>(() => {
     if (!view || !request) return null;

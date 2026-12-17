@@ -1,5 +1,5 @@
 // T05 命令注册表统一出口（apps/web/src/editor/commands/）
-export { createCommandRegistry, groupOrder } from './registry';
+export { createCommandRegistry, createEditorCommandRegistry, groupOrder } from './registry';
 export type { CommandRegistry } from './registry';
 export { buildCommandContext, AI_PARAM_COMMANDS } from './context';
 export type { BuildContextInput } from './context';
