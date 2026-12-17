@@ -1,14 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
-import { createAiCommands } from '../commands/ai';
-import { createAnnotateCommands } from '../commands/annotate';
 import { buildCommandContext } from '../commands/context';
-import { createEditCommands } from '../commands/edit';
-import { createExportCommands } from '../commands/export';
-import { createPlotCommands } from '../commands/plot';
 import { applyParamChoice } from '../commands/params';
-import { createCommandRegistry } from '../commands/registry';
+import { createEditorCommandRegistry } from '../commands/registry';
 import { buildCommandTree } from '../commands/tree';
 import type { Size } from '../lib/place-menu';
 import type { ContextMenuRequest, ContextMenuTrigger } from '../plugins/context-menu';
@@ -25,7 +20,6 @@ import type {
   ToastOptions,
 } from '../types';
 import type { UndoToken } from '../undo/undo-bar';
-import { createTodo } from '../../revision/collab-client';
 import { EditorContextMenuPortal, type PortalAnchor } from './portal';
 import './context-menu.css';
 
@@ -122,17 +116,8 @@ export function EditorContextMenuHost({ view, request, deps, onClose }: EditorCo
   const depsRef = useRef(deps);
   depsRef.current = deps;
 
-  // 三入口共用同一注册表（D12）：注释 + AI + 编辑 + 导出
-  const registry = useMemo(
-    () => createCommandRegistry([
-      ...createAnnotateCommands({ createTodo }),
-      ...createAiCommands(),
-      ...createEditCommands(),
-      ...createExportCommands(),
-      ...createPlotCommands(),
-    ]),
-    []
-  );
+  // 三入口共用同一注册表（D12）：注释 + AI + 编辑 + 导出（M3c-12 T03 起由工厂统一组合）
+  const registry = useMemo(() => createEditorCommandRegistry(), []);
 
   const context = useMemo<EditorCommandContext | null>(() => {
     if (!view || !request) return null;

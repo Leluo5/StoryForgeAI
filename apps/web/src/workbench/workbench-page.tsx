@@ -10,6 +10,7 @@ import { EditorTabsBar } from '../editor/editor-tabs-bar';
 import { useEditorTabs, SWITCH_FLUSH_TIMEOUT_MS, type TabViewState } from '../editor/use-editor-tabs';
 import { ConflictDialog } from '../editor/conflict-dialog';
 import { EditorPane } from '../editor/editor-pane';
+import type { EditorBridgeRef, EditorBridgeState } from '../editor/command-bridge';
 import { SaveStatusView } from '../editor/save-status';
 import { useChapterWriter, type SaveStatus, type WriterConflict } from '../editor/use-chapter-writer';
 import type { EditorMenuHostDeps } from '../editor/context-menu/context-menu-host';
@@ -180,6 +181,8 @@ interface WorkbenchChapterViewProps {
   loaded: boolean;
   /** 本章钩子回收章节候选（M3c-6 T03 §6.2）：同作品章节 {id,title} */
   hookChapterOptions: ReadonlyArray<{ id: string; title: string }>;
+  /** M3c-12 T03：命令面板编辑器桥接（由 EditorPane 在富文本模式注册 / Markdown 置空） */
+  commandBridgeRef: EditorBridgeRef;
 }
 
 /** 生成选择条目（与 GenerationBar 输入一致） */
@@ -203,7 +206,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     plotTreeExists, setComposer, setAnchorComposer, setNodeRefs,
     injectionEnabled, generationSelection, startGeneration, handleRemoveSelection,
     knowledgeDrawer, currentChapter, renameCurrentChapter, isFocus, isTypewriter, loaded,
-    hookChapterOptions
+    hookChapterOptions, commandBridgeRef
   } = props;
 
   // writer：key={chapterId} 保证每次激活章节都重建（lease 绑定首次 chapterId，硬约束）
@@ -376,6 +379,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
         onMarkdownDraft={writer.saveMarkdownDraft}
         editorHandleRef={editorHandleRef}
         hookChapterOptions={hookChapterOptions}
+        commandBridgeRef={commandBridgeRef}
       />
     </>
   );
@@ -423,6 +427,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const leftDialog = useRef<HTMLDialogElement>(null);
   const rightDialog = useRef<HTMLDialogElement>(null);
   const knowledgeDrawer = useRef<KnowledgeDrawerHandle>(null);
+  // M3c-12 T03：命令面板编辑器桥接（富文本 view + 右键菜单依赖），由内层 EditorPane 注册
+  const editorBridgeRef = useRef<EditorBridgeState | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   // 面板宽度拖动高频触发 onChange：用 rAF 把 setPanels 合并到每帧一次，并把 localStorage 写入移出 setState updater 且防抖，
   // 否则每次拖动都会同步阻塞主线程（实测约 12.6ms/次，超过 60fps 一帧预算）导致布局掉帧闪烁。
@@ -1189,6 +1195,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             isTypewriter={mode.isTypewriter}
             loaded={Boolean(writerView.chapterTitle)}
             hookChapterOptions={characterChapters ?? []}
+            commandBridgeRef={editorBridgeRef}
           />
         </div>
         <div hidden={currentTab !== 'plot'}>
