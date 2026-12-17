@@ -154,7 +154,7 @@ describe('buildAnnotationGutter', () => {
 });
 
 describe('边注点性能门禁（D06）', () => {
-  it('2 万字 / 500 锚点在视口内构建稳定 ≤4ms/帧', () => {
+  it('2 万字 / 500 锚点在视口内构建 P95 ≤4ms/帧', () => {
     const texts = Array.from({ length: 500 }, (_, index) => `${String(index).padStart(3, '0')}${'雪'.repeat(37)}`);
     const pids = Array.from({ length: 500 }, (_, index) => `00000000-0000-4000-9000-${String(index).padStart(12, '0')}`);
     const doc = parseDocument({
@@ -177,7 +177,9 @@ describe('边注点性能门禁（D06）', () => {
       return performance.now() - startedAt;
     };
     run();
-    const best = Math.min(...Array.from({ length: 5 }, run));
-    expect(best).toBeLessThan(4);
+    // P95 门禁：20 次采样取 95 分位，避免单次抖动误报（验收口径由 best-of-5 收紧为 P95）
+    const samples = Array.from({ length: 20 }, run).sort((a, b) => a - b);
+    const p95Index = Math.max(0, Math.ceil(samples.length * 0.95) - 1);
+    expect(samples[p95Index]).toBeLessThan(4);
   });
 });

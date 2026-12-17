@@ -402,4 +402,27 @@ describe('M-Ed-6 批注面板入口（T08）', () => {
     expect((await screen.findAllByText(/本章还没有批注/)).length).toBeGreaterThan(0);
     vi.unstubAllGlobals();
   });
+
+  it('关闭 editor.annotationLayer 时深链 panel=annotation 不请求聚合，只提示未开启', async () => {
+    localStorage.setItem('editor.annotationLayer', '0');
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+      const url = String(input);
+      urls.push(url);
+      const data = url.includes('/annotations')
+        ? { chapter_id: chapterId, chapter_version: 0, partial: false, truncated: false, annotations: [] }
+        : { comments: [] };
+      return new Response(JSON.stringify({ data, request_id: 'req-annotation-off' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }));
+    const api = client();
+    renderPage(api, `/works/${workId}/write/${chapterId}?tab=manuscript&panel=annotation`);
+    expect((await screen.findAllByText('批注功能未开启。')).length).toBeGreaterThan(0);
+    // 关闭口径：不建插件、不发聚合请求（D04）
+    expect(urls.some((url) => url.includes('/annotations'))).toBe(false);
+    expect(screen.queryByRole('heading', { name: '批注' })).toBeNull();
+    vi.unstubAllGlobals();
+  });
 });

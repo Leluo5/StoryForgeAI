@@ -112,6 +112,23 @@ describe('AnnotationPanel', () => {
     expect(screen.getByText(/本章还没有批注。选中文字右键，或从知识面板引用到当前段落。/)).toBeVisible();
   });
 
+  it('四类筛选逐一点击：全部 / 评论 / 角色 / 知识 均单选且计数正确', async () => {
+    const annotations = [ref(), ref({ kind: 'character_mark', source: { ...ref().source, label: '林墨' } }), knowledgeRef()];
+    render(<AnnotationPanel annotations={annotations} />);
+    const cases = [
+      ['全部', 3],
+      ['评论', 1],
+      ['角色', 1],
+      ['知识', 1]
+    ] as const;
+    for (const [label, count] of cases) {
+      const button = screen.getByRole('button', { name: label });
+      await userEvent.click(button);
+      expect(button).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('status')).toHaveTextContent(`共 ${count} 条批注`);
+    }
+  });
+
   it('disables the creation entry in read-only tabs and on conflicts', () => {
     const { rerender } = render(<AnnotationPanel annotations={[]} readonly onCreateCitation={vi.fn()} />);
     const button = screen.getByRole('button', { name: /引用知识到当前段落/ });
