@@ -1,6 +1,7 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v4.26 · 状态：生效（2026-12-17）
+> 版本：v4.27 · 状态：生效（2026-12-17）
+> 变更：v4.27（2026-12-17）M3c-12 命令面板交付回写（以 docs 分支为真源，前端分支旧基线 v2.67 / v4.14 / v2.8 / v4.10 不采纳）：T01–T07 全部完成，四份档案升 v1.1；实际落点 `workbench/commands/app-commands.ts`（12 条 `app.*`）、`palette-items.ts`、`command-palette.tsx`、`use-command-palette.ts`、`editor/command-bridge.tsx`，`registry.ts` 新增 `createEditorCommandRegistry()` 并让右键复用（签名与行为不变），`feature-flags.ts` 增 `palette.enabled`（默认关，关闭无监听无入口）；章节动态项限已加载 `tree.chapters`，多页签只对 active 页签生效；门禁 web 全量 181 文件 / 1528 用例、typecheck、build 全绿，e2e（`tests/e2e/m3c12-command-palette.spec.ts`）依赖 DB/Redis 待 CI；未改 `apps/api`、`packages/contracts` 与 M-Ed-4 键位表；编号与 M3c-13（W20 右侧面板）互不冲突；[功能交付档案索引](./04-功能交付档案/README.md) 升 v2.80、[总体实施路线图](./03-规划与路线/架构设计到上线-总体实施路线图.md) 升 v3.13、[未开始任务实施顺序](./03-规划与路线/未开始任务实施顺序-2026-11-29.md) 升 v4.14。
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：单一架构 —— M4（2026-11-28）后旧 Flask 链路已退场，现网为 NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / Vitest / Zod 3 / ProseMirror + PostgreSQL 16 / IndexedDB WAL / BullMQ / Node.js 22 / pnpm 10 / Playwright；旧 Flask 2.x / 原生 JS IIFE SPA / JSON 文件存储仅作历史记录
 > 变更：v4.25（2026-12-17）W26 命令面板重建立项为 [M3c-12-命令面板](./04-功能交付档案/M3c-12-命令面板/README.md)（接 M3c-11，04 索引下一号；设计 v1.0 已确认，五项拍板见 [设计 §13.3](./01-产品与设计/命令面板重建设计.md)）：01 需求（七组切片、CMD-01–CMD-10、七条 Out of Scope、八项范围决策与 O1–O4）、02 技术方案（`Ctrl/Cmd+K` 主键 + `Ctrl+Shift+P` 备用；编辑器命令复用 `createCommandRegistry` / `EditorCommand` 并经 `command-bridge.tsx` 桥接，应用命令 `app.*`，章节动态项限已加载 `tree.chapters`，打开冻结上下文并校验 `chapterId` / `baseVersion`，多页签只对 active 页签验收；`palette.enabled` 默认关）、03 任务规划（T01–T07 共 12.5 人日、七车道、G1–G4 汇合点）；**无后端接口与数据库迁移**，回滚为隐藏入口 + 移除键位监听；[功能交付档案索引](./04-功能交付档案/README.md) 升 v2.78、[未开始任务实施顺序](./03-规划与路线/未开始任务实施顺序-2026-11-29.md) 升 v4.12、[总体实施路线图](./03-规划与路线/架构设计到上线-总体实施路线图.md) 升 v3.11。本轮只补档案与索引，不新增产品代码。
@@ -119,7 +120,7 @@
 | | [M3c-7 子图注入](./04-功能交付档案/M3c-7-子图注入/README.md) | 子图抽取、标签加权、预算降级与生成上下文注入（✅ 已交付 T01–T10；开关 `AI_SUBGRAPH_INJECTION` 默认关闭，按作者灰度） |
 | | [M3c-8 剧情强化P1P2](./04-功能交付档案/M3c-8-剧情强化P1P2/README.md) | 分叉推衍、增量建树与差异合并、树可观测性、节点到正文（✅ 已交付 T01–T09；四开关默认关闭） |
 | | [M3c-9 章节导航](./04-功能交付档案/M3c-9-章节导航/README.md) | 章节健康度、左栏三面板、树内搜索与跳章、批量与结构操作、字数/目标元信息、剧情与知识联动、键盘与拖拽（已完成，W21，T01–T09；4 条 P1 待复验，DB/e2e 待 CI；七切片开关默认关闭） |
-| | [M3c-12 命令面板](./04-功能交付档案/M3c-12-命令面板/README.md) | 命令面板重建：`Ctrl/Cmd+K` 主键 + `Ctrl+Shift+P` 备用、编辑器命令复用 `createCommandRegistry`、应用 `app.*` 命令、章节动态项限已加载、搜索排序与最近使用、a11y（已立项，W26，T01–T07 待实施，12.5 人日；`palette.enabled` 默认关，无后端与迁移） |
+| | [M3c-12 命令面板](./04-功能交付档案/M3c-12-命令面板/README.md) | 命令面板重建：`Ctrl/Cmd+K` 主键 + `Ctrl+Shift+P` 备用、编辑器命令复用注册表工厂、应用 `app.*` 命令、章节动态项限已加载、搜索排序与最近使用、键盘/IME/a11y（已交付，W26，T01–T07，2026-12-17；web 1528 用例、typecheck/build 全绿，e2e 待 CI；`palette.enabled` 默认关，无后端与迁移） |
 | | [M-Rec-1 智能推荐](./04-功能交付档案/M-Rec-1-智能推荐/README.md) | 一跳信号、行为降权、推荐理由与注入包（计划中，评审已通过） |
 | | [M-Ed-5 多页签编辑](./04-功能交付档案/M-Ed-5-多页签编辑/README.md) | 前台单视图、后台页签、flush 与会话恢复（计划中，评审已通过） |
 | | [M-Ed-6 正文批注与知识引用](./04-功能交付档案/M-Ed-6-正文批注与知识引用/README.md) | 统一批注读取与段落边注、知识正文引用与默认自动收录（复审通过，待维护人确认） |
