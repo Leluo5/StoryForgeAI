@@ -40,11 +40,15 @@ function toMenuItem(command: EditorCommand, ctx: EditorCommandContext): MenuItem
   // 结果前置：命中记忆时标签带参数（§3.13）；扩写/缩写共用父项时由命令自定义
   const hasParam = PARAM_SUBMENU_COMMANDS.has(command.id);
   const remembered = hasParam ? ctx.params[command.id] : undefined;
-  const label = command.labelWithParams
-    ? command.labelWithParams(ctx.params)
-    : remembered
-      ? formatParamLabel(command.id, remembered)
-      : command.label;
+  const label = command.labelFor
+    ? command.labelFor(ctx)
+    : command.labelWithParams
+      ? command.labelWithParams(ctx.params)
+      : remembered
+        ? formatParamLabel(command.id, remembered)
+        : command.label;
+  // M3c-14 T03：实体动作副标题（「名字 · 身份」），无副标题时不输出
+  const subtitle = command.subtitleFor?.(ctx);
 
   // 参数子菜单（T23）：子项 id 仅作唯一键，执行时以 parentId 回查父命令
   const children: MenuItemModel[] | undefined = command.paramOptions?.map((option): MenuItemModel => {
@@ -70,7 +74,27 @@ function toMenuItem(command: EditorCommand, ctx: EditorCommandContext): MenuItem
     ...(availability.reason !== undefined && { reason: availability.reason }),
     ...(hasParam && remembered && { defaultParam: JSON.stringify(remembered) }),
     ...(children && children.length > 0 && { children }),
+    // M3c-14 T02：推荐项标记（菜单标「推荐」；主组顺序不变）
+    ...(command.recommended === true && { recommended: true }),
+    // M3c-14 T03：副标题（实体「名字 · 身份」）
+    ...(subtitle !== undefined && { subtitle }),
   };
+}
+
+/** 每组推荐项上限（M3c-14 设计 §一：每组 ≤2 条，超出的推荐项丢弃而不是挤掉既有项） */
+export const MAX_RECOMMENDATIONS_PER_GROUP = 2;
+
+/** 截断超出上限的推荐项：既有命令顺序与数量不受影响（SEL-02） */
+function capRecommendations(items: readonly MenuItemModel[]): MenuItemModel[] {
+  let count = 0;
+  return items.filter((item) => {
+    if (!item.recommended) return true;
+    // 02 §4.2：禁用项不进推荐（只读/生成中等场景不插灰项，避免挤占主组）
+    if (!item.available) return false;
+    if (count >= MAX_RECOMMENDATIONS_PER_GROUP) return false;
+    count += 1;
+    return true;
+  });
 }
 
 /**
@@ -86,9 +110,11 @@ export function buildCommandTree(ctx: EditorCommandContext, registry: CommandReg
     groups.push(group);
   }
   return groups.map((groupId) => {
-    const items = (ordered.get(groupId) ?? [])
-      .map((command) => toMenuItem(command, ctx))
-      .filter((item) => !item.hidden);
+    const items = capRecommendations(
+      (ordered.get(groupId) ?? [])
+        .map((command) => toMenuItem(command, ctx))
+        .filter((item) => !item.hidden)
+    );
     return {
       id: groupId,
       label: GROUP_LABELS[groupId],

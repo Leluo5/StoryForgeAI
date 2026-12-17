@@ -13,12 +13,15 @@ import type {
   CommentComposerPayload,
   EditorCommandContext,
   EditorCommandHost,
+  EntityMatch,
+  EntityGenerationItem,
   MenuItemModel,
   PlotAnchorSelectionPayload,
   PlotNodeRefsSelectionPayload,
   SaveState,
   ToastOptions,
 } from '../types';
+import { buildSelectionMetadata, type SelectionFlags } from '../selection/selection-metadata';
 import type { UndoToken } from '../undo/undo-bar';
 import { EditorContextMenuPortal, type PortalAnchor } from './portal';
 import './context-menu.css';
@@ -61,6 +64,22 @@ export interface EditorMenuHostDeps {
   openPlotAnchorComposer?: ((payload: PlotAnchorSelectionPayload) => void) | undefined;
   /** 查看所属剧情节点：打开段落反查浮层 */
   openPlotNodeRefs?: ((payload: PlotNodeRefsSelectionPayload) => void) | undefined;
+  /**
+   * M3c-14 选区强化开关快照（semantic/entities/discover）：由工作台读取后注入；
+   * 缺省视为全部关闭，菜单与 M-Ed-1/2 现状一致（SEL-04）。
+   */
+  selectionFlags?: SelectionFlags | undefined;
+  /**
+   * M3c-14 T03 实体匹配器：由工作台用作品级实体索引 + 纠正表构造，打开时同步调用；
+   * 缺省（未接入索引）时不产生实体动作。
+   */
+  matchEntityCandidates?: ((text: string) => readonly EntityMatch[]) | undefined;
+  /** M3c-14 T04：打开右栏角色卡（M3c-13 就地展开）；tab 为 relations 时定位到关系页 */
+  openCharacterCard?: ((characterId: string, tab?: 'dossier' | 'relations') => void) | undefined;
+  /** M3c-14 T03：打开知识条目详情（抽屉内定位，不新增路由） */
+  openKnowledgeEntry?: ((entryId: string) => void) | undefined;
+  /** M3c-14 T03：把实体加入本轮生成（复用 M-Ed-2 注入包通道） */
+  addEntityToGeneration?: ((item: EntityGenerationItem) => void) | undefined;
 }
 
 /** 浏览器原生剪贴板适配（不可用时写抛错、读返回空串，由命令层提示） */
@@ -94,6 +113,9 @@ export function createEditorCommandHost(deps: EditorMenuHostDeps, view: EditorVi
     ...(deps.plotAnchorAvailable !== undefined && { plotAnchorAvailable: deps.plotAnchorAvailable }),
     ...(deps.openPlotAnchorComposer !== undefined && { openPlotAnchorComposer: deps.openPlotAnchorComposer }),
     ...(deps.openPlotNodeRefs !== undefined && { openPlotNodeRefs: deps.openPlotNodeRefs }),
+    ...(deps.openCharacterCard !== undefined && { openCharacterCard: deps.openCharacterCard }),
+    ...(deps.openKnowledgeEntry !== undefined && { openKnowledgeEntry: deps.openKnowledgeEntry }),
+    ...(deps.addEntityToGeneration !== undefined && { addEntityToGeneration: deps.addEntityToGeneration }),
   };
 }
 
@@ -122,6 +144,14 @@ export function EditorContextMenuHost({ view, request, deps, onClose }: EditorCo
   const context = useMemo<EditorCommandContext | null>(() => {
     if (!view || !request) return null;
     const latest = depsRef.current;
+    // M3c-14 T02：打开瞬间算一次选区元数据（纯函数，150ms 预算内），随上下文冻结（C8）
+    const selection = latest.selectionFlags
+      ? buildSelectionMetadata({
+          text: request.payload.snapshot.text,
+          flags: latest.selectionFlags,
+          entityMatches: latest.matchEntityCandidates?.(request.payload.snapshot.text) ?? [],
+        })
+      : undefined;
     return buildCommandContext(
       {
         snapshot: request.payload.snapshot,
@@ -130,6 +160,7 @@ export function EditorContextMenuHost({ view, request, deps, onClose }: EditorCo
         aiTaskRunning: latest.aiTaskRunning ?? false,
         capabilities: latest.capabilities ?? DEFAULT_CAPABILITIES,
         host: createEditorCommandHost(latest, view),
+        ...(selection !== undefined && { selection }),
       },
       typeof localStorage !== 'undefined' ? localStorage : undefined
     );
@@ -176,9 +207,12 @@ export function EditorContextMenuHost({ view, request, deps, onClose }: EditorCo
         // 改选立即写回记忆；空参数表示恢复默认（删除记忆）
         if (typeof localStorage !== 'undefined') applyParamChoice(targetId, item.param, localStorage);
       }
-      const runContext = item.param
-        ? { ...context, params: { ...context.params, [targetId]: item.param } }
-        : context;
+      // M3c-14 T04：同名候选的菜单项携带实体 id，命令据此打开/纠正对应角色
+      const runContext: EditorCommandContext = {
+        ...context,
+        ...(item.param !== undefined && { params: { ...context.params, [targetId]: item.param } }),
+        ...(item.entityId !== undefined && { activeEntityId: item.entityId }),
+      };
       void command.run(runContext);
     },
     [context, registry]

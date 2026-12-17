@@ -331,6 +331,16 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     : writer.status === 'recovering' ? 'recovering'
       : writer.status === 'local_saving' || writer.status === 'syncing' ? 'saving'
         : 'saved';
+  // M3c-14：选区强化四开关（默认全关；关闭时 context 不生成元数据，菜单回到现状）
+  const selectionFlags = useMemo(
+    () => ({
+      semantic: readFeatureFlag('selection.semantic'),
+      entities: readFeatureFlag('selection.entities'),
+      granularity: readFeatureFlag('selection.granularity'),
+      discover: readFeatureFlag('selection.discover')
+    }),
+    []
+  );
   const menuDeps = useMemo<EditorMenuHostDeps>(() => ({
     workId,
     chapterId,
@@ -338,6 +348,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     saveState: menuSaveState,
     aiTaskRunning: false,
     capabilities: { knowledge: false, recommend: false, roleMarks: roleMarks.length > 0, aiMenu: aiMenuEnabled },
+    selectionFlags,
     getBaseVersion: () => versionRef.current,
     openCommentComposer: (payload) => setComposer(payload),
     showToast,
@@ -347,7 +358,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     openPlotAnchorComposer: (payload) => setAnchorComposer(payload),
     openPlotNodeRefs: (payload) => setNodeRefs(payload)
     // startAiTask 由 EditorPane 用 useSelectionTask 包装（T24/T25），此处不直接发任务
-  }), [workId, chapterId, writer.readOnly, menuSaveState, roleMarks.length, aiMenuEnabled, plotTreeExists]);
+  }), [workId, chapterId, writer.readOnly, menuSaveState, roleMarks.length, aiMenuEnabled, plotTreeExists, selectionFlags]);
 
   // 未加载完成：显示加载态（EditorPane 需要 writer.document 有效才渲染）
   if (!loaded) {

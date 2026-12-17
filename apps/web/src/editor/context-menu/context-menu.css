@@ -97,6 +97,31 @@
   white-space: nowrap;
 }
 
+/* M3c-14 T02：推荐项标记（不重排主组，只在项尾标「推荐」） */
+.editor-menu-item-badge {
+  margin-left: var(--sp-1);
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--surface-subtle, rgba(120, 120, 120, 0.16));
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+}
+
+/* M3c-14 T03：实体副标题（「名字 · 身份」），与主标签同行弱化展示 */
+.editor-menu-item-subtitle {
+  margin-left: var(--sp-1);
+  color: var(--text-tertiary);
+  font-size: var(--fs-caption);
+}
+
+/* M3c-14 T06：耗时档位（短/中/长），右对齐弱化 */
+.editor-menu-item-duration {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: var(--fs-caption);
+  margin-right: var(--sp-1);
+}
+
 .editor-menu-item-shortcut {
   flex: none;
   padding: 0 var(--sp-1);

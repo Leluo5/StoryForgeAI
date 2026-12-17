@@ -42,7 +42,12 @@ export function MenuItem({ item, active, submenuOpen = false, onActivate, onInvo
       onClick={onInvoke}
       title={disabled && item.reason ? item.reason : undefined}
     >
-      <span className="editor-menu-item-label">{item.label}</span>
+      <span className="editor-menu-item-label">
+        {item.label}
+        {item.recommended && <span className="editor-menu-item-badge">推荐</span>}
+        {item.subtitle && <span className="editor-menu-item-subtitle">{item.subtitle}</span>}
+      </span>
+      {item.durationHint && <span className="editor-menu-item-duration">{item.durationHint}</span>}
       {item.shortcut && <kbd className="editor-menu-item-shortcut">{item.shortcut}</kbd>}
       {hasChildren && <span className="editor-menu-item-arrow" aria-hidden="true">▸</span>}
       {disabled && item.reason && (

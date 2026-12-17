@@ -122,7 +122,26 @@ describe('readAllFeatureFlags', () => {
       'knowledge.preview': false,
       // M3c-12 T01：命令面板开关默认关（palette.enabled，G1 前不开）
       'palette.enabled': false,
+      // M3c-14 T01–T06：选区强化四开关默认全关（G1–G4 逐片开启）
+      'selection.semantic': false,
+      'selection.entities': false,
+      'selection.granularity': false,
+      'selection.discover': false,
     });
+  });
+
+  it('M3c-14：选区强化四开关默认关，可逐项开启/关闭（回滚口径）', () => {
+    for (const key of ['selection.semantic', 'selection.entities', 'selection.granularity', 'selection.discover'] as const) {
+      expect(DEFAULT_FEATURE_FLAGS[key]).toBe(false);
+      expect(readAllFeatureFlags(storage({}))[key]).toBe(false);
+      expect(readAllFeatureFlags(storage({ [key]: '1' }))[key]).toBe(true);
+      expect(readAllFeatureFlags(storage({ [key]: 'off' }))[key]).toBe(false);
+    }
+    // 逐项独立：只开 semantic 时其它三项仍关
+    const onlySemantic = readAllFeatureFlags(storage({ 'selection.semantic': '1' }));
+    expect(onlySemantic['selection.entities']).toBe(false);
+    expect(onlySemantic['selection.granularity']).toBe(false);
+    expect(onlySemantic['selection.discover']).toBe(false);
   });
 
   it('M3c-12：palette.enabled 默认关，可逐项开启/关闭（回滚口径）', () => {

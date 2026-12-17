@@ -10,6 +10,10 @@
 //   knowledge-injection 关 —— M3c-5 T10 生成前知识注入：关时抽屉不渲染「加入生成」、不渲染生成前确认条（D18）
 //   knowledge-refs      关 —— M3c-5 T13 引用展示：关时卡片/详情不显示引用信息，删除不预检引用（与改造前一致，D18）
 //   palette.enabled     关 —— M3c-12 命令面板：关时不监听 Ctrl/Cmd+K 与备用键、不渲染入口（G1 前不开）
+//   selection.semantic  关 —— M3c-14 选区语义化：关时不分类、不插推荐（G1）
+//   selection.entities  关 —— M3c-14 实体联动：关时无实体索引与角色/知识动作（G2）
+//   selection.granularity 关 —— M3c-14 粒度扩展：关时只有正文右键菜单（G3）
+//   selection.discover  关 —— M3c-14 可发现性：关时无首次提示/耗时档位/空搜索提示（G3）
 // 本文件为纯函数 + 常量，不依赖 React；storage 可注入以便测试。
 
 export type FeatureFlagKey =
@@ -47,7 +51,15 @@ export type FeatureFlagKey =
   // W18 T04-T05：知识库列表可扫读（默认关闭；关闭时不渲染 preview/状态簇与密度切换，保持旧卡片）
   | 'knowledge.preview'
   // M3c-12 T01：命令面板（默认关闭；关闭时不监听 Ctrl/Cmd+K 与备用键、不渲染入口，右键/浮条保持旧行为）
-  | 'palette.enabled';
+  | 'palette.enabled'
+  // M3c-14 T01/T02：选区语义化（默认关闭；关闭时不计算分类、不插推荐项，菜单与 M-Ed-1/2 现状一致）
+  | 'selection.semantic'
+  // M3c-14 T03/T04：实体联动（默认关闭；关闭时不建实体索引、不追加角色/知识动作）
+  | 'selection.entities'
+  // M3c-14 T05：粒度扩展（默认关闭；关闭时不注册段落/章节/剧情节点命令组）
+  | 'selection.granularity'
+  // M3c-14 T06：可发现性与信任（默认关闭；关闭时不弹首次提示、不标耗时档位、不显示空搜索提示）
+  | 'selection.discover';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -70,7 +82,12 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'plot.health': false,
   'plot.nodeDraft': false,
   'knowledge.preview': false,
-  'palette.enabled': false
+  'palette.enabled': false,
+  // M3c-14：选区强化四切片默认全关（G1–G4 逐片开启，关闭即回 M-Ed-1/2 现状）
+  'selection.semantic': false,
+  'selection.entities': false,
+  'selection.granularity': false,
+  'selection.discover': false
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -116,6 +133,10 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'plot.health': readFeatureFlag('plot.health', storage),
     'plot.nodeDraft': readFeatureFlag('plot.nodeDraft', storage),
     'knowledge.preview': readFeatureFlag('knowledge.preview', storage),
-    'palette.enabled': readFeatureFlag('palette.enabled', storage)
+    'palette.enabled': readFeatureFlag('palette.enabled', storage),
+    'selection.semantic': readFeatureFlag('selection.semantic', storage),
+    'selection.entities': readFeatureFlag('selection.entities', storage),
+    'selection.granularity': readFeatureFlag('selection.granularity', storage),
+    'selection.discover': readFeatureFlag('selection.discover', storage)
   };
 }

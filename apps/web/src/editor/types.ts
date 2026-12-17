@@ -27,6 +27,52 @@ export type MenuGroupId = 'annotate' | 'ai' | 'knowledge' | 'edit' | 'export';
 /** 选区是否塌陷（无选区） */
 export type SelectionPresence = 'empty' | 'short' | 'normal';
 
+// ───────────────────────── M3c-14 选区强化（T01–T06） ─────────────────────────
+// 真源：M3c-14 02-技术方案 §三–§七。
+
+/** 选区语义类型（五类，02 §3.2 判定顺序） */
+export type SelectionKind = 'dialogue' | 'description' | 'character-name' | 'setting-term' | 'cross-block';
+
+/** 命令/菜单粒度（T05：段落 / 章节 / 剧情节点同源注册表） */
+export type EditorGranularity = 'paragraph' | 'chapter' | 'node';
+
+/** 耗时档位（T06：短 <5s、中 5–20s、长 >20s） */
+export type DurationTier = 'short' | 'medium' | 'long';
+
+/** 加入本轮生成的实体（M3c-14 T03：复用 M-Ed-2 注入包通道，不新建通道） */
+export interface EntityGenerationItem {
+  id: string;
+  kind: 'character' | 'setting';
+  name: string;
+}
+
+/** 实体命中（T03）：名字/别名/前缀三级匹配，置信度 <0.7 不展示动作 */
+export interface EntityMatch {
+  id: string;
+  kind: 'character' | 'setting';
+  /** 命中名（角色名 / 知识标题） */
+  name: string;
+  /** 身份等副标题，菜单展示「名字 · 身份」 */
+  subtitle?: string;
+  /** 0–1；精确名 0.95 / 别名 0.85 / 前缀 0.75 */
+  confidence: number;
+  matchedBy: 'exact' | 'alias' | 'prefix';
+}
+
+/**
+ * 选区元数据（T02）：菜单打开瞬间算好，随命令上下文冻结（C8 快照一致）。
+ * 分类/匹配均为纯函数；开关关闭时不生成该对象（菜单回到 M-Ed-1/2 现状）。
+ */
+export interface SelectionMetadata {
+  kind: SelectionKind | null;
+  /** 分类置信度 0–1；`kind` 为 null 时无意义 */
+  confidence: number;
+  /** 实体命中（按置信度降序，同名候选按身份排序由 T04 处理） */
+  entities: readonly EntityMatch[];
+  /** 本次要插入的推荐命令 id（已按类型映射与去重，每组 ≤2） */
+  recommendations: readonly CommandId[];
+}
+
 /** AI 组命令 mode（复用契约；`continue` 为续写） */
 export type AiCommandMode = SelectionRewriteMode;
 
@@ -50,6 +96,19 @@ export type CommandId =
   // 剧情锚点组（T15，M3c-4：无剧情树时整组命令不渲染）
   | 'plot.anchor'
   | 'plot.refs'
+  // M3c-14 T02 语义推荐（只在 `selection.semantic` 开启且命中类型时出现，标「推荐」）
+  | 'selection.tone'
+  | 'selection.subtext'
+  | 'selection.senses'
+  | 'selection.tighten'
+  | 'selection.splitBlocks'
+  | 'selection.mergeBlocks'
+  // M3c-14 T03/T04 实体联动（只在 `selection.entities` 开启且命中实体时出现）
+  | 'character.openCard'
+  | 'character.relations'
+  | 'character.notThis'
+  | 'knowledge.lookup'
+  | 'knowledge.useInGeneration'
   // 编辑组（T10）
   | 'edit.cut'
   | 'edit.copy'
@@ -128,6 +187,21 @@ export interface EditorCommandContext {
    * 未注入时命令以提示结束（不静默降级）。
    */
   host?: EditorCommandHost;
+  /**
+   * 选区元数据（M3c-14 T02）：仅在 `selection.semantic` / `selection.entities` 开启时注入；
+   * 缺省时推荐命令一律 hidden（菜单与 M-Ed-1/2 现状一致，SEL-04）。
+   */
+  selection?: SelectionMetadata;
+  /**
+   * 当前粒度（M3c-14 T05）：正文右键为 paragraph；章节树/剧情节点宿主传各自粒度。
+   * 仅 `selection.granularity` 开启时由粒度宿主注入，编辑器普通菜单不传。
+   */
+  granularity?: EditorGranularity;
+  /**
+   * 本次执行的实体 id（M3c-14 T04）：同名多候选时由菜单项携带，命令据此确定要打开/纠正的对象。
+   * 缺省取 `selection.entities[0]`。
+   */
+  activeEntityId?: string;
 }
 
 /** 剪贴板适配器（T10 编辑组：§3.7 剪切/复制/粘贴/复制 Markdown 走原生剪贴板） */
@@ -181,6 +255,12 @@ export interface EditorCommandHost {
   openPlotAnchorComposer?: ((payload: PlotAnchorSelectionPayload) => void) | undefined;
   /** 查看所属剧情节点：打开段落反查浮层（T15 / D21） */
   openPlotNodeRefs?: ((payload: PlotNodeRefsSelectionPayload) => void) | undefined;
+  /** M3c-14 T04：右栏角色卡就地展开（缺省时命令提示未就绪，不静默降级） */
+  openCharacterCard?: ((characterId: string, tab?: 'dossier' | 'relations') => void) | undefined;
+  /** M3c-14 T03：打开知识条目（缺省时提示） */
+  openKnowledgeEntry?: ((entryId: string) => void) | undefined;
+  /** M3c-14 T03：加入本轮生成（缺省时提示） */
+  addEntityToGeneration?: ((item: EntityGenerationItem) => void) | undefined;
 }
 
 /** 剧情锚点命令负载：选区所在章节与段落 pid（T15） */
@@ -242,6 +322,16 @@ export interface EditorCommand {
   paramOptions?: readonly ParamOption[];
   /** 结果前置自定义标签（默认用 formatParamLabel；扩写/缩写共用一个父项时需要） */
   labelWithParams?: (params: Partial<Record<CommandId, CommandParams>>) => string;
+  /** M3c-14 T02：推荐命令（仅命中语义/实体时出现，菜单标「推荐」） */
+  recommended?: boolean;
+  /** M3c-14 T03：动态标签（同名实体带「名字 · 身份」时由命令按上下文生成） */
+  labelFor?: (ctx: EditorCommandContext) => string;
+  /** M3c-14 T03：副标题（名字 · 身份），渲染在标签下方 */
+  subtitleFor?: (ctx: EditorCommandContext) => string | undefined;
+  /** M3c-14 T05：命令所属粒度；缺省为 paragraph（正文右键） */
+  granularity?: EditorGranularity;
+  /** M3c-14 T06：耗时档位（AI 动作标注短/中/长；无历史时按命令默认档） */
+  durationTier?: DurationTier;
 }
 
 /** 菜单项渲染模型（useEditorCommands 产物；§2.2 MenuItem） */
@@ -265,6 +355,14 @@ export interface MenuItemModel {
   param?: CommandParams;
   /** 参数子项：是否为当前默认项（子菜单勾选） */
   checked?: boolean;
+  /** M3c-14 T02：推荐项（菜单右上角标「推荐」） */
+  recommended?: boolean;
+  /** M3c-14 T03：副标题（「名字 · 身份」） */
+  subtitle?: string;
+  /** M3c-14 T06：耗时档位提示（「约 5–20 秒」） */
+  durationHint?: string;
+  /** M3c-14 T04：实体动作携带的实体 id（同名候选菜单项各自携带） */
+  entityId?: string;
 }
 
 /** 菜单组（§2.2 MenuGroup） */

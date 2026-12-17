@@ -5,6 +5,7 @@ import { createAnnotateCommands } from './annotate';
 import { createEditCommands } from './edit';
 import { createExportCommands } from './export';
 import { createPlotCommands } from './plot';
+import { createSelectionRecommendationCommands } from '../selection/recommendations';
 
 // ───────────────────────────── 命令注册表（T05） ─────────────────────────────
 // 真源：M-Ed-1 交互细则 §2.2 / §4.1。三入口（右键 / 浮条 / 命令面板）共用同一注册表，
@@ -54,5 +55,7 @@ export function createEditorCommandRegistry(): CommandRegistry {
     ...createEditCommands(),
     ...createExportCommands(),
     ...createPlotCommands(),
+    // M3c-14 T02：推荐命令注册在末尾 —— 渲染时按组追加到所属组末尾，主组顺序不变
+    ...createSelectionRecommendationCommands(),
   ]);
 }

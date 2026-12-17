@@ -35,6 +35,18 @@ export const NEUTRAL_LABEL: Record<CommandId, string> = {
   'edit.italic': '斜体',
   'edit.clearFormat': '清除格式',
   'export.copyMarkdown': '复制为 Markdown',
+  // M3c-14：语义推荐与实体动作（中性标签与命令 label 一致）
+  'selection.tone': '改语气',
+  'selection.subtext': '加潜台词',
+  'selection.senses': '补五感',
+  'selection.tighten': '收束文字',
+  'selection.splitBlocks': '拆分段落',
+  'selection.mergeBlocks': '合并段落',
+  'character.openCard': '打开角色卡',
+  'character.relations': '查关系',
+  'character.notThis': '不是这个角色',
+  'knowledge.lookup': '查设定',
+  'knowledge.useInGeneration': '加入本轮生成',
 };
 
 /** tone 展示名（结果前置标签） */
