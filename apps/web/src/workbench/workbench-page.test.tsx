@@ -349,7 +349,8 @@ describe('WorkbenchRoute W19 工作台六项接入', () => {
     }));
     const api = client();
     renderPage(api, `/works/${workId}/write/${chapterId}?tab=manuscript&panel=annotation`);
-    expect((await screen.findAllByText('批注功能未开启。')).length).toBeGreaterThan(0);
+    // 合并后的兜底文案为「批注层已关闭（editor.annotationLayer）」，仍表达「未开启」语义
+    expect((await screen.findAllByText(/批注层已关闭（editor\.annotationLayer）/)).length).toBeGreaterThan(0);
     // 关闭口径：不建插件、不发聚合请求（D04）
     expect(urls.some((url) => url.includes('/annotations'))).toBe(false);
     expect(screen.queryByRole('heading', { name: '批注' })).toBeNull();
@@ -372,7 +373,8 @@ describe('WorkbenchRoute W19 工作台六项接入', () => {
     }));
     const api = client();
     renderPage(api, `/works/${workId}/write/${chapterId}?tab=manuscript&panel=annotation`);
-    expect((await screen.findAllByText('批注功能未开启。')).length).toBeGreaterThan(0);
+    // 合并后的兜底文案为「批注层已关闭（editor.annotationLayer）」，仍表达「未开启」语义
+    expect((await screen.findAllByText(/批注层已关闭（editor\.annotationLayer）/)).length).toBeGreaterThan(0);
     // 关闭口径：不建插件、不发聚合请求（D04）
     expect(urls.some((url) => url.includes('/annotations'))).toBe(false);
     expect(screen.queryByRole('heading', { name: '批注' })).toBeNull();
