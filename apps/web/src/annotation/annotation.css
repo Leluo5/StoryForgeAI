@@ -1,0 +1,42 @@
+/* M-Ed-6 T07：段落边注点。
+   每个有有效批注的段落一个圆点 + 计数；点击只打开统一批注面板，不移动光标。
+   状态不只靠颜色表达：计数与 aria-label 同时给出类型与数量（D16）。 */
+.annotation-gutter {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 4px;
+  padding: 0 4px;
+  min-width: 20px;
+  height: 18px;
+  border: 1px solid var(--color-border, #d8dde6);
+  border-radius: 9px;
+  background: var(--color-surface-muted, #f4f6fa);
+  color: var(--color-text-secondary, #4a5568);
+  font-size: 11px;
+  line-height: 1;
+  vertical-align: baseline;
+  cursor: pointer;
+  user-select: none;
+}
+
+.annotation-gutter:hover {
+  background: var(--color-surface-hover, #e8edf5);
+  border-color: var(--color-accent, #2f855a);
+}
+
+.annotation-gutter:focus-visible {
+  outline: 2px solid var(--color-accent, #2f855a);
+  outline-offset: 1px;
+}
+
+.annotation-gutter__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent, #2f855a);
+}
+
+.annotation-gutter__count {
+  font-variant-numeric: tabular-nums;
+}

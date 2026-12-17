@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import type { Comment, ProseMirrorNode } from '@storyforge/contracts';
+import type { Comment, AnnotationRef, ProseMirrorNode } from '@storyforge/contracts';
 import {
   canonicalizeContent,
   documentToMarkdown,
@@ -76,6 +76,12 @@ export interface EditorPaneProps {
   commentAnchors?: Comment[] | undefined;
   /** 点击评论锚点标记（T05）：由工作台打开评论面板 */
   onOpenComment?: ((commentId: string) => void) | undefined;
+  /** M-Ed-6：正文批注与知识引用开关（editor.annotationLayer）；关闭时不渲染边注点 */
+  annotationLayerEnabled?: boolean | undefined;
+  /** M-Ed-6：本章批注聚合（与统一批注面板共用一份数据源） */
+  annotations?: readonly AnnotationRef[] | undefined;
+  /** M-Ed-6：点击段落边注点 → 打开统一批注面板 */
+  onOpenAnnotation?: ((pid: string) => void) | undefined;
   /**
    * 编辑器句柄外抛（M-Ed-5 T03）：多页签切换前从 getView() 读取 selection / scrollTop，
    * 切回时据此恢复；不传时行为与当前完全一致。
@@ -94,7 +100,8 @@ export function EditorPane({
   initialDocument, readOnly, onDocument, onMarkdownDraft, roleMarks, chapterMarks, onDismissMark,
   menu, contextMenuEnabled = true, linkageEnabled = false, chapterId, isFocus = false, typewriter = false, onAiAccepted,
   documentVersion, hasPendingWrites = false, selectionBar = false, highlightPid, commentAnchors, onOpenComment,
-  perfDecorationsEnabled = true, editorHandleRef, hookChapterOptions, commandBridgeRef
+  perfDecorationsEnabled = true, editorHandleRef, hookChapterOptions, commandBridgeRef,
+  annotationLayerEnabled = false, annotations, onOpenAnnotation
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
   const [document, setDocument] = useState(initialDocument);
@@ -390,6 +397,9 @@ export function EditorPane({
           highlightPid={highlightPid}
           commentAnchors={commentAnchors}
           onOpenComment={onOpenComment}
+          annotationLayerEnabled={annotationLayerEnabled}
+          annotations={annotations}
+          onOpenAnnotation={onOpenAnnotation}
           onDecorationsTierChange={setDecorationTier}
           onDocument={(operations, next) => {
           setDocument(next); onDocument(operations, next);

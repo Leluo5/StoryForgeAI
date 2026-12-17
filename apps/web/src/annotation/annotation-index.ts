@@ -1,0 +1,274 @@
+// M-Ed-6 T07：批注索引（纯函数）。
+// 真源：02-技术方案 §四（位置解析与段落计数）/ §7.2、01 验收 D02/D06/D19。
+// 职责：
+//   - 把 AnnotationRef[] 按当前 ProseMirror 文档解析到段落：paragraph 锚点直接取 pid，
+//     range 锚点按 offsetBase（doc / paragraph）换算，评论无 pid 时用文档偏移反查段落；
+//   - 用锚点摘录校验原文，不一致标 stale（D19：stale 评论不显示边注点）；
+//   - 多段覆盖：≤5 段时每段一个边注点，超过 5 段只在起止段显示，避免长评论刷屏；
+//   - 不修改 doc、不产生 transaction；服务端不解析位置，全部在前端完成。
+import type { AnnotationKind, AnnotationRef } from '@storyforge/contracts';
+import type { Node } from 'prosemirror-model';
+
+/** 多段覆盖上限：超过时不逐段铺点，只在起止段显示（02 §7.2） */
+export const MAX_ANNOTATION_PARAGRAPHS = 5;
+
+/** 只有段落与标题承载块级 pid（与 packages/editor-schema/pid.ts 一致） */
+const PID_BLOCK_TYPES = new Set(['paragraph', 'heading']);
+
+export interface ParagraphRange {
+  pid: string;
+  /** 段落内容起点（widget 落点） */
+  from: number;
+  /** 段落内容终点 */
+  to: number;
+  text: string;
+}
+
+export interface ParagraphIndex {
+  /** 文档顺序，供二分定位 */
+  paragraphs: ParagraphRange[];
+  byPid: Map<string, ParagraphRange>;
+}
+
+export type AnnotationCounts = Record<AnnotationKind, number>;
+
+export interface LocatedAnnotation {
+  ref: AnnotationRef;
+  /** 段内文本偏移（相对段首）；无法精确到段内时退化为 0..text.length */
+  startOffset: number;
+  endOffset: number;
+  /** 原文与锚点摘录不一致，或位置无法解析 */
+  stale: boolean;
+}
+
+export interface ParagraphAnnotations {
+  pid: string;
+  from: number;
+  to: number;
+  text: string;
+  /** 命中本段的批注（含 stale / 非 active，供面板展示） */
+  refs: LocatedAnnotation[];
+  /** 仅统计 active 且非 stale 的批注（边注点计数口径） */
+  counts: AnnotationCounts;
+  /** 有效批注数（= counts 之和） */
+  total: number;
+  /** 本段存在 stale / 非 active 批注 */
+  hasInactive: boolean;
+}
+
+export function emptyAnnotationCounts(): AnnotationCounts {
+  return {
+    comment: 0,
+    character_mark: 0,
+    plot_anchor: 0,
+    foreshadow: 0,
+    knowledge_citation: 0,
+    consistency: 0,
+    author_note: 0
+  };
+}
+
+/** 建立段落 pid → 文档区间索引（一次遍历） */
+export function buildParagraphIndex(doc: Node): ParagraphIndex {
+  const paragraphs: ParagraphRange[] = [];
+  doc.descendants((node, pos) => {
+    if (!PID_BLOCK_TYPES.has(node.type.name)) return true;
+    const pid = typeof node.attrs.pid === 'string' ? (node.attrs.pid as string) : null;
+    if (!pid) return false;
+    paragraphs.push({ pid, from: pos + 1, to: pos + 1 + node.content.size, text: node.textContent });
+    return false;
+  });
+  return { paragraphs, byPid: new Map(paragraphs.map((paragraph) => [paragraph.pid, paragraph])) };
+}
+
+/** 文档位置反查段落：命中位置所在段；越界时取最近的段（保证评论偏移可降级解析） */
+export function paragraphAt(index: ParagraphIndex, pos: number): ParagraphRange | undefined {
+  const { paragraphs } = index;
+  if (paragraphs.length === 0) return undefined;
+  let lo = 0;
+  let hi = paragraphs.length - 1;
+  let candidate: ParagraphRange | undefined;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const paragraph = paragraphs[mid]!;
+    if (paragraph.from <= pos) {
+      candidate = paragraph;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const found = candidate ?? paragraphs[0];
+  if (!found) return undefined;
+  // 位置落在段落间隔（块边界）时归到前一段；超过末段终点也归到末段。
+  return found;
+}
+
+function normalizeText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** 摘录校验：后端只返回 ≤120 字截断摘录，用包含匹配避免截断误判 */
+function quoteMatches(actual: string, quote: string | undefined): boolean {
+  if (!quote) return true;
+  const expected = normalizeText(quote);
+  if (!expected) return true;
+  return normalizeText(actual).includes(expected);
+}
+
+function clampOffset(value: number, max: number): number {
+  if (!Number.isFinite(value) || value < 0) return 0;
+  return Math.min(Math.floor(value), max);
+}
+
+interface LocatedParagraphs {
+  paragraphs: ParagraphRange[];
+  stale: boolean;
+  startOffset: number;
+  endOffset: number;
+}
+
+function paragraphsBetween(
+  index: ParagraphIndex,
+  start: ParagraphRange,
+  end: ParagraphRange
+): ParagraphRange[] {
+  const fromIndex = index.paragraphs.indexOf(start);
+  const toIndex = index.paragraphs.indexOf(end);
+  if (fromIndex < 0 || toIndex < 0 || toIndex < fromIndex) return [start];
+  const covered = index.paragraphs.slice(fromIndex, toIndex + 1);
+  if (covered.length <= MAX_ANNOTATION_PARAGRAPHS) return covered;
+  // 超过 5 段只在起止段显示（D19），避免长评论刷屏
+  const first = covered[0]!;
+  const last = covered[covered.length - 1]!;
+  return first === last ? [first] : [first, last];
+}
+
+function locateRange(index: ParagraphIndex, doc: Node, anchor: Extract<AnnotationRef['anchor'], { type: 'range' }>): LocatedParagraphs {
+  if (anchor.offsetBase === 'doc') {
+    const size = doc.content.size;
+    const start = clampOffset(anchor.start, size);
+    const end = clampOffset(anchor.end, size);
+    const startParagraph = paragraphAt(index, start);
+    if (!startParagraph) return { paragraphs: [], stale: true, startOffset: 0, endOffset: 0 };
+    const endParagraph = end > start ? paragraphAt(index, end - 1) ?? startParagraph : startParagraph;
+    const actual = end > start ? doc.textBetween(start, end, '\n', '\n') : '';
+    const stale = end <= start || !quoteMatches(actual, anchor.quote);
+    return {
+      paragraphs: paragraphsBetween(index, startParagraph, endParagraph),
+      stale,
+      startOffset: Math.max(0, start - startParagraph.from),
+      endOffset: Math.max(0, Math.min(end, startParagraph.to) - startParagraph.from)
+    };
+  }
+
+  // offsetBase === 'paragraph'：段内相对偏移；起段优先，缺起段时用止段兜底
+  const startParagraph =
+    (anchor.start_pid ? index.byPid.get(anchor.start_pid) : undefined) ??
+    (anchor.end_pid ? index.byPid.get(anchor.end_pid) : undefined);
+  if (!startParagraph) return { paragraphs: [], stale: true, startOffset: 0, endOffset: 0 };
+  const endParagraph = anchor.end_pid ? index.byPid.get(anchor.end_pid) ?? startParagraph : startParagraph;
+  const length = startParagraph.text.length;
+  const startOffset = clampOffset(anchor.start, length);
+  const endOffset = Math.min(length, clampOffset(anchor.end, length));
+  const actual = startParagraph.text.slice(startOffset, Math.max(startOffset, endOffset));
+  const stale = !quoteMatches(actual, anchor.quote);
+  return {
+    paragraphs: paragraphsBetween(index, startParagraph, endParagraph),
+    stale,
+    startOffset,
+    endOffset
+  };
+}
+
+function locateAnnotation(index: ParagraphIndex, doc: Node, ref: AnnotationRef): LocatedParagraphs {
+  const { anchor } = ref;
+  if (anchor.type === 'paragraph') {
+    const paragraph = index.byPid.get(anchor.pid);
+    if (!paragraph) return { paragraphs: [], stale: true, startOffset: 0, endOffset: 0 };
+    return {
+      paragraphs: [paragraph],
+      stale: !quoteMatches(paragraph.text, anchor.excerpt),
+      startOffset: 0,
+      endOffset: paragraph.text.length
+    };
+  }
+  if (anchor.type === 'range') return locateRange(index, doc, anchor);
+  // 整章批注没有段落落点：只在统一面板出现
+  return { paragraphs: [], stale: false, startOffset: 0, endOffset: 0 };
+}
+
+/**
+ * 按段落聚合批注（纯函数）。
+ * counts/total 只统计 active 且非 stale 的批注；refs 保留全部命中项供面板筛选。
+ */
+export function indexAnnotations(
+  doc: Node,
+  annotations: readonly AnnotationRef[],
+  index: ParagraphIndex = buildParagraphIndex(doc)
+): Map<string, ParagraphAnnotations> {
+  const result = new Map<string, ParagraphAnnotations>();
+  for (const ref of annotations) {
+    const located = locateAnnotation(index, doc, ref);
+    if (located.paragraphs.length === 0) continue;
+    const active = ref.state === 'active' && !ref.stale && !located.stale;
+    for (const paragraph of located.paragraphs) {
+      let group = result.get(paragraph.pid);
+      if (!group) {
+        group = {
+          pid: paragraph.pid,
+          from: paragraph.from,
+          to: paragraph.to,
+          text: paragraph.text,
+          refs: [],
+          counts: emptyAnnotationCounts(),
+          total: 0,
+          hasInactive: false
+        };
+        result.set(paragraph.pid, group);
+      }
+      group.refs.push({
+        ref,
+        startOffset: located.startOffset,
+        endOffset: located.endOffset,
+        stale: located.stale || ref.stale
+      });
+      if (active) {
+        group.counts[ref.kind] += 1;
+        group.total += 1;
+      } else {
+        group.hasInactive = true;
+      }
+    }
+  }
+  return result;
+}
+
+/** 摘要签名：计数变化时边注点 widget 需要重建 */
+export function countsSignature(group: ParagraphAnnotations): string {
+  return [
+    group.total,
+    group.counts.comment,
+    group.counts.character_mark,
+    group.counts.knowledge_citation,
+    group.counts.plot_anchor,
+    group.counts.foreshadow,
+    group.counts.consistency,
+    group.counts.author_note,
+    group.hasInactive ? 1 : 0
+  ].join(':');
+}
+
+/** 边注点读屏文案：类型与数量，不只靠颜色（D16） */
+export function gutterLabel(group: ParagraphAnnotations): string {
+  const parts: string[] = [];
+  if (group.counts.comment > 0) parts.push(`评论 ${group.counts.comment}`);
+  if (group.counts.character_mark > 0) parts.push(`角色 ${group.counts.character_mark}`);
+  if (group.counts.knowledge_citation > 0) parts.push(`知识引用 ${group.counts.knowledge_citation}`);
+  if (group.counts.plot_anchor > 0) parts.push(`剧情 ${group.counts.plot_anchor}`);
+  if (group.counts.foreshadow > 0) parts.push(`伏笔 ${group.counts.foreshadow}`);
+  if (group.counts.consistency > 0) parts.push(`一致性 ${group.counts.consistency}`);
+  if (group.counts.author_note > 0) parts.push(`作者注 ${group.counts.author_note}`);
+  const detail = parts.length > 0 ? `：${parts.join('、')}` : '';
+  return `本段有 ${group.total} 条批注${detail}`;
+}

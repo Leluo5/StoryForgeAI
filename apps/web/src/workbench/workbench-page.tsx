@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { TextSelection } from 'prosemirror-state';
 import { Button, Tabs } from '@storyforge/ui';
 import { parseDocument } from '@storyforge/editor-schema';
-import type { Chapter, Comment, EditorTabState, KnowledgeInjection, ProseMirrorNode, SaveChangeRequest, TreeResponse } from '@storyforge/contracts';
+import type { Chapter, Comment, EditorTabState, KnowledgeInjection, ProseMirrorNode, SaveChangeRequest, TreeResponse, AnnotationRef } from '@storyforge/contracts';
 import type { ProseMirrorEditorHandle } from '../editor/prosemirror-editor';
 import { EditorTabsBar } from '../editor/editor-tabs-bar';
 import { useEditorTabs, SWITCH_FLUSH_TIMEOUT_MS, type TabViewState } from '../editor/use-editor-tabs';
@@ -56,6 +56,7 @@ import { RevisionPanel } from '../revision/revision-panel';
 import { VersionPanel } from '../revision/version-panel';
 import { CommentPanel } from '../revision/comment-panel';
 import { listComments } from '../revision/collab-client';
+import { useChapterAnnotations } from '../annotation/annotation-state';
 import { TodoPanel } from '../revision/todo-panel';
 import { AiTaskPanel } from '../ai/ai-task-panel';
 import { createAiTask } from '../ai/ai-client';
@@ -172,6 +173,10 @@ interface WorkbenchChapterViewProps {
   roleMarks: RoleMark[];
   chapterMarks: ChapterRoleMarkNotice[];
   commentAnchors: Comment[];
+  /** M-Ed-6：正文批注与知识引用开关与本章聚合（关闭时不渲染边注点） */
+  annotationLayerEnabled: boolean;
+  annotations: readonly AnnotationRef[] | undefined;
+  onOpenAnnotation: (pid: string) => void;
   highlightPid: string | undefined;
   onDismissMark: (mark: RoleMark) => void;
   onOpenComment: (commentId: string) => void;
@@ -230,7 +235,8 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     plotTreeExists, setComposer, setAnchorComposer, setNodeRefs,
     injectionEnabled, generationSelection, startGeneration, handleRemoveSelection,
     knowledgeDrawer, currentChapter, renameCurrentChapter, isFocus, isTypewriter, loaded,
-    hookChapterOptions, commandBridgeRef, openCharacterCard
+    hookChapterOptions, commandBridgeRef, openCharacterCard,
+    annotationLayerEnabled, annotations, onOpenAnnotation
   } = props;
 
   // writer：key={chapterId} 保证每次激活章节都重建（lease 绑定首次 chapterId，硬约束）
@@ -448,6 +454,9 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
         onDismissMark={onDismissMark}
         commentAnchors={commentAnchors}
         onOpenComment={onOpenComment}
+        annotationLayerEnabled={annotationLayerEnabled}
+        annotations={annotations}
+        onOpenAnnotation={onOpenAnnotation}
         onDocument={(operations, next) => { void writer.append(operations, next); }}
         onMarkdownDraft={writer.saveMarkdownDraft}
         editorHandleRef={editorHandleRef}
@@ -676,6 +685,21 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const linkageEnabled = readFeatureFlag('editor.linkage');
   // 装饰层开关（M-Ed-3/4 D12）：默认开；关闭后不渲染任何正文装饰，回到装饰层引入前的行为
   const perfDecorationsEnabled = readFeatureFlag('editor.perfDecorations');
+  // M-Ed-6 T06：正文批注与知识引用（默认关）；关闭时不请求聚合、不渲染边注点，数据保留（D17）
+  const annotationLayerEnabled = readFeatureFlag('editor.annotationLayer');
+  const annotationState = useChapterAnnotations({
+    workId,
+    chapterId: activeChapterId,
+    version: writerView.chapterVersion,
+    enabled: annotationLayerEnabled
+  });
+  // 点击段落边注点：打开统一批注面板并把该段作为跳转目标（不移动光标）
+  const openAnnotationPanel = useCallback((pid: string): void => {
+    const next = new URLSearchParams(searchParams);
+    next.set('panel', 'annotation');
+    next.set('pid', pid);
+    setSearchParams(next);
+  }, [searchParams, setSearchParams]);
   // M3c-5 T10：生成前知识注入开关；关闭时不渲染生成前确认条（D18：行为与改造前一致）
   const injectionEnabled = readAllFeatureFlags()['knowledge-injection'];
   // M-Rec-1 T01：智能推荐开关（recommendation.v1 默认关闭，灰度按作者开启，T08）
@@ -1350,6 +1374,9 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             roleMarks={roleMarks}
             chapterMarks={chapterMarks}
             commentAnchors={commentAnchors}
+            annotationLayerEnabled={annotationLayerEnabled}
+            annotations={annotationState.response?.annotations}
+            onOpenAnnotation={openAnnotationPanel}
             highlightPid={searchParams.get('pid') ?? undefined}
             onDismissMark={(mark) => {
               if (!mark.anchorId) return;

@@ -4,6 +4,7 @@
 //   - 聚合读取只读；写入一律回领域接口（正文引用创建/解除/重挂）；
 //   - 所有请求走 apiRequest（统一会话、CSRF 与 Zod 解析）；
 //   - 开关 editor.annotationLayer 关闭时由上层（annotation-state / 面板）保证不调用这里。
+import { z } from 'zod';
 import {
   chapterAnnotationsResponseSchema,
   knowledgeCitationCreateRequestSchema,
@@ -13,12 +14,15 @@ import {
   type AnnotationKind,
   type AnnotationState,
   type ChapterAnnotationsResponse,
-  type KnowledgeCitationCreateRequest,
   type KnowledgeCitationCreateResponse,
-  type KnowledgeCitationDetachResponse,
-  type KnowledgeCitationRebindRequest
+  type KnowledgeCitationDetachResponse
 } from '@storyforge/contracts';
 import { apiRequest } from '../api/client';
+
+/** 创建入参：允许省略 citation_type（契约默认 reference），用 Input 类型保留可省略性 */
+export type KnowledgeCitationCreateInput = z.input<typeof knowledgeCitationCreateRequestSchema>;
+/** 重挂入参（段内相对偏移，均可省略） */
+export type KnowledgeCitationRebindInput = z.input<typeof knowledgeCitationRebindRequestSchema>;
 
 const root = '/api/v1/works';
 const part = encodeURIComponent;
@@ -56,7 +60,7 @@ export function fetchChapterAnnotations(
 export function createKnowledgeCitation(
   workId: string,
   chapterId: string,
-  input: KnowledgeCitationCreateRequest
+  input: KnowledgeCitationCreateInput
 ): Promise<KnowledgeCitationCreateResponse> {
   return apiRequest(
     `${root}/${part(workId)}/chapters/${part(chapterId)}/knowledge-citations`,
@@ -81,7 +85,7 @@ export function detachKnowledgeCitation(
 export function rebindKnowledgeCitation(
   workId: string,
   citationId: string,
-  input: KnowledgeCitationRebindRequest
+  input: KnowledgeCitationRebindInput
 ): Promise<KnowledgeCitationCreateResponse> {
   return apiRequest(
     `${root}/${part(workId)}/knowledge-citations/${part(citationId)}/rebind`,
