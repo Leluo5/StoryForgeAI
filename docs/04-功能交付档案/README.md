@@ -1,6 +1,7 @@
 # 功能交付档案 · 索引
 
-> 版本：v2.82 · 状态：生效（2026-12-17）
+> 版本：v2.83 · 状态：生效（2026-12-17）
+> 变更：v2.83（2026-12-17）W27 M-Ed-6 正文批注与知识引用开工：分册 README 与 03 状态由「复审通过，待维护人确认」改为「实施中（2026-12-17）」；本索引 M-Ed-6 行同步为实施中；T01–T10 与 18.5 人日口径不变。
 > 变更：v2.82（2026-12-17）M3c-14 选区强化交付回写：T01–T07 全部完成（5 次中文提交），四份档案升 v1.1；落点 `editor/selection/{selection-classifier,recommendations,entity-index,entity-actions,selection-metadata,first-run-hint}.ts`、`editor/commands/granularity.ts`、`context-menu/*`、`feature-flags.ts` 四开关默认关；实测 4,900 字选区 + 2,000 条实体索引的分类匹配 <150ms；web 191 文件 / 1620 用例、typecheck/build 全绿，e2e 待 CI。**两处边界**：T05 注册表已按粒度分组并带 `when`，但章节树与剧情树宿主未接粒度组 UI（按 O3「缺失项本切片不补」）；同名多候选受「每组 ≤2」约束只展示最高置信度，可用「不是这个角色」纠正切换。版本顺推 v2.82 / v4.29 / v3.15 / v4.16。
 > 变更：v2.81（2026-12-17）W22 选区 P1/P2 立项为 [M3c-14 选区强化](./M3c-14-选区强化/README.md)（接 M3c-13；设计 v0.1 已评审、维护人 2026-12-02 已确认）：新增 [01 需求澄清](./M3c-14-选区强化/01-需求澄清.md)（四切片、SEL-01–SEL-10、七条 Out of Scope、八项范围决策与 O1–O4）、[02 技术方案](./M3c-14-选区强化/02-技术方案.md)（`selection.semantic` / `selection.entities` / `selection.granularity` / `selection.discover` 四开关默认关；本地纯函数分类器 150ms 预算、推荐按类型插入对应组每组 ≤2 条且不重排主组、前端作品级实体索引复用既有角色/知识列表接口、粒度命令复用 `EditorCommand` 注册表、可发现性一次性提示与 aria-live）、[03 任务规划](./M3c-14-选区强化/03-任务规划.md)（T01–T07 共 12 人日、五条车道、G1–G4 汇合点、SEL 覆盖矩阵）；**无后端接口与数据库迁移**，回滚为四开关独立关闭；W27（M-Ed-6 正文批注）排在 W22 之后启动；同步补 M3c-13 索引行；本轮只补档案与索引，不新增产品代码。
 > 变更：v2.80（2026-12-17）M3c-12 命令面板交付回写：T01–T07 全部完成（7 次中文提交，前端分支 `trae/agent-1b624bdaef75769a`，本地未推送），分册 README/01/02/03 升 v1.1；实际落点 `workbench/commands/app-commands.ts`（12 条 `app.*`）、`palette-items.ts`（归一化/打分/上限/最近使用）、`command-palette.tsx`、`use-command-palette.ts`、`editor/command-bridge.tsx`，`registry.ts` 新增 `createEditorCommandRegistry()` 并让右键菜单复用（签名与行为不变），`feature-flags.ts` 增 `palette.enabled`（默认关，关闭无监听无入口）；门禁：web 全量 181 文件 / 1528 用例、typecheck、build 全绿，`tests/e2e/m3c12-command-palette.spec.ts` 依赖 DB/Redis 待 CI；未改 `apps/api`、`packages/contracts` 与 M-Ed-4 键位表。编号与 M3c-13（W20 右侧面板）互不冲突；**版本以 docs 分支顺推**为 v2.80 / v4.27 / v3.13 / v4.14，前端分支旧基线（索引 v2.67 / docs README v4.14 / 路线图 v2.8 / 实施顺序 v4.10）不采纳。
@@ -83,7 +84,7 @@
 | M-Ed-3 | [装饰层视口化](./M-Ed-3-装饰层视口化/README.md) | 已交付（T01–T10 完成，TC-ED3-01~09 有证据，2026-12-04） | 设计 / 任务 / 实施 / 验证 |
 | M-Ed-3/4 | [编辑器性能与联动](./M-Ed-3-4-编辑器性能与联动/README.md) | 已交付（T01–T08 全部完成 + 浏览器 E2E 验收通过，D01–D12 全过，2026-12-05） | 需求 / 方案 / 任务 / 实施 / 验证 |
 | M-Ed-5 | [多页签编辑](./M-Ed-5-多页签编辑/README.md) | 已交付（T01–T10，2026-12-14；开关默认关闭） | 需求 / 方案 / 任务 |
-| M-Ed-6 | [正文批注与知识引用](./M-Ed-6-正文批注与知识引用/README.md) | 复审通过（待维护人确认；约 18.5 人日，未编码） | 需求 / 方案 / 任务 / 评审 / 复审 |
+| M-Ed-6 | [正文批注与知识引用](./M-Ed-6-正文批注与知识引用/README.md) | 实施中（2026-12-17；约 18.5 人日） | 需求 / 方案 / 任务 / 评审 / 复审 |
 | M-Ed-7 | [工作台六项](./M-Ed-7-工作台六项/README.md) | 已完成（T01–T10，2026-12-17；六开关默认关闭，T03/T04 复用 M-Ed-4） | 交付档案 |
 | M-Rec-1 | [智能推荐](./M-Rec-1-智能推荐/README.md) | ✅ 已交付（T01–T08，2026-12-14；灰度默认关闭） | 需求 / 方案 / 任务 / 实施 / 验证 |
 
