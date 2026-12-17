@@ -4,7 +4,8 @@
 //   POST   /works/:workId/knowledge-citations/:citationId/rebind     重挂（同章，200；跨章 409）
 //   DELETE /works/:workId/knowledge-citations/:citationId            解除（软删 detached_at，200，幂等）
 // 统一：SessionGuard + 写操作 CsrfGuard + ZodValidationPipe + ok()；跨作品 404。
-// 无后端开关：灰度靠白名单；写路径只由用户显式操作触发（AI 不自动写引用）。
+// 灰度：与批注聚合共用 ANNOTATION_LAYER 策略（关闭时白名单外 503 ANNOTATION_LAYER_DISABLED），
+// 回滚只关开关、数据保留；写路径只由用户显式操作触发（AI 不自动写引用）。
 import {
   Body,
   Controller,
@@ -31,6 +32,7 @@ import { SessionGuard } from '../auth/session.guard';
 import { CsrfGuard } from '../auth/csrf.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
+import { assertAnnotationLayerAllowed } from '../annotation/annotation-layer.policy';
 import { KnowledgeCitationsService } from './citations.service';
 
 @Controller('works/:workId')
@@ -49,6 +51,7 @@ export class KnowledgeCitationsController {
     @Body(new ZodValidationPipe(knowledgeCitationCreateRequestSchema)) input: KnowledgeCitationCreateRequest,
     @Res({ passthrough: true }) response: Response
   ) {
+    assertAnnotationLayerAllowed({ authorId: request.author.id, workId });
     const result = await this.citations.create(request.author.id, workId, chapterId, input);
     response.status(result.created ? HttpStatus.CREATED : HttpStatus.OK);
     return ok(request, result);
@@ -65,6 +68,7 @@ export class KnowledgeCitationsController {
     @Param('citationId') citationId: string,
     @Body(new ZodValidationPipe(knowledgeCitationRebindRequestSchema)) input: KnowledgeCitationRebindRequest
   ) {
+    assertAnnotationLayerAllowed({ authorId: request.author.id, workId });
     return ok(request, await this.citations.rebind(request.author.id, workId, citationId, input));
   }
 
@@ -78,6 +82,7 @@ export class KnowledgeCitationsController {
     @Param('workId') workId: string,
     @Param('citationId') citationId: string
   ) {
+    assertAnnotationLayerAllowed({ authorId: request.author.id, workId });
     return ok(request, await this.citations.detach(request.author.id, workId, citationId));
   }
 }

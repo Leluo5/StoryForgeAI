@@ -6,6 +6,15 @@ import { z } from 'zod';
 
 config({ path: resolve(__dirname, '../../../../.env') });
 
+// 逗号分隔白名单：'a, b ,,c' → ['a','b','c']；非字符串原样交给内层 schema 判定。
+const csvList = (value: unknown) =>
+  typeof value === 'string'
+    ? value
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0)
+    : value;
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().max(65535).default(3001),
@@ -323,6 +332,23 @@ const envSchema = z.object({
   // 阈值随选区索引响应下发，前端不再硬编码；越界直接启动失败（配置错误不静默降级）。
   SELECTION_SEMANTIC_THRESHOLD: z.coerce.number().min(0).max(1).default(0.6),
   SELECTION_NAME_THRESHOLD: z.coerce.number().min(0).max(1).default(0.7),
+  // ── M-Ed-6 正文批注与知识引用灰度（设计 02 §十） ──
+  // ANNOTATION_LAYER：批注聚合读取与正文引用写入的总开关。
+  //   false（生产默认）：只放行白名单作者/作品，其余请求 503 `ANNOTATION_LAYER_DISABLED`；
+  //     关闭只停用读取与呈现，**数据保留**（评论/角色锚点/引用一行不删），重新打开即恢复。
+  //   true：全量开启；白名单随之失效（无需清理配置）。
+  //   测试环境默认开启，保证既有端点测试覆盖；如需验证关闭行为，显式设 'false'。
+  // ANNOTATION_LAYER_AUTHOR_WHITELIST / WORK_WHITELIST：逗号分隔 uuid，命中任一即放行；
+  //   两者都为空且开关关闭 = 全量停用（回滚口径）。
+  ANNOTATION_LAYER: z.preprocess(
+    (value) =>
+      value === undefined || value === ''
+        ? process.env.NODE_ENV === 'test'
+        : value === 'true' || value === true,
+    z.boolean()
+  ),
+  ANNOTATION_LAYER_AUTHOR_WHITELIST: z.preprocess(csvList, z.array(z.string().min(1)).default([])),
+  ANNOTATION_LAYER_WORK_WHITELIST: z.preprocess(csvList, z.array(z.string().min(1)).default([])),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
