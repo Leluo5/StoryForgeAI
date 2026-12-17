@@ -18,6 +18,8 @@ import { KnowledgeJobEventEntity } from '../database/knowledge-job-event.entity'
 
 // 鉴权（SessionGuard / CsrfGuard）
 import { AuthModule } from '../auth/auth.module';
+// M-Ed-6 T04：正文引用写入复用 M2 的审计服务（写 knowledge_citation_* 审计）
+import { RevisionModule } from '../revision/revision.module';
 
 // ── 新知识库模块（T21-T26） ──
 // Controller
@@ -28,6 +30,7 @@ import { KnowledgeMergeSuggestionsController } from './merge-suggestions.control
 import { KnowledgeMaintenanceController } from './maintenance.controller';
 import { KnowledgeLinksController } from './links.controller';
 import { KnowledgeWorkRefsController } from './work-refs.controller';
+import { KnowledgeCitationsController } from './citations.controller';
 import { KnowledgeInjectionController } from './knowledge-injection.controller';
 import { KnowledgeUploadsController } from './uploads.controller';
 import { KnowledgeJobsController } from './jobs.controller';
@@ -49,6 +52,7 @@ import { KnowledgeMergeActionsService } from './merge-actions.service';
 import { KnowledgeStructuredMigrationService } from './structured-migration.service';
 import { KnowledgeLinksService } from './links.service';
 import { KnowledgeRefsService } from './refs.service';
+import { KnowledgeCitationsService } from './citations.service';
 import { KnowledgeReferencesService } from './references.service';
 import { KnowledgeInjectionService } from './knowledge-injection.service';
 import { KnowledgeTrashService } from './trash.service';
@@ -124,7 +128,9 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
       KnowledgeJobEntity,
       KnowledgeJobEventEntity
     ]),
-    AuthModule
+    AuthModule,
+    // M-Ed-6 T04：AuditService（knowledge_citation_created / knowledge_citation_rebound）
+    RevisionModule
   ],
   controllers: [
     // 新知识库控制器（T21-T26）
@@ -135,6 +141,8 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgeMaintenanceController,
     KnowledgeLinksController,
     KnowledgeWorkRefsController,
+    // M-Ed-6 T04：正文知识引用写入（创建 / 重挂）
+    KnowledgeCitationsController,
     KnowledgeInjectionController,
     KnowledgeUploadsController,
     KnowledgeJobsController,
@@ -157,6 +165,7 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgeStructuredMigrationService,
     KnowledgeLinksService,
     KnowledgeRefsService,
+    KnowledgeCitationsService,
     KnowledgeReferencesService,
     KnowledgeInjectionService,
     KnowledgeTrashService,

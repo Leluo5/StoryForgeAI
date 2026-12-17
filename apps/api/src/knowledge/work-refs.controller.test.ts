@@ -50,12 +50,18 @@ describe('KnowledgeWorkRefsController · T23 作品引用与副本 5 端点编�
 
   // ── GET /works/:workId/knowledge/refs ──
 
-  it('listRefs：透传 workId，返回引用列表', async () => {
+  it('listRefs：透传 workId 与 origin 过滤，返回引用列表', async () => {
     const wid = randomUUID();
-    const res = await controller.listRefs(req(), wid);
-    expect(refs.listRefs).toHaveBeenCalledWith(AUTHOR_ID, wid);
+    const res = await controller.listRefs(req(), wid, {});
+    expect(refs.listRefs).toHaveBeenCalledWith(AUTHOR_ID, wid, {});
     expect(res.request_id).toBe('req-t23-work-refs');
     expect(res.data[0]).toHaveProperty('ref_status');
+  });
+
+  it('listRefs：?origin=citation 透传筛选', async () => {
+    const wid = randomUUID();
+    await controller.listRefs(req(), wid, { origin: 'citation' });
+    expect(refs.listRefs).toHaveBeenCalledWith(AUTHOR_ID, wid, { origin: 'citation' });
   });
 
   // ── POST /works/:workId/knowledge/refs ──
