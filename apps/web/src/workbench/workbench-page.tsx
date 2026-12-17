@@ -1533,7 +1533,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
               setSearchParams(next);
             }}
           />
-          : <p className="muted">批注层已关闭（editor.annotationLayer）</p>}
+          : <p className="muted">批注功能未开启。</p>}
       </section>
     } else if (currentPanel === 'facts') {
       body = <section role="tabpanel" aria-label="信息差" className="plot-side">
