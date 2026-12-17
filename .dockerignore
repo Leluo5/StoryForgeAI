@@ -1,0 +1,21 @@
+# M6 T01 · Docker 构建上下文裁剪（构建上下文 = 仓库根）
+# 目标：只保留安装与构建所需内容，避免把密钥、文档、测试产物打进镜像层（G-09）。
+node_modules
+**/node_modules
+dist
+**/dist
+.git
+.github
+.vscode
+docs
+tests
+infra
+playwright-report
+test-results
+coverage
+*.log
+*.md
+.env
+.env.*
+!.env.example
+infra/release.env

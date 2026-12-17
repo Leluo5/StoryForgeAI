@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { env as defaultEnv } from '../config/env';
@@ -19,11 +19,16 @@ export interface CollabArchiveEnv {
 @Injectable()
 export class CollabArchiveService {
   private readonly logger = new Logger(CollabArchiveService.name);
+  private readonly envProvider: CollabArchiveEnv;
 
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
-    private readonly envProvider: CollabArchiveEnv = defaultEnv
-  ) {}
+    // 环境变量子集是 interface（无运行时令牌），tsc 产物里元数据为 Object；
+    // 必须 @Optional 才能在 Nest 容器里以默认 env 启动（单测仍可注入替身）。
+    @Optional() envProvider?: CollabArchiveEnv
+  ) {
+    this.envProvider = envProvider ?? defaultEnv;
+  }
 
   /**
    * 投递一次归档记录。

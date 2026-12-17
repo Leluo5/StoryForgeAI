@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import type { CozeImportClient } from './coze-import.client';
+import { Inject, Injectable } from '@nestjs/common';
+import { CozeImportClient } from './coze-import.client';
 import { upstreamFailedError } from './channel/collab-upstream.error';
 
 // M4-T7 工作流运行处理器：读取任务 input_summary（workflow_id / platform / platform_config / parameters）
@@ -17,7 +17,8 @@ export interface WorkflowRunTaskContext {
 
 @Injectable()
 export class WorkflowRunHandler {
-  constructor(private readonly coze: CozeImportClient) {}
+  // 显式令牌：type-only 导入在 tsc 产物里只剩 Function 元数据，容器无法解析（M6 打包修正）
+  constructor(@Inject(CozeImportClient) private readonly coze: CozeImportClient) {}
 
   async handle(ctx: WorkflowRunTaskContext): Promise<Record<string, unknown>> {
     const platformConfig =

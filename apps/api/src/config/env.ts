@@ -18,9 +18,34 @@ const csvList = (value: unknown) =>
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().max(65535).default(3001),
+  // M6 T01：容器内需监听 0.0.0.0（Compose 服务间通信）；本地默认仍绑 127.0.0.1，避免误暴露。
+  HOST: z.string().min(1).default('127.0.0.1'),
+  // M6 T01：API 进程是否内联启动 BullMQ 消费者。单机 Compose 将 api 设为 false、worker 单独消费；
+  // 本地开发/测试默认 true，行为与既有 bootstrap 完全一致（不改业务链路）。
+  QUEUE_WORKERS_ENABLED: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('true')
+    .transform((value) => value === 'true'),
+  // M6 T05：运维指标端点 /api/v1/ops/metrics 的访问令牌；未配置时端点 404（默认不暴露）。
+  OPS_METRICS_TOKEN: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().min(16).optional()
+  ),
   WEB_ORIGIN: z.string().url().default('http://127.0.0.1:5173'),
-  DATABASE_URL: z.string().url().startsWith('postgresql://').default('postgresql://storyforge:storyforge@127.0.0.1:5433/storyforge'),
-  REDIS_URL: z.string().url().startsWith('redis://').default('redis://127.0.0.1:6380'),
+  // 空值视为「未配置」：release.env 里留空的占位不应把默认值覆盖成非法 URL。
+  DATABASE_URL: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .string()
+      .url()
+      .startsWith('postgresql://')
+      .default('postgresql://storyforge:storyforge@127.0.0.1:5433/storyforge')
+  ),
+  REDIS_URL: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().url().startsWith('redis://').default('redis://127.0.0.1:6380')
+  ),
   SESSION_TTL_SECONDS: z.coerce.number().int().positive().max(2_592_000).default(604_800),
   ARKCLAW_A2A_ENDPOINT: z.preprocess(
     (value) => value === '' ? undefined : value,
@@ -356,4 +381,19 @@ const envSchema = z.object({
   COLLAB_ARCHIVE_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5)
 });
 
-export const env = envSchema.parse(process.env);
+// M6 T04 启动必填校验：生产环境不允许落回本地默认值（数据库/Redis 连接串必须显式注入）。
+// 缺失即启动失败（非零退出），避免「半启动」连到错误库；开发/测试保持默认值不变。
+const envWithReleaseChecks = envSchema.superRefine((value, ctx) => {
+  if (value.NODE_ENV !== 'production') return;
+  for (const key of ['DATABASE_URL', 'REDIS_URL'] as const) {
+    if (!process.env[key] || process.env[key]!.trim() === '') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [key],
+        message: `${key} 在 NODE_ENV=production 时必须显式配置（不允许使用本地默认值）`
+      });
+    }
+  }
+});
+
+export const env = envWithReleaseChecks.parse(process.env);

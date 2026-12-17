@@ -25,9 +25,11 @@ import { ChatRoomModule } from './chat-room/chat-room.module';
 import { SelectionTaskModule } from './editor/selection-task.module';
 import { FeatureSettingsModule } from './feature-settings/feature-settings.module';
 import { WorkBackupModule } from './backup/work-backup.module';
+// M6 上线发布：就绪探针与四类观测指标数据来源（不改业务链路）
+import { OpsModule } from './ops/ops.module';
 
 @Module({
-  imports: [TypeOrmModule.forRoot({ ...AppDataSource.options }), AuthModule, WritingModule, RevisionModule, AiTaskModule, AgentModule, PlotModule, SelectionModule, CharacterModule, AnnotationModule, ArkClawModule, CollabModule, KnowledgeModule, RecommendationModule, WorkflowModule, ModelModule, SiteConfigModule, ChatRoomModule, SelectionTaskModule, FeatureSettingsModule, WorkBackupModule],
+  imports: [TypeOrmModule.forRoot({ ...AppDataSource.options }), AuthModule, WritingModule, RevisionModule, AiTaskModule, AgentModule, PlotModule, SelectionModule, CharacterModule, AnnotationModule, ArkClawModule, CollabModule, KnowledgeModule, RecommendationModule, WorkflowModule, ModelModule, SiteConfigModule, ChatRoomModule, SelectionTaskModule, FeatureSettingsModule, WorkBackupModule, OpsModule],
   controllers: [HealthController]
 })
 export class AppModule implements NestModule {

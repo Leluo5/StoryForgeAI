@@ -76,10 +76,21 @@ function serializeEvent(event: SsePushEvent): string {
 
 @Injectable()
 export class AiTaskSseService {
+  // M6 T05 观测：SSE 连接计数（进程内），供 /api/v1/ops/metrics 读取；
+  // 断连同时打一条结构化日志，便于日志派生指标（首版不做面板）。
+  private sseOpen = 0;
+  private sseOpened = 0;
+  private sseClosed = 0;
+
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(AI_TASK_EVENT_BUS) private readonly bus: AiTaskEventBus
   ) {}
+
+  /** 进程内 SSE 计数（只读快照） */
+  stats(): { open: number; opened: number; closed: number } {
+    return { open: this.sseOpen, opened: this.sseOpened, closed: this.sseClosed };
+  }
 
   /**
    * SSE 连接处理（供 controller 调用；A8 接入 GET /works/:workId/ai-tasks/:taskId/events）。
@@ -155,12 +166,22 @@ export class AiTaskSseService {
     this.bus.subscribe(taskId, listener);
 
     // 6. 心跳（15s 注释帧保活）+ 断开清理（清心跳 + 取消订阅）
+    this.sseOpen += 1;
+    this.sseOpened += 1;
+    const connectedAt = Date.now();
     const heartbeat = setInterval(() => {
       response.write(': ping\n\n');
     }, 15_000);
+    let cleaned = false;
     const cleanup = (): void => {
+      if (cleaned) return;
+      cleaned = true;
       clearInterval(heartbeat);
       this.bus.unsubscribe(taskId, listener);
+      this.sseOpen = Math.max(0, this.sseOpen - 1);
+      this.sseClosed += 1;
+      // 结构化日志：sse_disconnect（task/持续时长），日志派生断连率的唯一数据来源
+      console.log(`[sse] disconnect task=${taskId} duration_ms=${Date.now() - connectedAt}`);
     };
     request.on('close', cleanup);
   }
