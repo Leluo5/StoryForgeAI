@@ -45,9 +45,11 @@ test('375/768/1024/1440 layouts keep operations reachable and pass axe in both t
       await dialog.getByRole('button', { name: '关闭章节导航' }).click();
       await expect(trigger).toBeFocused();
     } else if (width < 1024) {
-      const trigger = page.getByRole('button', { name: '打开章节信息', exact: true });
+      // W20 起右栏固定为「推荐/角色/生成/待处理/知识」五个身份，章节信息不再占右栏，
+      // 窄屏（768–1023）用 header 的「打开{当前身份}」按钮打开同一面板的 dialog 副本。
+      const trigger = page.getByRole('button', { name: '打开推荐', exact: true });
       await trigger.click();
-      await expect(page.getByRole('dialog', { name: '章节信息' })).toBeVisible();
+      await expect(page.getByRole('dialog', { name: '推荐' })).toBeVisible();
       await audit(page, testInfo, `${width}-context-dialog`);
       // 右侧栏 dialog 的关闭按钮 aria-label 为「关闭右侧面板」（与 left dialog 的「关闭章节导航」区分）
       await page.getByRole('button', { name: '关闭右侧面板' }).click();

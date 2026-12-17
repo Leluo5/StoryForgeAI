@@ -26,7 +26,8 @@ test('author writes one chapter in both modes, reopens its deep link and exports
   await expectSaveStatus(page, '已同步');
   await expect(page.locator('.ProseMirror')).toContainText('云端正文');
   expect(new URL(page.url()).pathname).toBe(`/works/${location.workId}/write/${location.chapterId}`);
-  expect(new URL(page.url()).search).toBe('?tab=manuscript&panel=chapter');
+  // W20 起 panel=chapter 一次性重定向到默认身份「推荐」（章节信息改由左栏章节行与底栏承载）
+  expect(new URL(page.url()).search).toBe('?tab=manuscript&panel=recommend');
   expect((await readLocalState(page, location)).changes).toHaveLength(0);
 
   const downloadPromise = page.waitForEvent('download');

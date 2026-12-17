@@ -11,10 +11,10 @@ export async function csrfTokenFromPage(page: Page): Promise<string> {
   return csrf!.value;
 }
 
-/** 打开 AI 创作面板（深链或点击 tab） */
+/** 打开生成面板（深链或点击 tab；W20 起「AI 创作」页签更名为「生成」） */
 export async function openAiPanel(page: Page, workId: string, chapterId: string): Promise<void> {
   await page.goto(`/works/${workId}/write/${chapterId}?panel=ai`);
-  await expect(page.getByRole('tab', { name: 'AI 创作' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: '生成', exact: true })).toBeVisible();
 }
 
 /**
