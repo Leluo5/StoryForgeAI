@@ -863,9 +863,14 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const jumpToAnnotation = useCallback((ref: AnnotationRef): void => {
     const pid = (ref.anchor as { pid?: string }).pid;
     if (!pid) return;
+    // 定位正文：写回 pid 查询参数由编辑器高亮并滚动，与 M-Ed-4 锚点跳转同口径
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', 'manuscript');
+    next.set('pid', pid);
+    setSearchParams(next, { replace: true });
     const el = document.querySelector(`.ProseMirror [data-pid="${pid}"]`);
     el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, []);
+  }, [searchParams, setSearchParams]);
   // M3c-5 T10：生成前知识注入开关；关闭时不渲染生成前确认条（D18：行为与改造前一致）
   const injectionEnabled = readAllFeatureFlags()['knowledge-injection'];
   // M-Rec-1 T01：智能推荐开关（recommendation.v1 默认关闭，灰度按作者开启，T08）
