@@ -22,8 +22,6 @@ export type AppCommandId =
   | 'app.panel.right'
   | 'app.knowledge.open'
   | 'app.settings.open'
-  | 'app.shortcuts.help'
-  | 'app.theme.toggle'
   | 'app.focus.toggle'
   | 'app.chapter.open';
 
@@ -53,10 +51,6 @@ export interface AppCommandUi {
   openKnowledge(): void;
   /** 跳设置路由 */
   openSettings(): void;
-  /** 打开快捷键帮助（M-Ed-4 键位弹窗） */
-  openShortcutsHelp(): void;
-  /** 切换明暗主题 */
-  toggleTheme(): void;
   /** 切换焦点模式（Ctrl+\ 同一状态机） */
   toggleFocusMode(): void;
   /** 跳章节（多页签口径由 ui 实现：开时激活/新建页签，关时单章节路由） */
@@ -156,20 +150,6 @@ export const appCommands: readonly AppCommand[] = [
     group: 'settings',
     keywords: ['设置', 'settings', '偏好', '功能开关'],
     run: (ctx) => { ctx.ui.openSettings(); return true; },
-  },
-  {
-    id: 'app.shortcuts.help',
-    label: '键盘快捷键帮助',
-    group: 'settings',
-    keywords: ['快捷键', 'shortcuts', '键位', '帮助'],
-    run: (ctx) => { ctx.ui.openShortcutsHelp(); return true; },
-  },
-  {
-    id: 'app.theme.toggle',
-    label: '切换明暗主题',
-    group: 'settings',
-    keywords: ['主题', 'theme', '深色', '浅色', '暗色'],
-    run: (ctx) => { ctx.ui.toggleTheme(); return true; },
   },
   {
     id: 'app.focus.toggle',

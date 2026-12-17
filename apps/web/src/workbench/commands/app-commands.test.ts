@@ -17,8 +17,6 @@ function makeUi(overrides: Partial<AppCommandUi> = {}): AppCommandUi {
     toggleRightPanel: vi.fn(),
     openKnowledge: vi.fn(),
     openSettings: vi.fn(),
-    openShortcutsHelp: vi.fn(),
-    toggleTheme: vi.fn(),
     toggleFocusMode: vi.fn(),
     openChapter: vi.fn(),
     ...overrides,
@@ -36,8 +34,8 @@ function find(id: string) {
 }
 
 describe('应用命令（M3c-12 T01）', () => {
-  it('首版共 12 条命令，id 唯一且全部以 app. 开头', () => {
-    expect(appCommands).toHaveLength(12);
+  it('首版共 10 条命令，id 唯一且全部以 app. 开头', () => {
+    expect(appCommands).toHaveLength(10);
     const ids = appCommands.map((command) => command.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) expect(id.startsWith('app.')).toBe(true);
@@ -69,7 +67,7 @@ describe('应用命令（M3c-12 T01）', () => {
 
   it('静态列表排除 hidden 的章节占位命令', () => {
     expect(visibleAppCommands().map((command) => command.id)).not.toContain('app.chapter.open');
-    expect(visibleAppCommands()).toHaveLength(11);
+    expect(visibleAppCommands()).toHaveLength(9);
   });
 
   it('视图命令调用对应 ui 面', () => {
@@ -92,15 +90,11 @@ describe('应用命令（M3c-12 T01）', () => {
     expect(find('app.panel.right').run(ctx)).toBe(true);
     expect(find('app.knowledge.open').run(ctx)).toBe(true);
     expect(find('app.settings.open').run(ctx)).toBe(true);
-    expect(find('app.shortcuts.help').run(ctx)).toBe(true);
-    expect(find('app.theme.toggle').run(ctx)).toBe(true);
     expect(find('app.focus.toggle').run(ctx)).toBe(true);
     expect(ui.toggleLeftPanel).toHaveBeenCalledTimes(1);
     expect(ui.toggleRightPanel).toHaveBeenCalledTimes(1);
     expect(ui.openKnowledge).toHaveBeenCalledTimes(1);
     expect(ui.openSettings).toHaveBeenCalledTimes(1);
-    expect(ui.openShortcutsHelp).toHaveBeenCalledTimes(1);
-    expect(ui.toggleTheme).toHaveBeenCalledTimes(1);
     expect(ui.toggleFocusMode).toHaveBeenCalledTimes(1);
   });
 

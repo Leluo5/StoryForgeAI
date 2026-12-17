@@ -234,12 +234,12 @@ describe('buildAppPaletteItems（M3c-12 T02）', () => {
   it('排除 hidden 占位命令并保留禁用原因', () => {
     const ui: AppCommandUi = {
       openTab: vi.fn(), toggleLeftPanel: vi.fn(), toggleRightPanel: vi.fn(),
-      openKnowledge: vi.fn(), openSettings: vi.fn(), openShortcutsHelp: vi.fn(),
-      toggleTheme: vi.fn(), toggleFocusMode: vi.fn(), openChapter: vi.fn(),
+      openKnowledge: vi.fn(), openSettings: vi.fn(),
+      toggleFocusMode: vi.fn(), openChapter: vi.fn(),
     };
     const items = buildAppPaletteItems({ ui, chapters: [], knowledgeMounted: false }, appCommands);
     expect(items.map((entry) => entry.itemId)).not.toContain('app.chapter.open');
-    expect(items).toHaveLength(11);
+    expect(items).toHaveLength(9);
     const knowledge = items.find((entry) => entry.itemId === 'app.knowledge.open');
     expect(knowledge?.availability).toEqual({ available: false, reason: '知识库尚未就绪' });
     expect(knowledge?.run()).toBe(false);
@@ -248,12 +248,12 @@ describe('buildAppPaletteItems（M3c-12 T02）', () => {
   it('执行静态命令走注入的 ui 面', () => {
     const ui: AppCommandUi = {
       openTab: vi.fn(), toggleLeftPanel: vi.fn(), toggleRightPanel: vi.fn(),
-      openKnowledge: vi.fn(), openSettings: vi.fn(), openShortcutsHelp: vi.fn(),
-      toggleTheme: vi.fn(), toggleFocusMode: vi.fn(), openChapter: vi.fn(),
+      openKnowledge: vi.fn(), openSettings: vi.fn(),
+      toggleFocusMode: vi.fn(), openChapter: vi.fn(),
     };
     const items = buildAppPaletteItems({ ui, chapters: [], knowledgeMounted: true }, appCommands);
-    items.find((entry) => entry.itemId === 'app.theme.toggle')?.run();
-    expect(ui.toggleTheme).toHaveBeenCalledTimes(1);
+    items.find((entry) => entry.itemId === 'app.settings.open')?.run();
+    expect(ui.openSettings).toHaveBeenCalledTimes(1);
   });
 });
 

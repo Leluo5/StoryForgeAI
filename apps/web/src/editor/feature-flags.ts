@@ -22,6 +22,8 @@ export type FeatureFlagKey =
   | 'editor.multiTab'
   // M-Ed-6 T06：正文批注与知识引用（默认关闭；关时不建边注点、不请求聚合）
   | 'editor.annotationLayer'
+  // M3c-12：命令面板（默认关闭；关闭时不监听 Ctrl/Cmd+K 与备用键、不渲染入口）
+  | 'palette.enabled'
   // M3c-5 T08：知识库标签治理
   | 'knowledge-tag-v2'
   // M3c-5 T10：生成前知识注入（抽屉「加入生成」+ 生成前确认条）
@@ -82,6 +84,7 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'editor.linkage': true,
   'editor.multiTab': false,
   'editor.annotationLayer': false,
+  'palette.enabled': false,
   'knowledge-tag-v2': false,
   'knowledge-injection': false,
   'knowledge-refs': false,
@@ -115,8 +118,6 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'editor.selectionEntity': false,
   'editor.selectionGranularity': false,
   'editor.selectionDiscoverability': false,
-  // M3c-12：命令面板（G1 前不开）
-  'palette.enabled': false
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -150,6 +151,7 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'editor.linkage': readFeatureFlag('editor.linkage', storage),
     'editor.multiTab': readFeatureFlag('editor.multiTab', storage),
     'editor.annotationLayer': readFeatureFlag('editor.annotationLayer', storage),
+    'palette.enabled': readFeatureFlag('palette.enabled', storage),
     'knowledge-tag-v2': readFeatureFlag('knowledge-tag-v2', storage),
     'knowledge-injection': readFeatureFlag('knowledge-injection', storage),
     'knowledge-refs': readFeatureFlag('knowledge-refs', storage),
@@ -182,6 +184,5 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'editor.selectionEntity': readFeatureFlag('editor.selectionEntity', storage),
     'editor.selectionGranularity': readFeatureFlag('editor.selectionGranularity', storage),
     'editor.selectionDiscoverability': readFeatureFlag('editor.selectionDiscoverability', storage),
-    'palette.enabled': readFeatureFlag('palette.enabled', storage)
   };
 }

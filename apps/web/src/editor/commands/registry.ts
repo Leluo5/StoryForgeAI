@@ -46,7 +46,7 @@ export function groupOrder(): readonly MenuGroupId[] {
 /**
  * 三入口共用的完整编辑器命令注册表（M3c-12 T03）。
  * 右键 / 浮条 / 命令面板必须复用同一份命令对象，保证同 id 同行为（D12）。
- * 与 `EditorContextMenuHost` 内的组合保持一致；此工厂供命令面板桥接使用，避免第二套逻辑。
+ * 组合与本目录 `context-menu-host` 保持一致，避免第二套逻辑。
  */
 export function createEditorCommandRegistry(): CommandRegistry {
   return createCommandRegistry([
@@ -55,6 +55,6 @@ export function createEditorCommandRegistry(): CommandRegistry {
     ...createEditCommands(),
     ...createExportCommands(),
     ...createPlotCommands(),
-    ...createEntityCommands(),
+    ...createEntityCommands()
   ]);
 }
