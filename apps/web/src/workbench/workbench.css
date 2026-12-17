@@ -370,6 +370,9 @@
   height: 100%;
   min-height: 0;
 }
+/* 非当前页签时剧情页签必须隐藏：display:grid 会覆盖 hidden 属性的默认 display:none，
+   否则角色版图/正文页签下仍渲染剧情工作区，把下方页签挤出视口并让画布坐标失效。 */
+.workbench-center > div.plot-tab-layout[hidden] { display: none; }
 .plot-tab-inspector {
   overflow: auto;
   min-height: 0;
@@ -400,4 +403,6 @@
   white-space: nowrap;
 }
 .workbench-hotkey-toggle[aria-pressed='true'] { color: var(--accent, #4F46E5); border-color: currentColor; }
+/* 深色主题下 --accent 与右栏底色对比不足（#6366f1 on #1e293b ≈ 3.27）；与剧情工具栏一致改用 brand-400 */
+[data-theme='dark'] .workbench-hotkey-toggle[aria-pressed='true'] { color: var(--brand-400); border-color: currentColor; }
 .panel-hint { color: var(--text-secondary); font-size: 12px; }
