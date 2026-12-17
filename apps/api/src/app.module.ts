@@ -12,6 +12,8 @@ import { PlotModule } from './plot/plot.module';
 import { CharacterModule } from './character/character.module';
 // W22 选区菜单：设定词索引模块（人名索引由 CharacterModule 复用同一服务）
 import { SelectionModule } from './selection/selection.module';
+// M-Ed-6 正文批注与知识引用：本章批注聚合（T03）与引用写路径（T04/T05）
+import { AnnotationModule } from './annotation/annotation.module';
 import { ArkClawModule } from './arkclaw/arkclaw.module';
 import { CollabModule } from './collab/collab.module';
 import { KnowledgeModule } from './knowledge/knowledge.module';
@@ -25,7 +27,7 @@ import { FeatureSettingsModule } from './feature-settings/feature-settings.modul
 import { WorkBackupModule } from './backup/work-backup.module';
 
 @Module({
-  imports: [TypeOrmModule.forRoot({ ...AppDataSource.options }), AuthModule, WritingModule, RevisionModule, AiTaskModule, AgentModule, PlotModule, SelectionModule, CharacterModule, ArkClawModule, CollabModule, KnowledgeModule, RecommendationModule, WorkflowModule, ModelModule, SiteConfigModule, ChatRoomModule, SelectionTaskModule, FeatureSettingsModule, WorkBackupModule],
+  imports: [TypeOrmModule.forRoot({ ...AppDataSource.options }), AuthModule, WritingModule, RevisionModule, AiTaskModule, AgentModule, PlotModule, SelectionModule, CharacterModule, AnnotationModule, ArkClawModule, CollabModule, KnowledgeModule, RecommendationModule, WorkflowModule, ModelModule, SiteConfigModule, ChatRoomModule, SelectionTaskModule, FeatureSettingsModule, WorkBackupModule],
   controllers: [HealthController]
 })
 export class AppModule implements NestModule {
