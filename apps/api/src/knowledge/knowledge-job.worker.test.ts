@@ -12,6 +12,7 @@ import { KnowledgeStructureHandler } from './knowledge-structure.handler';
 import { KnowledgePortabilityService } from './knowledge-portability.service';
 import { KnowledgeBackupService } from './knowledge-backup.service';
 import { KnowledgeTagSuggestionService } from './tag-suggestion.service';
+import { KnowledgeMergeSuggestionsService } from './merge-suggestions.service';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { KnowledgeJobEntity } from '../database/knowledge-job.entity';
 
@@ -93,11 +94,22 @@ describe('KnowledgeJobWorker', () => {
   }
 
   // 构造 worker：注入 mock handler / portability / backup，隔离真实依赖
-  function makeWorker(handler: KnowledgeStructureHandler): KnowledgeJobWorker {
+  function makeWorker(
+    handler: KnowledgeStructureHandler,
+    mergeScan: KnowledgeMergeSuggestionsService['scan'] = vi.fn(async () => ({
+      scanned: 0,
+      created: 0,
+      skipped: 0,
+      dry_run: false,
+      threshold: 0.85,
+      samples: []
+    }))
+  ): KnowledgeJobWorker {
     const mockPortability = { exportMarkdown: vi.fn(), previewImport: vi.fn(), commitImport: vi.fn() } as unknown as KnowledgePortabilityService;
     const mockBackup = { createBackup: vi.fn(), restorePreview: vi.fn(), restoreCommit: vi.fn() } as unknown as KnowledgeBackupService;
     const mockSuggestions = { runSuggestionForEntry: vi.fn(async () => ({ suggested: 0, written: 0 })) } as unknown as KnowledgeTagSuggestionService;
-    return new KnowledgeJobWorker(dataSource, jobService, handler, mockPortability, mockBackup, mockSuggestions);
+    const mockMerge = { scan: mergeScan } as unknown as KnowledgeMergeSuggestionsService;
+    return new KnowledgeJobWorker(dataSource, jobService, handler, mockPortability, mockBackup, mockSuggestions, mockMerge);
   }
 
   it('structure 作业：分派 handler 并成功', async () => {
@@ -134,6 +146,27 @@ describe('KnowledgeJobWorker', () => {
     const saved = await dataSource.getRepository(KnowledgeJobEntity).findOneBy({ id: job.id });
     // T27：该 kind 作业由 portability service 同步创建并立即终态，worker 收到即确认成功（不重复执行）
     expect(saved!.status).toBe('succeeded');
+  });
+
+  it('merge_scan 作业：调用合并建议扫描并成功（dry_run 透传）', async () => {
+    const job = await makeJob('merge_scan');
+    // 作业 input 由 makeJob 固定为 {}；此处直接覆盖为 dry_run=true 验证透传
+    await dataSource.getRepository(KnowledgeJobEntity).update(job.id, { input: { dry_run: true } });
+    const scan = vi.fn(async () => ({
+      scanned: 3,
+      created: 2,
+      skipped: 0,
+      dry_run: true,
+      threshold: 0.85,
+      samples: []
+    }));
+    const mockHandler = { handle: vi.fn() } as unknown as KnowledgeStructureHandler;
+    const w = makeWorker(mockHandler, scan);
+    await w.process({ data: { jobId: job.id } } as never);
+    expect(scan).toHaveBeenCalledWith(fixture.authorId, { dry_run: true });
+    const saved = await dataSource.getRepository(KnowledgeJobEntity).findOneBy({ id: job.id });
+    expect(saved!.status).toBe('succeeded');
+    expect(saved!.result).toMatchObject({ scanned: 3, created: 2, dry_run: true });
   });
 
   it('structure 作业：条目已软删 markFailed', async () => {

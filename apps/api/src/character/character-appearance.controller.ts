@@ -42,6 +42,19 @@ export class CharacterAppearanceController {
   }
 
   /**
+   * W20 T04：角色卡「最近出场」——以出场表为权威，按章序倒序取最近 5 章。
+   * 只读；跨作品/不存在角色 404。
+   */
+  @Get('works/:workId/characters/:characterId/appearances')
+  async recentAppearances(
+    @Req() request: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Param('characterId') characterId: string
+  ) {
+    return ok(request, await this.appearances.listRecentAppearances(request.author.id, workId, characterId));
+  }
+
+  /**
    * 流程 B：出场建档。建作品 characters 行（不写 linked_character_id），
    * 可选同批写入章节出场记录；重名命中返回候选（allow_duplicate=true 时才继续建档）。
    */

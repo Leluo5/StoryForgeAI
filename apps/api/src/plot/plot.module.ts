@@ -7,6 +7,7 @@ import { PlotVersionEntity } from '../database/plot-version.entity';
 import { PlotLinkEntity } from '../database/plot-link.entity';
 import { PlotGroupEntity } from '../database/plot-group.entity';
 import { PlotNodeTextAnchorEntity } from '../database/plot-node-text-anchor.entity';
+import { PlotAnchorEventEntity } from '../database/plot-anchor-event.entity';
 import { PlotNodeCharacterOwnerEntity } from '../database/plot-node-character-owner.entity';
 import { DerivationSessionEntity } from '../database/derivation-session.entity';
 import { DerivationStepEntity } from '../database/derivation-step.entity';
@@ -22,6 +23,18 @@ import { PlotGenerationDraftEntity } from '../database/plot-generation-draft.ent
 import { ChapterHookEntity } from '../database/chapter-hook.entity';
 import { PlotFactEntity } from '../database/plot-fact.entity';
 import { PlotFactEventEntity } from '../database/plot-fact-event.entity';
+// W25a 剧情 §2.8–§2.10
+import { PlotForeshadowEntity } from '../database/plot-foreshadow.entity';
+import { PlotForeshadowEventEntity } from '../database/plot-foreshadow-event.entity';
+import { ConsistencyRunEntity } from '../database/consistency-run.entity';
+import { ConsistencyFindingEntity } from '../database/consistency-finding.entity';
+import { ConsistencyIgnoreStatEntity } from '../database/consistency-ignore-stat.entity';
+import { ForeshadowController } from './foreshadow.controller';
+import { ForeshadowService } from './foreshadow.service';
+import { TimelineController } from './timeline.controller';
+import { TimelineService } from './timeline.service';
+import { ConsistencyController } from './consistency.controller';
+import { ConsistencyService } from './consistency.service';
 import { AuditService } from '../revision/audit.service';
 import { AuthModule } from '../auth/auth.module';
 import { AgentModule } from '../agent/agent.module';
@@ -41,6 +54,8 @@ import { PlotOwnerController } from './plot-owner.controller';
 import { PlotBranchController } from './plot-branch.controller';
 import { PlotVersionController } from './plot-version.controller';
 import { PlotAnchorController } from './plot-anchor.controller';
+import { PlotAnchorLifecycleController } from './plot-anchor-lifecycle.controller';
+import { PlotAnchorLifecycleService } from './plot-anchor-lifecycle.service';
 import { PlotHooksController } from './plot-hooks.controller';
 import { PlotHooksService } from './plot-hooks.service';
 import { PlotFactsController } from './plot-facts.controller';
@@ -57,6 +72,9 @@ import { PlotDiffController } from './plot-diff.controller';
 import { PlotDiffService } from './plot-diff.service';
 import { PlotHealthController } from './plot-health.controller';
 import { PlotHealthService } from './plot-health.service';
+import { PlotNodeDraftController } from './plot-node-draft.controller';
+import { PlotNodeDraftService } from './plot-node-draft.service';
+import { RevisionModule } from '../revision/revision.module';
 
 // M3c-1/M3c-2 剧情模块：剧情树 + 归属 + 推衍 + 自动建树草稿
 @Module({
@@ -69,6 +87,7 @@ import { PlotHealthService } from './plot-health.service';
       PlotLinkEntity,
       PlotGroupEntity,
       PlotNodeTextAnchorEntity,
+      PlotAnchorEventEntity,
       PlotNodeCharacterOwnerEntity,
       DerivationSessionEntity,
       DerivationStepEntity,
@@ -84,12 +103,18 @@ import { PlotHealthService } from './plot-health.service';
       PlotFactEntity,
       PlotFactEventEntity,
       ReaderFeedbackLinkEntity,
-      PlotDeriveForkEntity
+      PlotDeriveForkEntity,
+      PlotForeshadowEntity,
+      PlotForeshadowEventEntity,
+      ConsistencyRunEntity,
+      ConsistencyFindingEntity,
+      ConsistencyIgnoreStatEntity
     ]),
     AuthModule,
     AgentModule,
     AiTaskModule,
-    ChatRoomModule
+    ChatRoomModule,
+    RevisionModule
   ],
   providers: [
     PlotTreeService,
@@ -107,6 +132,11 @@ import { PlotHealthService } from './plot-health.service';
     PlotForkService,
     PlotDiffService,
     PlotHealthService,
+    PlotNodeDraftService,
+    PlotAnchorLifecycleService,
+    ForeshadowService,
+    TimelineService,
+    ConsistencyService,
     AuditService
   ],
   controllers: [
@@ -116,6 +146,7 @@ import { PlotHealthService } from './plot-health.service';
     PlotBranchController,
     PlotVersionController,
     PlotAnchorController,
+    PlotAnchorLifecycleController,
     PlotHooksController,
     PlotFactsController,
     PlotCausalController,
@@ -123,8 +154,12 @@ import { PlotHealthService } from './plot-health.service';
     ReaderFeedbackController,
     PlotForkController,
     PlotDiffController,
-    PlotHealthController
+    PlotHealthController,
+    PlotNodeDraftController,
+    ForeshadowController,
+    TimelineController,
+    ConsistencyController
   ],
-  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService, PlotTemplateService, ReaderFeedbackService, PlotForkService, PlotDiffService, PlotHealthService]
+  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotAnchorLifecycleService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService, PlotTemplateService, ReaderFeedbackService, PlotForkService, PlotDiffService, PlotHealthService, PlotNodeDraftService]
 })
 export class PlotModule {}

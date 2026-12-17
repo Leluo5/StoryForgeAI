@@ -19,7 +19,9 @@ export const KNOWLEDGE_JOB_KINDS = [
   'import_markdown',
   'restore_backup',
   // M3c-5 T05：批量标签建议作业
-  'tag_suggest'
+  'tag_suggest',
+  // W18 T01：合并建议相似度扫描（只建议不合并）
+  'merge_scan'
 ] as const;
 export const KNOWLEDGE_JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'cancelled'] as const;
 export const KNOWLEDGE_JOB_EVENT_TYPES = [

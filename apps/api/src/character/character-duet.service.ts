@@ -15,6 +15,7 @@ import {
   newPid,
   replaceDocumentOperations
 } from '@storyforge/editor-schema';
+import { extractPlainText, normalizePlainText } from '../writing/chapter-text';
 import type {
   CharacterMemoryInjection,
   CreateDuetTask,
@@ -814,6 +815,9 @@ export class CharacterDuetService {
       chapter.document = nextDocumentJson;
       chapter.version = baseVersion + 1;
       chapter.content_hash = createHash('sha256').update(canonicalizeContent(nextDocumentJson)).digest('hex');
+      // W21：双人戏合并写正文时同步搜索纯文本与最后编辑时间
+      chapter.search_text = normalizePlainText(extractPlainText(nextDocumentJson));
+      chapter.last_edited_at = new Date();
       await manager.save(chapter);
 
       group.status = 'merged';

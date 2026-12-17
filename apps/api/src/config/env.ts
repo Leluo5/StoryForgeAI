@@ -6,6 +6,15 @@ import { z } from 'zod';
 
 config({ path: resolve(__dirname, '../../../../.env') });
 
+// 逗号分隔白名单：'a, b ,,c' → ['a','b','c']；非字符串原样交给内层 schema 判定。
+const csvList = (value: unknown) =>
+  typeof value === 'string'
+    ? value
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0)
+    : value;
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().max(65535).default(3001),
@@ -216,10 +225,35 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // PLOT_NODE_DRAFT：W17 节点到正文开关（剧情强化设计 §5.2 / §七 回滚）。
+  // false（默认，生产灰度关闭）：起草与接受两端点 404，既有剧情/章节链路不变；
+  // true：节点可发起「起草本章」（scope='chapter'，结果只进修订集），接受后回写 source='draft' 锚点。
+  // 同 DUET：显式 'true'/'false' 转布尔。
+  PLOT_NODE_DRAFT: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   // KNOWLEDGE_PREVIEW：W18 T04 列表可扫读开关（知识库强化设计-P1P2 §三 / §六 回滚）。
   // false（默认，生产灰度关闭）：列表/详情不输出 preview 与 flags，字段缺省即旧行为；
   // true：服务端按 11 类条目计算 2–3 行预览与状态簇。同 DUET：显式 'true'/'false' 转布尔。
   KNOWLEDGE_PREVIEW: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // KNOWLEDGE_MERGE_SUGGESTIONS：W18 T01 条目生命周期（合并建议）开关（知识库强化设计-P1P2 §2 / §六）。
+  // false（默认）：GET /knowledge/merge-suggestions 与 scan 端点 404，相似度任务不落库；
+  // true：相似度任务可投递，建议进入 pending 待作者确认（只建议不自动合并）。
+  KNOWLEDGE_MERGE_SUGGESTIONS: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // KNOWLEDGE_WORK_PRIVATE：W18 T06 作品私有条目开关（知识库强化设计-P1P2 §四 / §六 回滚）。
+  // false（默认）：忽略 visibility='work'/home_work_id 入参，切换可见性端点 404，旧作品库行为不变；
+  // true：可显式创建/切换为作品私有（默认仍是全局，私有必须显式选择）。
+  KNOWLEDGE_WORK_PRIVATE: z
     .enum(['true', 'false'])
     .optional()
     .default('false')
@@ -232,6 +266,89 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // W21 T09 章节导航四切片开关（章节导航强化设计 §十 风险与回滚）。
+  // 全部默认关：关闭态端点 404，既有 /tree 与章节保存路径不变。
+  // CHAPTER_NAV_AGGREGATE：GET /navigation 与 PATCH 章节元信息（阶段/目标字数）。
+  CHAPTER_NAV_AGGREGATE: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // CHAPTER_NAV_SEARCH：GET /search 标题与正文检索。
+  CHAPTER_NAV_SEARCH: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // CHAPTER_NAV_BATCH：PATCH /chapters/batch 批量移动/重命名/拆卷/合并。
+  CHAPTER_NAV_BATCH: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // CHAPTER_NAV_LINKAGE：GET /chapters/:chapterId/context 剧情节点与知识引用反查。
+  CHAPTER_NAV_LINKAGE: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // W19 T05 章节阶段流水线（工作台强化设计 §四）。
+  // 默认关：关闭态 PATCH /chapters/:chapterId/stage 返回 404，
+  // 且既有 PATCH /chapters/:chapterId/meta 的阶段写入保持 W21 的自由赋值语义。
+  CHAPTER_STAGE_PIPELINE: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // W19 T08 Markdown / 大纲拖入导入（工作台强化设计 §七）。
+  // 默认关：关闭态 POST /works/:workId/import/markdown 返回 404，既有上传端点不变。
+  WORKBENCH_IMPORT: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // W25b F4 §2.11 锚点后半程（剧情强化设计-2.8至2.13 §五）。
+  // 默认关：关闭态失效列表/重挂/解除/批量四端点 404，既有锚点 CRUD 与惰性判定行为不变。
+  PLOT_ANCHOR_LIFECYCLE: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // W25b F5 §2.12 草稿可追溯（剧情强化设计-2.8至2.13 §六）。
+  // 默认关：关闭态来源两端点 404，且接受修订/保存/导入不写 chapter_draft_origins。
+  PLOT_DRAFT_TRACE: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // W25b F6 §2.13 作品备份（剧情强化设计-2.8至2.13 §七）。
+  // 默认关：关闭态备份四端点 404，既有树导出（schema_version=2/3，不含版本与锚点）不变。
+  WORK_BACKUP: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // W22 选区菜单 P1/P2：匹配阈值可配置（口径 6，默认语义 0.6 / 人名 0.7）。
+  // 阈值随选区索引响应下发，前端不再硬编码；越界直接启动失败（配置错误不静默降级）。
+  SELECTION_SEMANTIC_THRESHOLD: z.coerce.number().min(0).max(1).default(0.6),
+  SELECTION_NAME_THRESHOLD: z.coerce.number().min(0).max(1).default(0.7),
+  // ── M-Ed-6 正文批注与知识引用灰度（设计 02 §十） ──
+  // ANNOTATION_LAYER：批注聚合读取与正文引用写入的总开关。
+  //   false（生产默认）：只放行白名单作者/作品，其余请求 503 `ANNOTATION_LAYER_DISABLED`；
+  //     关闭只停用读取与呈现，**数据保留**（评论/角色锚点/引用一行不删），重新打开即恢复。
+  //   true：全量开启；白名单随之失效（无需清理配置）。
+  //   测试环境默认开启，保证既有端点测试覆盖；如需验证关闭行为，显式设 'false'。
+  // ANNOTATION_LAYER_AUTHOR_WHITELIST / WORK_WHITELIST：逗号分隔 uuid，命中任一即放行；
+  //   两者都为空且开关关闭 = 全量停用（回滚口径）。
+  ANNOTATION_LAYER: z.preprocess(
+    (value) =>
+      value === undefined || value === ''
+        ? process.env.NODE_ENV === 'test'
+        : value === 'true' || value === true,
+    z.boolean()
+  ),
+  ANNOTATION_LAYER_AUTHOR_WHITELIST: z.preprocess(csvList, z.array(z.string().min(1)).default([])),
+  ANNOTATION_LAYER_WORK_WHITELIST: z.preprocess(csvList, z.array(z.string().min(1)).default([])),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

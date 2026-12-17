@@ -26,6 +26,8 @@ export interface CreatePlotAnchorInput {
   chapter_id: string;
   paragraph_pid: string;
   excerpt: string;
+  // W17 T08：仅内部调用（节点起草接受）传入 draft；公开接口不暴露，默认 manual
+  source?: PlotTextAnchor['source'];
 }
 
 export interface PlotAnchorCreateResult {
@@ -54,6 +56,7 @@ function mapAnchor(entity: PlotNodeTextAnchorEntity): PlotTextAnchor {
     excerpt: entity.excerpt,
     status: entity.status,
     invalid_reason: entity.invalid_reason as PlotTextAnchor['invalid_reason'],
+    source: entity.source,
     created_at: entity.created_at.toISOString()
   };
 }
@@ -135,6 +138,7 @@ export class PlotAnchorService {
         excerpt: input.excerpt,
         status: 'active',
         invalid_reason: null,
+        source: input.source ?? 'manual',
         created_by: authorId
       })
     );
@@ -143,7 +147,7 @@ export class PlotAnchorService {
       'plot_anchor_create',
       'plot_text_anchor',
       saved.id,
-      { node_id: node.id, chapter_id: chapter.id, paragraph_pid: input.paragraph_pid },
+      { node_id: node.id, chapter_id: chapter.id, paragraph_pid: input.paragraph_pid, source: saved.source },
       workId
     );
     // W17 T06：锚点建立后重算落笔状态（手改状态不受影响）
@@ -310,6 +314,11 @@ export class PlotAnchorService {
     } catch {
       // best-effort：判定落库失败不阻塞读取
     }
+  }
+
+  /** 正文变更后清空该章 pid 缓存（W17 T08：接受起草结果后调用，保证新锚点看到最新段落） */
+  clearChapterPidCache(chapterId: string): void {
+    this.pidCache.delete(chapterId);
   }
 
   private async chapterPids(chapter: ChapterEntity): Promise<Set<string>> {

@@ -62,6 +62,8 @@ import { ModelEntity } from './model.entity';
 import { KnowledgeWorkRefEntity } from './knowledge-work-ref.entity';
 import { KnowledgeTagEntity } from './knowledge-tag.entity';
 import { KnowledgeTagSuggestionEntity } from './knowledge-tag-suggestion.entity';
+import { KnowledgeMergeSuggestionEntity } from './knowledge-merge-suggestion.entity';
+import { KnowledgeMergeSnapshotEntity } from './knowledge-merge-snapshot.entity';
 import { KnowledgeEntryTagEntity } from './knowledge-entry-tag.entity';
 import { KnowledgeEntryLinkEntity } from './knowledge-entry-link.entity';
 import { KnowledgeEntryEmbeddingEntity } from './knowledge-entry-embedding.entity';
@@ -138,8 +140,32 @@ import { ReaderFeedbackLinks1762800000500 } from './migrations/1762800000500-rea
 import { PlotDeriveForks1762800000700 } from './migrations/1762800000700-plot-derive-forks';
 import { PlotGenerationDiff1762800000800 } from './migrations/1762800000800-plot-generation-diff';
 import { PlotNodeStatus1762800000900 } from './migrations/1762800000900-plot-node-status';
+import { KnowledgeMergeSuggestions1762800001000 } from './migrations/1762800001000-knowledge-merge-suggestions';
+import { KnowledgeMergeJobKind1762800001100 } from './migrations/1762800001100-knowledge-merge-job-kind';
+import { KnowledgeMergeSnapshots1762800001200 } from './migrations/1762800001200-knowledge-merge-snapshots';
+import { KnowledgeEntryVisibility1762800001300 } from './migrations/1762800001300-knowledge-entry-visibility';
+import { PlotNodeTextAnchorSource1762800001400 } from './migrations/1762800001400-plot-node-text-anchor-source';
+import { ChapterNavigationMeta1762800001500 } from './migrations/1762800001500-chapter-navigation-meta';
+import { ChapterNavigationVolumeTarget1762800001600 } from './migrations/1762800001600-chapter-navigation-volume-target';
+import { ChapterStagePipeline1762800001700 } from './migrations/1762800001700-chapter-stage-pipeline';
 import { FeatureSettings1762800000600 } from './migrations/1762800000600-feature-settings';
 import { ReaderFeedbackLinkEntity } from './reader-feedback-link.entity';
+import { PlotAnchorLifecycle1762800001800 } from './migrations/1762800001800-plot-anchor-lifecycle';
+import { ChapterDraftOrigins1762800001900 } from './migrations/1762800001900-chapter-draft-origins';
+import { WorkBackups1762800002000 } from './migrations/1762800002000-work-backups';
+import { PlotAnchorEventEntity } from './plot-anchor-event.entity';
+import { ChapterDraftOriginEntity } from './chapter-draft-origin.entity';
+import { WorkBackupEntity } from './work-backup.entity';
+import { PlotForeshadows1762800002100 } from './migrations/1762800002100-plot-foreshadows';
+import { ConsistencyChecks1762800002200 } from './migrations/1762800002200-consistency-checks';
+import { PlotForeshadowEntity } from './plot-foreshadow.entity';
+import { PlotForeshadowEventEntity } from './plot-foreshadow-event.entity';
+import { ConsistencyRunEntity } from './consistency-run.entity';
+import { ConsistencyFindingEntity } from './consistency-finding.entity';
+import { ConsistencyIgnoreStatEntity } from './consistency-ignore-stat.entity';
+import { RecommendationFeedbackEntity } from './recommendation-feedback.entity';
+import { RecommendationFeedback1762800002300 } from './migrations/1762800002300-recommendation-feedback';
+import { KnowledgeTextCitations1762800002400 } from './migrations/1762800002400-knowledge-text-citations';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -216,6 +242,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       KnowledgeWorkRefEntity,
       KnowledgeTagEntity,
       KnowledgeTagSuggestionEntity,
+      KnowledgeMergeSuggestionEntity,
+      KnowledgeMergeSnapshotEntity,
       KnowledgeEntryTagEntity,
       KnowledgeEntryLinkEntity,
       KnowledgeEntryEmbeddingEntity,
@@ -225,7 +253,16 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       ChatRoomEntity,
       ChatRoomEventEntity,
       AgentVersionEntity,
-      LegacyIdMapEntity
+      LegacyIdMapEntity,
+      PlotAnchorEventEntity,
+      ChapterDraftOriginEntity,
+      WorkBackupEntity,
+      PlotForeshadowEntity,
+      PlotForeshadowEventEntity,
+      ConsistencyRunEntity,
+      ConsistencyFindingEntity,
+      ConsistencyIgnoreStatEntity,
+      RecommendationFeedbackEntity
     ],
     migrations: [
       AuthBase1736899200000,
@@ -286,7 +323,22 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       PlotDeriveForks1762800000700,
       PlotGenerationDiff1762800000800,
       PlotNodeStatus1762800000900,
-      FeatureSettings1762800000600
+      KnowledgeMergeSuggestions1762800001000,
+      KnowledgeMergeJobKind1762800001100,
+      KnowledgeMergeSnapshots1762800001200,
+      KnowledgeEntryVisibility1762800001300,
+      PlotNodeTextAnchorSource1762800001400,
+      ChapterNavigationMeta1762800001500,
+      ChapterNavigationVolumeTarget1762800001600,
+      ChapterStagePipeline1762800001700,
+      PlotAnchorLifecycle1762800001800,
+      ChapterDraftOrigins1762800001900,
+      WorkBackups1762800002000,
+      PlotForeshadows1762800002100,
+      ConsistencyChecks1762800002200,
+      FeatureSettings1762800000600,
+      RecommendationFeedback1762800002300,
+      KnowledgeTextCitations1762800002400
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

@@ -26,6 +26,7 @@ import { KnowledgeStructureHandler } from './knowledge-structure.handler';
 import { KnowledgePortabilityService } from './knowledge-portability.service';
 import { KnowledgeBackupService } from './knowledge-backup.service';
 import { KnowledgeTagSuggestionService } from './tag-suggestion.service';
+import { KnowledgeMergeSuggestionsService } from './merge-suggestions.service';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import type { KnowledgeScope, KnowledgeEntryType } from '@storyforge/contracts';
 
@@ -47,7 +48,10 @@ export class KnowledgeJobWorker {
     @Inject(KnowledgeBackupService) private readonly backupService: KnowledgeBackupService,
     /** T07：标签建议生成与落库（provider → 建议表） */
     @Inject(KnowledgeTagSuggestionService)
-    private readonly suggestionService: KnowledgeTagSuggestionService
+    private readonly suggestionService: KnowledgeTagSuggestionService,
+    /** W18 T01：合并建议相似度扫描（只建议不合并） */
+    @Inject(KnowledgeMergeSuggestionsService)
+    private readonly mergeService: KnowledgeMergeSuggestionsService
   ) {}
 
   /** 创建消费该队列的 BullMQ Worker（main.ts 启动） */
@@ -93,6 +97,9 @@ export class KnowledgeJobWorker {
           break;
         case 'tag_suggest':
           await this.handleTagSuggest(jobId, entity);
+          break;
+        case 'merge_scan':
+          await this.handleMergeScan(jobId, entity);
           break;
         default:
           await this.jobService.markFailed(jobId, {
@@ -198,6 +205,19 @@ export class KnowledgeJobWorker {
       entry_count: entryIds.length,
       failed
     });
+  }
+
+  // ───────────────────────────── 合并建议扫描（W18 T01） ─────────────────────────────
+
+  private async handleMergeScan(
+    jobId: string,
+    entity: { input: Record<string, unknown>; owner_id: string }
+  ): Promise<void> {
+    const input = entity.input as { dry_run?: unknown };
+    const result = await this.mergeService.scan(entity.owner_id, {
+      dry_run: input.dry_run === true
+    });
+    await this.jobService.finishSucceeded(jobId, { ...result });
   }
 
   private redisUrl(): string {

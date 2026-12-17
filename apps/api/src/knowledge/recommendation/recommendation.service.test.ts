@@ -38,6 +38,19 @@ function realScoring() {
   return new ScoringService();
 }
 
+/** W20 T03 负反馈降权状态（默认无降权；具体规则由 recommendation-feedback.service.test.ts 覆盖） */
+function mockFeedback(
+  overrides?: Partial<{ weights: Map<string, number>; cooldownTypes: Set<string>; cooldownUntil: Map<string, Date> }>
+) {
+  return {
+    loadAdjustments: vi.fn().mockResolvedValue({
+      weights: overrides?.weights ?? new Map<string, number>(),
+      cooldownTypes: overrides?.cooldownTypes ?? new Set<string>(),
+      cooldownUntil: overrides?.cooldownUntil ?? new Map<string, Date>()
+    })
+  } as unknown as import('./recommendation-feedback.service').RecommendationFeedbackService;
+}
+
 const BASE_CTX = {
   chapter_id: undefined as string | undefined,
   text_window: '主角御剑飞行',
@@ -70,7 +83,7 @@ describe('RecommendationService', () => {
     const events = mockEvents();
     const scoring = realScoring();
 
-    const service = new RecommendationService(ds, oneHop, scoring, events);
+    const service = new RecommendationService(ds, oneHop, scoring, events, mockFeedback());
     const result = await service.recommend('author1', 'work1', BASE_CTX);
 
     expect(result.items.length).toBeGreaterThan(0);
@@ -91,7 +104,7 @@ describe('RecommendationService', () => {
     const events = mockEvents();
     const scoring = realScoring();
 
-    const service = new RecommendationService(ds, oneHop, scoring, events);
+    const service = new RecommendationService(ds, oneHop, scoring, events, mockFeedback());
     const result = await service.recommend('author1', 'work1', BASE_CTX);
 
     expect(result.items.length).toBeGreaterThan(0);
@@ -107,7 +120,7 @@ describe('RecommendationService', () => {
     const events = mockEvents();
     const scoring = realScoring();
 
-    const service = new RecommendationService(ds, oneHop, scoring, events);
+    const service = new RecommendationService(ds, oneHop, scoring, events, mockFeedback());
 
     // 第一次请求
     const r1 = await service.recommend('author1', 'work1', BASE_CTX);
@@ -125,7 +138,7 @@ describe('RecommendationService', () => {
     const events = mockEvents();
     const scoring = realScoring();
 
-    const service = new RecommendationService(ds, oneHop, scoring, events);
+    const service = new RecommendationService(ds, oneHop, scoring, events, mockFeedback());
     const result = await service.recommend('author1', 'work1', BASE_CTX);
 
     expect(result.degraded).toBe(true);
@@ -140,7 +153,7 @@ describe('RecommendationService', () => {
     const events = mockEvents();
     const scoring = realScoring();
 
-    const service = new RecommendationService(ds, oneHop, scoring, events);
+    const service = new RecommendationService(ds, oneHop, scoring, events, mockFeedback());
     const result = await service.recommend('author1', 'work1', BASE_CTX);
 
     expect(result.degraded).toBe(true);
@@ -154,7 +167,7 @@ describe('RecommendationService', () => {
     const events = mockEvents();
     const scoring = realScoring();
 
-    const service = new RecommendationService(ds, oneHop, scoring, events);
+    const service = new RecommendationService(ds, oneHop, scoring, events, mockFeedback());
     const ctx = { ...BASE_CTX, text_window: '', scene_character_ids: [] as string[] };
     const result = await service.recommend('author1', 'work1', ctx);
 
@@ -168,7 +181,7 @@ describe('RecommendationService', () => {
     const events = mockEvents();
     const scoring = realScoring();
 
-    const service = new RecommendationService(ds, oneHop, scoring, events);
+    const service = new RecommendationService(ds, oneHop, scoring, events, mockFeedback());
     // 有 scene_character_ids 但无候选
     const ctx = { ...BASE_CTX, scene_character_ids: ['c1'] };
     const result = await service.recommend('author1', 'work1', ctx);
@@ -187,7 +200,7 @@ describe('RecommendationService', () => {
     const events = mockEvents();
     const scoring = realScoring();
 
-    const service = new RecommendationService(ds, oneHop, scoring, events);
+    const service = new RecommendationService(ds, oneHop, scoring, events, mockFeedback());
     const ctx = { ...BASE_CTX, exclude_ids: ['e1'] };
     const result = await service.recommend('author1', 'work1', ctx);
 
@@ -204,7 +217,7 @@ describe('RecommendationService', () => {
     const events = mockEvents({ blocked_ids: ['e1'] });
     const scoring = realScoring();
 
-    const service = new RecommendationService(ds, oneHop, scoring, events);
+    const service = new RecommendationService(ds, oneHop, scoring, events, mockFeedback());
     const result = await service.recommend('author1', 'work1', BASE_CTX);
 
     // dismiss 屏蔽 → score=0 → 被 minScore 过滤
@@ -219,7 +232,7 @@ describe('RecommendationService', () => {
     const events = mockEvents();
     const scoring = realScoring();
 
-    const service = new RecommendationService(ds, oneHop, scoring, events);
+    const service = new RecommendationService(ds, oneHop, scoring, events, mockFeedback());
     const result = await service.recommend('author1', 'work1', BASE_CTX);
 
     const item = result.items[0]!;
@@ -255,7 +268,7 @@ describe('RecommendationService', () => {
     const events = mockEvents();
     const scoring = realScoring();
 
-    const service = new RecommendationService(ds, oneHop, scoring, events);
+    const service = new RecommendationService(ds, oneHop, scoring, events, mockFeedback());
     const result = await service.recommend('author1', 'work1', BASE_CTX);
 
     expect(result.pool_size).toBe(0);
@@ -274,7 +287,7 @@ describe('RecommendationService', () => {
     const events = mockEvents();
     const scoring = realScoring();
 
-    const service = new RecommendationService(ds, oneHop, scoring, events);
+    const service = new RecommendationService(ds, oneHop, scoring, events, mockFeedback());
     const result = await service.recommend('author1', 'work1', BASE_CTX);
 
     // 两池候选合并：pool_size 含 work + global（去重后 2）
@@ -282,5 +295,71 @@ describe('RecommendationService', () => {
     const ids = result.items.map((i) => i.id);
     expect(ids).toContain('w1');
     expect(ids).toContain('g1');
+  });
+
+  // W20 T03 负反馈接入：系数乘进 score、冷却类型过滤、缓存键随负反馈状态变化
+  it('负反馈降权：同一候选 score 按系数下降且标 downranked', async () => {
+    const entries = [
+      { id: 'e1', type: 'setting', title: '修真世界', preview: '修真设定', updated_at: new Date().toISOString(), library_scope: 'work', tags: ['玄幻'] },
+      { id: 'e2', type: 'setting', title: '剑法入门', preview: '剑法技巧', updated_at: new Date().toISOString(), library_scope: 'work', tags: ['玄幻'] }
+    ];
+    const ds = mockDataSource(vi.fn().mockResolvedValue(entries));
+    const oneHop = mockOneHopRecall({ candidates: [] });
+    const events = mockEvents();
+    const scoring = realScoring();
+
+    const baseline = await new RecommendationService(ds, oneHop, scoring, events, mockFeedback())
+      .recommend('author1', 'work1', BASE_CTX);
+    const baseScore = baseline.items.find((i) => i.id === 'e1')!.score;
+
+    const downranked = await new RecommendationService(ds, oneHop, scoring, events, mockFeedback({
+      weights: new Map([['e1', 0.5]])
+    })).recommend('author1', 'work1', BASE_CTX);
+    const item = downranked.items.find((i) => i.id === 'e1')!;
+
+    expect(item.downranked).toBe(true);
+    expect(item.score).toBeLessThan(baseScore);
+    expect(downranked.items.find((i) => i.id === 'e2')!.downranked).toBe(false);
+  });
+
+  it('负反馈冷却：冷却类型候选被过滤，且不进入冷启动兜底', async () => {
+    const entries = [
+      { id: 'e1', type: 'article', title: '影评', preview: '', updated_at: new Date().toISOString(), library_scope: 'work', tags: ['玄幻'] },
+      { id: 'e2', type: 'setting', title: '修真世界', preview: '', updated_at: new Date().toISOString(), library_scope: 'work', tags: ['玄幻'] }
+    ];
+    const ds = mockDataSource(vi.fn(async (sql: string) => (sql.includes('knowledge_entries e') ? entries : [])));
+    const oneHop = mockOneHopRecall({ candidates: [] });
+    const events = mockEvents();
+    const scoring = realScoring();
+
+    const result = await new RecommendationService(ds, oneHop, scoring, events, mockFeedback({
+      cooldownTypes: new Set(['setting']),
+      cooldownUntil: new Map([['setting', new Date(Date.now() + 86_400_000)]])
+    })).recommend('author1', 'work1', BASE_CTX);
+
+    const ids = result.items.map((i) => i.id);
+    expect(ids).toContain('e1');
+    expect(ids).not.toContain('e2');
+  });
+
+  it('缓存键含负反馈指纹：反馈状态变化后不会命中旧结果', async () => {
+    const entries = [
+      { id: 'e1', type: 'setting', title: '修真世界', preview: '', updated_at: new Date().toISOString(), library_scope: 'work', tags: ['玄幻'] }
+    ];
+    const ds = mockDataSource(vi.fn().mockResolvedValue(entries));
+    const oneHop = mockOneHopRecall({ candidates: [] });
+    const events = mockEvents();
+    const scoring = realScoring();
+
+    const before = await new RecommendationService(ds, oneHop, scoring, events, mockFeedback())
+      .recommend('author1', 'work1', BASE_CTX);
+    const after = await new RecommendationService(ds, oneHop, scoring, events, mockFeedback({
+      weights: new Map([['e1', 0.5]])
+    })).recommend('author1', 'work1', BASE_CTX);
+
+    // 若缓存键未包含负反馈状态，第二次会命中旧条目（downranked=false）
+    expect(before.items[0]!.downranked).toBe(false);
+    expect(after.items[0]!.downranked).toBe(true);
+    expect(after.items[0]!.score).toBeLessThan(before.items[0]!.score);
   });
 });

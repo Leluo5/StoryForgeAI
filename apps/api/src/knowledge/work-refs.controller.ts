@@ -15,18 +15,21 @@ import {
   Param,
   Post,
   Put,
+  Query,
   Req,
   UseGuards
 } from '@nestjs/common';
 import {
   knowledgeFlagsRequestSchema,
   knowledgeRefCopyRequestSchema,
-  knowledgeRefCreateRequestSchema
+  knowledgeRefCreateRequestSchema,
+  knowledgeRefsQuerySchema
 } from '@storyforge/contracts';
 import type {
   KnowledgeFlagsRequest,
   KnowledgeRefCopyRequest,
-  KnowledgeRefCreateRequest
+  KnowledgeRefCreateRequest,
+  KnowledgeRefsQuery
 } from '@storyforge/contracts';
 import { SessionGuard } from '../auth/session.guard';
 import { CsrfGuard } from '../auth/csrf.guard';
@@ -56,9 +59,10 @@ export class KnowledgeWorkRefsController {
   @HttpCode(HttpStatus.OK)
   async listRefs(
     @Req() request: AuthenticatedRequest,
-    @Param('workId') workId: string
+    @Param('workId') workId: string,
+    @Query(new ZodValidationPipe(knowledgeRefsQuerySchema)) query: KnowledgeRefsQuery
   ) {
-    return ok(request, await this.refs.listRefs(request.author.id, workId));
+    return ok(request, await this.refs.listRefs(request.author.id, workId, query));
   }
 
   // ── 4.4 批量引用全局条目 ──

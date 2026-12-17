@@ -26,6 +26,14 @@ export class KnowledgeEntryEntity {
   @Column({ type: 'uuid', nullable: true })
   work_id!: string | null;
 
+  // W18 T06 可见性：global（默认，进全局库/推荐/注入）| work（作品私有）
+  @Column({ type: 'varchar', length: 8, default: 'global' })
+  visibility!: string;
+
+  // 作品私有条目所属作品（visibility='work' 时非空；作品删除置空但不删条目）
+  @Column({ type: 'uuid', nullable: true })
+  home_work_id!: string | null;
+
   // 11 类条目类型，清单单一来源见 @storyforge/contracts 的 KNOWLEDGE_ENTRY_TYPES
   @Column({ type: 'varchar', length: 32 })
   entry_type!: string;
