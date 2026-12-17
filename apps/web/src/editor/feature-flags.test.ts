@@ -120,7 +120,16 @@ describe('readAllFeatureFlags', () => {
       'plot.nodeDraft': false,
       // W18 T04-T05：知识库可扫读开关默认关（knowledge.preview 灰度）
       'knowledge.preview': false,
+      // M3c-12 T01：命令面板开关默认关（palette.enabled，G1 前不开）
+      'palette.enabled': false,
     });
+  });
+
+  it('M3c-12：palette.enabled 默认关，可逐项开启/关闭（回滚口径）', () => {
+    expect(DEFAULT_FEATURE_FLAGS['palette.enabled']).toBe(false);
+    expect(readAllFeatureFlags(storage({}))['palette.enabled']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'palette.enabled': '1' }))['palette.enabled']).toBe(true);
+    expect(readAllFeatureFlags(storage({ 'palette.enabled': 'off' }))['palette.enabled']).toBe(false);
   });
 
   it('M3c-5 T08：knowledge-tag-v2 默认关，且快照含该 key', () => {

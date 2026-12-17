@@ -256,3 +256,22 @@ describe('buildAppPaletteItems（M3c-12 T02）', () => {
     expect(ui.toggleTheme).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('命令面板性能门禁（M3c-12 T06）', () => {
+  it('200 条过滤稳定在 16ms 内（取 5 次最好成绩，排除冷启动 JIT）', () => {
+    const items = Array.from({ length: 200 }, (_, index) => item({
+      itemId: `perf.item.${index}`,
+      label: index % 2 === 0 ? `命令 ${index}` : `章节跳转 ${index}`,
+      group: index % 3 === 0 ? 'navigation' : index % 3 === 1 ? 'panel' : 'settings',
+      keywords: [`kw${index}`],
+    }));
+    const run = (): number => {
+      const start = performance.now();
+      selectPaletteItems(items, { query: '命令', now: NOW });
+      return performance.now() - start;
+    };
+    run();
+    const best = Math.min(...Array.from({ length: 5 }, run));
+    expect(best).toBeLessThan(16);
+  });
+});
