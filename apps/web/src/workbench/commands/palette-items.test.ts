@@ -1,0 +1,208 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  PALETTE_PER_GROUP,
+  PALETTE_RECENT_LIMIT_SHOWN,
+  PALETTE_SUGGESTED_LIMIT,
+  PALETTE_TOTAL_LIMIT,
+  RECENT_LIMIT,
+  RECENT_STORAGE_KEY,
+  buildAppPaletteItems,
+  clearRecentUsage,
+  readRecentUsage,
+  recordRecentUsage,
+  scoreItem,
+  selectPaletteItems,
+  type PaletteCommand,
+  type PaletteStorage,
+  type RecentEntry,
+} from './palette-items';
+import { appCommands, type AppCommandUi } from './app-commands';
+
+// 真源：M3c-12 02-技术方案 §四；T02 验收（打分、上限、最近使用、空查询）。
+
+const NOW = 1_700_000_000_000;
+
+function makeStorage(initial: Record<string, string> = {}): PaletteStorage & { data: Record<string, string> } {
+  const data = { ...initial };
+  return {
+    data,
+    getItem: (key) => data[key] ?? null,
+    setItem: (key, value) => { data[key] = value; },
+  };
+}
+
+function item(overrides: Partial<PaletteCommand> & Pick<PaletteCommand, 'itemId' | 'label'>): PaletteCommand {
+  return {
+    commandId: 'app.settings.open',
+    group: 'settings',
+    keywords: [],
+    availability: { available: true },
+    run: () => true,
+    ...overrides,
+  };
+}
+
+describe('归一化与打分（M3c-12 T02）', () => {
+  it('NFKC 归一化并小写去空白', () => {
+    expect(selectPaletteItems([item({ itemId: 'a', label: '打开设置' })], { query: '  设置  ' }).total).toBe(1);
+    expect(selectPaletteItems([item({ itemId: 'a', label: 'ＡＩ 创作' })], { query: 'ai' }).total).toBe(1);
+  });
+
+  it('完全 / 前缀 / 词首 / 包含 分档', () => {
+    const exact = item({ itemId: 'x', label: '打开设置' });
+    expect(scoreItem(exact, '打开设置', [], NOW)).toBe(105);
+    expect(scoreItem(item({ itemId: 'y', label: '打开设置面板' }), '打开', [], NOW)).toBe(85);
+    expect(scoreItem(item({ itemId: 'z', label: '主题：切换深色' }), '切换', [], NOW)).toBe(65);
+    expect(scoreItem(item({ itemId: 'w', label: '明暗主题切换' }), '主题', [], NOW)).toBe(45);
+  });
+
+  it('关键字 30 / 分组 20 / 不命中 0', () => {
+    expect(scoreItem(item({ itemId: 'k', label: '某某', keywords: ['快捷键'] }), '快捷键', [], NOW)).toBe(35);
+    expect(scoreItem(item({ itemId: 'g', label: '某某' }), '设置', [], NOW)).toBe(25);
+    expect(scoreItem(item({ itemId: 'n', label: '某某', keywords: ['无关'] }), '章节', [], NOW)).toBe(0);
+  });
+
+  it('近 30 天使用 +10，禁用 −5', () => {
+    const target = item({ itemId: 'r', label: '打开设置' });
+    const recent: RecentEntry[] = [{ itemId: 'r', usedAt: NOW - 1000 }];
+    expect(scoreItem(target, '打开设置', recent, NOW)).toBe(115);
+    const stale: RecentEntry[] = [{ itemId: 'r', usedAt: NOW - 31 * 24 * 60 * 60 * 1000 }];
+    expect(scoreItem(target, '打开设置', stale, NOW)).toBe(105);
+    const disabled = item({ itemId: 'd', label: '打开设置', availability: { available: false, reason: '未就绪' } });
+    expect(scoreItem(disabled, '打开设置', [], NOW)).toBe(95);
+  });
+});
+
+describe('selectPaletteItems（M3c-12 T02）', () => {
+  it('空查询只返回最近 5 + 建议 6', () => {
+    const items = Array.from({ length: 20 }, (_, index) =>
+      item({ itemId: `app.item.${index}`, label: `命令 ${index}`, group: 'navigation' }));
+    const recent = Array.from({ length: 8 }, (_, index) => ({ itemId: `app.item.${index}`, usedAt: NOW - index }));
+    const result = selectPaletteItems(items, { query: '', recent, now: NOW });
+    expect(result.total).toBe(PALETTE_RECENT_LIMIT_SHOWN + PALETTE_SUGGESTED_LIMIT);
+    expect(result.groups.map((group) => group.id)).toEqual(['recent', 'suggested']);
+    expect(result.groups[0]?.items).toHaveLength(PALETTE_RECENT_LIMIT_SHOWN);
+    expect(result.truncated).toBe(false);
+  });
+
+  it('空查询无最近使用时只给建议且不含章节项', () => {
+    const items = [
+      item({ itemId: 'chapter:c1', label: '第一章', group: 'chapter' }),
+      item({ itemId: 'app.settings.open', label: '打开设置' }),
+    ];
+    const result = selectPaletteItems(items, { query: '', recent: [], now: NOW });
+    expect(result.total).toBe(1);
+    expect(result.groups[0]?.items[0]?.itemId).toBe('app.settings.open');
+  });
+
+  it('非空查询按分数排序，同分按组顺序', () => {
+    const items = [
+      item({ itemId: 'app.settings.open', label: '打开设置', group: 'settings' }),
+      item({ itemId: 'app.panel.right', label: '打开设置面板', group: 'panel' }),
+      item({ itemId: 'app.tab.plot', label: '打开剧情树', group: 'navigation' }),
+    ];
+    const result = selectPaletteItems(items, { query: '打开设置', recent: [], now: NOW });
+    const flat = result.groups.flatMap((group) => group.items.map((entry) => entry.itemId));
+    expect(flat[0]).toBe('app.settings.open');
+    expect(flat).toContain('app.panel.right');
+    expect(flat).not.toContain('app.tab.plot');
+  });
+
+  it('中文包含匹配与英文大小写不敏感', () => {
+    const items = [
+      item({ itemId: 'app.tab.manuscript', label: '打开写作页签', keywords: ['manuscript'] }),
+      item({ itemId: 'app.focus.toggle', label: '切换焦点模式', keywords: ['focus'] }),
+    ];
+    expect(selectPaletteItems(items, { query: 'MANUSCRIPT' }).total).toBe(1);
+    expect(selectPaletteItems(items, { query: '焦点' }).total).toBe(1);
+  });
+
+  it('每组 ≤8 且总计 ≤50，截断时给出提示标记', () => {
+    const items = Array.from({ length: 80 }, (_, index) =>
+      item({ itemId: `app.item.${index}`, label: `命令 ${index}`, group: 'navigation' }));
+    const result = selectPaletteItems(items, { query: '命令', now: NOW });
+    expect(result.groups[0]?.items.length).toBe(PALETTE_PER_GROUP);
+    expect(result.total).toBe(PALETTE_PER_GROUP);
+    expect(result.truncated).toBe(true);
+
+    const spread = Array.from({ length: 120 }, (_, index) =>
+      item({
+        itemId: `app.item.${index}`,
+        label: `命令 ${index}`,
+        group: ['navigation', 'panel', 'settings', 'editor', 'chapter'][index % 5] as PaletteCommand['group'],
+      }));
+    const total = selectPaletteItems(spread, { query: '命令', now: NOW });
+    expect(total.total).toBeLessThanOrEqual(PALETTE_TOTAL_LIMIT);
+    expect(total.total).toBe(40);
+  });
+
+  it('禁用项仍可出现（带原因），同分时排序低于可用项', () => {
+    const items = [
+      item({ itemId: 'a', label: '打开知识库', availability: { available: false, reason: '知识库尚未就绪' } }),
+      item({ itemId: 'b', label: '打开知识库' }),
+    ];
+    const result = selectPaletteItems(items, { query: '打开知识库', now: NOW });
+    const flat = result.groups.flatMap((group) => group.items);
+    expect(flat[0]?.itemId).toBe('b');
+    expect(flat[1]?.availability.reason).toBe('知识库尚未就绪');
+  });
+});
+
+describe('最近使用存储（M3c-12 T02）', () => {
+  it('去重置顶且最多 8 条，只存 id 与时间', () => {
+    const storage = makeStorage();
+    for (let index = 0; index < 10; index += 1) {
+      recordRecentUsage(`app.item.${index}`, storage, NOW + index);
+    }
+    const entries = readRecentUsage(storage);
+    expect(entries).toHaveLength(RECENT_LIMIT);
+    expect(entries[0]?.itemId).toBe('app.item.9');
+    recordRecentUsage('app.item.5', storage, NOW + 100);
+    const after = readRecentUsage(storage);
+    expect(after[0]?.itemId).toBe('app.item.5');
+    expect(after.filter((entry) => entry.itemId === 'app.item.5')).toHaveLength(1);
+    const raw = storage.data[RECENT_STORAGE_KEY] ?? '';
+    expect(raw).not.toContain('query');
+    expect(Object.keys(JSON.parse(raw)[0] as object).sort()).toEqual(['itemId', 'usedAt']);
+  });
+
+  it('非法 JSON 与缺失字段降级为空', () => {
+    expect(readRecentUsage(makeStorage({ [RECENT_STORAGE_KEY]: '{bad' }))).toEqual([]);
+    expect(readRecentUsage(makeStorage({ [RECENT_STORAGE_KEY]: '[{"itemId":1}]' }))).toEqual([]);
+    expect(readRecentUsage(undefined)).toEqual([]);
+  });
+
+  it('清空最近使用', () => {
+    const storage = makeStorage();
+    recordRecentUsage('app.item.1', storage, NOW);
+    clearRecentUsage(storage);
+    expect(readRecentUsage(storage)).toEqual([]);
+  });
+});
+
+describe('buildAppPaletteItems（M3c-12 T02）', () => {
+  it('排除 hidden 占位命令并保留禁用原因', () => {
+    const ui: AppCommandUi = {
+      openTab: vi.fn(), toggleLeftPanel: vi.fn(), toggleRightPanel: vi.fn(),
+      openKnowledge: vi.fn(), openSettings: vi.fn(), openShortcutsHelp: vi.fn(),
+      toggleTheme: vi.fn(), toggleFocusMode: vi.fn(), openChapter: vi.fn(),
+    };
+    const items = buildAppPaletteItems({ ui, chapters: [], knowledgeMounted: false }, appCommands);
+    expect(items.map((entry) => entry.itemId)).not.toContain('app.chapter.open');
+    expect(items).toHaveLength(11);
+    const knowledge = items.find((entry) => entry.itemId === 'app.knowledge.open');
+    expect(knowledge?.availability).toEqual({ available: false, reason: '知识库尚未就绪' });
+    expect(knowledge?.run()).toBe(false);
+  });
+
+  it('执行静态命令走注入的 ui 面', () => {
+    const ui: AppCommandUi = {
+      openTab: vi.fn(), toggleLeftPanel: vi.fn(), toggleRightPanel: vi.fn(),
+      openKnowledge: vi.fn(), openSettings: vi.fn(), openShortcutsHelp: vi.fn(),
+      toggleTheme: vi.fn(), toggleFocusMode: vi.fn(), openChapter: vi.fn(),
+    };
+    const items = buildAppPaletteItems({ ui, chapters: [], knowledgeMounted: true }, appCommands);
+    items.find((entry) => entry.itemId === 'app.theme.toggle')?.run();
+    expect(ui.toggleTheme).toHaveBeenCalledTimes(1);
+  });
+});
