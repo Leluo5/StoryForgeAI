@@ -61,7 +61,12 @@ export type FeatureFlagKey =
   // W25b 剧情 §2.11–§2.13（默认关闭；关闭时不渲染失效重挂/来源徽标/备份入口）
   | 'plot.anchorLifecycle'
   | 'plot.draftTrace'
-  | 'work.backup';
+  | 'work.backup'
+  // W22 选区菜单 P1/P2 四项独立开关（默认关闭；关闭时菜单与实现前一致，D12 回滚口径）
+  | 'editor.selectionSemantic'
+  | 'editor.selectionEntity'
+  | 'editor.selectionGranularity'
+  | 'editor.selectionDiscoverability';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -98,7 +103,12 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'workbench.voice': false,
   'plot.anchorLifecycle': false,
   'plot.draftTrace': false,
-  'work.backup': false
+  'work.backup': false,
+  // W22：语义化 / 实体联动 / 粒度扩展 / 可发现性，四项独立灰度
+  'editor.selectionSemantic': false,
+  'editor.selectionEntity': false,
+  'editor.selectionGranularity': false,
+  'editor.selectionDiscoverability': false
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -158,6 +168,10 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'workbench.voice': readFeatureFlag('workbench.voice', storage),
     'plot.anchorLifecycle': readFeatureFlag('plot.anchorLifecycle', storage),
     'plot.draftTrace': readFeatureFlag('plot.draftTrace', storage),
-    'work.backup': readFeatureFlag('work.backup', storage)
+    'work.backup': readFeatureFlag('work.backup', storage),
+    'editor.selectionSemantic': readFeatureFlag('editor.selectionSemantic', storage),
+    'editor.selectionEntity': readFeatureFlag('editor.selectionEntity', storage),
+    'editor.selectionGranularity': readFeatureFlag('editor.selectionGranularity', storage),
+    'editor.selectionDiscoverability': readFeatureFlag('editor.selectionDiscoverability', storage)
   };
 }

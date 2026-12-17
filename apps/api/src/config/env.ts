@@ -319,6 +319,10 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // W22 选区菜单 P1/P2：匹配阈值可配置（口径 6，默认语义 0.6 / 人名 0.7）。
+  // 阈值随选区索引响应下发，前端不再硬编码；越界直接启动失败（配置错误不静默降级）。
+  SELECTION_SEMANTIC_THRESHOLD: z.coerce.number().min(0).max(1).default(0.6),
+  SELECTION_NAME_THRESHOLD: z.coerce.number().min(0).max(1).default(0.7),
   N8N_ARCHIVE_WEBHOOK_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),

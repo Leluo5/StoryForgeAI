@@ -10,6 +10,8 @@ import { AiTaskModule } from './ai/ai-task.module';
 import { AgentModule } from './agent/agent.module';
 import { PlotModule } from './plot/plot.module';
 import { CharacterModule } from './character/character.module';
+// W22 选区菜单：设定词索引模块（人名索引由 CharacterModule 复用同一服务）
+import { SelectionModule } from './selection/selection.module';
 import { ArkClawModule } from './arkclaw/arkclaw.module';
 import { CollabModule } from './collab/collab.module';
 import { KnowledgeModule } from './knowledge/knowledge.module';
@@ -23,7 +25,7 @@ import { FeatureSettingsModule } from './feature-settings/feature-settings.modul
 import { WorkBackupModule } from './backup/work-backup.module';
 
 @Module({
-  imports: [TypeOrmModule.forRoot({ ...AppDataSource.options }), AuthModule, WritingModule, RevisionModule, AiTaskModule, AgentModule, PlotModule, CharacterModule, ArkClawModule, CollabModule, KnowledgeModule, RecommendationModule, WorkflowModule, ModelModule, SiteConfigModule, ChatRoomModule, SelectionTaskModule, FeatureSettingsModule, WorkBackupModule],
+  imports: [TypeOrmModule.forRoot({ ...AppDataSource.options }), AuthModule, WritingModule, RevisionModule, AiTaskModule, AgentModule, PlotModule, SelectionModule, CharacterModule, ArkClawModule, CollabModule, KnowledgeModule, RecommendationModule, WorkflowModule, ModelModule, SiteConfigModule, ChatRoomModule, SelectionTaskModule, FeatureSettingsModule, WorkBackupModule],
   controllers: [HealthController]
 })
 export class AppModule implements NestModule {

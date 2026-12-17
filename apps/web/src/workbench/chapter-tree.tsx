@@ -7,6 +7,7 @@ import type {
   WorkNavigationResponse
 } from '@storyforge/contracts';
 import { Button } from '@storyforge/ui';
+import { SELECTION_COST_LABEL } from '@storyforge/contracts';
 import { chapterUrl } from './chapter-url';
 import { HookBadge } from '../plot/plot-hooks-shared';
 import {
@@ -57,6 +58,20 @@ interface Props {
   metaEnabled?: boolean | undefined;
   /** W21 T02：点击徽标定位对应面板 */
   onBadgeClick?: ((chapterId: string, badge: 'revisions' | 'todos' | 'comments' | 'words') => void) | undefined;
+  /**
+   * W22 粒度扩展：章节右鍵菜单项由统一粒度注册表构建（editor.selectionGranularity）。
+   * 不传时保持原菜单（关闭开关行为与实现前一致）。
+   */
+  granularityItems?: ((chapterId: string) => ReadonlyArray<GranularityMenuEntry>) | undefined;
+}
+
+/** W22 粒度菜单项（与 editor/commands/granularity 的 GranularityMenuItem 同构，避免跨层依赖） */
+export interface GranularityMenuEntry {
+  id: string;
+  label: string;
+  cost?: 'short' | 'medium' | 'long';
+  disabled?: boolean;
+  run(): void;
 }
 
 /** 新建章节图标（加号） */
@@ -78,7 +93,13 @@ function formatWords(count?: number): string {
 }
 
 /** 右键菜单项定义：run 内部完成「输入标题 → 派发 TreeAction」 */
-interface MenuItem { label: string; disabled?: boolean; run(): void | Promise<void> }
+interface MenuItem {
+  label: string;
+  disabled?: boolean;
+  /** W22：预计耗时三档（只显示短/中/长） */
+  cost?: 'short' | 'medium' | 'long';
+  run(): void | Promise<void>;
+}
 
 /** 菜单定位：越界时收回到视口内 */
 function clampPosition(x: number, y: number): { left: number; top: number } {
@@ -107,7 +128,8 @@ export function ChapterTree({
   onChapterContext,
   onEditMeta,
   metaEnabled = true,
-  onBadgeClick
+  onBadgeClick,
+  granularityItems
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -523,6 +545,15 @@ export function ChapterTree({
               : []),
             ...(linkageEnabled && onChapterContext
               ? [{ label: '查看剧情节点 / 关联知识', run: () => onChapterContext(chapter.id) }]
+              : []),
+            // W22 粒度扩展：章节粒度命令组（一致性检查本章 / 导出 / 批量重命名）
+            ...(granularityItems
+              ? granularityItems(chapter.id).map((item) => ({
+                  label: item.label,
+                  ...(item.cost ? { cost: item.cost } : {}),
+                  ...(item.disabled ? { disabled: true } : {}),
+                  run: () => item.run()
+                }))
               : [])
           ])}>
           {batchEnabled && (
@@ -605,8 +636,12 @@ export function ChapterTree({
       {menu.items.map((item, index) => <button
         type="button" key={index} role="menuitem" disabled={item.disabled || busy}
         tabIndex={index === 0 ? 0 : -1}
+        aria-label={item.cost ? `${item.label}（预计耗时${SELECTION_COST_LABEL[item.cost]}）` : item.label}
         onClick={() => { void item.run(); setMenu(undefined); }}
-      >{item.label}</button>)}
+      >
+        {item.label}
+        {item.cost && <span className="tree-menu-cost" aria-hidden="true">{SELECTION_COST_LABEL[item.cost]}</span>}
+      </button>)}
     </div>}
   </nav>;
 }

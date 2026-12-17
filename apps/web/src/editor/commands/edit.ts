@@ -4,6 +4,7 @@ import type { EditorView } from 'prosemirror-view';
 import type { Step, Transform } from 'prosemirror-transform';
 import type { Transaction } from 'prosemirror-state';
 import { schema } from '@storyforge/editor-schema';
+import { isRecommendedCommand } from '../selection/recommendations';
 import type {
   CommandAvailability,
   EditorCommand,
@@ -186,9 +187,83 @@ function applyMarkRange(
   return true;
 }
 
+/** W22 语义推荐动作可用性：只在跨段命中时插入（未命中整项隐藏），其余沿用编辑组禁用矩阵 */
+function recommendedEditAvailability(id: 'edit.splitParagraph' | 'edit.mergeParagraphs') {
+  return (ctx: EditorCommandContext): CommandAvailability =>
+    isRecommendedCommand(ctx, id) ? editAvailability(ctx) : { available: false, hidden: true };
+}
+
+/** 选区首尾所在顶层块的范围（跨段合并用）；不在块内时返回 null */
+function selectionBlockRange(
+  view: EditorView,
+  from: number,
+  to: number
+): { start: number; end: number } | null {
+  try {
+    const doc = view.state.doc;
+    const size = doc.content.size;
+    const $from = doc.resolve(Math.max(0, Math.min(from, size)));
+    const $to = doc.resolve(Math.max($from.pos, Math.min(to, size)));
+    if ($from.depth < 1) return null;
+    const start = $from.before(1);
+    const end = $to.depth >= 1 ? $to.after(1) : $to.pos;
+    return end > start ? { start, end } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** W22 拆分段落（本地非 AI 局部替换，耗时短）：在选区起点把当前块一分为二 */
+function runSplitParagraph(ctx: EditorCommandContext, host: EditorCommandHost): boolean {
+  const { from } = rangeInDoc(host.view, ctx.snapshot);
+  const $from = host.view.state.doc.resolve(Math.min(from, host.view.state.doc.content.size));
+  if ($from.depth < 1 || !$from.parent.isTextblock) {
+    host.showToast('光标不在段落内，无法拆分', { durationMs: 2000 });
+    return true;
+  }
+  const before = host.view.state.doc;
+  const tr = host.view.state.tr.split(from);
+  if (tr.steps.length === 0) return true;
+  dispatchTr(host.view, tr);
+  host.showUndoBar?.(makeUndoToken('撤销拆分段落', before, tr.steps, host.view.state.doc));
+  return true;
+}
+
+/** W22 合并段落（本地非 AI 局部替换，耗时短）：把选区覆盖的多个文本块合成一段 */
+function runMergeParagraphs(ctx: EditorCommandContext, host: EditorCommandHost): boolean {
+  const { from, to } = rangeInDoc(host.view, ctx.snapshot);
+  const range = selectionBlockRange(host.view, from, to);
+  if (!range) {
+    host.showToast('请选择至少两段', { durationMs: 2000 });
+    return true;
+  }
+  const texts: string[] = [];
+  host.view.state.doc.nodesBetween(range.start, range.end, (node) => {
+    if (node.isTextblock) {
+      texts.push(node.textContent);
+      return false;
+    }
+    return true;
+  });
+  if (texts.length < 2) {
+    host.showToast('请选择至少两段', { durationMs: 2000 });
+    return true;
+  }
+  const paragraph = schema.nodes.paragraph?.create(
+    null,
+    texts.join('') ? schema.text(texts.join('')) : undefined
+  );
+  if (!paragraph) return true;
+  const before = host.view.state.doc;
+  const tr = host.view.state.tr.replaceWith(range.start, range.end, paragraph);
+  if (tr.steps.length === 0) return true;
+  dispatchTr(host.view, tr);
+  host.showUndoBar?.(makeUndoToken('撤销合并段落', before, tr.steps, host.view.state.doc));
+  return true;
+}
+
 /** 创建编辑组命令（edit.cut / copy / paste / bold / italic / clearFormat） */
-export function createEditCommands(): EditorCommand[] {
-  return [
+export function createEditCommands(): EditorCommand[] {  return [
     {
       id: 'edit.cut',
       label: '剪切',
@@ -264,6 +339,31 @@ export function createEditCommands(): EditorCommand[] {
         if (!ctx.host) return true;
         // §3.7：同范围 unsetAllMarks（removeMark 覆盖 schema 全部标记）
         return applyMarkRange(ctx, ctx.host, '撤销清除格式', (tr, from, to) => tr.removeMark(from, to));
+      },
+    },
+    // ── W22 跨段推荐动作（编辑组，本地非 AI 局部替换 = 耗时短） ──
+    {
+      id: 'edit.splitParagraph',
+      label: '拆分段落',
+      group: 'edit',
+      cost: 'short',
+      recommended: true,
+      when: recommendedEditAvailability('edit.splitParagraph'),
+      run: (ctx) => {
+        if (!ctx.host) return true;
+        return runSplitParagraph(ctx, ctx.host);
+      },
+    },
+    {
+      id: 'edit.mergeParagraphs',
+      label: '合并段落',
+      group: 'edit',
+      cost: 'short',
+      recommended: true,
+      when: recommendedEditAvailability('edit.mergeParagraphs'),
+      run: (ctx) => {
+        if (!ctx.host) return true;
+        return runMergeParagraphs(ctx, ctx.host);
       },
     },
   ];

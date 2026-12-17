@@ -21,6 +21,11 @@ interface Props {
   client?: ConsistencyClient;
   /** 首版灰度：默认只跑勾选的规则（缺省六条全跑） */
   defaultRules?: ConsistencyRuleCode[];
+  /**
+   * W22：章节右键「一致性检查（本章）」按章检查（scope=chapter），
+   * 缺省按全书检查；两种情况共用本页面与 W25a 端点（口径 5）。
+   */
+  chapterId?: string | undefined;
   onOpenChapter?: ((chapterId: string) => void) | undefined;
   onFocusNode?: ((nodeId: string) => void) | undefined;
 }
@@ -29,6 +34,7 @@ export function ConsistencyPanel({
   workId,
   client = consistencyClient,
   defaultRules,
+  chapterId,
   onOpenChapter,
   onFocusNode
 }: Props): JSX.Element {
@@ -70,7 +76,11 @@ export function ConsistencyPanel({
     setLoading(true);
     setError('');
     try {
-      const result = await client.check(workId, { scope: 'work', rules });
+      // W22：章节粒度按章检查（耗时「中」），否则全书检查（跨章「长」）
+      const result = await client.check(
+        workId,
+        chapterId ? { scope: 'chapter', chapter_id: chapterId, rules } : { scope: 'work', rules }
+      );
       setRun(result.run);
       setFindings(result.findings);
       await loadHistory();
@@ -140,7 +150,10 @@ export function ConsistencyPanel({
           {loading ? '检查中…' : '开始检查'}
         </button>
       </header>
-      <p className="plot-hint">只读检查，不改正文与关系；同一批规则重复检查结果稳定。</p>
+      <p className="plot-hint">
+        只读检查，不改正文与关系；同一批规则重复检查结果稳定。
+        {chapterId ? '本章检查（预计耗时：中）' : '全书检查（预计耗时：长）'}
+      </p>
 
       <fieldset className="plot-consistency-rules" aria-label="检查规则">
         <legend>规则（分批灰度）</legend>

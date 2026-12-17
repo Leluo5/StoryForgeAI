@@ -15,6 +15,9 @@ import { SaveStatusView } from '../editor/save-status';
 import { useChapterWriter, type SaveStatus, type WriterConflict } from '../editor/use-chapter-writer';
 import type { EditorMenuHostDeps } from '../editor/context-menu/context-menu-host';
 import { readAllFeatureFlags, readFeatureFlag } from '../editor/feature-flags';
+import { useSelectionIndex } from '../editor/selection/use-selection-index';
+import { SelectionDiscoveryHint } from '../editor/selection/discovery-hint';
+import { bindChapterGranularityMenu, type GranularityMenuItem } from '../editor/commands/granularity';
 import { showToast } from '../editor/lib/toast';
 import { ToastHost } from '../editor/lib/toast-host';
 import { showUndoBar } from '../editor/undo/undo-bar';
@@ -217,6 +220,10 @@ interface WorkbenchChapterViewProps {
   selectionBarEnabled: boolean;
   linkageEnabled: boolean;
   perfDecorationsEnabled: boolean;
+  /** W22：可发现性首次提示开关（关闭时不挂载提示） */
+  selectionDiscoverabilityEnabled: boolean;
+  /** W22：打开右栏角色卡（实体联动，同名纠正后也走这里） */
+  onOpenCharacter: (characterId: string) => void;
   /** 剧情锚点可用（决定命令是否渲染） */
   plotTreeExists: boolean;
   setComposer: (payload: CommentComposerPayload | null) => void;
@@ -260,6 +267,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     onWriterSync, writerApiRef, liveSnapshotRef, modeSlotEl, roleMarks, chapterMarks, commentAnchors,
     highlightPid, onDismissMark, onOpenComment, switchPanel, contextMenuEnabled,
     aiMenuEnabled, selectionBarEnabled, linkageEnabled, perfDecorationsEnabled,
+    selectionDiscoverabilityEnabled, onOpenCharacter,
     plotTreeExists, setComposer, setAnchorComposer, setNodeRefs,
     injectionEnabled, generationSelection, startGeneration, handleRemoveSelection,
     knowledgeDrawer, currentChapter, renameCurrentChapter, isFocus, isTypewriter, loaded,
@@ -374,6 +382,10 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     : writer.status === 'recovering' ? 'recovering'
       : writer.status === 'local_saving' || writer.status === 'syncing' ? 'saving'
         : 'saved';
+  // W22 选区菜单：语义化/实体联动独立灰度；索引走「服务端为主 + 本地持久化兜底」
+  const selectionSemanticEnabled = readFeatureFlag('editor.selectionSemantic');
+  const selectionEntityEnabled = readFeatureFlag('editor.selectionEntity');
+  const selectionIndex = useSelectionIndex(workId, selectionSemanticEnabled || selectionEntityEnabled);
   const menuDeps = useMemo<EditorMenuHostDeps>(() => ({
     workId,
     chapterId,
@@ -388,9 +400,52 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     // 剧情锚点命令（T15）：无树时 hidden（D22）
     plotAnchorAvailable: plotTreeExists,
     openPlotAnchorComposer: (payload) => setAnchorComposer(payload),
-    openPlotNodeRefs: (payload) => setNodeRefs(payload)
+    openPlotNodeRefs: (payload) => setNodeRefs(payload),
+    // W22 实体联动：索引 + 四项动作（未接线时命令 hidden）
+    selectionSemanticEnabled,
+    selectionEntityEnabled,
+    ...(selectionIndex
+      ? {
+          selectionIndex: {
+            characters: selectionIndex.characters,
+            knowledge: selectionIndex.knowledge,
+            thresholds: selectionIndex.thresholds
+          }
+        }
+      : {}),
+    openCharacterCard: (payload) => {
+      if (payload.id) onOpenCharacter(payload.id);
+    },
+    openCharacterRelations: (payload) => {
+      if (payload.id) onOpenCharacter(payload.id);
+    },
+    openKnowledgeEntry: (payload) => {
+      if (payload.id) knowledgeDrawer.current?.open(payload.id);
+    },
+    addKnowledgeToGeneration: (payload) => {
+      const entry = selectionIndex?.knowledge.find((item) => item.id === payload.id);
+      if (!entry) return;
+      generationSelectionStore.dispatch({
+        type: 'ADD',
+        items: [{ entry_id: entry.id, title: entry.title, entry_type: entry.entry_type }]
+      });
+      showToast(`已加入本轮生成：${entry.title}`, { durationMs: 2000 });
+    }
     // startAiTask 由 EditorPane 用 useSelectionTask 包装（T24/T25），此处不直接发任务
-  }), [workId, chapterId, writer.readOnly, menuSaveState, roleMarks.length, aiMenuEnabled, plotTreeExists]);
+  }), [
+    workId,
+    chapterId,
+    writer.readOnly,
+    menuSaveState,
+    roleMarks.length,
+    aiMenuEnabled,
+    plotTreeExists,
+    selectionSemanticEnabled,
+    selectionEntityEnabled,
+    selectionIndex,
+    onOpenCharacter,
+    knowledgeDrawer
+  ]);
 
   // 未加载完成：显示加载态（EditorPane 需要 writer.document 有效才渲染）
   if (!loaded) {
@@ -429,6 +484,8 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
           }}
         />
       </div>
+      {/* W22 可发现性：首次使用一次轻提示（可关闭，不重复；开关关闭时不渲染） */}
+      {selectionDiscoverabilityEnabled && <SelectionDiscoveryHint />}
       <EditorPane
         key={chapterId}
         initialDocument={initialDocument} readOnly={writer.readOnly}
@@ -752,6 +809,9 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const linkageEnabled = readFeatureFlag('editor.linkage');
   // 装饰层开关（M-Ed-3/4 D12）：默认开；关闭后不渲染任何正文装饰，回到装饰层引入前的行为
   const perfDecorationsEnabled = readFeatureFlag('editor.perfDecorations');
+  // W22 选区菜单：可发现性提示与粒度扩展独立灰度（默认关）
+  const selectionDiscoverabilityEnabled = readFeatureFlag('editor.selectionDiscoverability');
+  const selectionGranularityEnabled = readFeatureFlag('editor.selectionGranularity');
   // M3c-5 T10：生成前知识注入开关；关闭时不渲染生成前确认条（D18：行为与改造前一致）
   const injectionEnabled = readAllFeatureFlags()['knowledge-injection'];
   // M-Rec-1 T01：智能推荐开关（recommendation.v1 默认关闭，灰度按作者开启，T08）
@@ -1119,6 +1179,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       onBadgeClick={navHealthEnabled ? openChapterBadge : undefined}
       panel={wbLayoutEnabled ? leftTab : undefined}
       onPanelChange={wbLayoutEnabled ? setLeftTab : undefined}
+      granularityItems={selectionGranularityEnabled ? chapterGranularityItems : undefined}
     /> : <ChapterTree tree={tree} currentChapterId={activeChapterId}
       hooksByChapter={readFeatureFlag('plot.hooks') ? chapterHooks : undefined}
       navigation={navHealthEnabled ? navigation : undefined}
@@ -1131,6 +1192,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       onEditMeta={navMetaEnabled ? openChapterMeta : undefined}
       onBadgeClick={navHealthEnabled ? openChapterBadge : undefined}
       metaEnabled={navMetaEnabled}
+      granularityItems={selectionGranularityEnabled ? chapterGranularityItems : undefined}
       onOpen={(id) => openChapter(id)} onAction={performAction} />
   ) : <p role="status">正在加载章节</p>;
   // 当前章节信息（需求4）：章名 + 字数，正文区左侧展示；章名双击可重命名（复用现有 prompt 编辑规范）
@@ -1164,6 +1226,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     const next = new URLSearchParams(searchParams);
     next.set('panel', panel);
     if (panel !== 'pending') next.delete('pendingGroup');
+    // W22：从入口进入一致性页签默认按全书检查；按章检查只在章节右键深链里带 chapter
+    if (panel === 'consistency') next.delete('chapter');
     setSearchParams(next);
   }
   // 切换中央页签：剧情 → 默认推荐面板（剧情内容在中央），角色版图 → 角色面板
@@ -1186,6 +1250,22 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     const next = new URLSearchParams(searchParams);
     next.delete('characterId');
     setSearchParams(next);
+  }
+
+  // W22 粒度扩展：章节右键菜单「一致性检查（本章）」直接打开 W25a 现有入口（口径 5），
+  // 用 ?chapter= 传章节，页面内按章检查（耗时「中」）。
+  function chapterGranularityItems(targetChapterId: string): GranularityMenuItem[] {
+    return bindChapterGranularityMenu(
+      {
+        checkConsistency: (chapterId) => {
+          const next = new URLSearchParams(searchParams);
+          next.set('panel', 'consistency');
+          next.set('chapter', chapterId);
+          setSearchParams(next);
+        }
+      },
+      targetChapterId
+    );
   }
 
   // W19 T01/T02：应用布局预设 —— 先触发一次 flush（不阻塞切换，编辑器保持挂载不会丢正文），
@@ -1371,6 +1451,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         <ConsistencyPanel
           workId={workId}
           client={client.consistency ?? consistencyClient}
+          chapterId={searchParams.get('chapter') ?? undefined}
           onFocusNode={openPlotNode}
           onOpenChapter={(targetChapterId) => {
             if (multiTab) {
@@ -1645,6 +1726,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             selectionBarEnabled={selectionBarEnabled}
             linkageEnabled={linkageEnabled}
             perfDecorationsEnabled={perfDecorationsEnabled}
+            selectionDiscoverabilityEnabled={selectionDiscoverabilityEnabled}
+            onOpenCharacter={openCharacter}
             plotTreeExists={plotTreeExists}
             setComposer={setComposer}
             setAnchorComposer={setAnchorComposer}

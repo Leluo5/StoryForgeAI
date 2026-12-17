@@ -1,4 +1,4 @@
-import type { CommentAnchor, SelectionRewriteMode } from '@storyforge/contracts';
+import type { CommentAnchor, SelectionCost, SelectionRecommendation, SelectionRewriteMode } from '@storyforge/contracts';
 // EditorView 仅作类型引用（import type 编译期擦除），不引入 ProseMirror 运行时实现，仍保证可单测。
 import type { EditorView } from 'prosemirror-view';
 // UndoToken 同样仅作类型引用（§3.13 撤销条）；运行时实现由 undo/undo-bar.ts 提供。
@@ -41,12 +41,22 @@ export type CommandId =
   | 'ai.expand'
   | 'ai.condense'
   | 'ai.rewrite'
+  // W22 语义化推荐动作（只在语义命中时插入，不重排主组）
+  | 'ai.tone'
+  | 'ai.subtext'
+  | 'ai.sensory'
+  | 'ai.tighten'
+  | 'ai.pace'
   // 知识与角色组（T10）
   | 'knowledge.reference'
   | 'knowledge.search'
   | 'knowledge.recommend'
+  | 'knowledge.lookup'
+  | 'knowledge.inject'
   | 'character.insert'
   | 'character.mark'
+  | 'character.card'
+  | 'character.relations'
   // 剧情锚点组（T15，M3c-4：无剧情树时整组命令不渲染）
   | 'plot.anchor'
   | 'plot.refs'
@@ -57,6 +67,9 @@ export type CommandId =
   | 'edit.bold'
   | 'edit.italic'
   | 'edit.clearFormat'
+  // W22 语义化推荐动作（跨段：本地非 AI 局部替换）
+  | 'edit.splitParagraph'
+  | 'edit.mergeParagraphs'
   // 导出组（T10）
   | 'export.copyMarkdown';
 
@@ -123,6 +136,18 @@ export interface EditorCommandContext {
   /** 记忆参数（结果前置 D25），打开时按 `editor.cmdParams` 读取 */
   params: Partial<Record<CommandId, CommandParams>>;
   /**
+   * W22 语义/实体推荐（本地规则产物，菜单打开时算一次）：
+   * 未开启或未命中时为 undefined，推荐命令据此 hidden；主组动作不受影响。
+   */
+  recommendation?: SelectionRecommendation | undefined;
+  /** W22 实体索引快照（推荐动作的「名字 · 身份」与子菜单候选来源） */
+  selectionEntities?: {
+    characters: readonly import('@storyforge/contracts').SelectionCharacterEntry[];
+    knowledge: readonly import('@storyforge/contracts').SelectionKnowledgeEntry[];
+  } | undefined;
+  /** W22 实体子菜单选中的目标 id（同名角色纠正 / 多个设定候选） */
+  entityId?: string | undefined;
+  /**
    * 宿主依赖（T09 命令接入真实后端所需）。菜单打开时由宿主注入；纯同步，不触发渲染。
    * 可选以兼容既有调用方（buildCommandContext 未注入 host 时为空）；annotate 命令需宿主，
    * 未注入时命令以提示结束（不静默降级）。
@@ -181,6 +206,21 @@ export interface EditorCommandHost {
   openPlotAnchorComposer?: ((payload: PlotAnchorSelectionPayload) => void) | undefined;
   /** 查看所属剧情节点：打开段落反查浮层（T15 / D21） */
   openPlotNodeRefs?: ((payload: PlotNodeRefsSelectionPayload) => void) | undefined;
+  /**
+   * W22 实体联动（P1）：打开右栏角色卡 / 查关系 / 查看设定 / 加入本轮生成。
+   * 未接线时对应命令 hidden（能力缺失不渲染，C7），不静默降级。
+   */
+  openCharacterCard?: ((payload: EntitySelectionPayload) => void) | undefined;
+  openCharacterRelations?: ((payload: EntitySelectionPayload) => void) | undefined;
+  openKnowledgeEntry?: ((payload: EntitySelectionPayload) => void) | undefined;
+  addKnowledgeToGeneration?: ((payload: EntitySelectionPayload) => void) | undefined;
+}
+
+/** W22 实体动作负载：目标 id + 同名候选（供「不是这个角色」纠正） */
+export interface EntitySelectionPayload {
+  id: string;
+  /** 候选列表（第一个为当前选中），同名角色按「名字 · 身份」展示 */
+  candidates: ReadonlyArray<{ id: string; label: string }>;
 }
 
 /** 剧情锚点命令负载：选区所在章节与段落 pid（T15） */
@@ -242,6 +282,14 @@ export interface EditorCommand {
   paramOptions?: readonly ParamOption[];
   /** 结果前置自定义标签（默认用 formatParamLabel；扩写/缩写共用一个父项时需要） */
   labelWithParams?: (params: Partial<Record<CommandId, CommandParams>>) => string;
+  /** W22 动态标签（实体名 · 身份）：优先于 label/labelWithParams */
+  labelFor?: (ctx: EditorCommandContext) => string;
+  /** W22 预计耗时三档（界面只显示短/中/长，不暴露秒数） */
+  cost?: SelectionCost;
+  /** W22 语义/实体推荐项：命中时插入对应组首位，并显示「推荐」标记 */
+  recommended?: boolean;
+  /** W22 动态子菜单（同名角色纠正 / 多个设定候选）；子项执行父命令并携带 entityId */
+  childItems?: (ctx: EditorCommandContext) => readonly MenuItemModel[];
 }
 
 /** 菜单项渲染模型（useEditorCommands 产物；§2.2 MenuItem） */
@@ -265,6 +313,12 @@ export interface MenuItemModel {
   param?: CommandParams;
   /** 参数子项：是否为当前默认项（子菜单勾选） */
   checked?: boolean;
+  /** W22 预计耗时三档（短/中/长） */
+  cost?: SelectionCost;
+  /** W22 推荐动作（插入组首位 + 「推荐」标记） */
+  recommended?: boolean;
+  /** W22 实体子菜单项：执行父命令时携带的目标 id */
+  entityId?: string;
 }
 
 /** 菜单组（§2.2 MenuGroup） */

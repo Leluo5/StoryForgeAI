@@ -137,7 +137,25 @@ describe('readAllFeatureFlags', () => {
       'plot.anchorLifecycle': false,
       'plot.draftTrace': false,
       'work.backup': false,
+      // W22：选区菜单四项独立开关默认关
+      'editor.selectionSemantic': false,
+      'editor.selectionEntity': false,
+      'editor.selectionGranularity': false,
+      'editor.selectionDiscoverability': false,
     });
+  });
+
+  it('W22：选区菜单四项开关默认全关且快照含全部 key', () => {
+    for (const key of [
+      'editor.selectionSemantic',
+      'editor.selectionEntity',
+      'editor.selectionGranularity',
+      'editor.selectionDiscoverability'
+    ] as const) {
+      expect(DEFAULT_FEATURE_FLAGS[key]).toBe(false);
+      expect(readAllFeatureFlags(storage({}))[key]).toBe(false);
+    }
+    expect(readAllFeatureFlags(storage({ 'editor.selectionSemantic': '1' }))['editor.selectionSemantic']).toBe(true);
   });
 
   it('W21：章节导航开关默认全关且快照含全部 key', () => {

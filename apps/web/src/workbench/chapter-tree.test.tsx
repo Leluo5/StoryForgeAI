@@ -70,4 +70,31 @@ describe('ChapterTree', () => {
       currentChapterId={firstId} onOpen={vi.fn()} onAction={vi.fn()} /></MemoryRouter>);
     expect(screen.getByText(longTitle)).toHaveAttribute('title', longTitle);
   });
+
+  // W22 粒度扩展：章节菜单项来自统一粒度注册表，带耗时档位，禁用项不可点
+  it('W22: renders granularity menu items with cost labels', async () => {
+    const run = vi.fn();
+    render(
+      <MemoryRouter>
+        <ChapterTree
+          tree={tree}
+          currentChapterId={firstId}
+          onOpen={vi.fn()}
+          onAction={vi.fn()}
+          granularityItems={(chapterId) => [
+            { id: 'chapter.checkConsistency', label: '一致性检查（本章）', cost: 'medium', run: () => run(chapterId) },
+            { id: 'chapter.export', label: '导出章节 Markdown', cost: 'short', disabled: true, run: vi.fn() }
+          ]}
+        />
+      </MemoryRouter>
+    );
+    fireEvent.contextMenu(screen.getByRole('link', { name: '第二章' }));
+    const consistency = await screen.findByRole('menuitem', { name: /一致性检查（本章）/ });
+    expect(consistency).toHaveTextContent('中');
+    const exportItem = screen.getByRole('menuitem', { name: /导出章节 Markdown/ });
+    expect(exportItem).toBeDisabled();
+    expect(exportItem).toHaveTextContent('短');
+    await userEvent.click(consistency);
+    expect(run).toHaveBeenCalledWith(secondId);
+  });
 });

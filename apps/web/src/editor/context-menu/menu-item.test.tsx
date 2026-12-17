@@ -64,4 +64,29 @@ describe('MenuItem', () => {
     rerender(<MenuItem item={parent} active submenuOpen onActivate={vi.fn()} onInvoke={vi.fn()} onHoverIntent={vi.fn()} />);
     expect(screen.getByRole('menuitem')).toHaveAttribute('aria-expanded', 'true');
   });
+
+  // ─────────────────────────── W22：推荐标记与耗时档位 ───────────────────────────
+
+  it('W22: 推荐项显示「推荐」标记，耗时只显示短/中/长', () => {
+    render(
+      <MenuItem
+        item={item({ label: '改语气', recommended: true, cost: 'medium' })}
+        active={false}
+        onActivate={vi.fn()}
+        onInvoke={vi.fn()}
+        onHoverIntent={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('menuitem')).toHaveTextContent('改语气');
+    expect(screen.getByLabelText('推荐')).toHaveTextContent('推荐');
+    expect(screen.getByLabelText('预计耗时中')).toHaveTextContent('中');
+    // 不暴露秒数：菜单项内不出现 ms / 秒 文案
+    expect(screen.getByRole('menuitem')).not.toHaveTextContent(/ms|秒/);
+  });
+
+  it('W22: 非推荐项不显示标记，无耗时也不渲染档位', () => {
+    render(<MenuItem item={item()} active={false} onActivate={vi.fn()} onInvoke={vi.fn()} onHoverIntent={vi.fn()} />);
+    expect(screen.queryByLabelText('推荐')).toBeNull();
+    expect(screen.queryByLabelText(/预计耗时/)).toBeNull();
+  });
 });

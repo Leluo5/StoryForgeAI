@@ -66,22 +66,44 @@ describe('computeFeedbackAdjustments（纯函数）', () => {
     expect(adj.weights.size).toBe(3);
   });
 
-  it('第 3 次忽略当天 00:00（UTC）起算 7 天冷却', () => {
+  it('第 3 次忽略当天 00:00（UTC+8）起算 7 天冷却', () => {
     const rows = [
       row('a1', 'setting', 'irrelevant', '2026-12-15T10:00:00.000Z'),
       row('a2', 'setting', 'not_interested', '2026-12-16T10:00:00.000Z'),
+      // 2026-12-17T09:30Z = 北京时间 12-17 17:30 → 起算点 12-16T16:00Z
       row('a3', 'setting', 'already_known', '2026-12-17T09:30:00.000Z')
     ];
     const adj = computeFeedbackAdjustments(rows, NOW);
 
     expect(RECOMMEND_FEEDBACK_COOLDOWN_DAYS).toBe(7);
     expect(adj.cooldownTypes.has('setting')).toBe(true);
-    // 第 3 次发生在 2026-12-17 → 12-17 00:00Z + 7 天
-    expect(adj.cooldownUntil.get('setting')!.toISOString()).toBe('2026-12-24T00:00:00.000Z');
+    expect(adj.cooldownUntil.get('setting')!.toISOString()).toBe('2026-12-23T16:00:00.000Z');
 
     // 冷却内仍生效；到期时刻（until === now）不再冷却
-    expect(computeFeedbackAdjustments(rows, new Date('2026-12-23T23:59:59.999Z')).cooldownTypes.has('setting')).toBe(true);
-    expect(computeFeedbackAdjustments(rows, new Date('2026-12-24T00:00:00.000Z')).cooldownTypes.has('setting')).toBe(false);
+    expect(computeFeedbackAdjustments(rows, new Date('2026-12-23T15:59:59.999Z')).cooldownTypes.has('setting')).toBe(true);
+    expect(computeFeedbackAdjustments(rows, new Date('2026-12-23T16:00:00.000Z')).cooldownTypes.has('setting')).toBe(false);
+  });
+
+  it('UTC+8 自然日切分：北京时间 00:00–08:00 的忽略算当天，不落到前一天', () => {
+    // 2026-12-17T01:00Z = 北京时间 12-17 09:00；2026-12-16T15:59Z = 北京时间 12-16 23:59
+    const sameBeijingDay = [
+      row('a1', 'setting', 'irrelevant', '2026-12-15T10:00:00.000Z'),
+      row('a2', 'setting', 'irrelevant', '2026-12-16T10:00:00.000Z'),
+      row('a3', 'setting', 'irrelevant', '2026-12-17T01:00:00.000Z')
+    ];
+    expect(computeFeedbackAdjustments(sameBeijingDay, NOW).cooldownUntil.get('setting')!.toISOString()).toBe(
+      '2026-12-23T16:00:00.000Z'
+    );
+
+    const previousBeijingDay = [
+      row('b1', 'article', 'irrelevant', '2026-12-15T10:00:00.000Z'),
+      row('b2', 'article', 'irrelevant', '2026-12-16T10:00:00.000Z'),
+      row('b3', 'article', 'irrelevant', '2026-12-16T15:59:00.000Z')
+    ];
+    // 北京时间 12-16 23:59 → 起算点 12-15T16:00Z + 7 天 = 12-22T16:00Z
+    expect(computeFeedbackAdjustments(previousBeijingDay, NOW).cooldownUntil.get('article')!.toISOString()).toBe(
+      '2026-12-22T16:00:00.000Z'
+    );
   });
 
   it('冷却期内继续忽略同类型：按最近一次重新起算（滚动 7 天）', () => {
@@ -93,7 +115,7 @@ describe('computeFeedbackAdjustments（纯函数）', () => {
     ];
     const adj = computeFeedbackAdjustments(rows, NOW);
 
-    expect(adj.cooldownUntil.get('setting')!.toISOString()).toBe('2026-12-24T00:00:00.000Z');
+    expect(adj.cooldownUntil.get('setting')!.toISOString()).toBe('2026-12-23T16:00:00.000Z');
   });
 
   it('超过 7 天后自动恢复：不再冷却，但 90 天内降权系数仍生效', () => {
@@ -233,7 +255,8 @@ describe('RecommendationFeedbackService（真实 PostgreSQL）', () => {
     expect(until.getUTCMilliseconds()).toBe(0);
     expect(until.getUTCSeconds()).toBe(0);
     expect(until.getUTCMinutes()).toBe(0);
-    expect(until.getUTCHours()).toBe(0);
+    // UTC+8 自然日 00:00 = UTC 前一日 16:00
+    expect(until.getUTCHours()).toBe(16);
 
     // 类型隔离：article 未达阈值，不冷却
     const otherResult = await service.submit(fixture.authorId, fixture.workId, other, 'irrelevant');

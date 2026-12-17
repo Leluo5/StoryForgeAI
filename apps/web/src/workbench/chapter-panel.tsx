@@ -7,7 +7,7 @@ import type {
   WorkNavigationResponse
 } from '@storyforge/contracts';
 import { Tabs } from '@storyforge/ui';
-import { ChapterTree, type TreeAction } from './chapter-tree';
+import { ChapterTree, type GranularityMenuEntry, type TreeAction } from './chapter-tree';
 import { ChapterSearchBox } from './chapter-search';
 import { OutlinePanel } from './outline-panel';
 import { KnowledgeDrawer } from '../knowledge/knowledge-drawer';
@@ -41,6 +41,8 @@ interface Props {
   /** W19 T01：受控页签（布局预设切换用）；缺省时组件自管 */
   panel?: PanelKey | undefined;
   onPanelChange?: ((panel: PanelKey) => void) | undefined;
+  /** W22 粒度扩展：章节右键菜单项（统一粒度注册表构建）；不传时保持原菜单 */
+  granularityItems?: ((chapterId: string) => ReadonlyArray<GranularityMenuEntry>) | undefined;
 }
 
 export function ChapterPanel({
@@ -64,7 +66,8 @@ export function ChapterPanel({
   onBadgeClick,
   outlineClient,
   panel: controlledPanel,
-  onPanelChange
+  onPanelChange,
+  granularityItems
 }: Props) {
   const [internalPanel, setInternalPanel] = useState<PanelKey>('chapters');
   const panel = controlledPanel ?? internalPanel;
@@ -114,6 +117,7 @@ export function ChapterPanel({
         onEditMeta={onEditMeta}
         onBadgeClick={onBadgeClick}
         metaEnabled={metaEnabled}
+        {...(granularityItems ? { granularityItems } : {})}
         {...(virtualization !== undefined ? { virtualization } : {})}
       />
     </div>

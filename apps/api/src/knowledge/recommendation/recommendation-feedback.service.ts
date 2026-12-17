@@ -2,8 +2,10 @@
 // 职责：三档负反馈落库（submit）、撤销最新一条（revoke）、清空偏好（reset）、
 //       读取 90 天窗口内的降权状态（loadAdjustments），供打分器乘入系数与过滤冷却类型。
 // 边界：只降权不屏蔽、不删条目；写入失败 fail-open（degraded=true、weight=1），不阻断推荐主路径。
-// 冷却口径：同一 entry_type（知识条目 type）连续 3 次负反馈 → 第 3 次当天 00:00（UTC）起算 7 天；
+// 冷却口径：同一 entry_type（知识条目 type）连续 3 次负反馈 → 第 3 次当天 00:00（UTC+8）起算 7 天；
 //           本表只存负反馈，故「连续条数」即该类型在窗口内的反馈条数（正反馈/引用事件不在此表）。
+//           自然日按 UTC+8 切分（2026-12-17 修正）：与「第 3 次忽略当天起算」的产品口径对齐，
+//           避免北京时间 00:00–08:00 的忽略被算到前一天。
 
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -53,10 +55,12 @@ function weightOf(reason: string): number {
   return RECOMMEND_FEEDBACK_WEIGHTS[reason as RecommendFeedbackReason] ?? 1;
 }
 
-/** UTC 自然日 00:00 的时间戳（冷却起算点） */
-function utcDayStart(timestamp: number): number {
-  const d = new Date(timestamp);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+/** 冷却自然日时区：UTC+8（产品口径「当天」按北京时间切分） */
+const COOLDOWN_TZ_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+/** UTC+8 自然日 00:00 的时间戳（冷却起算点） */
+function utc8DayStart(timestamp: number): number {
+  return Math.floor((timestamp + COOLDOWN_TZ_OFFSET_MS) / MS_PER_DAY) * MS_PER_DAY - COOLDOWN_TZ_OFFSET_MS;
 }
 
 function toTime(value: Date | string): number {
@@ -110,7 +114,7 @@ export function computeFeedbackAdjustments(
     // 冷却期内继续忽略同类型会以更近的一条重新起算（滚动 7 天），符合「第 3 次当天起算」口径。
     // 注：若按「倒序列表下标 2」取锚点，会锚到窗口内最旧那条，导致刚忽略 3 次却立刻不在冷却，故不采用。
     const anchor = list[list.length - 1]!;
-    const until = utcDayStart(toTime(anchor.created_at)) + RECOMMEND_FEEDBACK_COOLDOWN_DAYS * MS_PER_DAY;
+    const until = utc8DayStart(toTime(anchor.created_at)) + RECOMMEND_FEEDBACK_COOLDOWN_DAYS * MS_PER_DAY;
     if (until > nowMs) {
       adjustments.cooldownTypes.add(type);
       adjustments.cooldownUntil.set(type, new Date(until));

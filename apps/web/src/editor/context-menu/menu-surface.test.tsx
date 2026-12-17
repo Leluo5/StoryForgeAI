@@ -164,6 +164,19 @@ describe('MenuSurface', () => {
     expect(screen.getByRole('group', { name: '编辑' })).toBeInTheDocument();
   });
 
+  // W22 §5.1：搜索无匹配时提示「无匹配，回车执行首项」，回车回退执行首个可用项
+  it('W22: 搜索无匹配时提示并回车执行首项', async () => {
+    const user = userEvent.setup();
+    const onInvoke = vi.fn();
+    const searchGroups: MenuGroupModel[] = [
+      { id: 'edit', label: '编辑', items: [item('edit.copy', '复制'), item('edit.paste', '粘贴')] },
+    ];
+    renderMenu({ groups: searchGroups, searchActive: true, query: '不存在', onInvoke });
+    expect(screen.getByRole('status')).toHaveTextContent('无匹配，回车执行首项');
+    await user.keyboard('{Enter}');
+    expect(onInvoke).toHaveBeenCalledWith(expect.objectContaining({ id: 'edit.copy' }));
+  });
+
   // ─────────────── T15 补齐：C-01 / C-02 / C-05 / C-12 / A-01 ───────────────
 
   it('C-01/A-01: 组间渲染 role="separator"，数量为渲染组数 - 1，且无 AI 组', () => {

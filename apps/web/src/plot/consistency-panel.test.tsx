@@ -106,4 +106,21 @@ describe('ConsistencyPanel', () => {
     expect(await screen.findByText(/忽略统计（按作品保留）/)).toBeInTheDocument();
     expect(await screen.findByText('章节为空：1 次')).toBeInTheDocument();
   });
+
+  // W22：章节右键「一致性检查（本章）」复用本页与 W25a 端点，按章检查（耗时「中」）
+  it('W22: 传入 chapterId 时按章检查，并提示耗时「中」', async () => {
+    const mocks = makeClient();
+    render(
+      <ConsistencyPanel workId={workId} client={mocks.client} chapterId="chapter-9" defaultRules={['chapter_empty']} />
+    );
+    expect(screen.getByText(/本章检查（预计耗时：中）/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '开始检查' }));
+    await waitFor(() =>
+      expect(mocks.check).toHaveBeenCalledWith(workId, {
+        scope: 'chapter',
+        chapter_id: 'chapter-9',
+        rules: ['chapter_empty']
+      })
+    );
+  });
 });

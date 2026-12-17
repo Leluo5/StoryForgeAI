@@ -97,6 +97,10 @@
 }
 .workbench-left .tree-menu button:hover:not(:disabled) { background: var(--bg-hover); }
 .workbench-left .tree-menu button:disabled { color: var(--text-tertiary); cursor: not-allowed; }
+/* W22 粒度菜单：耗时档位（短/中/长），右对齐弱化显示 */
+.workbench-left .tree-menu .tree-menu-cost {
+  float: right; margin-left: var(--sp-2); color: var(--text-tertiary); font-size: var(--fs-small);
+}
 /* 需求5：折叠 / 展开按钮，与共享导航工具栏 .side-nav__toggle 同款样式 */
 .panel-collapse-toggle {
   display: flex; align-items: center; gap: 6px; width: 100%;

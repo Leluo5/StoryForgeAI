@@ -43,3 +43,5 @@ export * from './chat-room';
 export * from './coze-import';
 export * from './experience';
 export * from './editor-ai';
+// W22 选区菜单强化 P1/P2：设定词索引 / 阈值 / 耗时三档 / 语义分类结果
+export * from './selection';

@@ -30,6 +30,7 @@ import { AiTaskEventEntity } from '../database/ai-task-event.entity';
 import { AuditLogEntity } from '../database/audit-log.entity';
 import { AuditService } from '../revision/audit.service';
 import { AuthModule } from '../auth/auth.module';
+import { SelectionModule } from '../selection/selection.module';
 import { PlotOwnerService } from '../plot/plot-owner.service';
 import { CharacterController } from './character.controller';
 import { CharacterRelationController } from './character-relation.controller';
@@ -113,6 +114,8 @@ import { env } from '../config/env';
       AuditLogEntity
     ]),
     AuthModule,
+    // W22：characters/index 需要复用选区实体索引服务（与 knowledge/index 同口径）
+    SelectionModule,
     forwardRef(() => AiTaskModule)
   ],
   providers: [
