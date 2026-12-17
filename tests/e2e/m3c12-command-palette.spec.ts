@@ -42,7 +42,9 @@ test('命令面板：双键唤起、应用命令执行与焦点归还（CMD-01/0
   await page.keyboard.press('Control+k');
   await expect(dialog).toBeVisible();
   await input.fill('不存在的章节标题');
-  await expect(dialog.getByText('没有匹配的命令')).toBeVisible();
+  // 空态同时出现在可见提示与 aria-live 播报中：限定到可见空态容器，避免严格模式双命中
+  await expect(dialog.locator('.command-palette-empty')).toBeVisible();
+  await expect(dialog.locator('.command-palette-empty')).toHaveText('没有匹配的命令');
   await page.keyboard.press('Escape');
 });
 
