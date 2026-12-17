@@ -197,11 +197,6 @@ export interface EditorCommandContext {
    * 仅 `selection.granularity` 开启时由粒度宿主注入，编辑器普通菜单不传。
    */
   granularity?: EditorGranularity;
-  /**
-   * 本次执行的实体 id（M3c-14 T04）：同名多候选时由菜单项携带，命令据此确定要打开/纠正的对象。
-   * 缺省取 `selection.entities[0]`。
-   */
-  activeEntityId?: string;
 }
 
 /** 剪贴板适配器（T10 编辑组：§3.7 剪切/复制/粘贴/复制 Markdown 走原生剪贴板） */
@@ -361,8 +356,6 @@ export interface MenuItemModel {
   subtitle?: string;
   /** M3c-14 T06：耗时档位提示（「约 5–20 秒」） */
   durationHint?: string;
-  /** M3c-14 T04：实体动作携带的实体 id（同名候选菜单项各自携带） */
-  entityId?: string;
 }
 
 /** 菜单组（§2.2 MenuGroup） */

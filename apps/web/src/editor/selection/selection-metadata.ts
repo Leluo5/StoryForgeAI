@@ -47,12 +47,22 @@ const ENTITY_ACTION_IDS: ReadonlySet<CommandId> = new Set<CommandId>([
   'knowledge.useInGeneration',
 ]);
 
-/** 实体类型 → 推荐命令（02 §4.1：人名 → 角色组；设定词 → 知识组） */
+/**
+ * 实体类型 → 推荐命令（02 §4.1：人名 → 角色组；设定词 → 知识组）。
+ * 同名多候选时把第二条换成「不是这个角色」纠正入口（设计 §三.1，SEL-06）；
+ * 单候选时给「查关系」。每组仍是 2 条，不挤占主组。
+ */
 function entityRecommendations(entities: readonly EntityMatch[]): CommandId[] {
-  const kinds = new Set(entities.map((entity) => entity.kind));
   const out: CommandId[] = [];
-  if (kinds.has('character')) out.push('character.openCard', 'character.relations');
-  if (kinds.has('setting')) out.push('knowledge.lookup', 'knowledge.useInGeneration');
+  const characters = entities.filter((entity) => entity.kind === 'character');
+  if (characters.length > 0) {
+    const topName = characters[0]?.name;
+    const sameName = characters.filter((entity) => entity.name === topName).length;
+    out.push('character.openCard', sameName > 1 ? 'character.notThis' : 'character.relations');
+  }
+  if (entities.some((entity) => entity.kind === 'setting')) {
+    out.push('knowledge.lookup', 'knowledge.useInGeneration');
+  }
   return out;
 }
 

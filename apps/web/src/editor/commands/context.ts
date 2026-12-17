@@ -27,8 +27,6 @@ export interface BuildContextInput {
   host?: EditorCommandHost;
   /** M3c-14 T02：选区元数据（开关关闭时不传，推荐项一律 hidden） */
   selection?: SelectionMetadata | undefined;
-  /** M3c-14 T04：本次执行的实体 id（同名候选由菜单项携带） */
-  activeEntityId?: string | undefined;
 }
 
 /**
@@ -52,7 +50,6 @@ export function buildCommandContext(input: BuildContextInput, storage?: ParamSto
     params,
     ...(input.host !== undefined && { host: input.host }),
     ...(input.selection !== undefined && { selection: input.selection }),
-    ...(input.activeEntityId !== undefined && { activeEntityId: input.activeEntityId }),
   };
 }
 

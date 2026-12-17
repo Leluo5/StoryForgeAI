@@ -207,12 +207,9 @@ export function EditorContextMenuHost({ view, request, deps, onClose }: EditorCo
         // 改选立即写回记忆；空参数表示恢复默认（删除记忆）
         if (typeof localStorage !== 'undefined') applyParamChoice(targetId, item.param, localStorage);
       }
-      // M3c-14 T04：同名候选的菜单项携带实体 id，命令据此打开/纠正对应角色
-      const runContext: EditorCommandContext = {
-        ...context,
-        ...(item.param !== undefined && { params: { ...context.params, [targetId]: item.param } }),
-        ...(item.entityId !== undefined && { activeEntityId: item.entityId }),
-      };
+      const runContext: EditorCommandContext = item.param !== undefined
+        ? { ...context, params: { ...context.params, [targetId]: item.param } }
+        : context;
       void command.run(runContext);
     },
     [context, registry]

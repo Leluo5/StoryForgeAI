@@ -5,6 +5,7 @@ import { createAnnotateCommands } from './annotate';
 import { createEditCommands } from './edit';
 import { createExportCommands } from './export';
 import { createPlotCommands } from './plot';
+import { createEntityCommands } from '../selection/entity-actions';
 import { createSelectionRecommendationCommands } from '../selection/recommendations';
 
 // ───────────────────────────── 命令注册表（T05） ─────────────────────────────
@@ -55,7 +56,8 @@ export function createEditorCommandRegistry(): CommandRegistry {
     ...createEditCommands(),
     ...createExportCommands(),
     ...createPlotCommands(),
-    // M3c-14 T02：推荐命令注册在末尾 —— 渲染时按组追加到所属组末尾，主组顺序不变
+    // M3c-14 T02/T03：推荐与实体动作注册在末尾 —— 渲染时按组追加到所属组末尾，主组顺序不变
     ...createSelectionRecommendationCommands(),
+    ...createEntityCommands(),
   ]);
 }

@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { characterClient, type CharacterClient } from './character-client';
 import { CharacterInspector } from './character-inspector';
 import { CharacterRelationPanel } from './character-relation-panel';
@@ -27,11 +27,17 @@ interface Props {
   chapters?: { id: string; title: string }[] | undefined;
   client?: CharacterClient;
   onOpenChapter?: ((chapterId: string, characterId: string) => void) | undefined;
+  /** M3c-14 T04：选区「查关系」直接落到关系页；缺省保持「资料」 */
+  initialTab?: RoleTab | undefined;
 }
 
 /** 右侧「角色」面板：资料 / 关系 / 成长线 / AI 候选 / 归档影响（T35~T38 集成） */
-export function CharacterRolePanel({ workId, characterId, chapters, client = characterClient, onOpenChapter }: Props): JSX.Element {
-  const [tab, setTab] = useState<RoleTab>('dossier');
+export function CharacterRolePanel({ workId, characterId, chapters, client = characterClient, onOpenChapter, initialTab }: Props): JSX.Element {
+  const [tab, setTab] = useState<RoleTab>(initialTab ?? 'dossier');
+  // 换角色或外部指定页签时同步（菜单「查关系」→ 关系页）
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab, characterId]);
   // M3c-6 T16：弧光页签随 character.arc 开关渲染，关闭时页签集合与旧行为一致
   const arcEnabled = readFeatureFlag('character.arc');
   const tabs = arcEnabled ? [...ROLE_TABS.slice(0, 3), { key: 'arc' as RoleTab, label: '弧光' }, ...ROLE_TABS.slice(3)] : ROLE_TABS;

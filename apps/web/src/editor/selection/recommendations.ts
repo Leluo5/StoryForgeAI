@@ -43,7 +43,7 @@ export function recommendationsForKind(kind: SelectionKind | null): readonly Com
  * 推荐命令的可用性包装：未进入本次推荐集合 → hidden（不渲染、不参与搜索）；
  * 进入后按来源命令的禁用矩阵判定（只读/冲突/生成中给原因，S2 推荐项同样可禁用）。
  */
-function recommendedWhen(
+export function recommendedWhen(
   id: CommandId,
   base?: (ctx: EditorCommandContext) => CommandAvailability
 ): (ctx: EditorCommandContext) => CommandAvailability {

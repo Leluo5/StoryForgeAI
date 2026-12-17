@@ -30,7 +30,14 @@ import { readAllFeatureFlags, readFeatureFlag } from '../editor/feature-flags';
 import { showToast } from '../editor/lib/toast';
 import { ToastHost } from '../editor/lib/toast-host';
 import { showUndoBar } from '../editor/undo/undo-bar';
-import type { CommentComposerPayload, PlotAnchorSelectionPayload, PlotNodeRefsSelectionPayload, SaveState } from '../editor/types';
+import type { CommentComposerPayload, EntityGenerationItem, EntityMatch, PlotAnchorSelectionPayload, PlotNodeRefsSelectionPayload, SaveState } from '../editor/types';
+import {
+  buildEntityIndex,
+  entityIndexStore,
+  matchEntities,
+  readEntityCorrections,
+  type EntityIndexEntry
+} from '../editor/selection/entity-index';
 import { CommentComposer } from '../revision/comment-composer';
 import { useWorkbenchMode } from './mode/use-workbench-mode';
 import {
@@ -198,6 +205,8 @@ interface WorkbenchChapterViewProps {
   hookChapterOptions: ReadonlyArray<{ id: string; title: string }>;
   /** M3c-12 T03：命令面板编辑器桥接（由 EditorPane 在富文本模式注册 / Markdown 置空） */
   commandBridgeRef: EditorBridgeRef;
+  /** M3c-14 T04：选区「打开角色卡 / 查关系」→ 右栏角色面板就地展开 */
+  openCharacterCard: (characterId: string, tab?: 'dossier' | 'relations') => void;
 }
 
 /** 生成选择条目（与 GenerationBar 输入一致） */
@@ -221,7 +230,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     plotTreeExists, setComposer, setAnchorComposer, setNodeRefs,
     injectionEnabled, generationSelection, startGeneration, handleRemoveSelection,
     knowledgeDrawer, currentChapter, renameCurrentChapter, isFocus, isTypewriter, loaded,
-    hookChapterOptions, commandBridgeRef
+    hookChapterOptions, commandBridgeRef, openCharacterCard
   } = props;
 
   // writer：key={chapterId} 保证每次激活章节都重建（lease 绑定首次 chapterId，硬约束）
@@ -341,6 +350,37 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     }),
     []
   );
+  // M3c-14 T03：作品级实体索引（与右栏角色卡同源；TTL 5 分钟，在途请求复用，切作品重建）
+  const [entityEntries, setEntityEntries] = useState<readonly EntityIndexEntry[] | undefined>(undefined);
+  useEffect(() => {
+    if (!selectionFlags.entities) {
+      setEntityEntries(undefined);
+      return;
+    }
+    let cancelled = false;
+    // 索引首次构建与菜单打开解耦：进入章节即后台预取，打开菜单时只做纯匹配
+    void entityIndexStore
+      .get(workId, async () => {
+        const [characters, entries] = await Promise.all([
+          characterClient.listCharacters(workId, { limit: 100, status: 'active' }),
+          knowledgeClient.listEntries({ scope: 'work', work_id: workId, limit: 100 })
+        ]);
+        return buildEntityIndex({ characters: characters.items, entries: entries.items });
+      })
+      .then((entries) => { if (!cancelled) setEntityEntries(entries); })
+      .catch(() => { if (!cancelled) setEntityEntries([]); });
+    return () => { cancelled = true; };
+  }, [workId, selectionFlags.entities]);
+  // 匹配器每次打开时读取最新纠正表（纠正后下一次打开立即生效，SEL-06）
+  const matchEntityCandidates = useMemo(() => {
+    if (!entityEntries) return undefined;
+    return (text: string): readonly EntityMatch[] =>
+      matchEntities(text, entityEntries, { corrections: readEntityCorrections(workId) });
+  }, [entityEntries, workId]);
+  // 「加入本轮生成」复用 M-Rec-1 GenerationExtras 的 focus 通道（不新建通道）
+  const addEntityToGeneration = useCallback((item: EntityGenerationItem): void => {
+    generationExtrasStore.dispatch({ type: 'ADD_FOCUS', id: item.id, label: item.name });
+  }, []);
   const menuDeps = useMemo<EditorMenuHostDeps>(() => ({
     workId,
     chapterId,
@@ -349,6 +389,10 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     aiTaskRunning: false,
     capabilities: { knowledge: false, recommend: false, roleMarks: roleMarks.length > 0, aiMenu: aiMenuEnabled },
     selectionFlags,
+    ...(matchEntityCandidates !== undefined && { matchEntityCandidates }),
+    openCharacterCard,
+    openKnowledgeEntry: (entryId) => knowledgeDrawer.current?.open(entryId),
+    addEntityToGeneration,
     getBaseVersion: () => versionRef.current,
     openCommentComposer: (payload) => setComposer(payload),
     showToast,
@@ -358,7 +402,10 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     openPlotAnchorComposer: (payload) => setAnchorComposer(payload),
     openPlotNodeRefs: (payload) => setNodeRefs(payload)
     // startAiTask 由 EditorPane 用 useSelectionTask 包装（T24/T25），此处不直接发任务
-  }), [workId, chapterId, writer.readOnly, menuSaveState, roleMarks.length, aiMenuEnabled, plotTreeExists, selectionFlags]);
+  }), [
+    workId, chapterId, writer.readOnly, menuSaveState, roleMarks.length, aiMenuEnabled, plotTreeExists, selectionFlags,
+    matchEntityCandidates, openCharacterCard, knowledgeDrawer, addEntityToGeneration
+  ]);
 
   // 未加载完成：显示加载态（EditorPane 需要 writer.document 有效才渲染）
   if (!loaded) {
@@ -982,7 +1029,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   }
 
   // 打开角色详情：切到角色页签与角色面板，并把 characterId 写入深链，返回/刷新不丢
-  function openCharacter(characterId: string): void {
+  // M3c-14 T04：选区「查关系」可直接落到关系页（右栏就地展开，不跳抽屉）
+  const [characterTab, setCharacterTab] = useState<'dossier' | 'relations'>('dossier');
+  function openCharacter(characterId: string, tab: 'dossier' | 'relations' = 'dossier'): void {
+    setCharacterTab(tab);
     const next = new URLSearchParams(searchParams);
     next.set('tab', 'roles');
     next.set('panel', 'role');
@@ -1151,6 +1201,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           <CharacterRolePanel
             workId={workId}
             characterId={currentCharacterId}
+            initialTab={characterTab}
             chapters={characterChapters}
             onOpenChapter={(chapterId, characterId) => {
               navigate(`/works/${workId}/write/${chapterId}?tab=roles&panel=role&characterId=${characterId}`);
@@ -1329,6 +1380,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             loaded={Boolean(writerView.chapterTitle)}
             hookChapterOptions={characterChapters ?? []}
             commandBridgeRef={editorBridgeRef}
+            openCharacterCard={openCharacter}
           />
         </div>
         <div hidden={currentTab !== 'plot'}>
