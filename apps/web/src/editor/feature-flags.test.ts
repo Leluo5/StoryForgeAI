@@ -103,6 +103,7 @@ describe('readAllFeatureFlags', () => {
       // M-Ed-5 T01：多页签编辑开关默认关（D08 灰度）
       'editor.multiTab': false,
       'editor.annotationLayer': false,
+      'palette.enabled': false,
       // M3c-6 T03：章末钩子开关默认关（plot.hooks 灰度）
       'plot.hooks': false,
       // M3c-6 T08：读者信息差开关默认关（plot.infoGap 灰度）

@@ -1,4 +1,11 @@
 import { MENU_GROUP_ORDER, type CommandId, type EditorCommand, type MenuGroupId } from '../types';
+import { createTodo } from '../../revision/collab-client';
+import { createAiCommands } from './ai';
+import { createAnnotateCommands } from './annotate';
+import { createEditCommands } from './edit';
+import { createEntityCommands } from './entity';
+import { createExportCommands } from './export';
+import { createPlotCommands } from './plot';
 
 // ───────────────────────────── 命令注册表（T05） ─────────────────────────────
 // 真源：M-Ed-1 交互细则 §2.2 / §4.1。三入口（右键 / 浮条 / 命令面板）共用同一注册表，
@@ -34,4 +41,20 @@ export function createCommandRegistry(commands: readonly EditorCommand[]): Comma
 /** 五组菜单顺序（D01）；返回按组名排序的命令，空组保留骨架 */
 export function groupOrder(): readonly MenuGroupId[] {
   return MENU_GROUP_ORDER;
+}
+
+/**
+ * 三入口共用的完整编辑器命令注册表（M3c-12 T03）。
+ * 右键 / 浮条 / 命令面板必须复用同一份命令对象，保证同 id 同行为（D12）。
+ * 组合与本目录 `context-menu-host` 保持一致，避免第二套逻辑。
+ */
+export function createEditorCommandRegistry(): CommandRegistry {
+  return createCommandRegistry([
+    ...createAnnotateCommands({ createTodo }),
+    ...createAiCommands(),
+    ...createEditCommands(),
+    ...createExportCommands(),
+    ...createPlotCommands(),
+    ...createEntityCommands()
+  ]);
 }
