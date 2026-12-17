@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DataSource } from 'typeorm';
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
 import { PlotFactsService } from './plot-facts.service';
 import { ChapterEntity } from '../database/chapter.entity';
@@ -251,6 +251,24 @@ describe('PlotFactsService', () => {
     await expect(
       service.getMatrix('00000000-0000-0000-0000-000000000000', fixture.authorId, at(chapters, 0).id)
     ).rejects.toThrow(NotFoundException);
+  });
+
+  // D4：单作品 50 条上限只计 active，归档不占额度（01-需求澄清 D4）
+  it('上限：归档事实不占 50 条额度（D4）', async () => {
+    for (let i = 0; i < 49; i += 1) {
+      await createFact({ title: `在册事实${i}` });
+    }
+    await createFact({ title: '已归档一', status: 'archived' });
+    await createFact({ title: '已归档二', status: 'archived' });
+
+    const created = await service.create(fixture.workId, fixture.authorId, { title: '第 50 条' });
+    expect(created.title).toBe('第 50 条');
+
+    const error = await service
+      .create(fixture.workId, fixture.authorId, { title: '第 51 条' })
+      .catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toMatchObject({ code: 'PLOT_FACT_LIMIT' });
   });
 
   // T08：编辑器「本章信息差」侧栏依赖的本章事件查询（设计 §7.3），一次取回本章全部事实事件
