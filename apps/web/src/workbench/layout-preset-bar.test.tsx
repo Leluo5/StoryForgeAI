@@ -17,7 +17,7 @@ describe('LayoutPresetBar (W19 T01/T02)', () => {
 
     expect(screen.getByRole('button', { name: '写作' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: '改稿' }));
-    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ id: 'revising', rightPanel: 'revision' }));
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ id: 'revising', rightPanel: 'pending' }));
 
     fireEvent.change(screen.getByLabelText('预设名称'), { target: { value: '我的布局' } });
     fireEvent.click(screen.getByRole('button', { name: '保存布局' }));
@@ -32,7 +32,7 @@ describe('LayoutPresetBar (W19 T01/T02)', () => {
         activeId: 'custom-1',
         customs: [{
           id: 'custom-1', name: '自定义', builtin: false, leftTab: 'chapters', centerTab: 'manuscript',
-          rightPanel: 'revision', leftWidth: 260, rightWidth: 300, leftCollapsed: false, rightCollapsed: false
+          rightPanel: 'pending', leftWidth: 260, rightWidth: 300, leftCollapsed: false, rightCollapsed: false
         }]
       }}
       onApply={vi.fn()} onSaveCurrent={onSaveCurrent} onDelete={vi.fn()}

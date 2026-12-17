@@ -16,6 +16,7 @@ import {
   type ScoringContext
 } from './scoring.service';
 import type { RecommendationSignals } from './recommendation-events.service';
+import type { FeedbackAdjustments } from './recommendation-feedback.service';
 
 // ───────────────────────────── 构造工具 ─────────────────────────────
 
@@ -332,7 +333,7 @@ describe('缓存', () => {
   });
 
   it('setCache / getCached 往返', () => {
-    const items = [{ id: 'e1', kind: 'entry', type: 'setting', title: 'T', preview: '', score: 0.5, reason: '', reason_detail: { primary: '', signals: [] }, actions: [], in_generation: false, breakdown: { tag: 0, text: 0, character: 0, usage: 0, typeFit: 0, freshness: 0, recentPenalty: 1 } }];
+    const items = [{ id: 'e1', kind: 'entry', type: 'setting', title: 'T', preview: '', score: 0.5, reason: '', reason_detail: { primary: '', signals: [] }, actions: [], in_generation: false, downranked: false, breakdown: { tag: 0, text: 0, character: 0, usage: 0, typeFit: 0, freshness: 0, recentPenalty: 1 } }];
     setCache('test-key', items, 60);
 
     const cached = getCached('test-key');
@@ -357,5 +358,77 @@ describe('缓存', () => {
 
     expect(getCached('k1')).toBeNull();
     expect(getCached('k2')).toBeNull();
+  });
+
+  it('负反馈指纹进入 key：状态不同则 key 不同', () => {
+    const base = buildCacheKey('w1', 'ch1', ['c1'], ['tag1'], 'editor');
+    const withFeedback = buildCacheKey('w1', 'ch1', ['c1'], ['tag1'], 'editor', 'fb=e1:0.3;cd=');
+
+    expect(withFeedback).not.toBe(base);
+  });
+});
+
+// W20 T03 负反馈降权：per-entry 系数乘进 score、冷却类型打分前过滤
+describe('负反馈降权与冷却', () => {
+  function adjustments(overrides: Partial<FeedbackAdjustments> = {}): FeedbackAdjustments {
+    return {
+      weights: overrides.weights ?? new Map<string, number>(),
+      cooldownTypes: overrides.cooldownTypes ?? new Set<string>(),
+      cooldownUntil: overrides.cooldownUntil ?? new Map<string, Date>()
+    };
+  }
+
+  it('同一候选在不同反馈系数下 score 递减，downranked 随之为 true', () => {
+    const c = makeCandidate({ id: 'e1' });
+    const base = scoreCandidate(c, BASE_CTX).score;
+
+    const mild = scoreCandidate(c, BASE_CTX, undefined, adjustments({ weights: new Map([['e1', 0.8]]) }));
+    const strong = scoreCandidate(c, BASE_CTX, undefined, adjustments({ weights: new Map([['e1', 0.3]]) }));
+    const untouched = scoreCandidate(makeCandidate({ id: 'e2' }), BASE_CTX, undefined, adjustments({
+      weights: new Map([['e1', 0.3]])
+    }));
+
+    expect(mild.score).toBeLessThan(base);
+    expect(strong.score).toBeLessThan(mild.score);
+    expect(strong.score).toBeCloseTo(base * 0.3, 2);
+    expect(mild.downranked).toBe(true);
+    expect(strong.downranked).toBe(true);
+    expect(strong.breakdown.feedbackPenalty).toBe(0.3);
+    expect(base).toBeGreaterThan(0);
+    expect(untouched.downranked).toBe(false);
+    expect(untouched.score).toBeGreaterThan(0);
+  });
+
+  it('冷却类型的候选在打分前被过滤（即使分数更高）', () => {
+    const hot = makeCandidate({ id: 'a1', type: 'article' });
+    const cold = makeCandidate({ id: 's1', type: 'setting' });
+
+    const withoutCool = rankRecommendations([hot, cold], BASE_CTX);
+    expect(withoutCool.map((i) => i.id)).toContain('s1');
+
+    const withCool = rankRecommendations([hot, cold], BASE_CTX, undefined, {
+      feedback: adjustments({ cooldownTypes: new Set(['setting']) })
+    });
+    expect(withCool.map((i) => i.id)).not.toContain('s1');
+    expect(withCool.map((i) => i.id)).toContain('a1');
+  });
+
+  it('冷启动同样过滤冷却类型，并对降权条目保留 downranked', () => {
+    const article = makeCandidate({ id: 'a1', type: 'article' });
+    const setting = makeCandidate({ id: 's1', type: 'setting' });
+
+    const result = coldStartRank([article, setting], { ...BASE_CTX, recentRefIds: [] }, 5, undefined, adjustments({
+      weights: new Map([['a1', 0.5]]),
+      cooldownTypes: new Set(['setting'])
+    }));
+
+    expect(result.map((i) => i.id)).toEqual(['a1']);
+    expect(result[0]!.downranked).toBe(true);
+  });
+
+  it('无负反馈时 score 与未接入前一致（系数默认 1）', () => {
+    const c = makeCandidate({ id: 'e1' });
+    expect(scoreCandidate(c, BASE_CTX).score).toBe(scoreCandidate(c, BASE_CTX, undefined, adjustments()).score);
+    expect(scoreCandidate(c, BASE_CTX).breakdown.feedbackPenalty).toBeUndefined();
   });
 });

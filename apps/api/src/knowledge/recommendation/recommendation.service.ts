@@ -20,6 +20,21 @@ import type {
 import { OneHopRecallService, type OneHopCandidate } from './one-hop-recall.service';
 import { ScoringService, type ScoringCandidate, type ScoringContext, buildCacheKey, getCached, setCache } from './scoring.service';
 import { RecommendationEventsService } from './recommendation-events.service';
+import {
+  RecommendationFeedbackService,
+  type FeedbackAdjustments
+} from './recommendation-feedback.service';
+
+/** 负反馈状态指纹：进入缓存 key，避免状态变化后命中旧结果（空状态不改变 key） */
+function feedbackSignature(adjustments: FeedbackAdjustments): string {
+  if (adjustments.weights.size === 0 && adjustments.cooldownTypes.size === 0) return '';
+  const weights = [...adjustments.weights.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, weight]) => `${id}:${weight}`)
+    .join(',');
+  const cooldown = [...adjustments.cooldownTypes].sort().join(',');
+  return `fb=${weights};cd=${cooldown}`;
+}
 
 @Injectable()
 export class RecommendationService {
@@ -29,7 +44,8 @@ export class RecommendationService {
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(OneHopRecallService) private readonly oneHopRecall: OneHopRecallService,
     @Inject(ScoringService) private readonly scoring: ScoringService,
-    @Inject(RecommendationEventsService) private readonly events: RecommendationEventsService
+    @Inject(RecommendationEventsService) private readonly events: RecommendationEventsService,
+    @Inject(RecommendationFeedbackService) private readonly feedback: RecommendationFeedbackService
   ) {}
 
   /**
@@ -42,13 +58,17 @@ export class RecommendationService {
   ): Promise<RecommendResponse> {
     const degradeReasons: RecommendDegradeReason[] = [];
 
-    // 1. 检查缓存
+    // 1. 负反馈降权状态（fail-open，空状态不影响主路径）；先读再查缓存，指纹进入 cache key
+    const feedback = await this.feedback.loadAdjustments(authorId, workId);
+
+    // 2. 检查缓存
     const cacheKey = buildCacheKey(
       workId,
       ctx.chapter_id,
       ctx.scene_character_ids,
       [...ctx.work_tags, ...ctx.chapter_tags],
-      ctx.surface
+      ctx.surface,
+      feedbackSignature(feedback)
     );
     const cached = getCached(cacheKey);
     if (cached) {
@@ -62,7 +82,7 @@ export class RecommendationService {
       };
     }
 
-    // 2. 一跳召回（fail-open）
+    // 3. 一跳召回（fail-open）
     let oneHopCandidates: OneHopCandidate[] = [];
     try {
       const oneHop = await this.oneHopRecall.recallOneHop(
@@ -80,16 +100,16 @@ export class RecommendationService {
       degradeReasons.push('one_hop_failed');
     }
 
-    // 3. work pool + global pool 召回
+    // 4. work pool + global pool 召回
     const poolCandidates = await this.loadPoolCandidates(authorId, workId);
 
-    // 4. 合并去重（一跳 hard 优先）
+    // 5. 合并去重（一跳 hard 优先）
     const merged = this.mergeCandidates(oneHopCandidates, poolCandidates);
 
-    // 5. 行为信号（fail-open）
+    // 6. 行为信号（fail-open）
     const signals = await this.events.loadSignals(authorId, workId);
 
-    // 6. 打分排序截断
+    // 7. 打分排序截断（冷却类型在打分前过滤，per-entry 系数乘进 score）
     const scoringCtx: ScoringContext = {
       surface: ctx.surface,
       ...(ctx.task_type != null ? { taskType: ctx.task_type } : {}),
@@ -103,13 +123,14 @@ export class RecommendationService {
 
     let items = this.scoring.rank(merged, scoringCtx, signals, {
       limit: ctx.limit,
-      excludeIds: ctx.exclude_ids
+      excludeIds: ctx.exclude_ids,
+      feedback
     });
 
-    // 7. 冷启动兜底
+    // 8. 冷启动兜底
     let emptyReason: RecommendEmptyReason | null = null;
     if (items.length === 0) {
-      items = this.scoring.coldStart(merged, scoringCtx, ctx.limit, signals);
+      items = this.scoring.coldStart(merged, scoringCtx, ctx.limit, signals, feedback);
       if (items.length === 0) {
         emptyReason = ctx.scene_character_ids.length === 0 && !ctx.text_window
           ? 'cold_start'
@@ -117,7 +138,7 @@ export class RecommendationService {
       }
     }
 
-    // 8. 写缓存
+    // 9. 写缓存
     if (items.length > 0) {
       setCache(cacheKey, items, RECOMMEND_CACHE_TTL_SECONDS);
     }
@@ -250,7 +271,8 @@ export class RecommendationService {
         }))
       },
       actions: item.actions as import('@storyforge/contracts').RecommendAction[],
-      in_generation: item.in_generation
+      in_generation: item.in_generation,
+      downranked: item.downranked
     };
   }
 }

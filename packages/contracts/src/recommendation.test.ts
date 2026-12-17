@@ -3,6 +3,11 @@ import {
   RECOMMEND_DISPLAY_DEFAULT,
   RECOMMEND_EVENTS_MAX,
   RECOMMEND_EXTRAS_MAX,
+  RECOMMEND_FEEDBACK_COOLDOWN_DAYS,
+  RECOMMEND_FEEDBACK_COOLDOWN_THRESHOLD,
+  RECOMMEND_FEEDBACK_REASONS,
+  RECOMMEND_FEEDBACK_WEIGHTS,
+  RECOMMEND_FEEDBACK_WINDOW_DAYS,
   RECOMMEND_GRAPH_NEIGHBOR_MAX,
   RECOMMEND_GRAPH_NEIGHBOR_MIN,
   RECOMMEND_GRAPH_SCENE_SELF,
@@ -21,6 +26,10 @@ import {
   hasGenerationExtras,
   recommendContextSchema,
   recommendEventsRequestSchema,
+  recommendFeedbackReasonSchema,
+  recommendFeedbackRequestSchema,
+  recommendFeedbackResponseSchema,
+  recommendFeedbackStateSchema,
   recommendItemSchema,
   recommendPanelStateSchema,
   recommendResponseSchema
@@ -201,5 +210,88 @@ describe('recommendation contracts', () => {
       expect(recommendPanelStateSchema.safeParse(state).success).toBe(true);
     }
     expect(recommendPanelStateSchema.safeParse('partial').success).toBe(false);
+  });
+});
+
+// W20 T03 推荐负反馈（右侧面板强化设计 §三）：三档降权系数、请求/响应/状态形状
+describe('recommendation feedback contracts', () => {
+  function feedbackResponse(overrides: Record<string, unknown> = {}) {
+    return {
+      entry_id: uuid(),
+      entry_type: 'setting',
+      reason: 'not_interested',
+      weight: 0.3,
+      cooldown_until: null as string | null,
+      degraded: false,
+      ...overrides
+    };
+  }
+
+  function feedbackState(overrides: Record<string, unknown> = {}) {
+    return {
+      entry_id: uuid(),
+      entry_type: 'setting',
+      reason: 'irrelevant',
+      weight: 0.5,
+      created_at: new Date('2026-12-17T03:00:00.000Z').toISOString(),
+      ...overrides
+    };
+  }
+
+  it('三档原因与降权系数：数值越小降得越狠（not_interested 0.3 最强）', () => {
+    expect(RECOMMEND_FEEDBACK_REASONS).toEqual(['not_interested', 'irrelevant', 'already_known']);
+    expect(RECOMMEND_FEEDBACK_WEIGHTS).toEqual({
+      not_interested: 0.3,
+      irrelevant: 0.5,
+      already_known: 0.8
+    });
+    expect(RECOMMEND_FEEDBACK_WEIGHTS.not_interested).toBeLessThan(RECOMMEND_FEEDBACK_WEIGHTS.irrelevant);
+    expect(RECOMMEND_FEEDBACK_WEIGHTS.irrelevant).toBeLessThan(RECOMMEND_FEEDBACK_WEIGHTS.already_known);
+    expect(RECOMMEND_FEEDBACK_COOLDOWN_THRESHOLD).toBe(3);
+    expect(RECOMMEND_FEEDBACK_COOLDOWN_DAYS).toBe(7);
+    expect(RECOMMEND_FEEDBACK_WINDOW_DAYS).toBe(90);
+
+    for (const reason of RECOMMEND_FEEDBACK_REASONS) {
+      expect(recommendFeedbackReasonSchema.safeParse(reason).success).toBe(true);
+    }
+    expect(recommendFeedbackReasonSchema.safeParse('boring').success).toBe(false);
+  });
+
+  it('请求体只接受 reason 且拒绝未知字段', () => {
+    expect(recommendFeedbackRequestSchema.safeParse({ reason: 'already_known' }).success).toBe(true);
+    expect(recommendFeedbackRequestSchema.safeParse({}).success).toBe(false);
+    expect(recommendFeedbackRequestSchema.safeParse({ reason: 'boring' }).success).toBe(false);
+    expect(recommendFeedbackRequestSchema.safeParse({ reason: 'irrelevant', weight: 0.1 }).success).toBe(false);
+  });
+
+  it('响应：cooldown_until 可空，weight ∈[0,1]，degraded 必填', () => {
+    expect(recommendFeedbackResponseSchema.safeParse(feedbackResponse()).success).toBe(true);
+    expect(
+      recommendFeedbackResponseSchema.safeParse(
+        feedbackResponse({ cooldown_until: '2026-12-24T00:00:00.000Z' })
+      ).success
+    ).toBe(true);
+    expect(recommendFeedbackResponseSchema.safeParse(feedbackResponse({ weight: 1.2 })).success).toBe(false);
+    expect(recommendFeedbackResponseSchema.safeParse(feedbackResponse({ reason: 'boring' })).success).toBe(false);
+    expect(
+      recommendFeedbackResponseSchema.safeParse(feedbackResponse({ cooldown_until: '2026-12-24' })).success
+    ).toBe(false);
+    const missing: Record<string, unknown> = { ...feedbackResponse() };
+    delete missing.degraded;
+    expect(recommendFeedbackResponseSchema.safeParse(missing).success).toBe(false);
+    expect(recommendFeedbackResponseSchema.safeParse(feedbackResponse({ entry_type: '' })).success).toBe(false);
+    expect(recommendFeedbackResponseSchema.safeParse(feedbackResponse({ extra: true })).success).toBe(false);
+  });
+
+  it('状态结构：created_at 必须是 ISO datetime，未知字段被拒绝', () => {
+    expect(recommendFeedbackStateSchema.safeParse(feedbackState()).success).toBe(true);
+    expect(recommendFeedbackStateSchema.safeParse(feedbackState({ created_at: '2026-12-17' })).success).toBe(false);
+    expect(recommendFeedbackStateSchema.safeParse(feedbackState({ extra: true })).success).toBe(false);
+  });
+
+  it('候选条目 downranked 默认 false，可显式 true，类型错误被拒绝', () => {
+    expect(recommendItemSchema.parse(item()).downranked).toBe(false);
+    expect(recommendItemSchema.parse(item({ downranked: true })).downranked).toBe(true);
+    expect(recommendItemSchema.safeParse(item({ downranked: 'yes' })).success).toBe(false);
   });
 });

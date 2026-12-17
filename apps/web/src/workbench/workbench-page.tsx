@@ -56,17 +56,30 @@ import {
 } from './session-restore';
 import { parseMarkdownImport, type ImportDraftVolume } from './markdown-import';
 import { findJumpTarget, pushRecentChapter } from './chapter-navigation-model';
+import {
+  DEFAULT_PANEL,
+  PANEL_LABELS,
+  WORKBENCH_PANELS,
+  isAuxPanel,
+  isPanelKey,
+  isPendingGroup,
+  nextWorkbenchPanel,
+  normalizePanelRequest,
+  normalizeStoredPanel,
+  type PanelKey,
+  type PendingGroup
+} from './panel-model';
+import { isPanelHotkeyEnabled, resolvePanelHotkey, setPanelHotkeyEnabled } from './panel-hotkeys';
+import { loadPendingCounts, type PendingCounts } from './pending-counts';
+import { PendingPanel } from './pending-panel';
+import { KnowledgeSummaryPanel } from './knowledge-summary-panel';
 import { LinkageSelectionCard } from './linkage-selection-card';
 import { PanelCollapseToggle } from './panel-collapse-toggle';
 import { EditorModeSlotContext } from '../editor/editor-mode-slot';
 import { KnowledgeDrawer, type KnowledgeDrawerHandle } from '../knowledge/knowledge-drawer';
 import { knowledgeClient } from '../knowledge/knowledge-client';
 import { chapterUrl } from './chapter-url';
-import { RevisionPanel } from '../revision/revision-panel';
-import { VersionPanel } from '../revision/version-panel';
-import { CommentPanel } from '../revision/comment-panel';
 import { listComments } from '../revision/collab-client';
-import { TodoPanel } from '../revision/todo-panel';
 import { AiTaskPanel } from '../ai/ai-task-panel';
 import { createAiTask } from '../ai/ai-client';
 import { GenerationBar } from './generation-bar';
@@ -444,9 +457,23 @@ interface PanelState {
   rightWidth: number;
   leftCollapsed: boolean;
   rightCollapsed: boolean;
+  // W20 T01/T07：按面板记忆宽度与滚动位置，切换面板各自恢复
+  panelWidths: Record<string, number>;
+  panelScroll: Record<string, number>;
 }
-const defaults: PanelState = { leftWidth: 264, rightWidth: 280, leftCollapsed: false, rightCollapsed: false };
+const defaults: PanelState = {
+  leftWidth: 264, rightWidth: 280, leftCollapsed: false, rightCollapsed: false,
+  panelWidths: {}, panelScroll: {}
+};
 // 只接受合法区间内的持久化宽度，损坏数据回退默认值
+function readWidthMap(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === 'number' && value >= 220 && value <= 420) out[key] = value;
+  }
+  return out;
+}
 function readPanelState(workId: string): PanelState {
   try {
     const value = JSON.parse(localStorage.getItem(`storyforge-workbench:${workId}`) ?? '{}') as Partial<PanelState>;
@@ -454,7 +481,9 @@ function readPanelState(workId: string): PanelState {
       leftWidth: typeof value.leftWidth === 'number' && value.leftWidth >= 200 && value.leftWidth <= 400 ? value.leftWidth : 264,
       rightWidth: typeof value.rightWidth === 'number' && value.rightWidth >= 220 && value.rightWidth <= 420 ? value.rightWidth : 280,
       leftCollapsed: value.leftCollapsed === true,
-      rightCollapsed: value.rightCollapsed === true
+      rightCollapsed: value.rightCollapsed === true,
+      panelWidths: readWidthMap(value.panelWidths),
+      panelScroll: readWidthMap(value.panelScroll)
     };
   } catch { return defaults; }
 }
@@ -481,6 +510,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const leftDialog = useRef<HTMLDialogElement>(null);
   const rightDialog = useRef<HTMLDialogElement>(null);
   const knowledgeDrawer = useRef<KnowledgeDrawerHandle>(null);
+  const rightRailRef = useRef<HTMLElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   // 面板宽度拖动高频触发 onChange：用 rAF 把 setPanels 合并到每帧一次，并把 localStorage 写入移出 setState updater 且防抖，
   // 否则每次拖动都会同步阻塞主线程（实测约 12.6ms/次，超过 60fps 一帧预算）导致布局掉帧闪烁。
@@ -509,6 +539,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const navLinkageEnabled = readFeatureFlag('nav.linkage');
   const navKeyboardEnabled = readFeatureFlag('nav.keyboard');
   const [navigation, setNavigation] = useState<WorkNavigationResponse>();
+  const [pendingCounts, setPendingCounts] = useState<PendingCounts | null>(null);
   const [contextChapter, setContextChapter] = useState<{ id: string; title: string } | null>(null);
   const [metaChapter, setMetaChapter] = useState<{ id: string; title: string; stage: ChapterStage; wordTarget: number } | null>(null);
 
@@ -797,15 +828,18 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     };
   }, [plotApi, workId]);
 
-  // 合法右侧面板：chapter（章节信息）/ revision（修订）/ version（版本）/ comment（评论）/ todo（待办）/
-  // ai（AI 创作）/ agent（Agent 管理）/ plot（剧情）/ plot-version（剧情版本）/ role（角色版图）/ hooks（章末钩子）
-  const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role', 'hooks', 'facts', 'causal', 'health', 'template', 'feedback', 'foreshadow', 'timeline', 'consistency'];
+  // W20 T01：右栏收口为五个固定身份（推荐/角色/生成/待处理/知识）；剧情类视图作为辅助视图保留。
+  // 旧 panel 参数（chapter/agent/plot/revision/version/comment/todo）在下方 effect 里一次性重定向。
+  const panelRequest = normalizePanelRequest(searchParams.get('panel'), searchParams.get('tab'));
+  const currentPanel: PanelKey = panelRequest.panel;
+  const pendingGroup: PendingGroup | undefined =
+    (isPendingGroup(searchParams.get('pendingGroup')) ? searchParams.get('pendingGroup') as PendingGroup : undefined)
+    ?? panelRequest.pendingGroup;
   const templatePanelEnabled = readFeatureFlag('plot.template');
   // M3c-6 T23：读者反馈（默认关闭）
   const readerFeedbackEnabled = readFeatureFlag('reader.feedback');
   // W17 T06：树可观测性体检（默认关闭）
   const healthPanelEnabled = readFeatureFlag('plot.health');
-  const currentPanel = PANELS.includes(searchParams.get('panel') ?? '') ? (searchParams.get('panel') as string) : 'chapter';
   // W25a：检查器「标记伏笔」把节点带进伏笔面板（一次性的上下文，切换面板不重复携带）
   const [foreshadowNodeId, setForeshadowNodeId] = useState<string | null>(null);
   // 中央页签：写作 / 剧情 / 角色版图 / 创作工具；非法深链参数就地归一化
@@ -829,16 +863,53 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         volumeTitle: volumeTitle.get(chapter.volume_id) ?? ''
       }));
   }, [tree]);
+  // W20 T01：旧 panel 参数一次性重定向（chapter→章节树、agent→生成、plot→剧情页签、
+  // revision/version/comment/todo→待处理分组）；同时归一化非法 tab。
   useEffect(() => {
     const next = new URLSearchParams(searchParams);
-    if (!['manuscript', 'plot', 'roles', 'tools'].includes(next.get('tab') ?? '')) next.set('tab', 'manuscript');
-    if (!PANELS.includes(next.get('panel') ?? '')) {
-      if (next.get('tab') === 'plot') next.set('panel', 'plot');
-      else if (next.get('tab') === 'roles') next.set('panel', 'role');
-      else next.set('panel', 'chapter');
-    }
+    const rawTab = next.get('tab') ?? '';
+    const rawPanel = next.get('panel') ?? '';
+    const request = normalizePanelRequest(rawPanel, rawTab);
+    if (!['manuscript', 'plot', 'roles', 'tools'].includes(rawTab)) next.set('tab', request.centerTab);
+    if (request.panel !== rawPanel) next.set('panel', request.panel);
+    if (request.centerTab !== (next.get('tab') ?? '')) next.set('tab', request.centerTab);
+    if (request.pendingGroup) next.set('pendingGroup', request.pendingGroup);
+    else if (rawPanel !== 'pending') next.delete('pendingGroup');
     if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
+
+  // W20 T01：切回面板时恢复该面板的滚动位置（右栏自身是滚动容器）
+  useEffect(() => {
+    const node = rightRailRef.current;
+    if (!node) return;
+    node.scrollTop = panels.panelScroll[currentPanel] ?? 0;
+  }, [currentPanel, panels.panelScroll]);
+
+  // W20 T06：待处理计数复用 W21 /navigation 聚合（60s 客户端缓存），失败不影响面板
+  useEffect(() => {
+    let cancelled = false;
+    void loadPendingCounts(workId, chapterId).then((counts) => {
+      if (!cancelled) setPendingCounts(counts);
+    });
+    return () => { cancelled = true; };
+  }, [workId, chapterId]);
+
+  // W20 T07：Ctrl+Alt+←/→ 切面板，↑/↓ 展开/折叠右栏；默认开，可在右栏关闭；输入框内不拦截
+  const [hotkeysEnabled, setHotkeysEnabled] = useState(() => isPanelHotkeyEnabled());
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      const action = resolvePanelHotkey(event, hotkeysEnabled);
+      if (!action) return;
+      event.preventDefault();
+      if (action === 'expand' || action === 'collapse') {
+        updatePanels({ rightCollapsed: action === 'collapse' });
+        return;
+      }
+      switchPanel(nextWorkbenchPanel(currentPanel, action === 'next' ? 1 : -1));
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hotkeysEnabled, currentPanel, panels, searchParams]);
 
   // W19 T06：会话恢复提示 —— 章节树就绪后检查一次，章节已删除时不提示
   useEffect(() => {
@@ -1010,13 +1081,21 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     });
   }
 
-  /** W21 T02：徽标点击 → 打开章节并定位右侧对应面板 */
+  /** W21 T02：徽标点击 → 打开章节并定位右侧对应面板（W20 起收口到待处理分组） */
   function openChapterBadge(chapterId: string, badge: 'revisions' | 'todos' | 'comments' | 'words'): void {
     openChapter(chapterId);
-    if (badge === 'revisions') switchPanel('revision');
-    else if (badge === 'todos') switchPanel('todo');
-    else if (badge === 'comments') switchPanel('comment');
+    if (badge === 'revisions') openPendingGroup('revisions');
+    else if (badge === 'todos') openPendingGroup('todos');
+    else if (badge === 'comments') openPendingGroup('comments');
     if (badge !== 'words') updatePanels({ rightCollapsed: false });
+  }
+
+  /** W20 T06：打开待处理面板的指定分组 */
+  function openPendingGroup(group: PendingGroup): void {
+    const next = new URLSearchParams(searchParams);
+    next.set('panel', 'pending');
+    next.set('pendingGroup', group);
+    setSearchParams(next);
   }
 
   const navigationPanel = tree ? (
@@ -1069,21 +1148,30 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     const title = window.prompt('章节名称', currentChapter.title)?.trim();
     if (title && title !== currentChapter.title) void performAction({ type: 'rename_chapter', chapterId: activeChapterId, title });
   }
-  // 切换右侧面板：持久化到 ?panel= 查询参数，刷新/深链不丢
-  function switchPanel(panel: string): void {
-    if (!PANELS.includes(panel)) return;
+  // 切换右侧面板：持久化到 ?panel= 查询参数，刷新/深链不丢；只接受新身份与辅助视图
+  function switchPanel(panel: string, options: { keepWidth?: boolean } = {}): void {
+    if (!isPanelKey(panel)) return;
     if (panel !== 'foreshadow') setForeshadowNodeId(null);
+    // W20 T01：按面板记忆宽度，切走时保存当前宽度、切回时恢复各自宽度
+    if (!options.keepWidth) {
+      const widths = { ...panels.panelWidths };
+      widths[currentPanel] = panels.rightWidth;
+      const target = typeof widths[panel] === 'number' ? widths[panel] : panels.rightWidth;
+      const scroll = { ...panels.panelScroll };
+      if (rightRailRef.current) scroll[currentPanel] = rightRailRef.current.scrollTop;
+      updatePanels({ panelWidths: widths, rightWidth: target, panelScroll: scroll });
+    }
     const next = new URLSearchParams(searchParams);
     next.set('panel', panel);
+    if (panel !== 'pending') next.delete('pendingGroup');
     setSearchParams(next);
   }
-  // 切换中央页签：进入剧情/角色时同步打开对应右侧面板；回到写作时若面板停留在剧情/角色则回到章节信息
+  // 切换中央页签：剧情 → 默认推荐面板（剧情内容在中央），角色版图 → 角色面板
   function switchTab(tab: 'manuscript' | 'plot' | 'roles' | 'tools'): void {
     const next = new URLSearchParams(searchParams);
     next.set('tab', tab);
-    if (tab === 'plot') next.set('panel', 'plot');
+    if (tab === 'plot') next.set('panel', DEFAULT_PANEL);
     else if (tab === 'roles') next.set('panel', 'role');
-    else if (next.get('panel') === 'plot' || next.get('panel') === 'role') next.set('panel', 'chapter');
     setSearchParams(next);
   }
   // 打开角色详情：切到角色页签与角色面板，并把 characterId 写入深链，返回/刷新不丢
@@ -1159,7 +1247,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     });
     setLeftTab(sessionRestore.leftTab);
     const next = new URLSearchParams(searchParams);
-    next.set('panel', sessionRestore.rightPanel);
+    next.set('panel', normalizeStoredPanel(sessionRestore.rightPanel));
     setSearchParams(next);
     openChapter(sessionRestore.chapterId);
     setSessionRestore(null);
@@ -1192,11 +1280,11 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       showToast('读取文件失败', { durationMs: 3000 });
     }
   }
-  // 反查定位（T15 / D21）：切到剧情页签并打开剧情面板，plotNode 交给 PlotWorkspace 选中居中
+  // 反查定位（T15 / D21）：切到剧情页签，plotNode 交给 PlotWorkspace 选中居中
   function openPlotNode(nodeId: string): void {
     const next = new URLSearchParams(searchParams);
     next.set('tab', 'plot');
-    next.set('panel', 'plot');
+    next.set('panel', DEFAULT_PANEL);
     next.set('plotNode', nodeId);
     setSearchParams(next);
   }
@@ -1205,66 +1293,49 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     const tabs = <Tabs
       label="右侧面板"
       items={[
-        { key: 'chapter', label: '章节信息' },
-        { key: 'revision', label: '修订' },
-        { key: 'version', label: '版本' },
-        { key: 'comment', label: '评论' },
-        { key: 'todo', label: '待办' },
-        { key: 'ai', label: 'AI 创作' },
-        { key: 'agent', label: 'Agent 管理' },
-        { key: 'plot', label: '剧情' },
-        { key: 'plot-version', label: '剧情版本' },
-        { key: 'role', label: '角色' },
-        { key: 'hooks', label: '钩子' },
-        { key: 'facts', label: '信息差' },
-        { key: 'causal', label: '因果' },
-        { key: 'foreshadow', label: '伏笔' },
-        { key: 'timeline', label: '时间线' },
-        { key: 'consistency', label: '一致性' },
-        ...(healthPanelEnabled ? [{ key: 'health', label: '体检' }] : []),
-        ...(templatePanelEnabled ? [{ key: 'template', label: '模板' }] : []),
-        ...(readerFeedbackEnabled ? [{ key: 'feedback', label: '反馈' }] : []),
+        ...WORKBENCH_PANELS.map((key) => ({
+          key,
+          label: PANEL_LABELS[key],
+          ...(key === 'pending' && pendingCounts && pendingCounts.total > 0
+            ? { badge: pendingCounts.total, badgeLabel: `待处理 ${pendingCounts.total} 条` }
+            : {})
+        })),
+        // 辅助视图（伏笔/时间线/一致性等）只在当前生效时挂一个临时页签，避免挤占五个身份
+        ...(isAuxPanel(currentPanel) ? [{ key: currentPanel, label: PANEL_LABELS[currentPanel] }] : [])
       ]}
       activeKey={currentPanel}
       onChange={(key) => switchPanel(key)}
     />;
     let body: JSX.Element;
-    if (currentPanel === 'revision') {
-      body = <RevisionPanel workId={workId} chapterId={chapterId} />;
-    } else if (currentPanel === 'version') {
-      body = <VersionPanel workId={workId} chapterId={chapterId} />;
-    } else if (currentPanel === 'comment') {
-      body = <CommentPanel workId={workId} chapterId={chapterId} onChanged={setCommentAnchors} />;
-    } else if (currentPanel === 'todo') {
-      body = <TodoPanel workId={workId} />;
+    if (currentPanel === 'recommend') {
+      body = <section role="tabpanel" aria-label="推荐">
+        {recommendEnabled
+          ? <RecommendationPanel
+            workId={workId}
+            chapterId={chapterId || null}
+            surface="editor"
+            enabled={recommendEnabled}
+            context={{ sceneCharacterIds: [] }}
+            contextVersion={recommendContextVersion}
+            onOpen={(entryId) => knowledgeDrawer.current?.open(entryId)}
+            onEnterContent={() => knowledgeDrawer.current?.open()}
+          />
+          : <p className="panel-hint">智能推荐未开启；可在设置里按作者开启灰度。</p>}
+      </section>;
     } else if (currentPanel === 'ai') {
-      body = <section role="tabpanel" aria-label="AI 创作">
+      body = <section role="tabpanel" aria-label="生成">
         <AiTaskPanel workId={workId} chapterId={chapterId} />
       </section>;
-    } else if (currentPanel === 'agent') {
-      body = <section role="tabpanel" aria-label="Agent 管理">
-        <AgentPanel />
-      </section>;
-    } else if (currentPanel === 'plot') {
-      body = <section role="tabpanel" aria-label="剧情" className="plot-side">
-        {/* W25a：剧情面板作为伏笔/时间线/一致性的第二入口（与工作台「体检」共用同一页面） */}
-        <div className="plot-extra-entries" aria-label="剧情强化入口">
-          <button type="button" onClick={() => switchPanel('foreshadow')}>伏笔台账</button>
-          <button type="button" onClick={() => switchPanel('timeline')}>时间线</button>
-          <button type="button" onClick={() => switchPanel('consistency')}>一致性检查</button>
-        </div>
-        <PlotInspector
-          chapters={characterChapters}
-          onOpenChapter={(chapterId, paragraphPid) => {
-            navigate(`/works/${workId}/write/${chapterId}?pid=${paragraphPid}`);
-          }}
-          onMarkForeshadow={(nodeId) => {
-            setForeshadowNodeId(nodeId);
-            switchPanel('foreshadow');
-          }}
-        />
-        <PlotDerivationPanel workId={workId} client={client.plot ?? plotClient} />
-      </section>;
+    } else if (currentPanel === 'pending') {
+      body = <PendingPanel
+        workId={workId}
+        chapterId={chapterId}
+        counts={pendingCounts}
+        {...(pendingGroup ? { activeGroup: pendingGroup } : {})}
+        onChanged={setCommentAnchors}
+      />;
+    } else if (currentPanel === 'knowledge') {
+      body = <KnowledgeSummaryPanel workId={workId} onOpenDrawer={() => knowledgeDrawer.current?.open()} />;
     } else if (currentPanel === 'foreshadow') {
       body = <section role="tabpanel" aria-label="伏笔台账" className="plot-side">
         <ForeshadowPanel
@@ -1372,7 +1443,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           workId={workId}
           client={client.plot ?? plotClient}
           onFocusNode={openPlotNode}
-          onClose={() => switchPanel('plot')}
+          onClose={() => switchPanel(DEFAULT_PANEL)}
         />
       </section>;
     } else if (currentPanel === 'template' && templatePanelEnabled) {
@@ -1384,7 +1455,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             showToast(`已创建 ${result.node_ids.length} 个节拍节点`, { durationMs: 3000 });
             const next = new URLSearchParams(searchParams);
             next.set('tab', 'plot');
-            next.set('panel', 'plot');
+            next.set('panel', DEFAULT_PANEL);
             setSearchParams(next);
           }}
         />
@@ -1425,13 +1496,11 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         </section>
       );
     } else {
-      body = <section aria-label="章节信息">
-        <h2>章节信息</h2>
-        {/* 联动订阅（T04，editor.linkage）：右栏只读展示选区上下文，不抢焦点（D10）；开关关闭时不渲染 */}
+      // W20 T01：章节信息不再占右栏（字数/目标/状态在左栏章节行与底栏）；这里只保留宽度记忆入口
+      body = <section aria-label="面板设置">
+        <h2>面板设置</h2>
         {linkageEnabled ? <LinkageSelectionCard /> : null}
-        <p>章节：{writerView.chapterTitle ?? '正在读取'}</p>
-        <p>服务端版本：{writerView.chapterVersion ?? 0}</p>
-        <p>客户端 ID：{clientId}</p>
+        <p>章节信息已移到左侧章节行与底栏。</p>
         <label htmlFor={widthId}>右侧栏宽度</label>
         <input id={widthId} aria-label="右侧栏宽度" type="range" min="220" max="420" step="8"
           value={panels.rightWidth} onChange={(event) => updatePanels({ rightWidth: Number(event.target.value) })} />
@@ -1452,7 +1521,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
 
   return <EditorModeSlotContext.Provider value={modeSlotEl}>
   <PlotStoreProvider workId={workId}
-    enabled={currentTab === 'plot' || currentPanel === 'plot' || currentPanel === 'plot-version'
+    enabled={currentTab === 'plot' || currentPanel === 'plot-version'
       || anchorComposer !== null || nodeRefs !== null}
     client={client.plot ?? plotClient}>
     <div className={`workbench${mode.isFocus ? ' is-focus' : ''}${mode.isTypewriter ? ' is-typewriter' : ''}`}>
@@ -1476,7 +1545,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         <Button variant="ghost" size="sm" className="panel-trigger knowledge-trigger" onClick={() => knowledgeDrawer.current?.open()}>知识库</Button>
         {wbLayoutEnabled ? <LayoutPresetBar state={layoutState} onApply={applyLayoutPreset}
           onSaveCurrent={saveLayoutPreset} onDelete={deleteLayoutPreset} /> : null}
-        <Button variant="primary" size="sm" className="panel-trigger right-trigger" onClick={() => openDialog(rightDialog.current)}>打开{currentPanel === 'revision' ? '修订' : currentPanel === 'version' ? '版本' : currentPanel === 'comment' ? '评论' : currentPanel === 'todo' ? '待办' : currentPanel === 'ai' ? 'AI 创作' : currentPanel === 'agent' ? 'Agent 管理' : currentPanel === 'plot' ? '剧情' : currentPanel === 'plot-version' ? '剧情版本' : '章节信息'}</Button>
+        <Button variant="primary" size="sm" className="panel-trigger right-trigger" onClick={() => openDialog(rightDialog.current)}>打开{PANEL_LABELS[currentPanel]}</Button>
         {/* 右侧功能区：入口组（写作/角色版图/剧情树/创作工具）+ 返回作品库。
             整体作为单一 flex item，margin-left:auto 推到最右；容器宽度不足换行时整组仍强制右对齐（需求2），
             避免返回按钮单独换行后出现左对齐/居中异常。 */}
@@ -1594,8 +1663,28 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             voiceEnabled={wbVoiceEnabled}
           />
         </div>
-        <div hidden={currentTab !== 'plot'}>
+        <div hidden={currentTab !== 'plot'} className="plot-tab-layout">
           <PlotWorkspace focusNodeId={searchParams.get('plotNode')} />
+          {/* W20 T01：剧情不再占右栏，检查器随中央剧情页签就地展示；
+              W25a 的伏笔/时间线/一致性入口一并留在这里（与工作台「体检」共用同一页面）。 */}
+          <aside className="plot-tab-inspector" aria-label="剧情检查器">
+            <div className="plot-extra-entries" aria-label="剧情强化入口">
+              <button type="button" onClick={() => switchPanel('foreshadow')}>伏笔台账</button>
+              <button type="button" onClick={() => switchPanel('timeline')}>时间线</button>
+              <button type="button" onClick={() => switchPanel('consistency')}>一致性检查</button>
+            </div>
+            <PlotInspector
+              chapters={characterChapters}
+              onOpenChapter={(targetChapterId, paragraphPid) => {
+                navigate(`/works/${workId}/write/${targetChapterId}?pid=${paragraphPid}`);
+              }}
+              onMarkForeshadow={(nodeId) => {
+                setForeshadowNodeId(nodeId);
+                switchPanel('foreshadow');
+              }}
+            />
+            <PlotDerivationPanel workId={workId} client={client.plot ?? plotClient} />
+          </aside>
         </div>
         <div className="roles-tab-panel" hidden={currentTab !== 'roles'}>
           <CharacterWorkspace
@@ -1609,33 +1698,28 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         <div hidden={currentTab !== 'tools'}>
           <section role="tabpanel" aria-label="创作工具">
             <AiTaskPanel workId={workId} chapterId={chapterId} />
+            {/* W20 T01：Agent 管理不再占右栏，随中央「创作工具」页签展示 */}
+            <AgentPanel />
           </section>
         </div>
       </main>
-      <aside className="workbench-right" aria-label="章节上下文栏">
-        <Button variant="ghost" size="sm" block onClick={() => updatePanels({ rightCollapsed: !panels.rightCollapsed })}>
-          {panels.rightCollapsed ? '展开右侧栏' : '折叠右侧栏'}
-        </Button>
-        {!panels.rightCollapsed && (
-          <>
-            {/* M-Rec-1 T05：智能推荐面板 —— 八态状态机 + 卡片 + 换一批 + 角标；开关关闭时不渲染 */}
-            <RecommendationPanel
-              workId={workId}
-              chapterId={chapterId || null}
-              surface="editor"
-              enabled={recommendEnabled}
-              context={{
-                // T06 将补全 work/chapter tags 与出场角色（scene_character_ids）采集；
-                // T05 仅保证面板八态自洽，不传语义错误的锚点 id
-                sceneCharacterIds: []
-              }}
-              contextVersion={recommendContextVersion}
-              onOpen={(entryId) => knowledgeDrawer.current?.open(entryId)}
-              onEnterContent={() => knowledgeDrawer.current?.open()}
-            />
-            {context('desktop')}
-          </>
-        )}
+      <aside className="workbench-right" aria-label="右侧面板栏" ref={rightRailRef}>
+        <div className="workbench-right-head">
+          <Button variant="ghost" size="sm" block onClick={() => updatePanels({ rightCollapsed: !panels.rightCollapsed })}>
+            {panels.rightCollapsed ? '展开右侧栏' : '折叠右侧栏'}
+          </Button>
+          {/* W20 T07：面板快捷键默认开启，可随时关闭；输入框内不拦截 */}
+          <button type="button" className="workbench-hotkey-toggle" aria-pressed={hotkeysEnabled}
+            title="Ctrl+Alt+左/右切换面板，上/下展开或折叠右栏"
+            onClick={() => {
+              const next = !hotkeysEnabled;
+              setPanelHotkeyEnabled(next);
+              setHotkeysEnabled(next);
+            }}>
+            面板快捷键：{hotkeysEnabled ? '开' : '关'}
+          </button>
+        </div>
+        {!panels.rightCollapsed && context('desktop')}
       </aside>
     </div>
     <dialog ref={leftDialog} className="workbench-dialog left-dialog" aria-labelledby="left-dialog-title" onClose={restoreDialogFocus}>
@@ -1644,7 +1728,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       {navigationPanel}
     </dialog>
     <dialog ref={rightDialog} className="workbench-dialog right-dialog" aria-labelledby="right-dialog-title" onClose={restoreDialogFocus}>
-      <h2 id="right-dialog-title">{currentPanel === 'revision' ? '修订' : currentPanel === 'version' ? '版本历史' : currentPanel === 'comment' ? '评论' : currentPanel === 'todo' ? '待办' : currentPanel === 'agent' ? 'Agent 管理' : currentPanel === 'plot' ? '剧情' : currentPanel === 'plot-version' ? '剧情版本' : currentPanel === 'role' ? '角色版图' : '章节信息'}</h2>
+      <h2 id="right-dialog-title">{PANEL_LABELS[currentPanel]}</h2>
       <Button variant="ghost" size="sm" block onClick={() => rightDialog.current?.close()}>关闭右侧面板</Button>
       {context('dialog')}
     </dialog>

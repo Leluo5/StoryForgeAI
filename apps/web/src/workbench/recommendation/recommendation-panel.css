@@ -279,3 +279,30 @@
   gap: 6px;
   margin-top: 4px;
 }
+/* W20 T03：三档负反馈与降权说明 */
+.recommend-card__downranked {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.recommend-card__feedback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 var(--sp-3) var(--sp-2);
+}
+.recommend-card__feedback button {
+  appearance: none;
+  background: transparent;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.recommend-card__feedback button[aria-pressed='true'] {
+  border-color: currentColor;
+  color: var(--accent, #4F46E5);
+  cursor: default;
+}

@@ -1,11 +1,14 @@
 // M-Rec-1 T04 推荐 API 端点
 // 依据：docs/04-功能交付档案/M-Rec-1-智能推荐/02-技术方案.md §五 接口与契约
 // 路由：POST /api/v1/works/:workId/recommend、POST /api/v1/works/:workId/recommend/events
+// W20 T03 负反馈：POST/DELETE /api/v1/works/:workId/recommendations/:entryId/feedback、
+//                  POST /api/v1/works/:workId/recommendations/feedback/reset
 // fail-open：事件 5xx 不影响主路径（D02）
 
 import {
   Body,
   Controller,
+  Delete,
   HttpCode,
   HttpStatus,
   Inject,
@@ -17,11 +20,13 @@ import {
 } from '@nestjs/common';
 import {
   recommendContextSchema,
-  recommendEventsRequestSchema
+  recommendEventsRequestSchema,
+  recommendFeedbackRequestSchema
 } from '@storyforge/contracts';
 import type {
   RecommendContext,
   RecommendEventsRequest,
+  RecommendFeedbackRequest,
   RecommendResponse,
   RecommendEventsResponse
 } from '@storyforge/contracts';
@@ -32,6 +37,7 @@ import { ok, type AuthenticatedRequest } from '../../common/http';
 import { env } from '../../config/env';
 import { RecommendationService } from './recommendation.service';
 import { RecommendationEventsService } from './recommendation-events.service';
+import { RecommendationFeedbackService } from './recommendation-feedback.service';
 import { DataSource } from 'typeorm';
 
 /** 开关关闭时端点 404（同 CHARACTER_DUET 口径，技术方案 §八、D12） */
@@ -60,7 +66,8 @@ export class RecommendationController {
   constructor(
     @Inject(RecommendationService) private readonly recommendation: RecommendationService,
     @Inject(RecommendationEventsService) private readonly events: RecommendationEventsService,
-    @Inject(DataSource) private readonly dataSource: DataSource
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    @Inject(RecommendationFeedbackService) private readonly feedback: RecommendationFeedbackService
   ) {}
 
   private assertEnabled(): void {
@@ -146,5 +153,55 @@ export class RecommendationController {
       rejected: result.rejected,
       degraded: result.degraded
     };
+  }
+
+  /**
+   * 提交负反馈（三档：not_interested / irrelevant / already_known）
+   * POST /api/v1/works/:workId/recommendations/:entryId/feedback
+   * 只降权不屏蔽、不删条目；写入失败 fail-open（degraded=true、weight=1）。
+   */
+  @Post(':workId/recommendations/:entryId/feedback')
+  @UseGuards(SessionGuard, CsrfGuard)
+  @HttpCode(HttpStatus.OK)
+  async submitFeedback(
+    @Req() req: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Param('entryId') entryId: string,
+    @Body(new ZodValidationPipe(recommendFeedbackRequestSchema)) body: RecommendFeedbackRequest
+  ) {
+    this.assertEnabled();
+    const result = await this.feedback.submit(req.author.id, workId, entryId, body.reason);
+    return ok(req, result);
+  }
+
+  /**
+   * 撤销该条目最新一条负反馈
+   * DELETE /api/v1/works/:workId/recommendations/:entryId/feedback
+   * 无记录 → 404 RECOMMEND_FEEDBACK_NOT_FOUND。
+   */
+  @Delete(':workId/recommendations/:entryId/feedback')
+  @UseGuards(SessionGuard, CsrfGuard)
+  @HttpCode(HttpStatus.OK)
+  async revokeFeedback(
+    @Req() req: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Param('entryId') entryId: string
+  ) {
+    this.assertEnabled();
+    const result = await this.feedback.revoke(req.author.id, workId, entryId);
+    return ok(req, result);
+  }
+
+  /**
+   * 恢复默认偏好：清空该作者该作品全部负反馈
+   * POST /api/v1/works/:workId/recommendations/feedback/reset
+   */
+  @Post(':workId/recommendations/feedback/reset')
+  @UseGuards(SessionGuard, CsrfGuard)
+  @HttpCode(HttpStatus.OK)
+  async resetFeedback(@Req() req: AuthenticatedRequest, @Param('workId') workId: string) {
+    this.assertEnabled();
+    const result = await this.feedback.reset(req.author.id, workId);
+    return ok(req, result);
   }
 }

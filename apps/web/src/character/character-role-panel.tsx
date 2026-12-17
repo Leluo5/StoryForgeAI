@@ -6,6 +6,7 @@ import { CharacterGrowthPanel } from './character-growth-panel';
 import { CharacterArcPanel } from './character-arc-panel';
 import { CharacterAiPreview } from './character-ai-preview';
 import { CharacterAnchorPanel } from './character-anchor-panel';
+import { CharacterRecentAppearances } from './character-recent-appearances';
 import { CollabPanel } from '../collab/collab-panel';
 import { readFeatureFlag } from '../editor/feature-flags';
 
@@ -46,6 +47,8 @@ export function CharacterRolePanel({ workId, characterId, chapters, client = cha
 
   return (
     <div className="character-role-panel" role="region" aria-label="角色面板">
+      {/* W20 T04：最近出场以 chapter_character_appearances 为权威，页签外常驻 */}
+      <CharacterRecentAppearances workId={workId} characterId={characterId} onOpenChapter={onOpenChapter} />
       <div className="character-role-tabs" role="tablist" aria-label="角色面板页签">
         {tabs.map((item) => (
           <button key={item.key} type="button" role="tab" aria-selected={tab === item.key}

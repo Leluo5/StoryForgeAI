@@ -25,7 +25,7 @@ function memoryStorage(initial: Record<string, string> = {}) {
 }
 
 const custom = (id: string, name = '自定义'): LayoutPreset => presetFromCurrent(id, name, {
-  leftTab: 'chapters', centerTab: 'manuscript', rightPanel: 'revision',
+  leftTab: 'chapters', centerTab: 'manuscript', rightPanel: 'pending',
   leftWidth: 260, rightWidth: 300, leftCollapsed: false, rightCollapsed: true
 });
 
@@ -45,7 +45,7 @@ describe('layout presets (W19 T01/T02)', () => {
     expect(preset.rightWidth).toBe(220);
     expect(preset.leftTab).toBe('chapters');
     expect(preset.centerTab).toBe('manuscript');
-    expect(preset.rightPanel).toBe('chapter');
+    expect(preset.rightPanel).toBe('recommend');
   });
 
   it('persists active preset and at most two customs, falling back when deleted', () => {
@@ -72,9 +72,9 @@ describe('layout presets (W19 T01/T02)', () => {
   });
 
   it('maps chapter stage to the default right panel', () => {
-    expect(defaultPanelForStage('draft')).toBe('chapter');
-    expect(defaultPanelForStage('revising')).toBe('revision');
-    expect(defaultPanelForStage('pending_publish')).toBe('version');
-    expect(defaultPanelForStage('published')).toBe('chapter');
+    expect(defaultPanelForStage('draft')).toBe('recommend');
+    expect(defaultPanelForStage('revising')).toBe('pending');
+    expect(defaultPanelForStage('pending_publish')).toBe('pending');
+    expect(defaultPanelForStage('published')).toBe('recommend');
   });
 });

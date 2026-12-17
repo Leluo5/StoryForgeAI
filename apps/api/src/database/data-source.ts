@@ -163,6 +163,8 @@ import { PlotForeshadowEventEntity } from './plot-foreshadow-event.entity';
 import { ConsistencyRunEntity } from './consistency-run.entity';
 import { ConsistencyFindingEntity } from './consistency-finding.entity';
 import { ConsistencyIgnoreStatEntity } from './consistency-ignore-stat.entity';
+import { RecommendationFeedbackEntity } from './recommendation-feedback.entity';
+import { RecommendationFeedback1762800002300 } from './migrations/1762800002300-recommendation-feedback';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -258,7 +260,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       PlotForeshadowEventEntity,
       ConsistencyRunEntity,
       ConsistencyFindingEntity,
-      ConsistencyIgnoreStatEntity
+      ConsistencyIgnoreStatEntity,
+      RecommendationFeedbackEntity
     ],
     migrations: [
       AuthBase1736899200000,
@@ -332,7 +335,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       WorkBackups1762800002000,
       PlotForeshadows1762800002100,
       ConsistencyChecks1762800002200,
-      FeatureSettings1762800000600
+      FeatureSettings1762800000600,
+      RecommendationFeedback1762800002300
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

@@ -177,6 +177,18 @@
   color: var(--tab-active-text, #4338CA);
   border-bottom-color: var(--tab-active-border, #4F46E5);
 }
+.sf-tabs__badge {
+  display: inline-block;
+  min-width: 16px;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent, #4F46E5);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
 .sf-tabs__panel {
   padding: var(--sp-3, 12px);
   overflow: auto;

@@ -105,6 +105,70 @@ export type RecommendEventType = z.infer<typeof recommendEventTypeSchema>;
 /** 单批事件上限：批量上报、可丢（详细设计 §3.5） */
 export const RECOMMEND_EVENTS_MAX = 50;
 
+// ───────────────────────────── 负反馈（W20 T03 / 右侧面板强化设计 §三） ─────────────────────────────
+
+/** 三档负反馈原因：不感兴趣 / 不相关 / 已掌握 */
+export const RECOMMEND_FEEDBACK_REASONS = ['not_interested', 'irrelevant', 'already_known'] as const;
+export const recommendFeedbackReasonSchema = z.enum(RECOMMEND_FEEDBACK_REASONS);
+export type RecommendFeedbackReason = z.infer<typeof recommendFeedbackReasonSchema>;
+
+/**
+ * 三档降权系数（乘子）。
+ * 注意：**数值越小降得越狠**——`not_interested` 0.3 最强（只剩三成），
+ * `irrelevant` 0.5 次之，`already_known` 0.8 最弱（已掌握只做轻微降权）。
+ * 只降权不屏蔽、不删条目；生效系数在打分时乘进最终 score（0–1 后 clamp）。
+ */
+export const RECOMMEND_FEEDBACK_WEIGHTS: Readonly<Record<RecommendFeedbackReason, number>> = Object.freeze({
+  not_interested: 0.3,
+  irrelevant: 0.5,
+  already_known: 0.8
+});
+
+/** 同一 entry_type 连续负反馈达到该条数即进入冷却（第 3 次当日起算） */
+export const RECOMMEND_FEEDBACK_COOLDOWN_THRESHOLD = 3;
+/** 冷却天数：按 UTC 自然日 00:00 起算 7 天 */
+export const RECOMMEND_FEEDBACK_COOLDOWN_DAYS = 7;
+/** 降权统计窗口：最近 90 天反馈 */
+export const RECOMMEND_FEEDBACK_WINDOW_DAYS = 90;
+
+/** 提交负反馈请求体：只接受 reason，拒绝未知字段 */
+export const recommendFeedbackRequestSchema = z
+  .object({
+    reason: recommendFeedbackReasonSchema
+  })
+  .strict();
+export type RecommendFeedbackRequest = z.infer<typeof recommendFeedbackRequestSchema>;
+
+/**
+ * 提交/撤销负反馈后的生效状态：
+ * weight 为该 entry 当前生效系数（1 表示无降权），
+ * cooldown_until 为该 entry_type 的冷却截止时间（未冷却为 null）。
+ * 写入失败走 fail-open：degraded=true、weight=1，不阻断推荐主路径。
+ */
+export const recommendFeedbackResponseSchema = z
+  .object({
+    entry_id: id,
+    entry_type: z.string().trim().min(1).max(32),
+    reason: recommendFeedbackReasonSchema,
+    weight: z.number().min(0).max(1),
+    cooldown_until: z.string().datetime().nullable(),
+    degraded: z.boolean()
+  })
+  .strict();
+export type RecommendFeedbackResponse = z.infer<typeof recommendFeedbackResponseSchema>;
+
+/** 单条反馈状态（列表/排查用） */
+export const recommendFeedbackStateSchema = z
+  .object({
+    entry_id: id,
+    entry_type: z.string().trim().min(1).max(32),
+    reason: recommendFeedbackReasonSchema,
+    weight: z.number().min(0).max(1),
+    created_at: z.string().datetime()
+  })
+  .strict();
+export type RecommendFeedbackState = z.infer<typeof recommendFeedbackStateSchema>;
+
 /** 面板八态（技术方案 §六；D08） */
 export const RECOMMEND_PANEL_STATES = [
   'collapsed',
@@ -186,7 +250,9 @@ export const recommendItemSchema = z
     reason: z.string().trim().min(1).max(120),
     reason_detail: recommendReasonDetailSchema,
     actions: z.array(recommendActionSchema).max(RECOMMEND_ITEM_ACTIONS.length),
-    in_generation: z.boolean().default(false)
+    in_generation: z.boolean().default(false),
+    /** 因负反馈降权（卡片标注「因此前忽略已降权」）；默认 false 兼容旧调用方 */
+    downranked: z.boolean().default(false)
   })
   .strict();
 export type RecommendItem = z.infer<typeof recommendItemSchema>;

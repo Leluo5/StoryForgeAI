@@ -3,13 +3,19 @@
 // 只做纯函数与本地持久化：预设 = 左/中/右三面 + 面板 id + 宽度 + 开合，不保存滚动位置。
 // 宽度复用现有 storyforge-workbench 面板状态区间（左 200–400 / 右 220–420），不新增第二套宽度键。
 
+import {
+  AUX_PANELS,
+  DEFAULT_PANEL,
+  WORKBENCH_PANELS,
+  normalizeStoredPanel,
+  type PanelKey
+} from './panel-model';
+
 export type LayoutLeftPanel = 'chapters' | 'knowledge' | 'outline';
 export type LayoutCenterTab = 'manuscript' | 'plot' | 'roles' | 'tools';
-export type LayoutRightPanel =
-  | 'chapter' | 'revision' | 'version' | 'comment' | 'todo'
-  | 'ai' | 'agent' | 'plot' | 'plot-version' | 'role'
-  // W25a 剧情 §2.8–§2.10：伏笔 / 时间线 / 一致性
-  | 'foreshadow' | 'timeline' | 'consistency';
+// W20 T01：右栏收口为五个固定身份 + 剧情类辅助视图；旧 id（chapter/revision/...）读回时归一
+export type LayoutRightPanel = PanelKey;
+export type LayoutRightPanelLegacy = 'chapter' | 'revision' | 'version' | 'comment' | 'todo' | 'agent' | 'plot';
 
 export interface LayoutPreset {
   id: string;
@@ -33,12 +39,12 @@ export const RIGHT_WIDTH_RANGE = { min: 220, max: 420 } as const;
 export const BUILTIN_LAYOUT_PRESETS: readonly LayoutPreset[] = [
   {
     id: 'writing', name: '写作', builtin: true,
-    leftTab: 'chapters', centerTab: 'manuscript', rightPanel: 'chapter',
+    leftTab: 'chapters', centerTab: 'manuscript', rightPanel: 'recommend',
     leftWidth: 264, rightWidth: 280, leftCollapsed: false, rightCollapsed: false
   },
   {
     id: 'revising', name: '改稿', builtin: true,
-    leftTab: 'chapters', centerTab: 'manuscript', rightPanel: 'revision',
+    leftTab: 'chapters', centerTab: 'manuscript', rightPanel: 'pending',
     leftWidth: 264, rightWidth: 320, leftCollapsed: false, rightCollapsed: false
   },
   {
@@ -48,7 +54,7 @@ export const BUILTIN_LAYOUT_PRESETS: readonly LayoutPreset[] = [
   },
   {
     id: 'plotting', name: '推演', builtin: true,
-    leftTab: 'outline', centerTab: 'plot', rightPanel: 'plot',
+    leftTab: 'outline', centerTab: 'plot', rightPanel: 'recommend',
     leftWidth: 300, rightWidth: 320, leftCollapsed: false, rightCollapsed: false
   }
 ];
@@ -57,10 +63,12 @@ const FALLBACK_PRESET = BUILTIN_LAYOUT_PRESETS[0]!;
 
 const LEFT_TABS: readonly LayoutLeftPanel[] = ['chapters', 'knowledge', 'outline'];
 const CENTER_TABS: readonly LayoutCenterTab[] = ['manuscript', 'plot', 'roles', 'tools'];
-const RIGHT_PANELS: readonly LayoutRightPanel[] = [
-  'chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role',
-  'foreshadow', 'timeline', 'consistency'
-];
+const RIGHT_PANELS: readonly LayoutRightPanel[] = [...WORKBENCH_PANELS, ...AUX_PANELS];
+
+/** 旧预设里的 rightPanel 可能是 chapter/revision/plot 等旧值，读回时归一到新身份 */
+function normalizeRightPanel(raw: unknown): LayoutRightPanel {
+  return typeof raw === 'string' ? normalizeStoredPanel(raw) : DEFAULT_PANEL;
+}
 
 export interface LayoutStorage {
   getItem(key: string): string | null;
@@ -87,7 +95,7 @@ export function normalizePreset(input: Partial<LayoutPreset>): LayoutPreset {
     centerTab: CENTER_TABS.includes(input.centerTab as LayoutCenterTab) ? input.centerTab as LayoutCenterTab : FALLBACK_PRESET.centerTab,
     rightPanel: RIGHT_PANELS.includes(input.rightPanel as LayoutRightPanel)
       ? input.rightPanel as LayoutRightPanel
-      : FALLBACK_PRESET.rightPanel,
+      : normalizeRightPanel(input.rightPanel),
     leftWidth: clamp(Number(input.leftWidth), LEFT_WIDTH_RANGE.min, LEFT_WIDTH_RANGE.max),
     rightWidth: clamp(Number(input.rightWidth), RIGHT_WIDTH_RANGE.min, RIGHT_WIDTH_RANGE.max),
     leftCollapsed: input.leftCollapsed === true,
@@ -164,11 +172,11 @@ export function presetFromCurrent(
   return normalizePreset({ ...current, id, name, builtin: false });
 }
 
-/** 阶段 → 默认右栏面板（工作台强化设计 §4.1）：阶段切换后按此切右栏，不强制锁死 */
+/** 阶段 → 默认右栏面板（工作台强化设计 §4.1）：W20 起收口到待处理/推荐 */
 export function defaultPanelForStage(stage: 'draft' | 'revising' | 'pending_publish' | 'published'): LayoutRightPanel {
-  if (stage === 'revising') return 'revision';
-  if (stage === 'pending_publish') return 'version';
-  return 'chapter';
+  if (stage === 'revising') return 'pending';
+  if (stage === 'pending_publish') return 'pending';
+  return 'recommend';
 }
 
 function defaultStorage(): LayoutStorage | undefined {

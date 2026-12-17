@@ -10,7 +10,9 @@ import type {
 import { ChapterCharacterAppearanceEntity } from '../database/chapter-character-appearance.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { CharacterEntity } from '../database/character.entity';
+import { VolumeEntity } from '../database/volume.entity';
 import { WorkEntity } from '../database/work.entity';
+import { buildChapterOrder } from '../plot/chapter-order';
 
 // RA-4 T07 出场表与 cast 投影（技术方案 §3.3、任务规划 T07、门禁 G3）。
 // 写入按联合唯一键 (work_id, chapter_id, character_id) 去重；重复标记返回 409。
@@ -145,6 +147,66 @@ export class CharacterAppearanceService {
         left.name.localeCompare(right.name, 'zh-Hans-CN')
     );
     return { chapter_id: chapterId, entries };
+  }
+
+  /**
+   * W20 T04 角色卡「最近出场」：以出场表为权威，按全书章序（卷序 → 章序）倒序，
+   * 同章多条来源取最早出现时间；章节已删除（无行）时跳过，不伪造。
+   */
+  async listRecentAppearances(
+    authorId: string,
+    workId: string,
+    characterId: string,
+    limit = 5
+  ): Promise<{ character_id: string; items: Array<{ chapter_id: string; chapter_title: string; chapter_position: number; source: AppearanceSource; seen_at: string }> }> {
+    const manager = this.dataSource.manager;
+    await this.assertOwnedWork(manager, authorId, workId);
+    const character = await manager
+      .getRepository(CharacterEntity)
+      .findOneBy({ id: characterId, work_id: workId });
+    if (!character) throw new NotFoundException('角色不存在');
+
+    const rows = await manager.getRepository(ChapterCharacterAppearanceEntity).find({
+      where: { work_id: workId, character_id: characterId, deleted_at: IsNull() }
+    });
+    const chapterIds = [...new Set(rows.map((row) => row.chapter_id))];
+    if (chapterIds.length === 0) return { character_id: characterId, items: [] };
+
+    const chapters = await manager.getRepository(ChapterEntity).find({
+      where: { work_id: workId, id: In(chapterIds) }
+    });
+    const chapterById = new Map(chapters.map((chapter) => [chapter.id, chapter]));
+    const volumes = await manager.getRepository(VolumeEntity).find({ where: { work_id: workId } });
+    const order = buildChapterOrder(
+      volumes.map((volume) => ({ id: volume.id, position: volume.position })),
+      chapters.map((chapter) => ({ id: chapter.id, volume_id: chapter.volume_id, position: chapter.position }))
+    );
+
+    const earliest = new Map<string, { source: AppearanceSource; seen_at: string }>();
+    for (const row of rows) {
+      if (!chapterById.has(row.chapter_id)) continue;
+      const current = earliest.get(row.chapter_id);
+      const seenAt = row.created_at.toISOString();
+      if (!current || seenAt < current.seen_at) {
+        earliest.set(row.chapter_id, { source: row.source as AppearanceSource, seen_at: seenAt });
+      }
+    }
+
+    const max = Math.min(Math.max(limit, 1), 5);
+    const items: Array<{ chapter_id: string; chapter_title: string; chapter_position: number; source: AppearanceSource; seen_at: string }> = [];
+    for (const [chapterId, meta] of earliest) {
+      const chapter = chapterById.get(chapterId)!;
+      items.push({
+        chapter_id: chapterId,
+        chapter_title: chapter.title,
+        chapter_position: order.get(chapterId) ?? chapter.position,
+        source: meta.source,
+        seen_at: meta.seen_at
+      });
+    }
+    items.sort((left, right) =>
+      right.chapter_position - left.chapter_position || (left.chapter_id < right.chapter_id ? -1 : 1));
+    return { character_id: characterId, items: items.slice(0, max) };
   }
 
   /**
