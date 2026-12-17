@@ -127,6 +127,8 @@ describe('readAllFeatureFlags', () => {
       'selection.entities': false,
       'selection.granularity': false,
       'selection.discover': false,
+      // M-Ed-6 T06：正文批注与知识引用开关默认关（关闭即不建装饰、不请求接口）
+      'editor.annotationLayer': false,
     });
   });
 
@@ -232,5 +234,12 @@ describe('readAllFeatureFlags', () => {
     const all = readAllFeatureFlags(storage({}));
     expect(all['plot.nodeDraft']).toBe(false);
     expect(readAllFeatureFlags(storage({ 'plot.nodeDraft': '1' }))['plot.nodeDraft']).toBe(true);
+  });
+
+  it('M-Ed-6 T06：editor.annotationLayer 默认关，可逐项开关（回滚口径）', () => {
+    expect(DEFAULT_FEATURE_FLAGS['editor.annotationLayer']).toBe(false);
+    expect(readAllFeatureFlags(storage({}))['editor.annotationLayer']).toBe(false);
+    expect(readAllFeatureFlags(storage({ 'editor.annotationLayer': '1' }))['editor.annotationLayer']).toBe(true);
+    expect(readAllFeatureFlags(storage({ 'editor.annotationLayer': 'off' }))['editor.annotationLayer']).toBe(false);
   });
 });

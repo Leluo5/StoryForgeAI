@@ -14,6 +14,7 @@
 //   selection.entities  关 —— M3c-14 实体联动：关时无实体索引与角色/知识动作（G2）
 //   selection.granularity 关 —— M3c-14 粒度扩展：关时只有正文右键菜单（G3）
 //   selection.discover  关 —— M3c-14 可发现性：关时无首次提示/耗时档位/空搜索提示（G3）
+//   editor.annotationLayer 关 —— M-Ed-6 正文批注与知识引用：关时不建边注点装饰、不请求批注聚合（D04/D17）
 // 本文件为纯函数 + 常量，不依赖 React；storage 可注入以便测试。
 
 export type FeatureFlagKey =
@@ -59,7 +60,9 @@ export type FeatureFlagKey =
   // M3c-14 T05：粒度扩展（默认关闭；关闭时不注册段落/章节/剧情节点命令组）
   | 'selection.granularity'
   // M3c-14 T06：可发现性与信任（默认关闭；关闭时不弹首次提示、不标耗时档位、不显示空搜索提示）
-  | 'selection.discover';
+  | 'selection.discover'
+  // M-Ed-6 T06：正文批注与知识引用（默认关闭；关闭时不建边注点装饰、不请求批注聚合）
+  | 'editor.annotationLayer';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -87,7 +90,9 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'selection.semantic': false,
   'selection.entities': false,
   'selection.granularity': false,
-  'selection.discover': false
+  'selection.discover': false,
+  // M-Ed-6：正文批注与知识引用默认关；关闭即完全回滚（不建插件、不请求接口，数据保留 D17）
+  'editor.annotationLayer': false
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -137,6 +142,7 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'selection.semantic': readFeatureFlag('selection.semantic', storage),
     'selection.entities': readFeatureFlag('selection.entities', storage),
     'selection.granularity': readFeatureFlag('selection.granularity', storage),
-    'selection.discover': readFeatureFlag('selection.discover', storage)
+    'selection.discover': readFeatureFlag('selection.discover', storage),
+    'editor.annotationLayer': readFeatureFlag('editor.annotationLayer', storage)
   };
 }
