@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { DataSource } from 'typeorm';
 import { ChapterCharacterAppearanceEntity } from '../database/chapter-character-appearance.entity';
+import { ChapterEntity } from '../database/chapter.entity';
 import { CharacterEntity } from '../database/character.entity';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
 import { CharacterAppearanceService } from './character-appearance.service';
@@ -170,6 +171,43 @@ describe('CharacterAppearanceService (真实 PostgreSQL)', () => {
     // 他人作品：作品归属校验 404
     await expect(
       service.listCast(fixture.otherAuthorId, fixture.workId, fixture.chapterId)
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('W20 最近出场：按章序倒序取最近 5 章，跨作品 404', async () => {
+    const characterId = await createCharacter('林砚');
+    const chapterRepo = dataSource.getRepository(ChapterEntity);
+    const makeChapter = async (title: string, position: number) =>
+      chapterRepo.save(chapterRepo.create({
+        id: randomUUID(),
+        work_id: fixture.workId,
+        volume_id: fixture.volumeId,
+        title,
+        position,
+        document: { type: 'doc', content: [] },
+        version: 0,
+        content_hash: '0'.repeat(64),
+        stage: 'draft',
+        word_target: 0,
+        last_edited_at: null,
+        search_text: '',
+        stage_updated_at: null
+      }));
+
+    const second = await makeChapter('第二章', 2);
+    const third = await makeChapter('第三章', 3);
+    await service.recordAppearance(fixture.authorId, fixture.workId, fixture.chapterId, { character_id: characterId, source: 'manual' });
+    await service.recordAppearance(fixture.authorId, fixture.workId, second.id, { character_id: characterId, source: 'roleMark' });
+    await service.recordAppearance(fixture.authorId, fixture.workId, third.id, { character_id: characterId, source: 'anchor' });
+
+    const result = await service.listRecentAppearances(fixture.authorId, fixture.workId, characterId);
+    expect(result.character_id).toBe(characterId);
+    expect(result.items.map((item) => item.chapter_title)).toEqual(['第三章', '第二章', expect.any(String)]);
+    expect(result.items[0]?.source).toBe('anchor');
+    expect(result.items.length).toBeLessThanOrEqual(5);
+
+    await expect(
+      service.listRecentAppearances(fixture.otherAuthorId, fixture.workId, characterId)
     ).rejects.toMatchObject({ status: 404 });
   });
 });

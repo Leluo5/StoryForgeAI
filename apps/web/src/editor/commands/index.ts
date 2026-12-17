@@ -1,5 +1,5 @@
 // T05 命令注册表统一出口（apps/web/src/editor/commands/）
-export { createCommandRegistry, groupOrder } from './registry';
+export { createCommandRegistry, createEditorCommandRegistry, groupOrder } from './registry';
 export type { CommandRegistry } from './registry';
 export { buildCommandContext, AI_PARAM_COMMANDS } from './context';
 export type { BuildContextInput } from './context';
@@ -33,3 +33,21 @@ export { createExportCommands, exportCommands, exportAvailability, selectionToMa
 // T15 剧情锚点命令（关联到剧情节点 / 查看所属剧情节点）
 export { createPlotCommands, plotCommands, blockAtSelection } from './plot';
 export type { PlotSelectionBlock } from './plot';
+// W22 实体联动命令（打开角色卡 / 查关系 / 查看设定 / 加入本轮生成）
+export { createEntityCommands, entityCommands, characterCandidateLabel, orderedCharacters, orderedKnowledge } from './entity';
+// W22 粒度扩展（段落 / 章节 / 剧情节点共用注册表，后注册覆盖前注册）
+export {
+  createGranularityRegistry,
+  buildGranularityMenu,
+  bindChapterGranularityMenu,
+  createChapterGranularityCommands,
+  createParagraphGranularityCommands,
+} from './granularity';
+export type {
+  GranularityCommand,
+  GranularityMenuItem,
+  GranularityRegistry,
+  MenuGranularity,
+  ChapterGranularityHandlers,
+  ParagraphGranularityHandlers,
+} from './granularity';

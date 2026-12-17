@@ -1,15 +1,17 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
-import { createAiCommands } from '../commands/ai';
-import { createAnnotateCommands } from '../commands/annotate';
+import type {
+  SelectionCharacterEntry,
+  SelectionKnowledgeEntry,
+  SelectionThresholds
+} from '@storyforge/contracts';
 import { buildCommandContext } from '../commands/context';
-import { createEditCommands } from '../commands/edit';
-import { createExportCommands } from '../commands/export';
-import { createPlotCommands } from '../commands/plot';
 import { applyParamChoice } from '../commands/params';
-import { createCommandRegistry } from '../commands/registry';
+import { createEditorCommandRegistry } from '../commands/registry';
 import { buildCommandTree } from '../commands/tree';
+import { recommendationForMenu } from '../selection/recommendations';
+import { countSelectionBlocks } from '../selection/semantic';
 import type { Size } from '../lib/place-menu';
 import type { ContextMenuRequest, ContextMenuTrigger } from '../plugins/context-menu';
 import type {
@@ -18,6 +20,7 @@ import type {
   CommentComposerPayload,
   EditorCommandContext,
   EditorCommandHost,
+  EntitySelectionPayload,
   MenuItemModel,
   PlotAnchorSelectionPayload,
   PlotNodeRefsSelectionPayload,
@@ -44,6 +47,13 @@ export const DEFAULT_CAPABILITIES: EditorCommandContext['capabilities'] = {
   aiMenu: false,
 };
 
+/** 菜单打开瞬间的实体索引快照（W22：由工作台注入，服务端为主 + 本地兜底） */
+export interface SelectionMenuIndex {
+  characters: readonly SelectionCharacterEntry[];
+  knowledge: readonly SelectionKnowledgeEntry[];
+  thresholds: SelectionThresholds;
+}
+
 /** 命令宿主依赖（不含 EditorView；view 由宿主组件按当前实例注入） */
 export interface EditorMenuHostDeps {
   workId: string;
@@ -67,6 +77,17 @@ export interface EditorMenuHostDeps {
   openPlotAnchorComposer?: ((payload: PlotAnchorSelectionPayload) => void) | undefined;
   /** 查看所属剧情节点：打开段落反查浮层 */
   openPlotNodeRefs?: ((payload: PlotNodeRefsSelectionPayload) => void) | undefined;
+  /** W22 实体索引快照；未开启语义/实体开关时可为空 */
+  selectionIndex?: SelectionMenuIndex | null | undefined;
+  /** W22 语义化开关（editor.selectionSemantic） */
+  selectionSemanticEnabled?: boolean | undefined;
+  /** W22 实体联动开关（editor.selectionEntity） */
+  selectionEntityEnabled?: boolean | undefined;
+  /** W22 实体动作：打开右栏角色卡 / 查关系 / 查看设定 / 加入生成 */
+  openCharacterCard?: ((payload: EntitySelectionPayload) => void) | undefined;
+  openCharacterRelations?: ((payload: EntitySelectionPayload) => void) | undefined;
+  openKnowledgeEntry?: ((payload: EntitySelectionPayload) => void) | undefined;
+  addKnowledgeToGeneration?: ((payload: EntitySelectionPayload) => void) | undefined;
 }
 
 /** 浏览器原生剪贴板适配（不可用时写抛错、读返回空串，由命令层提示） */
@@ -100,8 +121,17 @@ export function createEditorCommandHost(deps: EditorMenuHostDeps, view: EditorVi
     ...(deps.plotAnchorAvailable !== undefined && { plotAnchorAvailable: deps.plotAnchorAvailable }),
     ...(deps.openPlotAnchorComposer !== undefined && { openPlotAnchorComposer: deps.openPlotAnchorComposer }),
     ...(deps.openPlotNodeRefs !== undefined && { openPlotNodeRefs: deps.openPlotNodeRefs }),
+    ...(deps.openCharacterCard !== undefined && { openCharacterCard: deps.openCharacterCard }),
+    ...(deps.openCharacterRelations !== undefined && { openCharacterRelations: deps.openCharacterRelations }),
+    ...(deps.openKnowledgeEntry !== undefined && { openKnowledgeEntry: deps.openKnowledgeEntry }),
+    ...(deps.addKnowledgeToGeneration !== undefined && {
+      addKnowledgeToGeneration: deps.addKnowledgeToGeneration
+    }),
   };
 }
+
+/** 选区覆盖的顶层块数（W22 跨段信号）：坐标越界或异常时返回 0 */
+export { countSelectionBlocks } from '../selection/semantic';
 
 export interface EditorContextMenuHostProps {
   /** 当前 ProseMirror 视图（未就绪时不渲染菜单） */
@@ -122,24 +152,29 @@ export function EditorContextMenuHost({ view, request, deps, onClose }: EditorCo
   const depsRef = useRef(deps);
   depsRef.current = deps;
 
-  // 三入口共用同一注册表（D12）：注释 + AI + 编辑 + 导出
-  const registry = useMemo(
-    () => createCommandRegistry([
-      ...createAnnotateCommands({ createTodo }),
-      ...createAiCommands(),
-      ...createEditCommands(),
-      ...createExportCommands(),
-      ...createPlotCommands(),
-    ]),
-    []
-  );
+  // 三入口共用同一注册表（D12）：注释 + AI + 编辑 + 导出 + 剧情 + 实体联动（W22）
+  // M3c-12 T03：组合提升为 `createEditorCommandRegistry()`，命令面板复用同一份命令对象
+  const registry = useMemo(() => createEditorCommandRegistry(), []);
 
   const context = useMemo<EditorCommandContext | null>(() => {
     if (!view || !request) return null;
     const latest = depsRef.current;
-    return buildCommandContext(
+    const snapshot = request.payload.snapshot;
+    const index = latest.selectionIndex ?? undefined;
+    const entityEnabled = latest.selectionEntityEnabled === true;
+    const recommendation = recommendationForMenu(
       {
-        snapshot: request.payload.snapshot,
+        text: snapshot.text,
+        blockCount: countSelectionBlocks(view, snapshot.from, snapshot.to),
+        characters: index?.characters ?? [],
+        knowledge: index?.knowledge ?? [],
+        ...(index?.thresholds ? { thresholds: index.thresholds } : {}),
+      },
+      { semantic: latest.selectionSemanticEnabled === true, entity: entityEnabled }
+    );
+    const base = buildCommandContext(
+      {
+        snapshot,
         readonly: latest.readonly,
         saveState: latest.saveState,
         aiTaskRunning: latest.aiTaskRunning ?? false,
@@ -148,6 +183,13 @@ export function EditorContextMenuHost({ view, request, deps, onClose }: EditorCo
       },
       typeof localStorage !== 'undefined' ? localStorage : undefined
     );
+    return {
+      ...base,
+      ...(recommendation ? { recommendation } : {}),
+      ...(entityEnabled && index
+        ? { selectionEntities: { characters: index.characters, knowledge: index.knowledge } }
+        : {}),
+    };
   }, [view, request]);
 
   const groups = useMemo(
@@ -191,9 +233,12 @@ export function EditorContextMenuHost({ view, request, deps, onClose }: EditorCo
         // 改选立即写回记忆；空参数表示恢复默认（删除记忆）
         if (typeof localStorage !== 'undefined') applyParamChoice(targetId, item.param, localStorage);
       }
-      const runContext = item.param
-        ? { ...context, params: { ...context.params, [targetId]: item.param } }
-        : context;
+      const runContext = {
+        ...context,
+        ...(item.param ? { params: { ...context.params, [targetId]: item.param } } : {}),
+        // W22：同名角色/多设定候选子菜单选中的目标 id
+        ...(item.entityId ? { entityId: item.entityId } : {}),
+      };
       void command.run(runContext);
     },
     [context, registry]

@@ -2,15 +2,26 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { applyOperations, canonicalizeContent, ensurePids, validateDocumentPids } from '@storyforge/editor-schema';
 import type { SaveChangeRequest, SaveChangeResponse } from '@storyforge/contracts';
-import { ConflictException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { WorkEntity } from '../database/work.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { ChapterChangeEntity } from '../database/chapter-change.entity';
+import { AuditService } from '../revision/audit.service';
+import { DraftOriginService } from '../revision/draft-origin.service';
+import { PlotAnchorLifecycleService } from '../plot/plot-anchor-lifecycle.service';
+import { extractPlainText, normalizePlainText } from './chapter-text';
 
 @Injectable()
 export class ChapterSaveService {
-  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
+  constructor(
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    // W25b §2.12：手工保存写段落来源（开关关闭时 no-op；单测可省略）
+    @Optional() @Inject(DraftOriginService) private readonly draftOrigins?: DraftOriginService,
+    // W25b §2.11：保存成功后防抖 2 秒校验本章锚点（失败不影响保存）
+    @Optional() @Inject(PlotAnchorLifecycleService) private readonly anchors?: PlotAnchorLifecycleService,
+    @Optional() @Inject(AuditService) private readonly audit?: AuditService
+  ) {}
 
   save(authorId: string, workId: string, chapterId: string, input: SaveChangeRequest): Promise<SaveChangeResponse> {
     return this.dataSource.transaction(async (manager) => {
@@ -90,7 +101,12 @@ export class ChapterSaveService {
       }
       const serverVersion = chapter.version + 1;
       const updated = await manager.update(ChapterEntity, { id: chapter.id, version: chapter.version }, {
-        document: document.toJSON(), version: serverVersion, content_hash: contentHash
+        document: document.toJSON(),
+        version: serverVersion,
+        content_hash: contentHash,
+        // W21：保存正文时同步搜索纯文本与最后编辑时间（导航按此排序/展示）
+        search_text: normalizePlainText(extractPlainText(document.toJSON())),
+        last_edited_at: new Date()
       });
       if (updated.affected !== 1) throw new ConflictException({ message: 'Chapter version conflict' });
       const change = changes.create();
@@ -105,6 +121,26 @@ export class ChapterSaveService {
       change.operations = input.operations;
       change.content_hash = contentHash;
       await changes.save(change);
+      // W25b §2.12：手工保存只给新增/文本变化的段落写 manual 来源；保存点隔离，失败不回滚正文
+      try {
+        await manager.transaction(async (originManager) =>
+          this.draftOrigins?.recordDocumentChange(originManager, {
+            workId,
+            chapterId,
+            sourceType: 'manual',
+            sourceId: null,
+            fromVersion: chapter.version,
+            toVersion: serverVersion,
+            summary: '手工保存',
+            before: chapter.document,
+            after: document.toJSON()
+          })
+        );
+      } catch {
+        await this.audit?.record(authorId, 'origin_write_failed', 'chapter', chapterId, {}, workId);
+      }
+      // W25b §2.11：保存成功后防抖校验锚点；不阻塞保存
+      this.anchors?.scheduleChapterValidation(workId, chapterId, authorId);
       return { change_id: input.change_id, server_version: serverVersion, content_hash: contentHash };
     });
   }

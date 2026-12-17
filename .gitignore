@@ -65,5 +65,8 @@ test-results/
 # 本地 brainstorm 产物
 .superpowers/
 
+# M6 发布密钥文件（只提交 infra/release.env.example，release.env 严禁入库）
+infra/release.env
+
 # 基础设施配置备份（改动前保留，禁止提交）
 infra/docker-compose.yml.bak-project

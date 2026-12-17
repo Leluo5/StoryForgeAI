@@ -40,14 +40,16 @@ function toMenuItem(command: EditorCommand, ctx: EditorCommandContext): MenuItem
   // 结果前置：命中记忆时标签带参数（§3.13）；扩写/缩写共用父项时由命令自定义
   const hasParam = PARAM_SUBMENU_COMMANDS.has(command.id);
   const remembered = hasParam ? ctx.params[command.id] : undefined;
-  const label = command.labelWithParams
-    ? command.labelWithParams(ctx.params)
-    : remembered
-      ? formatParamLabel(command.id, remembered)
-      : command.label;
+  const label = command.labelFor
+    ? command.labelFor(ctx)
+    : command.labelWithParams
+      ? command.labelWithParams(ctx.params)
+      : remembered
+        ? formatParamLabel(command.id, remembered)
+        : command.label;
 
   // 参数子菜单（T23）：子项 id 仅作唯一键，执行时以 parentId 回查父命令
-  const children: MenuItemModel[] | undefined = command.paramOptions?.map((option): MenuItemModel => {
+  const paramChildren: MenuItemModel[] | undefined = command.paramOptions?.map((option): MenuItemModel => {
     const checked = option.isDefault?.(ctx.params) === true;
     return {
       id: `${command.id}:${option.key}` as CommandId,
@@ -61,6 +63,13 @@ function toMenuItem(command: EditorCommand, ctx: EditorCommandContext): MenuItem
     };
   });
 
+  // W22 动态子菜单（同名角色纠正 / 多个设定候选）：子项执行父命令并携带 entityId
+  const entityChildren = command.childItems?.(ctx) ?? [];
+  const children: MenuItemModel[] = [
+    ...entityChildren,
+    ...(paramChildren ?? []).map((child) => ({ ...child, parentId: child.parentId ?? command.id }))
+  ];
+
   return {
     id: command.id,
     label,
@@ -69,7 +78,9 @@ function toMenuItem(command: EditorCommand, ctx: EditorCommandContext): MenuItem
     ...(command.shortcut !== undefined && { shortcut: command.shortcut }),
     ...(availability.reason !== undefined && { reason: availability.reason }),
     ...(hasParam && remembered && { defaultParam: JSON.stringify(remembered) }),
-    ...(children && children.length > 0 && { children }),
+    ...(command.cost !== undefined && { cost: command.cost }),
+    ...(command.recommended === true && { recommended: true }),
+    ...(children.length > 0 && { children }),
   };
 }
 
@@ -89,10 +100,13 @@ export function buildCommandTree(ctx: EditorCommandContext, registry: CommandReg
     const items = (ordered.get(groupId) ?? [])
       .map((command) => toMenuItem(command, ctx))
       .filter((item) => !item.hidden);
+    // W22：推荐项插入本组首位（只插不重排——主组动作之间保持原注册顺序）
+    const recommended = items.filter((item) => item.recommended);
+    const rest = items.filter((item) => !item.recommended);
     return {
       id: groupId,
       label: GROUP_LABELS[groupId],
-      items,
+      items: [...recommended, ...rest],
     };
   });
 }

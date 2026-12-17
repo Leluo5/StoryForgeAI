@@ -15,7 +15,7 @@
 // ============================================================================
 
 import { Button } from '@storyforge/ui';
-import type { RecommendItem, RecommendSurface } from '@storyforge/contracts';
+import type { RecommendFeedbackReason, RecommendItem, RecommendSurface } from '@storyforge/contracts';
 import type { RecommendCardStatus } from './recommendation-reducer';
 
 interface RecommendCardProps {
@@ -31,6 +31,10 @@ interface RecommendCardProps {
   onCite: (item: RecommendItem) => void;
   onAddGeneration: (item: RecommendItem) => void;
   onOpen: (entryId: string) => void;
+  /** W20：三档负反馈（不感兴趣 / 不相关 / 已掌握） */
+  onFeedback?: (entryId: string, reason: RecommendFeedbackReason) => void;
+  /** 本次会话已提交的反馈档位（用于按钮态） */
+  feedbackGiven?: RecommendFeedbackReason | undefined;
 }
 
 /** 主按钮文案：editor 偏「引用」，roleplay 偏「加入生成」（§七） */
@@ -79,9 +83,16 @@ export function RecommendCard({
   onToggleReason,
   onCite,
   onAddGeneration,
-  onOpen
+  onOpen,
+  onFeedback,
+  feedbackGiven
 }: RecommendCardProps) {
   const hasSignals = item.reason_detail.signals.length > 0;
+  const FEEDBACK_OPTIONS: Array<{ reason: RecommendFeedbackReason; label: string }> = [
+    { reason: 'not_interested', label: '不感兴趣' },
+    { reason: 'irrelevant', label: '不相关' },
+    { reason: 'already_known', label: '已掌握' }
+  ];
 
   return (
     <article
@@ -95,6 +106,11 @@ export function RecommendCard({
       </header>
 
       {item.preview && <p className="recommend-card__preview">{item.preview}</p>}
+
+      {/* W20 T03：降权可解释——只降权不屏蔽，卡片上明示原因 */}
+      {item.downranked || feedbackGiven ? (
+        <p className="recommend-card__downranked" role="status">因此前忽略已降权</p>
+      ) : null}
 
       {/* 主理由行：点击整行展开/收起（不跳页，§4.1） */}
       <button
@@ -142,6 +158,21 @@ export function RecommendCard({
           查看
         </Button>
       </footer>
+      {onFeedback ? (
+        <div className="recommend-card__feedback" role="group" aria-label="负反馈">
+          {FEEDBACK_OPTIONS.map((option) => (
+            <button
+              key={option.reason}
+              type="button"
+              aria-pressed={feedbackGiven === option.reason}
+              disabled={feedbackGiven === option.reason}
+              onClick={() => onFeedback(item.id, option.reason)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </article>
   );
 }

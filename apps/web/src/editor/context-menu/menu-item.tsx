@@ -1,3 +1,4 @@
+import { SELECTION_COST_LABEL } from '@storyforge/contracts';
 import type { MenuItemModel } from '../types';
 
 // ───────────────────────────── 菜单项（T06） ─────────────────────────────
@@ -43,6 +44,18 @@ export function MenuItem({ item, active, submenuOpen = false, onActivate, onInvo
       title={disabled && item.reason ? item.reason : undefined}
     >
       <span className="editor-menu-item-label">{item.label}</span>
+      {/* W22：推荐标记（只插不重排，命中语义/实体时才出现） */}
+      {item.recommended && (
+        <span className="editor-menu-item-badge" aria-label="推荐">
+          推荐
+        </span>
+      )}
+      {/* W22：耗时三档，只显示短/中/长，不暴露秒数 */}
+      {item.cost && (
+        <span className="editor-menu-item-cost" aria-label={`预计耗时${SELECTION_COST_LABEL[item.cost]}`}>
+          {SELECTION_COST_LABEL[item.cost]}
+        </span>
+      )}
       {item.shortcut && <kbd className="editor-menu-item-shortcut">{item.shortcut}</kbd>}
       {hasChildren && <span className="editor-menu-item-arrow" aria-hidden="true">▸</span>}
       {disabled && item.reason && (

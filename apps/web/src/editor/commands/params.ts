@@ -21,11 +21,21 @@ export const NEUTRAL_LABEL: Record<CommandId, string> = {
   'ai.expand': '扩写…',
   'ai.condense': '缩写…',
   'ai.rewrite': '改写…',
+  // W22 语义推荐动作
+  'ai.tone': '改语气',
+  'ai.subtext': '加潜台词',
+  'ai.sensory': '补五感',
+  'ai.tighten': '收束',
+  'ai.pace': '提速',
   'knowledge.reference': '引用到知识库',
   'knowledge.search': '搜索知识库',
   'knowledge.recommend': '相关推荐',
+  'knowledge.lookup': '查看设定',
+  'knowledge.inject': '加入本轮生成',
   'character.insert': '插入角色名',
   'character.mark': '标记角色出场',
+  'character.card': '打开角色卡',
+  'character.relations': '查关系',
   'plot.anchor': '关联到剧情节点',
   'plot.refs': '查看所属剧情节点',
   'edit.cut': '剪切',
@@ -34,6 +44,9 @@ export const NEUTRAL_LABEL: Record<CommandId, string> = {
   'edit.bold': '加粗',
   'edit.italic': '斜体',
   'edit.clearFormat': '清除格式',
+  // W22 跨段推荐动作
+  'edit.splitParagraph': '拆分段落',
+  'edit.mergeParagraphs': '合并段落',
   'export.copyMarkdown': '复制为 Markdown',
 };
 

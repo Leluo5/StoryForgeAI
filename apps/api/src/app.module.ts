@@ -10,6 +10,10 @@ import { AiTaskModule } from './ai/ai-task.module';
 import { AgentModule } from './agent/agent.module';
 import { PlotModule } from './plot/plot.module';
 import { CharacterModule } from './character/character.module';
+// W22 选区菜单：设定词索引模块（人名索引由 CharacterModule 复用同一服务）
+import { SelectionModule } from './selection/selection.module';
+// M-Ed-6 正文批注与知识引用：本章批注聚合（T03）与引用写路径（T04/T05）
+import { AnnotationModule } from './annotation/annotation.module';
 import { ArkClawModule } from './arkclaw/arkclaw.module';
 import { CollabModule } from './collab/collab.module';
 import { KnowledgeModule } from './knowledge/knowledge.module';
@@ -20,9 +24,12 @@ import { SiteConfigModule } from './site-config/site-config.module';
 import { ChatRoomModule } from './chat-room/chat-room.module';
 import { SelectionTaskModule } from './editor/selection-task.module';
 import { FeatureSettingsModule } from './feature-settings/feature-settings.module';
+import { WorkBackupModule } from './backup/work-backup.module';
+// M6 上线发布：就绪探针与四类观测指标数据来源（不改业务链路）
+import { OpsModule } from './ops/ops.module';
 
 @Module({
-  imports: [TypeOrmModule.forRoot({ ...AppDataSource.options }), AuthModule, WritingModule, RevisionModule, AiTaskModule, AgentModule, PlotModule, CharacterModule, ArkClawModule, CollabModule, KnowledgeModule, RecommendationModule, WorkflowModule, ModelModule, SiteConfigModule, ChatRoomModule, SelectionTaskModule, FeatureSettingsModule],
+  imports: [TypeOrmModule.forRoot({ ...AppDataSource.options }), AuthModule, WritingModule, RevisionModule, AiTaskModule, AgentModule, PlotModule, SelectionModule, CharacterModule, AnnotationModule, ArkClawModule, CollabModule, KnowledgeModule, RecommendationModule, WorkflowModule, ModelModule, SiteConfigModule, ChatRoomModule, SelectionTaskModule, FeatureSettingsModule, WorkBackupModule, OpsModule],
   controllers: [HealthController]
 })
 export class AppModule implements NestModule {

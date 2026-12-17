@@ -1,0 +1,157 @@
+# M6 T01/T02/T03/T04 · 单机发布拓扑（默认形态，O1 不采用 K8s）
+#
+# 构成：web（静态 + /api 同源反代）、api、worker、postgres（pgvector）、redis、migrate（一次性 job）
+# 启动顺序：postgres/redis 健康 → migrate 成功退出 → api/worker → api 就绪 → web
+# 用法：
+#   cp infra/release.env.example infra/release.env   # 填密钥（release.env 不入库）
+#   docker compose -f infra/docker-compose.release.yml --env-file infra/release.env up -d --build
+#   docker compose -f infra/docker-compose.release.yml --env-file infra/release.env run --rm migrate
+# 说明：
+#   - 只暴露 web 的 ${HTTP_PORT}；api/worker 不发布端口，TLS 由外层反代终结（P-02）；
+#   - 镜像标签用 git sha：IMAGE_TAG=$(git rev-parse --short HEAD)；
+#   - 迁移不在 api 启动流程里执行（O2），失败即停发布、保留备份。
+name: storyforge-release
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: storyforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 infra/release.env 配置 POSTGRES_PASSWORD}
+      POSTGRES_DB: storyforge
+    volumes:
+      - storyforge_release_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U storyforge -d storyforge"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    # 单机发布开启 AOF，重启不丢队列元数据（BullMQ 任务本身可从 DB 重建）
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - storyforge_release_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
+  # 独立迁移 job：成功退出后 api/worker 才启动；失败即中止发布（exit 非零）
+  migrate:
+    image: storyforge-api:${IMAGE_TAG:-latest}
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    command: ["node", "apps/api/dist/apps/api/src/database/run-migrations.js"]
+    env_file:
+      - ./release.env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://storyforge:${POSTGRES_PASSWORD:?}@postgres:5432/storyforge
+      # 迁移进程不做 Redis 操作，但 env 在 production 下强制校验连接串（M6 T04），显式给出
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    image: storyforge-api:${IMAGE_TAG:-latest}
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    command: ["node", "apps/api/dist/apps/api/src/main.js"]
+    restart: unless-stopped
+    env_file:
+      - ./release.env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3002"
+      # 单机拓扑：HTTP 进程不再内联消费队列，交给 worker 容器
+      QUEUE_WORKERS_ENABLED: "false"
+      DATABASE_URL: postgresql://storyforge:${POSTGRES_PASSWORD:?}@postgres:5432/storyforge
+      REDIS_URL: redis://redis:6379
+      WEB_ORIGIN: ${PUBLIC_ORIGIN:-http://127.0.0.1:8080}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # 就绪探针（DB + Redis）；未就绪返回 503，容器保持 starting
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3002/api/v1/health/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  # 队列消费者：与 api 同镜像、不同命令；无 HTTP 端口，用心跳文件做健康检查
+  worker:
+    image: storyforge-api:${IMAGE_TAG:-latest}
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    command: ["node", "apps/api/dist/apps/api/src/worker.js"]
+    restart: unless-stopped
+    env_file:
+      - ./release.env
+    environment:
+      NODE_ENV: production
+      QUEUE_WORKERS_ENABLED: "true"
+      DATABASE_URL: postgresql://storyforge:${POSTGRES_PASSWORD:?}@postgres:5432/storyforge
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "const s = require('fs').statSync('/tmp/storyforge-worker.heartbeat'); process.exit(Date.now() - s.mtimeMs < 30000 ? 0 : 1)"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
+
+  # 静态产物 + /api 同源反代；R2 回滚 = 指回上一 IMAGE_TAG 的 web 镜像
+  web:
+    image: storyforge-web:${IMAGE_TAG:-latest}
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+volumes:
+  storyforge_release_pg:
+  storyforge_release_redis:

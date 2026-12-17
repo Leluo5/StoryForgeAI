@@ -109,6 +109,46 @@ describe('buildCommandTree', () => {
     expect(polish.label).toBe('润色…');
     expect(polish.defaultParam).toBeUndefined();
   });
+
+  // ─────────────────────────── W22：推荐项插入与耗时标记 ───────────────────────────
+
+  it('W22: 推荐项插入本组首位，主组动作之间保持原顺序', () => {
+    const registry = createCommandRegistry([
+      cmd('ai.polish', 'ai', '润色…'),
+      cmd('ai.tone', 'ai', '改语气', { recommended: true, cost: 'medium' }),
+      cmd('ai.expand', 'ai', '扩写…'),
+      cmd('ai.subtext', 'ai', '加潜台词', { recommended: true, cost: 'medium' })
+    ]);
+    const tree = buildCommandTree(ctx(), registry);
+    expect(tree.find((g) => g.id === 'ai')!.items.map((item) => item.id)).toEqual([
+      'ai.tone',
+      'ai.subtext',
+      'ai.polish',
+      'ai.expand'
+    ]);
+    expect(tree.find((g) => g.id === 'ai')!.items[0]!.cost).toBe('medium');
+    expect(tree.find((g) => g.id === 'ai')!.items[0]!.recommended).toBe(true);
+    expect(tree.find((g) => g.id === 'ai')!.items[2]!.recommended).toBeUndefined();
+  });
+
+  it('W22: labelFor 动态标签优先于记忆参数，childItems 作为实体子菜单', () => {
+    const registry = createCommandRegistry([
+      cmd('character.card', 'knowledge', '打开角色卡', {
+        cost: 'short',
+        recommended: true,
+        labelFor: () => '打开角色卡：林晚 · 主角',
+        childItems: () => [
+          { id: 'character.card:a' as CommandId, label: '林晚 · 主角', available: true, hidden: false, entityId: 'a', parentId: 'character.card' },
+          { id: 'character.card:b' as CommandId, label: '林晚 · 反派', available: true, hidden: false, entityId: 'b', parentId: 'character.card' }
+        ]
+      })
+    ]);
+    const tree = buildCommandTree(ctx(), registry);
+    const item = tree.find((g) => g.id === 'knowledge')!.items[0]!;
+    expect(item.label).toBe('打开角色卡：林晚 · 主角');
+    expect(item.children?.map((child) => child.entityId)).toEqual(['a', 'b']);
+    expect(item.cost).toBe('short');
+  });
 });
 
 describe('filterMenuItems', () => {

@@ -29,6 +29,7 @@ import { ok, type AuthenticatedRequest } from '../common/http';
 import { CharacterGrowthEventEntity } from '../database/character-growth-event.entity';
 import { CharacterRelationEntity } from '../database/character-relation.entity';
 import { CharacterService, type CreateCharacterInput, type UpdateCharacterInput } from './character.service';
+import { SelectionIndexService } from '../selection/selection-index.service';
 
 type CreateCharacterRequest = z.infer<typeof createCharacterRequestSchema>;
 type UpdateCharacterRequest = z.infer<typeof updateCharacterRequestSchema>;
@@ -50,13 +51,14 @@ const MAX_LIMIT = 500;
 
 /**
  * M3c-2 角色接口（T21，9 个端点）。
- * 注意：`duplicates` / `random` 静态段必须声明在 `:characterId` 之前。
+ * 注意：`duplicates` / `random` / `index` 静态段必须声明在 `:characterId` 之前。
  */
 @Controller()
 @UseGuards(SessionGuard)
 export class CharacterController {
   constructor(
     @Inject(CharacterService) private readonly characters: CharacterService,
+    @Inject(SelectionIndexService) private readonly selectionIndex: SelectionIndexService,
     @Inject(DataSource) private readonly dataSource: DataSource
   ) {}
 
@@ -66,6 +68,15 @@ export class CharacterController {
   async duplicates(@Req() request: AuthenticatedRequest, @Param('workId') workId: string) {
     const groups = await this.characters.findDuplicates(request.author.id, workId);
     return ok(request, { groups });
+  }
+
+  /**
+   * W22 选区菜单人名索引（设计 §3.2）：角色 + 别名 + 最近出场（chapter_character_appearances）。
+   * 放在 CharacterController 内是因为 `characters/index` 必须优先于 `characters/:characterId` 匹配。
+   */
+  @Get('works/:workId/characters/index')
+  async index(@Req() request: AuthenticatedRequest, @Param('workId') workId: string) {
+    return ok(request, await this.selectionIndex.characterIndex(request.author.id, workId));
   }
 
   @Post('works/:workId/characters/random')

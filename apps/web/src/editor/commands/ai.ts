@@ -12,6 +12,7 @@ import {
   type ParamOption,
 } from '../types';
 import { createRequestId } from '../lib/request-id';
+import { isRecommendedCommand } from '../selection/recommendations';
 import { formatParamLabel } from './params';
 
 // ───────────────────────────── AI 组命令（T23，M-Ed-2） ─────────────────────────────
@@ -232,9 +233,19 @@ export async function runAiCommand(
 // ───────────────────────────── 命令组装 ─────────────────────────────
 
 /**
+ * W22 语义推荐动作的可用性：只有分类器判定为推荐项时才出现（不命中整项隐藏），
+ * 命中后仍走 AI 选区禁用矩阵（只读/冲突/生成中/短选区）。
+ */
+function recommendedAiAvailability(id: CommandId) {
+  return (ctx: EditorCommandContext): CommandAvailability =>
+    isRecommendedCommand(ctx, id) ? aiSelectionAvailability(ctx) : { available: false, hidden: true };
+}
+
+/**
  * 创建 AI 组命令（D12 三入口共用）：
  * - ai.continue 续写；ai.polish 润色；ai.expand 扩写/缩写；ai.rewrite 改写；
- * - ai.condense 注册但一级菜单不渲染（倍数由「扩写 / 缩写」子菜单统一选择）。
+ * - ai.condense 注册但一级菜单不渲染（倍数由「扩写 / 缩写」子菜单统一选择）；
+ * - W22 语义推荐动作（改语气/加潜台词/补五感/收束/提速）只在语义命中时插入，耗时均为「中」。
  */
 export function createAiCommands(): EditorCommand[] {
   return [
@@ -242,6 +253,7 @@ export function createAiCommands(): EditorCommand[] {
       id: 'ai.continue',
       label: '续写',
       group: 'ai',
+      cost: 'medium',
       when: aiContinueAvailability,
       run: (ctx) => runAiCommand(ctx, 'continue'),
       aliases: ['继续写', '接着写'],
@@ -250,6 +262,7 @@ export function createAiCommands(): EditorCommand[] {
       id: 'ai.polish',
       label: '润色…',
       group: 'ai',
+      cost: 'medium',
       when: aiSelectionAvailability,
       run: (ctx) => runAiCommand(ctx, 'polish'),
       paramOptions: toneOptions('ai.polish', 'webnovel'),
@@ -259,6 +272,7 @@ export function createAiCommands(): EditorCommand[] {
       id: 'ai.expand',
       label: EXPAND_NEUTRAL_LABEL,
       group: 'ai',
+      cost: 'medium',
       when: aiSelectionAvailability,
       run: (ctx) => runAiCommand(ctx, 'expand'),
       paramOptions: ratioOptions(),
@@ -269,6 +283,7 @@ export function createAiCommands(): EditorCommand[] {
       id: 'ai.condense',
       label: '缩写…',
       group: 'ai',
+      cost: 'medium',
       // 一级菜单不单独出现：0.6× 统一从「扩写 / 缩写」子菜单进入
       when: () => ({ available: false, hidden: true }),
       run: (ctx) => runAiCommand(ctx, 'condense'),
@@ -277,10 +292,62 @@ export function createAiCommands(): EditorCommand[] {
       id: 'ai.rewrite',
       label: '改写…',
       group: 'ai',
+      cost: 'medium',
       when: aiSelectionAvailability,
       run: (ctx) => runAiCommand(ctx, 'rewrite'),
       paramOptions: toneOptions('ai.rewrite', 'literary'),
       aliases: ['重写', '换个说法'],
+    },
+    // ── W22 语义推荐动作（对话/描写）：未命中语义时整项不渲染 ──
+    {
+      id: 'ai.tone',
+      label: '改语气',
+      group: 'ai',
+      cost: 'medium',
+      recommended: true,
+      when: recommendedAiAvailability('ai.tone'),
+      run: (ctx) => runAiCommand(ctx, 'polish'),
+      aliases: ['调整语气'],
+    },
+    {
+      id: 'ai.subtext',
+      label: '加潜台词',
+      group: 'ai',
+      cost: 'medium',
+      recommended: true,
+      when: recommendedAiAvailability('ai.subtext'),
+      run: (ctx) => runAiCommand(ctx, 'rewrite'),
+      aliases: ['潜台词', '话里有话'],
+    },
+    {
+      id: 'ai.sensory',
+      label: '补五感',
+      group: 'ai',
+      cost: 'medium',
+      recommended: true,
+      when: recommendedAiAvailability('ai.sensory'),
+      run: (ctx) => runAiCommand(ctx, 'expand'),
+      aliases: ['五感', '感官细节'],
+    },
+    {
+      id: 'ai.tighten',
+      label: '收束',
+      group: 'ai',
+      cost: 'medium',
+      recommended: true,
+      when: recommendedAiAvailability('ai.tighten'),
+      run: (ctx) => runAiCommand(ctx, 'condense'),
+      aliases: ['收紧', '精简'],
+    },
+    {
+      id: 'ai.pace',
+      label: '提速',
+      group: 'ai',
+      cost: 'medium',
+      recommended: true,
+      when: recommendedAiAvailability('ai.pace'),
+      run: (ctx) => runAiCommand(ctx, 'condense'),
+      aliases: ['加快节奏'],
     },
   ];
 }

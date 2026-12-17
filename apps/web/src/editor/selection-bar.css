@@ -41,3 +41,35 @@
   border-radius: 0 var(--radius-sm, 4px) var(--radius-sm, 4px) 0;
   color: var(--accent-600);
 }
+
+/* W22：AI 动作耗时档位（单段 AI = 中） */
+.editor-selection-bar__cost {
+  margin-left: 3px;
+  color: var(--text-tertiary);
+  font-size: 10px;
+}
+
+/* W22 可发现性：首次使用一次性轻提示（可关闭，不重复） */
+.editor-selection-hint {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px dashed var(--border-color);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-secondary, #f8fafc);
+  color: var(--text-secondary);
+  font-size: var(--fs-small);
+}
+
+.editor-selection-hint button {
+  margin-left: auto;
+  background: transparent;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 4px);
+  padding: 0 var(--sp-2);
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}

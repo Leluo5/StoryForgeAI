@@ -23,6 +23,7 @@ function item(overrides: Partial<RecommendItem> = {}): RecommendItem {
     },
     actions: ['cite', 'add_to_generation', 'open'],
     in_generation: false,
+    downranked: false,
     ...overrides
   };
 }
@@ -116,5 +117,28 @@ describe('RecommendCard', () => {
   it('预览为空时不渲染预览段', () => {
     render(<RecommendCard {...baseProps} item={item({ preview: '' })} />);
     expect(screen.queryByText('魔力分十级')).toBeNull();
+  });
+});
+
+// W20 T03：三档负反馈（不感兴趣 / 不相关 / 已掌握）+ 降权说明
+describe('RecommendCard 负反馈', () => {
+  it('渲染三档按钮并回传原因；已反馈档位置为按下态', async () => {
+    const onFeedback = vi.fn();
+    const props = { ...baseProps, item: item({ downranked: true }), onFeedback };
+    const { rerender } = render(<RecommendCard {...props} />);
+    expect(screen.getByText('因此前忽略已降权')).toBeTruthy();
+    const group = screen.getByRole('group', { name: '负反馈' });
+    await userEvent.click(within(group).getByRole('button', { name: '不感兴趣' }));
+    expect(onFeedback).toHaveBeenCalledWith(baseProps.item.id, 'not_interested');
+
+    rerender(<RecommendCard {...props} feedbackGiven="already_known" />);
+    const pressed = within(screen.getByRole('group', { name: '负反馈' })).getByRole('button', { name: '已掌握' });
+    expect(pressed).toHaveAttribute('aria-pressed', 'true');
+    expect(pressed).toBeDisabled();
+  });
+
+  it('没有 onFeedback 时不渲染负反馈组', () => {
+    render(<RecommendCard {...baseProps} />);
+    expect(screen.queryByRole('group', { name: '负反馈' })).toBeNull();
   });
 });

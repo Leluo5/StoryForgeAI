@@ -22,6 +22,7 @@ import {
 } from '@storyforge/contracts';
 import { mergeGraphSignal } from './graph-signal';
 import type { RecommendationSignals } from './recommendation-events.service';
+import type { FeedbackAdjustments } from './recommendation-feedback.service';
 
 // ───────────────────────────── 类型定义 ─────────────────────────────
 
@@ -70,6 +71,8 @@ export interface ScoreBreakdown {
   recentPenalty: number;
   /** M-Rec-1：图谱一跳分量（可选） */
   graph?: number;
+  /** W20 T03：负反馈降权系数乘子（1 表示未降权；仅在 <1 时写入） */
+  feedbackPenalty?: number;
 }
 
 /** 理由信号条目 */
@@ -94,6 +97,8 @@ export interface ScoredRecommendation {
   };
   actions: string[];
   in_generation: boolean;
+  /** W20 T03：因负反馈降权（卡片标注「因此前忽略已降权」） */
+  downranked: boolean;
   breakdown: ScoreBreakdown;
 }
 
@@ -106,6 +111,8 @@ export interface RankOptions {
   diversifyMinTypes?: number;
   topWindow?: number;
   topMinTypes?: number;
+  /** W20 T03：负反馈降权状态（冷却类型在打分前过滤） */
+  feedback?: FeedbackAdjustments;
 }
 
 // ───────────────────────────── 常量 ─────────────────────────────
@@ -287,7 +294,8 @@ function buildReason(
 export function scoreCandidate(
   c: ScoringCandidate,
   ctx: ScoringContext,
-  signals?: RecommendationSignals
+  signals?: RecommendationSignals,
+  feedback?: FeedbackAdjustments
 ): ScoredRecommendation {
   const ctxTags = contextTagSet(ctx);
 
@@ -328,6 +336,14 @@ export function scoreCandidate(
     RECOMMEND_WEIGHTS.freshness * breakdown.freshness;
 
   score *= breakdown.recentPenalty;
+
+  // W20 T03 负反馈降权：per-entry 系数乘进最终 score（只降权不屏蔽）
+  const feedbackWeight = feedback?.weights.get(c.id) ?? 1;
+  if (feedbackWeight < 1) {
+    breakdown.feedbackPenalty = feedbackWeight;
+    score *= feedbackWeight;
+  }
+
   score = Math.max(0, Math.min(1, score)); // clamp [0, 1]
   score = Math.round(score * 1000) / 1000;
 
@@ -350,6 +366,7 @@ export function scoreCandidate(
     reason_detail: detail,
     actions: [...new Set(actions)],
     in_generation: false,
+    downranked: feedbackWeight < 1,
     breakdown
   };
 }
@@ -368,10 +385,14 @@ export function rankRecommendations(
   const diversifyMinTypes = options?.diversifyMinTypes ?? RECOMMEND_TOP_MIN_TYPES;
   const topWindow = options?.topWindow ?? RECOMMEND_TOP_WINDOW;
   const topMinTypes = options?.topMinTypes ?? RECOMMEND_TOP_MIN_TYPES;
+  const feedback = options?.feedback;
+  // W20 T03：冷却中的 entry_type 在打分前整类过滤（只降权不屏蔽的例外——冷却期不推荐该类型）
+  const cooldownTypes = feedback?.cooldownTypes ?? new Set<string>();
 
   const scored = candidates
     .filter((c) => !exclude.has(c.id))
-    .map((c) => scoreCandidate(c, ctx, signals))
+    .filter((c) => !cooldownTypes.has(c.type))
+    .map((c) => scoreCandidate(c, ctx, signals, feedback))
     .filter((s) => s.score >= minScore)
     .sort((a, b) => b.score - a.score);
 
@@ -415,16 +436,19 @@ export function rankRecommendations(
   return picked.slice(0, limit).sort((a, b) => b.score - a.score);
 }
 
-/** 冷启动：忽略 minScore，优先近更新 + 可引用；dismiss 屏蔽仍生效 */
+/** 冷启动：忽略 minScore，优先近更新 + 可引用；dismiss 屏蔽与负反馈冷却仍生效 */
 export function coldStartRank(
   candidates: ScoringCandidate[],
   ctx: ScoringContext,
   limit = RECOMMEND_DISPLAY_DEFAULT,
-  signals?: RecommendationSignals
+  signals?: RecommendationSignals,
+  feedback?: FeedbackAdjustments
 ): ScoredRecommendation[] {
   const ctx2: ScoringContext = { ...ctx, recentRefIds: [] };
+  const cooldownTypes = feedback?.cooldownTypes ?? new Set<string>();
   return candidates
-    .map((c) => scoreCandidate(c, ctx2, signals))
+    .filter((c) => !cooldownTypes.has(c.type))
+    .map((c) => scoreCandidate(c, ctx2, signals, feedback))
     .filter((s) => s.score > 0) // dismiss 屏蔽 score=0 被排除
     .sort((a, b) => {
       const ua = USAGE_BOOST.has(norm((a.breakdown as ScoreBreakdown & { tags?: string[] }).tags?.[0] ?? '')) ? 1 : 0;
@@ -445,13 +469,14 @@ interface CacheEntry {
 
 const cacheStore = new Map<string, CacheEntry>();
 
-/** 生成缓存 key */
+/** 生成缓存 key（feedbackSignature 非空时进入 key，避免负反馈状态变化后命中旧结果） */
 export function buildCacheKey(
   workId: string,
   chapterId: string | undefined,
   sceneIds: string[],
   tagSet: string[],
-  surface: string
+  surface: string,
+  feedbackSignature = ''
 ): string {
   const parts = [
     workId,
@@ -460,6 +485,7 @@ export function buildCacheKey(
     tagSet.sort().join(','),
     surface
   ];
+  if (feedbackSignature) parts.push(feedbackSignature);
   return parts.join('|');
 }
 
@@ -503,9 +529,10 @@ export class ScoringService {
     candidates: ScoringCandidate[],
     ctx: ScoringContext,
     limit?: number,
-    signals?: RecommendationSignals
+    signals?: RecommendationSignals,
+    feedback?: FeedbackAdjustments
   ): ScoredRecommendation[] {
-    return coldStartRank(candidates, ctx, limit, signals);
+    return coldStartRank(candidates, ctx, limit, signals, feedback);
   }
 
   /** 单个候选打分 */

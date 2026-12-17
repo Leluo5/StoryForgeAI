@@ -51,6 +51,10 @@ export class KnowledgeWorkRefEntity {
   @Column({ type: 'timestamptz', nullable: true })
   pinned_at!: Date | null;
 
+  // M-Ed-6 T02/T04：引用来源 manual（手动加入）| citation（正文引用自动收录）；存量默认 manual
+  @Column({ type: 'varchar', length: 16, default: 'manual' })
+  origin!: string;
+
   @Column({ type: 'uuid' })
   added_by!: string;
 

@@ -85,6 +85,8 @@ export function MenuSurface({
     const flat = flattenVisible(groups);
     return searchActive ? filterMenuItems(flat, query) : flat;
   }, [groups, searchActive, query]);
+  // 搜索无匹配时回退执行首项（设计 §5.1「无匹配，回车执行首项」）
+  const allItems = useMemo(() => flattenVisible(groups), [groups]);
 
   // 当前激活项（roving）
   const activeItem = visibleItems[activeIndex] ?? null;
@@ -144,10 +146,13 @@ export function MenuSurface({
       case 'Enter':
       case ' ': {
         event.preventDefault();
-        if (!activeItem) break;
+        // W22 §5.1：搜索无匹配时回车执行首项（首个可用项）
+        const fallback = visibleItems.length === 0 ? allItems.find((item) => item.available) ?? null : null;
+        const target = activeItem ?? fallback;
+        if (!target) break;
         // 有子菜单则展开并聚焦首项；否则可用才执行（§3.3）
-        if (activeItem.children?.length) onOpenSubmenu?.(activeItem);
-        else if (activeItem.available) onInvoke(activeItem);
+        if (target.children?.length) onOpenSubmenu?.(target);
+        else if (target.available) onInvoke(target);
         break;
       }
       case 'Escape': {
@@ -201,9 +206,26 @@ export function MenuSurface({
               e.preventDefault();
               onClose('esc');
             }
+            // W22 §5.1：搜索框内回车执行当前项；无匹配时执行首项（搜索框会吞掉冒泡，需在此处理）
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              const target =
+                activeItem ??
+                visibleItems[firstAvailableIndex(visibleItems)] ??
+                allItems.find((item) => item.available) ??
+                null;
+              if (!target) return;
+              if (target.children?.length) onOpenSubmenu?.(target);
+              else if (target.available) onInvoke(target);
+            }
             e.stopPropagation();
           }}
         />
+      )}
+      {searchActive && visibleItems.length === 0 && (
+        <p className="editor-menu-empty" role="status">
+          无匹配，回车执行首项
+        </p>
       )}
       {renderedGroups.map(({ group, items }, index) => (
         <Fragment key={group.id}>

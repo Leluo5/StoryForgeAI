@@ -15,7 +15,8 @@ function item(id: string, kind: RecommendItem['kind'] = 'entry'): RecommendItem 
     reason: '相关',
     reason_detail: { primary: '主理由', signals: [] },
     actions: ['cite', 'add_to_generation', 'open'],
-    in_generation: false
+    in_generation: false,
+downranked: false
   };
 }
 

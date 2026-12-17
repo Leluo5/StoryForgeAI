@@ -106,8 +106,16 @@ export function SelectionBar({ view, menu, coords, onDismiss, onMore }: Selectio
       onMouseDown={(event) => event.preventDefault()}
     >
       {QUICK_ACTIONS.map((action) => (
-        <button key={action.id} type="button" className="editor-selection-bar__btn" onClick={() => run(action)}>
+        <button
+          key={action.id}
+          type="button"
+          className="editor-selection-bar__btn"
+          title="预计耗时：中（单段 AI）"
+          onClick={() => run(action)}
+        >
           {action.label}
+          {/* W22：单段 AI 动作耗时标「中」，只显示档位不暴露秒数 */}
+          <span className="editor-selection-bar__cost" aria-hidden="true">中</span>
         </button>
       ))}
       {onMore && (

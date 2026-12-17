@@ -5,6 +5,10 @@ export interface TabItem {
   label: ReactNode;
   /** 禁用该页签 */
   disabled?: boolean;
+  /** W20：页签角标（只提示数量，不自动抢占内容）；0 或未传不渲染 */
+  badge?: number;
+  /** 角标的无障碍文案（缺省「N 条」） */
+  badgeLabel?: string;
 }
 
 export interface TabsProps {
@@ -42,6 +46,11 @@ export function Tabs({ items, activeKey, onChange, children, className, label }:
               onClick={() => onChange(item.key)}
             >
               {item.label}
+              {typeof item.badge === 'number' && item.badge > 0 ? (
+                <span className="sf-tabs__badge" aria-label={item.badgeLabel ?? `${item.badge} 条`}>
+                  {item.badge}
+                </span>
+              ) : null}
             </button>
           );
         })}

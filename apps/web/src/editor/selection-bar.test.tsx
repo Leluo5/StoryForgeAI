@@ -56,7 +56,14 @@ describe('SelectionBar（T27）', () => {
 
     const toolbar = screen.getByRole('toolbar', { name: '划词快捷操作' });
     expect(toolbar).toBeInTheDocument();
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['润色', '扩写', '缩写', '改写', '更多']);
+    // W22：AI 动作带耗时档位「中」（只显示档位，不暴露秒数）
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      '润色中',
+      '扩写中',
+      '缩写中',
+      '改写中',
+      '更多'
+    ]);
 
     fireEvent.click(screen.getByRole('button', { name: '润色' }));
     expect(startAiTask).toHaveBeenCalledWith(expect.objectContaining({ mode: 'polish', from: 1, to: 7, baseVersion: 5 }));

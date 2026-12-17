@@ -47,7 +47,7 @@ function LocationProbe() {
   return <output data-testid="location">{useLocation().search}</output>;
 }
 
-function renderPage(api: WorkbenchClient, entry = `/works/${workId}/write/${chapterId}?tab=manuscript&panel=chapter`) {
+function renderPage(api: WorkbenchClient, entry = `/works/${workId}/write/${chapterId}?tab=manuscript&panel=recommend`) {
   return render(<MemoryRouter initialEntries={[entry]}><Routes>
     <Route path="/works/:workId/write/:chapterId" element={<><WorkbenchRoute client={api} /><LocationProbe /></>} />
   </Routes></MemoryRouter>);
@@ -87,7 +87,7 @@ describe('WorkbenchRoute', () => {
   it('normalizes invalid deep-link state and persists panel collapse per work', async () => {
     const api = client();
     renderPage(api, `/works/${workId}/write/${chapterId}?tab=revisions&panel=comments`);
-    expect(await screen.findByTestId('location')).toHaveTextContent('?tab=manuscript&panel=chapter');
+    expect(await screen.findByTestId('location')).toHaveTextContent('?tab=manuscript&panel=recommend');
     // 需求1：左侧栏宽度拖动条已移除，展开/收起仍可用 —— 点击「收起左侧栏」收起并持久化 leftCollapsed
     const collapse = await screen.findByRole('button', { name: '收起左侧栏' });
     await userEvent.click(collapse);
@@ -143,7 +143,7 @@ describe('WorkbenchRoute', () => {
 
     // 中央页签栏已移除（需求三改由 header「剧情树」按钮切换），改用 header 功能入口进入剧情
     await userEvent.click(within(screen.getByRole('group', { name: '创作功能入口' })).getByRole('button', { name: '剧情树' }));
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?tab=plot&panel=plot'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?tab=plot&panel=recommend'));
     // 正文编辑器不能被卸载，只是收进 hidden 容器
     expect(view.container.querySelector('.ProseMirror')).toBe(editor);
     expect(editor.closest('[hidden]')).not.toBeNull();
@@ -153,26 +153,21 @@ describe('WorkbenchRoute', () => {
   it('opens the plot tab and panel from a deep link', async () => {
     const api = client();
     renderPage(api, `/works/${workId}/write/${chapterId}?tab=plot&panel=plot`);
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?tab=plot&panel=plot'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?tab=plot&panel=recommend'));
     expect(await screen.findByRole('button', { name: '新建空树' })).toBeVisible();
     await waitFor(() => expect(api.plot?.fetchTree).toHaveBeenCalledWith(workId));
   });
 
-  // 知识库已从工作台右侧 tab 迁移到作品库页头入口（独立路由 /knowledge），旧深链 ?panel=knowledge 不再合法：
-  // 页面应安全归一化为默认面板（chapter），且不渲染知识库面板。
-  // 注意：Agent 管理在 main 中是合法右侧面板（F11 协同），故 tab 应存在，仅 knowledge 归一化。
-  it('normalizes the legacy knowledge deep link back to the chapter panel', async () => {
+  // W20 T01：知识成为五个固定身份之一（推荐/角色/生成/待处理/知识），深链合法并渲染只读摘要
+  it('renders the knowledge identity panel from a deep link', async () => {
     const api = client();
     renderPage(api, `/works/${workId}/write/${chapterId}?tab=manuscript&panel=knowledge`);
-    // 非法 panel 被归一化：URL 不再保留 knowledge
-    await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('panel=knowledge'));
-    expect(screen.getByTestId('location')).toHaveTextContent('panel=chapter');
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('panel=knowledge'));
     const rightTabs = screen.getByRole('tablist', { name: '右侧面板' });
-    expect(within(rightTabs).queryByRole('tab', { name: '知识库' })).toBeNull();
-    // Agent 管理是合法面板，tab 应存在；深链为 knowledge（归一化到 chapter），故面板不渲染
-    expect(within(rightTabs).getByRole('tab', { name: 'Agent 管理' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: '知识库' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Agent 管理' })).toBeNull();
+    for (const name of ['推荐', '角色', '生成', '待处理', '知识']) {
+      expect(within(rightTabs).getByRole('tab', { name })).toBeInTheDocument();
+    }
+    expect(screen.getByRole('tabpanel', { name: '知识' })).toBeVisible();
   });
 
   // 未在作品库选择作品直接进入工作台（或作品已被删除）时，getTree 返回 404，
@@ -209,15 +204,13 @@ describe('WorkbenchRoute', () => {
     expect(screen.queryByRole('heading', { name: '深链作品' })).toBeNull();
   });
 
-  // Agent 管理在 main 中是合法右侧面板（F11 协同）：深链 ?panel=agent 应保留并渲染 Agent 管理，
-  // 而非被归一化为章节信息（本分支曾删除该面板，merge 后恢复 main 语义，测试跟随 main）。
-  it('keeps the agent panel as a legal deep-link target and renders it', async () => {
+  // W20 T01：Agent 管理不再占右栏，旧深链重定向到中央「创作工具」+ 生成面板
+  it('redirects the legacy agent deep link to the tools tab and generation panel', async () => {
     const api = client();
     renderPage(api, `/works/${workId}/write/${chapterId}?tab=manuscript&panel=agent`);
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('panel=agent'));
-    const rightTabs = screen.getByRole('tablist', { name: '右侧面板' });
-    expect(within(rightTabs).getByRole('tab', { name: 'Agent 管理' })).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Agent 管理' })).toBeVisible();
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?tab=tools&panel=ai'));
+    expect(screen.getByRole('tabpanel', { name: '创作工具' })).toBeVisible();
+    expect(screen.getByRole('tabpanel', { name: '生成' })).toBeVisible();
   });
 
   // 功能入口（写作 / 角色版图 / 剧情树 / 创作工具）位于写作工作台页头，点击后导航到对应功能。
@@ -235,7 +228,7 @@ describe('WorkbenchRoute', () => {
 
     // 写作：切换到中央 manuscript 页签
     await userEvent.click(within(entries).getByRole('button', { name: '写作' }));
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?tab=manuscript&panel=chapter'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?tab=manuscript&panel=recommend'));
 
     // 角色版图：切换到中央 roles 页签并同步打开右侧 role 面板
     await userEvent.click(within(entries).getByRole('button', { name: '角色版图' }));
@@ -243,11 +236,11 @@ describe('WorkbenchRoute', () => {
 
     // 剧情树：切换到中央 plot 页签并同步打开右侧 plot 面板
     await userEvent.click(within(entries).getByRole('button', { name: '剧情树' }));
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?tab=plot&panel=plot'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?tab=plot&panel=recommend'));
 
     // 创作工具：切换为独立中央视图（tools 页签），不再打开右侧 AI 面板
     await userEvent.click(within(entries).getByRole('button', { name: '创作工具' }));
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?tab=tools&panel=chapter'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?tab=tools&panel=recommend'));
     // 独立中央视图渲染创作工具面板
     expect(screen.getByRole('tabpanel', { name: '创作工具' })).toBeVisible();
   });
@@ -315,5 +308,76 @@ describe('WorkbenchRoute generation bar', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('WorkbenchRoute W19 工作台六项接入', () => {
+  it('布局预设开启后渲染切换条，点击「改稿」切换右栏与宽度', async () => {
+    localStorage.setItem('workbench.layout', '1');
+    renderPage(client());
+    await screen.findByRole('heading', { name: '深链作品' });
+    const bar = await screen.findByRole('group', { name: '布局预设' });
+    await userEvent.click(within(bar).getByRole('button', { name: '改稿' }));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('panel=pending'));
+  });
+
+  it('节奏底栏开启后显示本地统计，关闭时不渲染', async () => {
+    localStorage.setItem('workbench.rhythm', '1');
+    const { unmount } = renderPage(client());
+    await screen.findByRole('heading', { name: '深链作品' });
+    expect(await screen.findByLabelText('写作节奏')).toBeInTheDocument();
+    unmount();
+    localStorage.removeItem('workbench.rhythm');
+    renderPage(client());
+    await screen.findByRole('heading', { name: '深链作品' });
+    expect(screen.queryByLabelText('写作节奏')).toBeNull();
+  });
+
+  it('关闭 editor.annotationLayer 时深链 panel=annotation 不请求聚合，只提示未开启', async () => {
+    localStorage.setItem('editor.annotationLayer', '0');
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+      const url = String(input);
+      urls.push(url);
+      const data = url.includes('/annotations')
+        ? { chapter_id: chapterId, chapter_version: 0, partial: false, truncated: false, annotations: [] }
+        : { comments: [] };
+      return new Response(JSON.stringify({ data, request_id: 'req-annotation-off' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }));
+    const api = client();
+    renderPage(api, `/works/${workId}/write/${chapterId}?tab=manuscript&panel=annotation`);
+    // 与 e2e 保持一致：关闭态提示「批注功能未开启。」
+    expect((await screen.findAllByText(/批注功能未开启。/)).length).toBeGreaterThan(0);
+    // 关闭口径：不建插件、不发聚合请求（D04）
+    expect(urls.some((url) => url.includes('/annotations'))).toBe(false);
+    expect(screen.queryByRole('heading', { name: '批注' })).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('关闭 editor.annotationLayer 时深链 panel=annotation 不请求聚合，只提示未开启', async () => {
+    localStorage.setItem('editor.annotationLayer', '0');
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+      const url = String(input);
+      urls.push(url);
+      const data = url.includes('/annotations')
+        ? { chapter_id: chapterId, chapter_version: 0, partial: false, truncated: false, annotations: [] }
+        : { comments: [] };
+      return new Response(JSON.stringify({ data, request_id: 'req-annotation-off' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }));
+    const api = client();
+    renderPage(api, `/works/${workId}/write/${chapterId}?tab=manuscript&panel=annotation`);
+    // 与 e2e 保持一致：关闭态提示「批注功能未开启。」
+    expect((await screen.findAllByText(/批注功能未开启。/)).length).toBeGreaterThan(0);
+    // 关闭口径：不建插件、不发聚合请求（D04）
+    expect(urls.some((url) => url.includes('/annotations'))).toBe(false);
+    expect(screen.queryByRole('heading', { name: '批注' })).toBeNull();
+    vi.unstubAllGlobals();
   });
 });

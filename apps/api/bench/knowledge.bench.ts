@@ -12,6 +12,7 @@ import { KnowledgeEntryEmbeddingEntity } from '../src/database/knowledge-entry-e
 import { KnowledgeEntriesService } from '../src/knowledge/entries.service';
 import { KnowledgeBackupService } from '../src/knowledge/knowledge-backup.service';
 import { findSimilar, type EmbeddingRecord } from '../src/knowledge/similarity';
+import { env } from '../src/config/env';
 
 const DATABASE_URL = process.env.DATABASE_URL ?? 'postgresql://storyforge:storyforge@127.0.0.1:5433/storyforge_test';
 const AUTHOR_ID = '00000000-0000-4000-8000-000000000b41';
@@ -151,13 +152,35 @@ async function main(): Promise<void> {
   const backupMs = ms(t0);
   const backupOk = backup.entry_count >= GLOBAL_N;
 
+  // ④ W18 T07 预览开启后的全局列表：50 条/页，30 次（含 preview/flags 计算）
+  console.log('[bench] ④ 预览开启的全局列表（50 条/页，含 preview/flags）...');
+  env.KNOWLEDGE_PREVIEW = true;
+  const previewSamples: number[] = [];
+  try {
+    for (let i = 0; i < 30; i++) {
+      const t = performance.now();
+      await entriesSvc.listEntries(AUTHOR_ID, { scope: 'global', keyword: `全局条目 ${i % 200}`, limit: 50 });
+      previewSamples.push(ms(t));
+    }
+  } finally {
+    env.KNOWLEDGE_PREVIEW = false;
+  }
+  previewSamples.sort((a, b) => a - b);
+  const previewP95 = percentile(previewSamples, 95);
+
   // 输出
   console.log('\n══════════ M3c-3 知识库 T41 性能基准 ══════════');
   console.log(`全局列表检索  P50=${listP50}ms  P95=${listP95}ms   门禁 P50≤200 / P95≤1000`);
   console.log(`作品相似度    P95=${simP95}ms                        门禁 P95≤1000`);
   console.log(`备份 2000 条  ${backupMs}ms（entry_count=${backup.entry_count}）  门禁 ≤60000ms`);
+  console.log(`预览列表      P95=${previewP95}ms                    门禁 P95≤300（W18 T07）`);
   const pass =
-    listP50 <= 200 && listP95 <= 1000 && simP95 <= 1000 && backupMs <= 60000 && backupOk;
+    listP50 <= 200 &&
+    listP95 <= 1000 &&
+    simP95 <= 1000 &&
+    backupMs <= 60000 &&
+    backupOk &&
+    previewP95 <= 300;
   console.log(`结果：${pass ? '✅ PASS' : '❌ FAIL'}`);
   console.log('══════════════════════════════════════════════');
 

@@ -11,6 +11,7 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -26,6 +27,7 @@ import {
   knowledgeEntryCreateRequestSchema,
   knowledgeEntryPatchRequestSchema,
   knowledgeEntryPurgeRequestSchema,
+  knowledgeEntryVisibilityRequestSchema,
   knowledgeFlagsRequestSchema,
   knowledgeRestructureRequestSchema,
   knowledgeSearchQuerySchema,
@@ -38,6 +40,7 @@ import type {
   KnowledgeEntryCreateRequest,
   KnowledgeEntryPatchRequest,
   KnowledgeEntryPurgeRequest,
+  KnowledgeEntryVisibilityRequest,
   KnowledgeFlagsRequest,
   KnowledgeRestructureRequest,
   KnowledgeSearchQuery,
@@ -52,6 +55,10 @@ import { KnowledgeTrashService } from './trash.service';
 import { KnowledgeIngestService } from './knowledge-ingest.service';
 import { KnowledgeRefsService } from './refs.service';
 import { KnowledgeReferencesService } from './references.service';
+import { env } from '../config/env';
+
+// 开关关闭时的错误码（与 merge/preview 关闭态 404 口径一致）
+const KNOWLEDGE_WORK_PRIVATE_DISABLED = 'KNOWLEDGE_WORK_PRIVATE_DISABLED';
 
 /**
  * 知识库条目与库级接口层（M3c-3 v1.1 双层库口径）。
@@ -270,5 +277,24 @@ export class KnowledgeEntriesController {
     @Param('entryId') entryId: string
   ) {
     return ok(request, await this.references.previewReferences(request.author.id, entryId));
+  }
+
+  // ── W18 T06 切换可见性（全局 ↔ 作品私有；confirm=true 必填；关闭态 404） ──
+
+  @Put('entries/:entryId/visibility')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CsrfGuard)
+  async setVisibility(
+    @Req() request: AuthenticatedRequest,
+    @Param('entryId') entryId: string,
+    @Body(new ZodValidationPipe(knowledgeEntryVisibilityRequestSchema)) body: KnowledgeEntryVisibilityRequest
+  ) {
+    if (!env.KNOWLEDGE_WORK_PRIVATE) {
+      throw new NotFoundException({
+        code: KNOWLEDGE_WORK_PRIVATE_DISABLED,
+        message: '作品私有条目功能未开启'
+      });
+    }
+    return ok(request, await this.entries.setVisibility(request.author.id, entryId, body));
   }
 }

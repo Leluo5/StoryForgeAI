@@ -49,7 +49,8 @@ describe('fetchRecommend', () => {
         reason: '相关',
         reason_detail: { primary: '主理由', signals: [{ key: 'tag', label: '标签命中' }] },
         actions: ['cite', 'open'],
-        in_generation: false
+        in_generation: false,
+downranked: false
       }],
       pool_size: 1,
       degraded: false,

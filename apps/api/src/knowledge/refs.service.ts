@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   KnowledgeEntryDetail,
   KnowledgeEntrySummary,
+  KnowledgeRefOrigin,
   KnowledgeRefStatus
 } from '@storyforge/contracts';
 import { knowledgeErrorCode } from '@storyforge/contracts';
@@ -53,6 +54,8 @@ function toRefSummary(ref: KnowledgeWorkRefEntity, entry: KnowledgeEntryEntity |
     structure_status: (entry?.structure_status ?? 'ready') as KnowledgeEntrySummary['structure_status'],
     favorite: ref.favorite,
     pinned: ref.pinned,
+    // M-Ed-6 T04：引用来源徽标（manual 手动加入 / citation 正文引用自动收录）
+    origin: (ref.origin ?? 'manual') as KnowledgeRefOrigin,
     ref_status: computeRefStatus(entry, ref.entry_id),
     created_at: ref.created_at.toISOString(),
     updated_at: ref.updated_at.toISOString()
@@ -75,7 +78,7 @@ export class KnowledgeRefsService {
     return aggregateReferenceCounts(this.dataSource, ownerId, entryIds);
   }
 
-  // 读取活跃全局条目（供引用/副本校验）；不存在或已软删 → null
+  // 读取活跃全局条目（供引用/副本校验）；不存在、已软删或作品私有（W18 T06）→ null
   private async findActiveGlobalEntry(
     manager: EntityManager,
     authorId: string,
@@ -83,6 +86,7 @@ export class KnowledgeRefsService {
   ): Promise<KnowledgeEntryEntity | null> {
     const entry = await manager.getRepository(KnowledgeEntryEntity).findOneBy({ id: entryId });
     if (!entry || entry.library_scope !== 'global' || entry.owner_id !== authorId) return null;
+    if ((entry.visibility ?? 'global') !== 'global') return null;
     return entry;
   }
 
@@ -136,6 +140,7 @@ export class KnowledgeRefsService {
             favorite: false,
             pinned: false,
             pinned_at: null,
+            origin: 'manual',
             added_by: authorId
           });
           await this.refreshSnapshot(manager, ref, entry);
@@ -157,14 +162,69 @@ export class KnowledgeRefsService {
     });
   }
 
+  // ───────────────────────────── 正文引用自动收录（M-Ed-6 T04） ─────────────────────────────
+
+  /**
+   * 正文引用自动收录（设计 02 §5.2）：由 `KnowledgeCitationService` 在创建引用的事务内调用。
+   * 规则：
+   *   - 本作品库条目已在书架，直接返回 null，不建 ref；
+   *   - 已存在 ref 直接返回，**不改 origin**（manual 优先于 citation）；
+   *   - 新建 ref 写入调用方传入的 origin，并复用 refreshSnapshot 写有界快照；
+   *   - 并发唯一键冲突后重查，保证幂等。
+   */
+  async ensureRefForEntry(
+    manager: EntityManager,
+    input: { actorId: string; workId: string; entry: KnowledgeEntryEntity; origin: KnowledgeRefOrigin }
+  ): Promise<KnowledgeWorkRefEntity | null> {
+    if (input.entry.library_scope !== 'global') return null;
+    const repo = manager.getRepository(KnowledgeWorkRefEntity);
+    const existing = await repo.findOneBy({ work_id: input.workId, entry_id: input.entry.id });
+    if (existing) return existing;
+
+    let ref = repo.create({
+      id: randomUUID(),
+      owner_id: input.actorId,
+      work_id: input.workId,
+      entry_id: input.entry.id,
+      snapshot_title: '',
+      snapshot_type: '',
+      snapshot_tags: [],
+      snapshot_excerpt: '',
+      snapshot_structured: null,
+      favorite: false,
+      pinned: false,
+      pinned_at: null,
+      origin: input.origin,
+      added_by: input.actorId
+    });
+    await this.refreshSnapshot(manager, ref, input.entry);
+    try {
+      ref = await repo.save(ref);
+    } catch (err) {
+      const e = err as { code?: string };
+      if (e?.code !== '23505') throw err;
+      const conflicted = await repo.findOneBy({ work_id: input.workId, entry_id: input.entry.id });
+      if (!conflicted) throw err;
+      ref = conflicted;
+    }
+    return ref;
+  }
+
   // ───────────────────────────── 作品库引用列表 ─────────────────────────────
 
-  async listRefs(authorId: string, workId: string): Promise<KnowledgeEntrySummary[]> {
+  async listRefs(
+    authorId: string,
+    workId: string,
+    query: { origin?: KnowledgeRefOrigin | undefined } = {}
+  ): Promise<KnowledgeEntrySummary[]> {
     return this.dataSource.transaction(async (manager) => {
       const work = await manager.getRepository(WorkEntity).findOneBy({ id: workId });
       if (!work || work.author_id !== authorId) throw new NotFoundException('Work not found or not owned');
+      const where: { work_id: string; origin?: string } = { work_id: workId };
+      // M-Ed-6 T04：?origin=manual|citation 过滤；不传返回全部（兼容旧客户端）
+      if (query.origin) where.origin = query.origin;
       const refs = await manager.getRepository(KnowledgeWorkRefEntity).find({
-        where: { work_id: workId },
+        where,
         order: { updated_at: 'DESC' }
       });
       const result: KnowledgeEntrySummary[] = [];

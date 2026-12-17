@@ -18,6 +18,7 @@ import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { AuditService } from '../revision/audit.service';
 import { env } from '../config/env';
 import { normalizeAliasKey } from './character-candidate.normalize';
+import { extractPlainText, normalizePlainText } from '../writing/chapter-text';
 
 const BATCH_SIZE = 50;
 const EXCERPT_MAX = 120;
@@ -496,7 +497,12 @@ export class CharacterArchiveScanService {
         .getRepository(ChapterEntity)
         .createQueryBuilder('c')
         .update()
-        .set({ document: newDoc as unknown as ProseMirrorNode } as Record<string, unknown>)
+        .set({
+          document: newDoc as unknown as ProseMirrorNode,
+          // W21：角色扫描写入锚点也会改正文，同步检索文本与最后编辑时间
+          search_text: normalizePlainText(extractPlainText(newDoc)),
+          last_edited_at: new Date()
+        } as Record<string, unknown>)
         .where('id = :id', { id: chapter.id })
         .execute();
       chapter.document = newDoc;

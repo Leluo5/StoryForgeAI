@@ -1,0 +1,32 @@
+.draft-origin-badge {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+  padding: var(--sp-1) var(--sp-2);
+}
+
+.draft-origin-badge__label {
+  white-space: nowrap;
+}
+
+.draft-origin-badge__error {
+  color: var(--danger-600, #dc2626);
+}
+
+.draft-origin-badge__history {
+  position: absolute;
+  bottom: 100%;
+  left: var(--sp-2);
+  z-index: 20;
+  margin: 0 0 var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  list-style: none;
+  min-width: 220px;
+  background: var(--surface-raised, #fff);
+  border: 1px solid var(--border-default, #d4d4d8);
+  border-radius: var(--radius-sm, 6px);
+  box-shadow: var(--shadow-md, 0 8px 24px rgb(0 0 0 / 12%));
+}

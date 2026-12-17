@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import type { Comment, ProseMirrorNode } from '@storyforge/contracts';
+import type { Comment, AnnotationRef, ProseMirrorNode } from '@storyforge/contracts';
 import {
   canonicalizeContent,
   documentToMarkdown,
@@ -13,6 +13,7 @@ import { useSelectionTask, type StartSelectionTaskInput } from './ai/use-selecti
 import { buildCommandContext } from './commands/context';
 import { createEditCommands } from './commands/edit';
 import { createCommandRegistry } from './commands/registry';
+import { syncEditorBridge, type EditorBridgeRef } from './command-bridge';
 import type { AiSelectionTaskInput, CommandId } from './types';
 import {
   createEditorCommandHost,
@@ -34,6 +35,9 @@ import { useShortcuts } from './shortcuts/use-shortcuts';
 import { createShortcutPersistence } from './shortcuts/persistence';
 import { ShortcutsSettingsModal } from './shortcuts/shortcuts-settings';
 import { useCharacterCount } from './status-bar/use-character-count';
+import { DraftOriginBadge } from './draft-origin-badge';
+import { paragraphPidAt } from './draft-origin';
+import { readFeatureFlag } from './feature-flags';
 import { EditorToolbar, type ToolbarAction } from './toolbar/editor-toolbar';
 import { useToolbarCollapse } from './toolbar/use-toolbar-collapse';
 import './toolbar/editor-toolbar.css';
@@ -75,6 +79,12 @@ export interface EditorPaneProps {
   commentAnchors?: Comment[] | undefined;
   /** 点击评论锚点标记（T05）：由工作台打开评论面板 */
   onOpenComment?: ((commentId: string) => void) | undefined;
+  /** M-Ed-6：正文批注与知识引用开关（editor.annotationLayer）；关闭时不渲染边注点 */
+  annotationLayerEnabled?: boolean | undefined;
+  /** M-Ed-6：本章批注聚合（与统一批注面板共用一份数据源） */
+  annotations?: readonly AnnotationRef[] | undefined;
+  /** M-Ed-6：点击段落边注点 → 打开统一批注面板 */
+  onOpenAnnotation?: ((pid: string) => void) | undefined;
   /**
    * 编辑器句柄外抛（M-Ed-5 T03）：多页签切换前从 getView() 读取 selection / scrollTop，
    * 切回时据此恢复；不传时行为与当前完全一致。
@@ -82,13 +92,19 @@ export interface EditorPaneProps {
   editorHandleRef?: MutableRefObject<ProseMirrorEditorHandle | null> | undefined;
   /** 本章钩子回收章节候选（M3c-6 T03 §6.2）：同作品章节 {id,title}，来自 tree.chapters */
   hookChapterOptions?: ReadonlyArray<{ id: string; title: string }> | undefined;
+  /**
+   * 命令面板桥接（M3c-12 T03）：富文本且 view 就绪时注册，Markdown / 未挂载时置空，
+   * 面板据此整组隐藏编辑器命令；不传时行为与改造前一致。
+   */
+  commandBridgeRef?: EditorBridgeRef | undefined;
 }
 
 export function EditorPane({
   initialDocument, readOnly, onDocument, onMarkdownDraft, roleMarks, chapterMarks, onDismissMark,
   menu, contextMenuEnabled = true, linkageEnabled = false, chapterId, isFocus = false, typewriter = false, onAiAccepted,
   documentVersion, hasPendingWrites = false, selectionBar = false, highlightPid, commentAnchors, onOpenComment,
-  perfDecorationsEnabled = true, editorHandleRef, hookChapterOptions
+  perfDecorationsEnabled = true, editorHandleRef, hookChapterOptions, commandBridgeRef,
+  annotationLayerEnabled = false, annotations, onOpenAnnotation
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
   const [document, setDocument] = useState(initialDocument);
@@ -110,6 +126,25 @@ export function EditorPane({
   // 状态栏展示 + 手动控制（性能模式/恢复装饰）经 editorRef 转发回编辑器。
   const [decorationTier, setDecorationTier] = useState<DecorationTier>('L0');
   const editorRef = useRef<ProseMirrorEditorHandle>(null);
+  // W25b §2.12：当前光标所在段落 pid（开关 plot.draftTrace 打开时用于显示来源小标）
+  const [draftTraceEnabled] = useState(() => readFeatureFlag('plot.draftTrace'));
+  const [activePid, setActivePid] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!draftTraceEnabled) return;
+    const handleSelection = (): void => {
+      const view = editorRef.current?.getView();
+      if (!view) {
+        setActivePid(undefined);
+        return;
+      }
+      setActivePid(paragraphPidAt(view.state.doc, view.state.selection.from));
+    };
+    window.document.addEventListener('selectionchange', handleSelection);
+    return () => window.document.removeEventListener('selectionchange', handleSelection);
+  }, [draftTraceEnabled]);
+  useEffect(() => {
+    setActivePid(undefined);
+  }, [chapterId]);
   // M-Ed-5 T03：把内部编辑器句柄同步给外层（多页签切换前读 selection/scrollTop）。
   // editorRef.current 在 ProseMirrorEditor 挂载后才被赋值，这里用 effect 在每次渲染后同步；
   // 卸载时置 null，避免外层持用已销毁的视图。
@@ -117,6 +152,12 @@ export function EditorPane({
     if (editorHandleRef) editorHandleRef.current = editorRef.current;
     return () => { if (editorHandleRef) editorHandleRef.current = null; };
   }, [editorHandleRef]);
+  // M3c-12 T03：命令面板桥接。子组件先于本组件完成挂载，effect 执行时 view 已就绪；
+  // 切到 Markdown 时置空，面板随即整组隐藏编辑器命令（02-技术方案 §六.3）。
+  useEffect(() => {
+    if (!commandBridgeRef) return;
+    syncEditorBridge(commandBridgeRef, mode, editorRef.current?.getView() ?? null, menu ?? null);
+  }, [commandBridgeRef, mode, menu]);
   const toolbar = useToolbarCollapse({ isFocus });
   // 三入口共用注册表（D12）：工具栏只暴露编辑组的格式动作
   const toolbarRegistry = useMemo(() => createCommandRegistry(createEditCommands()), []);
@@ -312,6 +353,12 @@ export function EditorPane({
     typeof localStorage !== 'undefined' ? createShortcutPersistence(localStorage).load() : {}
   );
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // M3c-12 T04：命令面板「键盘快捷键帮助」经事件打开键位弹窗（不注册全局键位、不改 M-Ed-4 键位表）
+  useEffect(() => {
+    const handler = (): void => setShortcutsOpen(true);
+    window.addEventListener('storyforge:open-shortcuts', handler);
+    return () => window.removeEventListener('storyforge:open-shortcuts', handler);
+  }, []);
   const shortcutPersistence = useMemo(
     () => (typeof localStorage !== 'undefined' ? createShortcutPersistence(localStorage) : null),
     []
@@ -372,6 +419,9 @@ export function EditorPane({
           highlightPid={highlightPid}
           commentAnchors={commentAnchors}
           onOpenComment={onOpenComment}
+          annotationLayerEnabled={annotationLayerEnabled}
+          annotations={annotations}
+          onOpenAnnotation={onOpenAnnotation}
           onDecorationsTierChange={setDecorationTier}
           onDocument={(operations, next) => {
           setDocument(next); onDocument(operations, next);
@@ -390,6 +440,10 @@ export function EditorPane({
         只写 reader_feedback_links，不触发章节版本，不改正文。 */}
     {menu ? <PlotChapterFeedback workId={menu.workId} chapterId={menu.chapterId}
       onNotify={(message, kind) => menu.showToast(message, { durationMs: kind === 'error' ? 0 : 3000 })} /> : null}
+    {/* W25b §2.12：段落来源小标（开关 plot.draftTrace，只读；无记录显示未知） */}
+    {draftTraceEnabled && menu && chapterId && activePid ? (
+      <DraftOriginBadge workId={menu.workId} chapterId={chapterId} pid={activePid} />
+    ) : null}
     {/* 底栏（T13）：本章字数 / 今日新增 / 目标进度（§3.11 + D10）；T08：装饰档位与手动控制 */}
     <EditorStatusBar chars={count.chars} todayChars={count.todayChars} isFocus={isFocus}
       decorationTier={decorationTier}

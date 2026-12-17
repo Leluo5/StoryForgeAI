@@ -102,6 +102,8 @@ describe('readAllFeatureFlags', () => {
       'knowledge.recommend': false,
       // M-Ed-5 T01：多页签编辑开关默认关（D08 灰度）
       'editor.multiTab': false,
+      'editor.annotationLayer': false,
+      'palette.enabled': false,
       // M3c-6 T03：章末钩子开关默认关（plot.hooks 灰度）
       'plot.hooks': false,
       // M3c-6 T08：读者信息差开关默认关（plot.infoGap 灰度）
@@ -118,7 +120,61 @@ describe('readAllFeatureFlags', () => {
       'plot.health': false,
       // W18 T04-T05：知识库可扫读开关默认关（knowledge.preview 灰度）
       'knowledge.preview': false,
+      // W21：章节导航六开关默认关
+      'nav.health': false,
+      'nav.panels': false,
+      'nav.search': false,
+      'nav.batch': false,
+      'nav.meta': false,
+      'nav.linkage': false,
+      'nav.keyboard': false,
+      // W19：工作台六项开关默认关
+      'workbench.layout': false,
+      'workbench.session': false,
+      'workbench.stage': false,
+      'workbench.rhythm': false,
+      'workbench.import': false,
+      'workbench.voice': false,
+      // W25b：锚点生命周期 / 草稿来源 / 作品备份开关默认关
+      'plot.anchorLifecycle': false,
+      'plot.draftTrace': false,
+      'work.backup': false,
+      // W22：选区菜单四项独立开关默认关
+      'editor.selectionSemantic': false,
+      'editor.selectionEntity': false,
+      'editor.selectionGranularity': false,
+      'editor.selectionDiscoverability': false,
+      // M3c-12 T01：命令面板开关默认关（palette.enabled，G1 前不开）
     });
+  });
+
+  it('W22：选区菜单四项开关默认全关且快照含全部 key', () => {
+    for (const key of [
+      'editor.selectionSemantic',
+      'editor.selectionEntity',
+      'editor.selectionGranularity',
+      'editor.selectionDiscoverability'
+    ] as const) {
+      expect(DEFAULT_FEATURE_FLAGS[key]).toBe(false);
+      expect(readAllFeatureFlags(storage({}))[key]).toBe(false);
+    }
+    expect(readAllFeatureFlags(storage({ 'editor.selectionSemantic': '1' }))['editor.selectionSemantic']).toBe(true);
+  });
+
+  it('W21：章节导航开关默认全关且快照含全部 key', () => {
+    for (const key of ['nav.health', 'nav.panels', 'nav.search', 'nav.batch', 'nav.meta', 'nav.linkage', 'nav.keyboard'] as const) {
+      expect(DEFAULT_FEATURE_FLAGS[key]).toBe(false);
+      expect(readAllFeatureFlags(storage({}))[key]).toBe(false);
+    }
+  });
+
+  it('W19：工作台六项开关默认全关且快照含全部 key', () => {
+    for (const key of ['workbench.layout', 'workbench.session', 'workbench.stage', 'workbench.rhythm', 'workbench.import', 'workbench.voice'] as const) {
+      expect(DEFAULT_FEATURE_FLAGS[key]).toBe(false);
+      expect(readAllFeatureFlags(storage({}))[key]).toBe(false);
+    }
+    expect(readAllFeatureFlags(storage({ 'workbench.layout': '1' }))['workbench.layout']).toBe(true);
+    expect(readAllFeatureFlags(storage({ 'workbench.layout': '1' }))['workbench.session']).toBe(false);
   });
 
   it('M3c-5 T08：knowledge-tag-v2 默认关，且快照含该 key', () => {
@@ -195,5 +251,15 @@ describe('readAllFeatureFlags', () => {
     const all = readAllFeatureFlags(storage({}));
     expect(all['plot.health']).toBe(false);
     expect(readAllFeatureFlags(storage({ 'plot.health': '1' }))['plot.health']).toBe(true);
+  });
+
+  it('W25b：三开关默认关，逐个开启只影响自身', () => {
+    for (const key of ['plot.anchorLifecycle', 'plot.draftTrace', 'work.backup'] as const) {
+      expect(DEFAULT_FEATURE_FLAGS[key]).toBe(false);
+      expect(readAllFeatureFlags(storage({}))[key]).toBe(false);
+      const enabled = readAllFeatureFlags(storage({ [key]: '1' }));
+      expect(enabled[key]).toBe(true);
+      expect(Object.values(enabled).filter(Boolean)).toHaveLength(4);
+    }
   });
 });

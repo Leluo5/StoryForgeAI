@@ -6,6 +6,7 @@
 //   editor.perfDecorations 开 —— 装饰层（M-Ed-3）：关时行为与当前一致（D12）
 //   editor.linkage        开 —— 选区联动（M-Ed-4）：关时行为与当前一致（D12）
 //   editor.multiTab     关 —— 多页签编辑（M-Ed-5）：关时不渲染页签栏、不恢复页签，行为与单页签完全一致（D08）
+//   editor.annotationLayer 关 —— M-Ed-6 正文批注与知识引用：关时不建边注点装饰、不请求批注聚合（D04/D17）
 //   knowledge-tag-v2  关 —— 标签治理（管理页分类/搜索/合并/禁用 + 建议区）：关时隐藏治理入口与建议区，保持旧行为
 //   knowledge-injection 关 —— M3c-5 T10 生成前知识注入：关时抽屉不渲染「加入生成」、不渲染生成前确认条（D18）
 //   knowledge-refs      关 —— M3c-5 T13 引用展示：关时卡片/详情不显示引用信息，删除不预检引用（与改造前一致，D18）
@@ -19,6 +20,10 @@ export type FeatureFlagKey =
   | 'editor.linkage'
   // M-Ed-5 T01：多页签编辑（默认关闭，D08 关时行为与单页签一致）
   | 'editor.multiTab'
+  // M-Ed-6 T06：正文批注与知识引用（默认关闭；关时不建边注点、不请求聚合）
+  | 'editor.annotationLayer'
+  // M3c-12：命令面板（默认关闭；关闭时不监听 Ctrl/Cmd+K 与备用键、不渲染入口）
+  | 'palette.enabled'
   // M3c-5 T08：知识库标签治理
   | 'knowledge-tag-v2'
   // M3c-5 T10：生成前知识注入（抽屉「加入生成」+ 生成前确认条）
@@ -42,7 +47,33 @@ export type FeatureFlagKey =
   // W17 T06：树可观测性（默认关闭；关闭时「体检」面板与节点状态切换不渲染，API 404 优雅降级）
   | 'plot.health'
   // W18 T04-T05：知识库列表可扫读（默认关闭；关闭时不渲染 preview/状态簇与密度切换，保持旧卡片）
-  | 'knowledge.preview';
+  | 'knowledge.preview'
+  // W21 章节导航（默认关闭；各切片独立灰度，关闭时保持旧章节树/抽屉）
+  | 'nav.health'
+  | 'nav.panels'
+  | 'nav.search'
+  | 'nav.batch'
+  | 'nav.meta'
+  | 'nav.linkage'
+  | 'nav.keyboard'
+  // W19 工作台六项（默认关闭；各切片独立灰度，关闭时保持旧工作台行为）
+  | 'workbench.layout'
+  | 'workbench.session'
+  | 'workbench.stage'
+  | 'workbench.rhythm'
+  | 'workbench.import'
+  | 'workbench.voice'
+  // W25b 剧情 §2.11–§2.13（默认关闭；关闭时不渲染失效重挂/来源徽标/备份入口）
+  | 'plot.anchorLifecycle'
+  | 'plot.draftTrace'
+  | 'work.backup'
+  // W22 选区菜单 P1/P2 四项独立开关（默认关闭；关闭时菜单与实现前一致，D12 回滚口径）
+  | 'editor.selectionSemantic'
+  | 'editor.selectionEntity'
+  | 'editor.selectionGranularity'
+  | 'editor.selectionDiscoverability'
+  // M3c-12 T01：命令面板（默认关闭；关时不监听 Ctrl/Cmd+K 与备用键、不渲染入口）
+  | 'palette.enabled';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -52,6 +83,8 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'editor.perfDecorations': true,
   'editor.linkage': true,
   'editor.multiTab': false,
+  'editor.annotationLayer': false,
+  'palette.enabled': false,
   'knowledge-tag-v2': false,
   'knowledge-injection': false,
   'knowledge-refs': false,
@@ -63,7 +96,28 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'plot.template': false,
   'reader.feedback': false,
   'plot.health': false,
-  'knowledge.preview': false
+  'knowledge.preview': false,
+  'nav.health': false,
+  'nav.panels': false,
+  'nav.search': false,
+  'nav.batch': false,
+  'nav.meta': false,
+  'nav.linkage': false,
+  'nav.keyboard': false,
+  'workbench.layout': false,
+  'workbench.session': false,
+  'workbench.stage': false,
+  'workbench.rhythm': false,
+  'workbench.import': false,
+  'workbench.voice': false,
+  'plot.anchorLifecycle': false,
+  'plot.draftTrace': false,
+  'work.backup': false,
+  // W22：语义化 / 实体联动 / 粒度扩展 / 可发现性，四项独立灰度
+  'editor.selectionSemantic': false,
+  'editor.selectionEntity': false,
+  'editor.selectionGranularity': false,
+  'editor.selectionDiscoverability': false,
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -96,6 +150,8 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'editor.perfDecorations': readFeatureFlag('editor.perfDecorations', storage),
     'editor.linkage': readFeatureFlag('editor.linkage', storage),
     'editor.multiTab': readFeatureFlag('editor.multiTab', storage),
+    'editor.annotationLayer': readFeatureFlag('editor.annotationLayer', storage),
+    'palette.enabled': readFeatureFlag('palette.enabled', storage),
     'knowledge-tag-v2': readFeatureFlag('knowledge-tag-v2', storage),
     'knowledge-injection': readFeatureFlag('knowledge-injection', storage),
     'knowledge-refs': readFeatureFlag('knowledge-refs', storage),
@@ -107,6 +163,26 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'plot.template': readFeatureFlag('plot.template', storage),
     'reader.feedback': readFeatureFlag('reader.feedback', storage),
     'plot.health': readFeatureFlag('plot.health', storage),
-    'knowledge.preview': readFeatureFlag('knowledge.preview', storage)
+    'knowledge.preview': readFeatureFlag('knowledge.preview', storage),
+    'nav.health': readFeatureFlag('nav.health', storage),
+    'nav.panels': readFeatureFlag('nav.panels', storage),
+    'nav.search': readFeatureFlag('nav.search', storage),
+    'nav.batch': readFeatureFlag('nav.batch', storage),
+    'nav.meta': readFeatureFlag('nav.meta', storage),
+    'nav.linkage': readFeatureFlag('nav.linkage', storage),
+    'nav.keyboard': readFeatureFlag('nav.keyboard', storage),
+    'workbench.layout': readFeatureFlag('workbench.layout', storage),
+    'workbench.session': readFeatureFlag('workbench.session', storage),
+    'workbench.stage': readFeatureFlag('workbench.stage', storage),
+    'workbench.rhythm': readFeatureFlag('workbench.rhythm', storage),
+    'workbench.import': readFeatureFlag('workbench.import', storage),
+    'workbench.voice': readFeatureFlag('workbench.voice', storage),
+    'plot.anchorLifecycle': readFeatureFlag('plot.anchorLifecycle', storage),
+    'plot.draftTrace': readFeatureFlag('plot.draftTrace', storage),
+    'work.backup': readFeatureFlag('work.backup', storage),
+    'editor.selectionSemantic': readFeatureFlag('editor.selectionSemantic', storage),
+    'editor.selectionEntity': readFeatureFlag('editor.selectionEntity', storage),
+    'editor.selectionGranularity': readFeatureFlag('editor.selectionGranularity', storage),
+    'editor.selectionDiscoverability': readFeatureFlag('editor.selectionDiscoverability', storage),
   };
 }

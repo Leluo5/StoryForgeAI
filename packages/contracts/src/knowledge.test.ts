@@ -11,6 +11,10 @@ import {
   knowledgeEntryPreviewSchema,
   knowledgeEntrySummarySchema,
   knowledgeEntryTypeSchema,
+  knowledgeMergeSuggestionListQuerySchema,
+  knowledgeMergeSuggestionListResponseSchema,
+  knowledgeMergeSuggestionScanRequestSchema,
+  knowledgeMergeSuggestionSchema,
   knowledgeOriginSchema,
   knowledgeSearchQuerySchema,
   knowledgeStructuredResponseSchema,
@@ -332,6 +336,43 @@ describe('knowledge entry preview / flags', () => {
         flags: ['stale']
       })
     ).not.toThrow();
+  });
+});
+
+// W18 T01：合并建议契约（知识库强化设计-P1P2 §2.2）
+describe('knowledge merge suggestion contract', () => {
+  const suggestion = {
+    id: '00000000-0000-0000-0000-000000000002',
+    source: { id: '00000000-0000-0000-0000-000000000003', title: '《雪中悍刀行》', entry_type: 'article' },
+    target: { id: '00000000-0000-0000-0000-000000000004', title: '雪中悍刀行', entry_type: 'article' },
+    score: 1,
+    status: 'pending' as const,
+    expires_at: '2027-01-15T00:00:00.000Z',
+    created_at: '2026-12-16T00:00:00.000Z'
+  };
+
+  it('建议结构通过，score 越界与未知状态拒绝', () => {
+    expect(knowledgeMergeSuggestionSchema.parse(suggestion).score).toBe(1);
+    expect(() => knowledgeMergeSuggestionSchema.parse({ ...suggestion, score: 1.2 })).toThrow();
+    expect(() => knowledgeMergeSuggestionSchema.parse({ ...suggestion, status: 'merged' })).toThrow();
+    expect(() => knowledgeMergeSuggestionSchema.parse({ ...suggestion, extra: true })).toThrow();
+  });
+
+  it('列表查询与响应：状态过滤、limit 上限、items/total', () => {
+    expect(knowledgeMergeSuggestionListQuerySchema.parse({})).toEqual({});
+    expect(knowledgeMergeSuggestionListQuerySchema.parse({ status: 'ignored', limit: '5' })).toEqual({
+      status: 'ignored',
+      limit: 5
+    });
+    expect(() => knowledgeMergeSuggestionListQuerySchema.parse({ limit: '101' })).toThrow();
+    const list = knowledgeMergeSuggestionListResponseSchema.parse({ items: [suggestion], total: 1 });
+    expect(list.items).toHaveLength(1);
+  });
+
+  it('扫描请求 dry_run 可选，未知键拒绝', () => {
+    expect(knowledgeMergeSuggestionScanRequestSchema.parse({})).toEqual({});
+    expect(knowledgeMergeSuggestionScanRequestSchema.parse({ dry_run: true }).dry_run).toBe(true);
+    expect(() => knowledgeMergeSuggestionScanRequestSchema.parse({ dryRun: true })).toThrow();
   });
 });
 

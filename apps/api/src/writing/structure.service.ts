@@ -7,11 +7,12 @@ import { WorkEntity } from '../database/work.entity';
 import { VolumeEntity } from '../database/volume.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { countDocumentCharacters, toWork } from './work.service';
+import { extractPlainText, normalizePlainText } from './chapter-text';
 
 function toVolume(volume: VolumeEntity): Volume {
   return { id: volume.id, work_id: volume.work_id, title: volume.title, position: volume.position };
 }
-function toChapterSummary(chapter: ChapterEntity): ChapterSummary {
+export function toChapterSummary(chapter: ChapterEntity): ChapterSummary {
   return {
     id: chapter.id,
     work_id: chapter.work_id,
@@ -114,7 +115,12 @@ export class StructureService {
         position,
         document,
         version: 0,
-        content_hash: contentHash
+        content_hash: contentHash,
+        stage: 'draft',
+        word_target: 0,
+        last_edited_at: new Date(),
+        stage_updated_at: new Date(),
+        search_text: normalizePlainText(extractPlainText(document))
       }));
       return { ...toChapterSummary(chapter), document: chapter.document };
     });

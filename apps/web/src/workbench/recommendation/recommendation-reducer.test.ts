@@ -23,6 +23,7 @@ function item(id: string, score = 0.6, overrides: Partial<RecommendItem> = {}): 
     reason_detail: { primary: '主理由', signals: [] },
     actions: ['cite', 'add_to_generation', 'open'],
     in_generation: false,
+downranked: false,
     ...overrides
   };
 }

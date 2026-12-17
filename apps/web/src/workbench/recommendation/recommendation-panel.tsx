@@ -34,6 +34,8 @@ import {
 } from './recommendation-reducer';
 import { generationExtrasStore } from './generation-extras-store';
 import { RecommendCard } from './recommend-card';
+import { resetRecommendFeedback, submitRecommendFeedback } from './recommendation-feedback-client';
+import type { RecommendFeedbackReason } from '@storyforge/contracts';
 import './recommendation-panel.css';
 
 /** 面板外部注入的推荐上下文来源（工作台按当前章节/光标/角色填充） */
@@ -98,6 +100,8 @@ export function RecommendationPanel({
     createRecommendationPanelState
   );
   const [expanded, setExpanded] = useState(false);
+  // W20 T03：三档负反馈的本地回显（服务端系数/冷却为准；提交失败回退按钮态）
+  const [feedbackGiven, setFeedbackGiven] = useState<Record<string, RecommendFeedbackReason>>({});
   // 最新上下文与 reqId（请求发起时的快照，供竞态与 exclude 使用）
   const contextRef = useRef<RecommendationContextSource>(context);
   contextRef.current = context;
@@ -230,6 +234,30 @@ export function RecommendationPanel({
       .catch(() => {});
   }, [workId, chapterId]);
 
+  // W20 T03：三档负反馈——先回显按钮态，再提交；失败回退（不改正文、不删条目）
+  const handleFeedback = useCallback(async (entryId: string, reason: RecommendFeedbackReason): Promise<void> => {
+    setFeedbackGiven((prev) => ({ ...prev, [entryId]: reason }));
+    try {
+      await submitRecommendFeedback(workId, entryId, reason);
+    } catch {
+      setFeedbackGiven((prev) => {
+        const next = { ...prev };
+        delete next[entryId];
+        return next;
+      });
+    }
+  }, [workId]);
+
+  // 恢复默认偏好：清空本作品全部负反馈，面板回到无降权态
+  const handleResetFeedback = useCallback(async (): Promise<void> => {
+    try {
+      await resetRecommendFeedback(workId);
+      setFeedbackGiven({});
+    } catch {
+      // 失败保留原回显，用户可重试
+    }
+  }, [workId]);
+
   if (!enabled) return null;
 
   // ── collapsed：条带 + 角标（§6.1）
@@ -285,6 +313,11 @@ export function RecommendationPanel({
           <Button variant="ghost" size="sm" aria-label="折叠推荐面板" onClick={() => dispatch({ type: 'CLOSE' })}>
             折叠
           </Button>
+          {state.status === 'ready' ? (
+            <Button variant="ghost" size="sm" onClick={() => void handleResetFeedback()}>
+              恢复默认偏好
+            </Button>
+          ) : null}
         </div>
       </header>
 
@@ -345,6 +378,8 @@ export function RecommendationPanel({
               onCite={(candidate) => void handleCite(candidate)}
               onAddGeneration={handleAddGeneration}
               onOpen={onOpen}
+              onFeedback={(entryId, reason) => void handleFeedback(entryId, reason)}
+              feedbackGiven={feedbackGiven[item.id]}
             />
           ))}
           {hasActions && state.citeError && (

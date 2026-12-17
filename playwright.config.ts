@@ -41,6 +41,10 @@ export default defineConfig({
         PORT: '3002',
         WEB_ORIGIN: webOrigin,
         SESSION_TTL_SECONDS: '604800',
+        // M-Ed-6 T09：批注层灰度在浏览器 E2E 中固定关闭，用于验证「后端 503 + 前端零请求」
+        ANNOTATION_LAYER: 'false',
+        ANNOTATION_LAYER_AUTHOR_WHITELIST: '',
+        ANNOTATION_LAYER_WORK_WHITELIST: '',
         // W28：设置页 e2e 需要面板开启；生产默认关闭，仅在验收环境打开
         FEATURE_SETTINGS_PANEL: 'true'
       }

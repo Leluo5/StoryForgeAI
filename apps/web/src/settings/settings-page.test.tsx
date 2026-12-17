@@ -103,10 +103,12 @@ describe('SettingsPage', () => {
 
     const input = document.getElementById('setting-input-writing.autosave_delay_ms') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '50' } });
+    // 先等脏标记：确认快照已就绪，避免 getFeatureSettings 尚未 resolve 时保存被 early-return（既有基线抖动）
+    await waitFor(() => expect(screen.getByText('1 项未保存')).toBeVisible());
     await userEvent.click(screen.getByRole('button', { name: '保存更改' }));
 
     expect(updateFeatureSettings).not.toHaveBeenCalled();
-    expect(screen.getByText('不能小于 100 毫秒')).toBeVisible();
+    expect(await screen.findByText('不能小于 100 毫秒')).toBeVisible();
     expect(screen.getByText('有设置项不合法，请按提示修正后再保存')).toBeVisible();
   });
 

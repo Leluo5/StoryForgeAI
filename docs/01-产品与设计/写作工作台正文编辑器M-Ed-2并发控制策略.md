@@ -155,7 +155,7 @@ COMMIT
 
 | 策略 | 行为 | 适用 |
 |------|------|------|
-| **S1 严格（推荐 MVP）** | 同 `chapter_id` 仅允许 1 个 `queued|running` 的 `inline_*` kind | 实现简单、配额可控 |
+| **S1 严格（推荐 MVP）** | 同 `chapter_id` 仅允许 1 个 `queued\|running` 的 `inline_*` kind | 实现简单、配额可控 |
 | S2 宽松 | 允许多 inline 任务并行，但客户端仍只展示一个 preview | 服务端仍可能堆积 |
 
 MVP 采用 **S1**：创建前查询

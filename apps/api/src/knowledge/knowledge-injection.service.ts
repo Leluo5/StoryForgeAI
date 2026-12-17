@@ -301,7 +301,9 @@ export class KnowledgeInjectionService {
     referencedEntryIds: Set<string>
   ): void {
     const owned = entry.owner_id === authorId;
-    const ownGlobal = owned && entry.library_scope === 'global';
+    // W18 T06：全局条目必须 visibility='global' 才可注入（作品私有只在所属作品内可见）
+    const ownGlobal =
+      owned && entry.library_scope === 'global' && (entry.visibility ?? 'global') === 'global';
     const ownWork = owned && entry.library_scope === 'work' && entry.work_id === workId;
     if (ownGlobal || ownWork || referencedEntryIds.has(entry.id)) return;
     throw new NotFoundException('Knowledge entry not found');

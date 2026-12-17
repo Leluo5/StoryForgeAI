@@ -97,6 +97,10 @@
 }
 .workbench-left .tree-menu button:hover:not(:disabled) { background: var(--bg-hover); }
 .workbench-left .tree-menu button:disabled { color: var(--text-tertiary); cursor: not-allowed; }
+/* W22 粒度菜单：耗时档位（短/中/长），右对齐弱化显示 */
+.workbench-left .tree-menu .tree-menu-cost {
+  float: right; margin-left: var(--sp-2); color: var(--text-tertiary); font-size: var(--fs-small);
+}
 /* 需求5：折叠 / 展开按钮，与共享导航工具栏 .side-nav__toggle 同款样式 */
 .panel-collapse-toggle {
   display: flex; align-items: center; gap: 6px; width: 100%;
@@ -328,3 +332,72 @@
 .editor-tabs-bar__menu-item:hover { background: var(--bg-secondary); }
 /* 单视图加载态（T03） */
 .chapter-view-loading { width: min(100%, 720px); margin: 0 auto; color: var(--text-tertiary); font-size: var(--fs-small); }
+
+/* ── W19 工作台六项（布局预设 / 会话恢复 / 节奏底栏 / 拖入导入 / 语音）────────── */
+.layout-preset-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1);
+}
+.layout-preset-bar__save {
+  display: inline-flex; align-items: center; gap: var(--sp-1);
+  font: var(--fw-regular) var(--fs-small)/1.2 var(--font-sans); color: var(--text-secondary);
+}
+.layout-preset-bar__save input {
+  width: 120px; padding: 2px var(--sp-2);
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+  background: var(--bg-primary); color: var(--text-primary);
+  font: inherit;
+}
+.layout-preset-bar__error { flex-basis: 100%; margin: 0; color: var(--danger, #b42318); font-size: var(--fs-small); }
+.workbench-footer {
+  display: flex; flex-wrap: wrap; gap: var(--sp-4);
+  padding: var(--sp-1) var(--sp-3);
+  border-top: 1px solid var(--border-color);
+  font: var(--fw-regular) var(--fs-small)/1.4 var(--font-sans); color: var(--text-tertiary);
+}
+.markdown-import__list { max-height: 240px; overflow: auto; margin: var(--sp-2) 0; padding-left: var(--sp-4); }
+.markdown-import__hint { color: var(--text-tertiary); font-size: var(--fs-small); }
+.markdown-import__actions, .session-restore__actions {
+  display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-3);
+}
+.speech-input { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: auto; }
+.speech-input__error { color: var(--danger, #b42318); font-size: var(--fs-small); }
+
+/* W20 T01：剧情内容回中央页签，检查器就地展示，不再占用右栏 */
+.plot-tab-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: var(--sp-3);
+  height: 100%;
+  min-height: 0;
+}
+.plot-tab-inspector {
+  overflow: auto;
+  min-height: 0;
+  padding-left: var(--sp-3);
+  border-left: 1px solid var(--border-color);
+}
+@media (max-width: 1100px) {
+  .plot-tab-layout { grid-template-columns: minmax(0, 1fr); }
+  .plot-tab-inspector { border-left: none; padding-left: 0; }
+}
+
+/* W20 T07：面板快捷键开关（默认开，可关闭） */
+.workbench-right-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.workbench-hotkey-toggle {
+  appearance: none;
+  background: transparent;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 6px);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+.workbench-hotkey-toggle[aria-pressed='true'] { color: var(--accent, #4F46E5); border-color: currentColor; }
+.panel-hint { color: var(--text-secondary); font-size: 12px; }

@@ -5,6 +5,8 @@ import { readFeatureFlag } from '../editor/feature-flags';
 import type { ReaderFeedbackClient } from './reader-feedback-client';
 import { readerFeedbackClient } from './reader-feedback-client';
 import type { PlotClient } from './plot-client';
+import type { PlotAnchorLifecycleClient } from './plot-anchor-lifecycle-client';
+import { plotAnchorLifecycleClient } from './plot-anchor-lifecycle-client';
 import { plotErrorMessage, usePlotStore } from './plot-state';
 import {
   ANCHOR_STATUS_LABEL,
@@ -50,6 +52,8 @@ export interface PlotAnchorListProps {
   onOpenChapter?: ((chapterId: string, paragraphPid: string) => void) | undefined;
   /** M3c-6 T23 读者反馈反查（开关 reader.feedback 打开时按锚点章节显示反馈摘要） */
   feedbackClient?: Pick<ReaderFeedbackClient, 'summary'> | undefined;
+  /** W25b §2.11 锚点生命周期（开关 plot.anchorLifecycle 打开时重挂/解除走新端点） */
+  lifecycleClient?: PlotAnchorLifecycleClient | undefined;
 }
 
 function feedbackLine(row: ReaderChapterSummary | undefined): string {
@@ -68,10 +72,14 @@ export function PlotAnchorList({
   chapterSource = defaultChapterSource,
   chapterDocumentSource = defaultChapterDocumentSource,
   onOpenChapter,
-  feedbackClient: injectedFeedback
+  feedbackClient: injectedFeedback,
+  lifecycleClient: injectedLifecycle
 }: PlotAnchorListProps): JSX.Element {
   const store = usePlotStore();
   const client = injectedClient ?? store.client;
+  const lifecycle = injectedLifecycle ?? plotAnchorLifecycleClient;
+  // W25b：开关打开时失效锚点重挂走 rebind、移除走 detach（保留事件），否则保持旧「先建新再删旧」
+  const [lifecycleEnabled] = useState(() => readFeatureFlag('plot.anchorLifecycle'));
   const [anchors, setAnchors] = useState<PlotTextAnchor[]>([]);
   const [chapters, setChapters] = useState<ReadonlyArray<{ id: string; title: string }>>(chaptersProp ?? []);
   const [loading, setLoading] = useState(false);
@@ -210,13 +218,22 @@ export function PlotAnchorList({
     setBusy(true);
     setError('');
     try {
-      // 先建新关联再删旧关联：新建失败时原关联仍在
-      await client.createAnchor(store.workId, nodeId, {
-        chapter_id: chapterId,
-        paragraph_pid: paragraph.pid,
-        excerpt: anchorExcerpt(paragraph.text)
-      });
-      if (replacingId) await client.deleteAnchor(store.workId, nodeId, replacingId);
+      if (lifecycleEnabled && replacingId) {
+        // W25b：重挂到同章新段落（服务端校验 pid 与跨章），不删旧行
+        await lifecycle.rebind(store.workId, replacingId, {
+          chapter_id: chapterId,
+          paragraph_pid: paragraph.pid,
+          excerpt: anchorExcerpt(paragraph.text)
+        });
+      } else {
+        // 先建新关联再删旧关联：新建失败时原关联仍在
+        await client.createAnchor(store.workId, nodeId, {
+          chapter_id: chapterId,
+          paragraph_pid: paragraph.pid,
+          excerpt: anchorExcerpt(paragraph.text)
+        });
+        if (replacingId) await client.deleteAnchor(store.workId, nodeId, replacingId);
+      }
       const result = await client.listAnchors(store.workId, nodeId);
       setAnchors(result.anchors);
       store.notifyAnchorsChanged();
@@ -233,10 +250,19 @@ export function PlotAnchorList({
     setBusy(true);
     setError('');
     try {
-      await client.deleteAnchor(store.workId, nodeId, anchor.id);
-      setAnchors((prev) => prev.filter((item) => item.id !== anchor.id));
-      store.notifyAnchorsChanged();
-      store.setNotice('关联段落已移除');
+      if (lifecycleEnabled) {
+        // W25b：解除关联保留行与事件，不硬删
+        await lifecycle.detach(store.workId, anchor.id);
+        const result = await client.listAnchors(store.workId, nodeId);
+        setAnchors(result.anchors);
+        store.notifyAnchorsChanged();
+        store.setNotice('关联已解除（记录保留）');
+      } else {
+        await client.deleteAnchor(store.workId, nodeId, anchor.id);
+        setAnchors((prev) => prev.filter((item) => item.id !== anchor.id));
+        store.notifyAnchorsChanged();
+        store.setNotice('关联段落已移除');
+      }
     } catch (cause) {
       setError(plotErrorMessage(cause));
     } finally {

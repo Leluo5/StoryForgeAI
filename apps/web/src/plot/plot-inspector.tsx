@@ -40,6 +40,11 @@ interface PlotInspectorProps {
   chapters?: ReadonlyArray<{ id: string; title: string }> | undefined;
   /** 点击关联段落：跳转正文并高亮该段 */
   onOpenChapter?: ((chapterId: string, paragraphPid: string) => void) | undefined;
+  /**
+   * W25a §2.8：「标记伏笔」入口（产品口径 3：先放检查器，W26 再统一到右键菜单）。
+   * 由工作台切到伏笔面板并带上当前节点；不传则不渲染该入口。
+   */
+  onMarkForeshadow?: ((nodeId: string) => void) | undefined;
 }
 
 const defaultCharacterSource: OwnerCharacterSource = async (workId) => {
@@ -61,6 +66,15 @@ export function PlotInspector(props: PlotInspectorProps = {}): JSX.Element {
       {node ? (
         <>
           <NodeForm key={`${node.id}-${node.updated_at}`} node={node} />
+          {props.onMarkForeshadow ? (
+            <section className="plot-inspector-section" aria-label="伏笔">
+              <h3>伏笔</h3>
+              <p className="plot-hint">把当前节点登记为一条待回收的伏笔。</p>
+              <button type="button" onClick={() => props.onMarkForeshadow?.(node.id)}>
+                标记伏笔
+              </button>
+            </section>
+          ) : null}
           <PlotNodeStatusSection node={node} />
           <OwnerSection
             key={`owners-${node.id}-${node.updated_at}`}
