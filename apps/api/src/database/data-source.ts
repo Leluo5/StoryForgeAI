@@ -165,6 +165,7 @@ import { ConsistencyFindingEntity } from './consistency-finding.entity';
 import { ConsistencyIgnoreStatEntity } from './consistency-ignore-stat.entity';
 import { RecommendationFeedbackEntity } from './recommendation-feedback.entity';
 import { RecommendationFeedback1762800002300 } from './migrations/1762800002300-recommendation-feedback';
+import { KnowledgeTextCitations1762800002400 } from './migrations/1762800002400-knowledge-text-citations';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -336,7 +337,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       PlotForeshadows1762800002100,
       ConsistencyChecks1762800002200,
       FeatureSettings1762800000600,
-      RecommendationFeedback1762800002300
+      RecommendationFeedback1762800002300,
+      KnowledgeTextCitations1762800002400
     ],
     migrationsTableName: 'migrations',
     synchronize: false,
