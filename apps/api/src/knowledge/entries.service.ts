@@ -725,6 +725,7 @@ export class KnowledgeEntriesService {
     id: string;
     deleted_at: string;
     referenced_by: Array<{ work_id: string; work_title: string; ref_count: number }>;
+    citation_count: number;
   }> {
     return this.dataSource.transaction(async (manager) => {
       const entity = await this.mustFindActive(manager, authorId, entryId);
@@ -751,7 +752,19 @@ export class KnowledgeEntriesService {
         ref_count: refs.filter((r) => r.work_id === wid).length
       }));
 
-      return { id: entryId, deleted_at: entity.deleted_at.toISOString(), referenced_by };
+      // M-Ed-6 T05：正文引用计数（未解除），供删除确认框提示；不依赖 referenced_by
+      const citationRows: Array<{ count: string }> = await manager.query(
+        `SELECT count(*)::text AS count FROM knowledge_text_citations
+          WHERE entry_id = $1 AND detached_at IS NULL`,
+        [entryId]
+      );
+
+      return {
+        id: entryId,
+        deleted_at: entity.deleted_at.toISOString(),
+        referenced_by,
+        citation_count: Number(citationRows[0]?.count ?? 0)
+      };
     });
   }
 

@@ -210,6 +210,51 @@ describe('knowledge citations endpoints (M-Ed-6 T04, real PostgreSQL)', () => {
       .expect(401);
   });
 
+  it('DELETE 解除引用 → 200 detached 且幂等；作品库项保留', async () => {
+    const created = await post(`/api/v1/works/${workId}/chapters/${chapterId}/knowledge-citations`, {
+      entry_id: entryId,
+      paragraph_pid: pidA
+    }).expect(201);
+    const citationId = created.body.data.citation.id as string;
+
+    const detach = (url: string) =>
+      request(app.getHttpServer())
+        .delete(url)
+        .set('Cookie', [session.cookie, session.csrf])
+        .set('x-csrf-token', session.token);
+
+    const first = await detach(`/api/v1/works/${workId}/knowledge-citations/${citationId}`).expect(200);
+    expect(first.body.data.citation.status).toBe('detached');
+    const second = await detach(`/api/v1/works/${workId}/knowledge-citations/${citationId}`).expect(200);
+    expect(second.body.data.citation.status).toBe('detached');
+    expect(second.body.data.citation.updated_at).toBe(first.body.data.citation.updated_at);
+
+    // 解除引用不删作品库项
+    const refs = await get(`/api/v1/works/${workId}/knowledge/refs?origin=citation`).expect(200);
+    expect(refs.body.data).toHaveLength(1);
+  });
+
+  it('条目软删 / 彻底删响应带 citation_count（无硬 409）', async () => {
+    await post(`/api/v1/works/${workId}/chapters/${chapterId}/knowledge-citations`, {
+      entry_id: entryId,
+      paragraph_pid: pidA
+    }).expect(201);
+
+    const del = (url: string, body?: object) => {
+      const req = request(app.getHttpServer())
+        .delete(url)
+        .set('Cookie', [session.cookie, session.csrf])
+        .set('x-csrf-token', session.token);
+      return body ? req.send(body) : req;
+    };
+
+    const soft = await del(`/api/v1/knowledge/entries/${entryId}`).expect(200);
+    expect(soft.body.data.citation_count).toBe(1);
+
+    const purged = await del(`/api/v1/knowledge/entries/${entryId}/permanent`, { confirm: true }).expect(200);
+    expect(purged.body.data.citation_count).toBe(1);
+  });
+
   it('跨作者 404 且不泄露存在性', async () => {
     const [{ AuthorEntity }, { PasswordService }] = await Promise.all([
       import('../src/database/author.entity'),

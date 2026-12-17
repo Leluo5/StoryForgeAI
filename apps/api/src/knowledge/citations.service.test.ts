@@ -15,8 +15,11 @@ import {
   CITATION_PARAGRAPH_NOT_FOUND,
   CITATION_RANGE_INVALID,
   CITATION_REBIND_CROSS_CHAPTER,
+  deriveCitationStatus,
   KnowledgeCitationsService
 } from './citations.service';
+import { KnowledgeEntriesService } from './entries.service';
+import { KnowledgeTrashService } from './trash.service';
 
 const PARAGRAPH_A = '林远推门而入，雪落满肩。';
 const PARAGRAPH_B = '风停雪住，炉火正旺。';
@@ -414,5 +417,100 @@ describe('KnowledgeCitationsService（真实 PostgreSQL）', () => {
         paragraph_pid: pidA
       })
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  // ───────────────────────────── 解除与删除降级（T05） ─────────────────────────────
+
+  async function citationState(citationId: string): Promise<{
+    row: Record<string, unknown>;
+    status: ReturnType<typeof deriveCitationStatus>;
+  }> {
+    const rows = await fixture.dataSource.query(
+      `SELECT c.*, e.deleted_at
+         FROM knowledge_text_citations c
+         LEFT JOIN knowledge_entries e ON e.id = c.entry_id
+        WHERE c.id = $1`,
+      [citationId]
+    );
+    const row = rows[0] as Record<string, unknown>;
+    return { row, status: deriveCitationStatus(row as never) };
+  }
+
+  it('解除引用：置 detached、保留作品库项、幂等且写审计', async () => {
+    const entry = await makeEntry();
+    const created = await service.create(fixture.authorId, fixture.workId, fixture.chapterId, {
+      entry_id: entry,
+      paragraph_pid: pidA
+    });
+    const first = await service.detach(fixture.authorId, fixture.workId, created.citation.id);
+    expect(first.citation.status).toBe('detached');
+    expect(await refOrigin(entry)).toBe('citation');
+
+    // 幂等：再次解除不刷新 detached_at、不重复写审计
+    const second = await service.detach(fixture.authorId, fixture.workId, created.citation.id);
+    expect(second.citation.status).toBe('detached');
+    expect(second.citation.updated_at).toBe(first.citation.updated_at);
+    const audits = await fixture.dataSource.query(
+      `SELECT id FROM audit_logs WHERE action = 'knowledge_citation_detached'`
+    );
+    expect(audits).toHaveLength(1);
+  });
+
+  it('解除引用：跨作品 / 不存在 → 404', async () => {
+    const entry = await makeEntry();
+    const created = await service.create(fixture.authorId, fixture.workId, fixture.chapterId, {
+      entry_id: entry,
+      paragraph_pid: pidA
+    });
+    await expect(
+      service.detach(fixture.authorId, await createWorkOf(fixture.authorId), created.citation.id)
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('条目软删 → 引用 source_deleted 且 citation_count=1；恢复 → active', async () => {
+    const entries = new KnowledgeEntriesService(fixture.dataSource);
+    const entry = await makeEntry();
+    const created = await service.create(fixture.authorId, fixture.workId, fixture.chapterId, {
+      entry_id: entry,
+      paragraph_pid: pidA
+    });
+
+    const deleted = await entries.softDelete(fixture.authorId, entry);
+    expect(deleted.citation_count).toBe(1);
+    expect((await citationState(created.citation.id)).status).toBe('source_deleted');
+
+    await new KnowledgeTrashService(fixture.dataSource).restore(fixture.authorId, entry);
+    expect((await citationState(created.citation.id)).status).toBe('active');
+  });
+
+  it('条目彻底删 → 引用 entry_id 置空派生 invalid，快照保留；无硬 409', async () => {
+    const entries = new KnowledgeEntriesService(fixture.dataSource);
+    const trash = new KnowledgeTrashService(fixture.dataSource);
+    const entry = await makeEntry();
+    const created = await service.create(fixture.authorId, fixture.workId, fixture.chapterId, {
+      entry_id: entry,
+      paragraph_pid: pidA
+    });
+
+    await entries.softDelete(fixture.authorId, entry);
+    const purged = await trash.purge(fixture.authorId, entry, { confirm: true });
+    expect(purged.citation_count).toBe(1);
+
+    const state = await citationState(created.citation.id);
+    expect(state.row.entry_id).toBeNull();
+    expect(state.row.entry_title_snapshot).toBe('林远人物设定');
+    expect(state.status).toBe('invalid');
+  });
+
+  it('已解除引用不计入 citation_count', async () => {
+    const entries = new KnowledgeEntriesService(fixture.dataSource);
+    const entry = await makeEntry();
+    const created = await service.create(fixture.authorId, fixture.workId, fixture.chapterId, {
+      entry_id: entry,
+      paragraph_pid: pidA
+    });
+    await service.detach(fixture.authorId, fixture.workId, created.citation.id);
+    const deleted = await entries.softDelete(fixture.authorId, entry);
+    expect(deleted.citation_count).toBe(0);
   });
 });

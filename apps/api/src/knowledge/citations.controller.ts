@@ -1,12 +1,14 @@
-// M-Ed-6 T04 正文知识引用写入端点（设计 02 §2.3 / §五）
+// M-Ed-6 T04/T05 正文知识引用写入端点（设计 02 §2.3 / §五）
 // 路由：
-//   POST /works/:workId/chapters/:chapterId/knowledge-citations   创建（新建 201 / 幂等更新 200）
-//   POST /works/:workId/knowledge-citations/:citationId/rebind    重挂（同章，200；跨章 409）
+//   POST   /works/:workId/chapters/:chapterId/knowledge-citations   创建（新建 201 / 幂等更新 200）
+//   POST   /works/:workId/knowledge-citations/:citationId/rebind     重挂（同章，200；跨章 409）
+//   DELETE /works/:workId/knowledge-citations/:citationId            解除（软删 detached_at，200，幂等）
 // 统一：SessionGuard + 写操作 CsrfGuard + ZodValidationPipe + ok()；跨作品 404。
 // 无后端开关：灰度靠白名单；写路径只由用户显式操作触发（AI 不自动写引用）。
 import {
   Body,
   Controller,
+  Delete,
   HttpCode,
   HttpStatus,
   Inject,
@@ -64,5 +66,18 @@ export class KnowledgeCitationsController {
     @Body(new ZodValidationPipe(knowledgeCitationRebindRequestSchema)) input: KnowledgeCitationRebindRequest
   ) {
     return ok(request, await this.citations.rebind(request.author.id, workId, citationId, input));
+  }
+
+  // ── 解除引用（软删，幂等，不删作品库项） ──
+
+  @Delete('knowledge-citations/:citationId')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CsrfGuard)
+  async detachCitation(
+    @Req() request: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Param('citationId') citationId: string
+  ) {
+    return ok(request, await this.citations.detach(request.author.id, workId, citationId));
   }
 }

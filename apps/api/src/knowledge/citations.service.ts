@@ -322,6 +322,52 @@ export class KnowledgeCitationsService {
     });
   }
 
+  // ───────────────────────────── 解除引用（软删，幂等） ─────────────────────────────
+
+  /**
+   * 解除正文引用（设计 02 §5.3）：置 `detached_at=now()`，幂等；**不删除作品库项**。
+   * 已解除再次调用直接返回当前引用，不刷新时间戳。
+   */
+  async detach(
+    authorId: string,
+    workId: string,
+    citationId: string
+  ): Promise<{ citation: KnowledgeTextCitation }> {
+    return this.dataSource.transaction(async (manager) => {
+      const rows: CitationRow[] = await manager.query(
+        `SELECT c.* FROM knowledge_text_citations c
+           JOIN works w ON w.id = c.work_id
+         WHERE c.id = $1 AND c.work_id = $2 AND w.author_id = $3
+         LIMIT 1`,
+        [citationId, workId, authorId]
+      );
+      const citation = rows[0];
+      if (!citation) {
+        throw new NotFoundException({ code: CITATION_NOT_FOUND, message: '引用不存在' });
+      }
+      if (citation.detached_at === null) {
+        await manager.query(
+          `UPDATE knowledge_text_citations SET detached_at = now(), updated_at = now() WHERE id = $1`,
+          [citationId]
+        );
+        await this.audit.record(
+          authorId,
+          'knowledge_citation_detached',
+          'knowledge_citation',
+          citationId,
+          {
+            chapter_id: citation.chapter_id,
+            entry_id: citation.entry_id
+          },
+          workId,
+          manager
+        );
+      }
+      const row = await this.loadCitationRow(manager, citationId);
+      return { citation: toCitation(row) };
+    });
+  }
+
   // ───────────────────────────── 内部 ─────────────────────────────
 
   /** 章节属于当前作者的作品才可写；否则 404（跨作品不泄露存在性） */

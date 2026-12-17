@@ -36,6 +36,7 @@ export interface KnowledgePurgeResult {
   id: string;
   purged_at: string;
   referenced_by: Array<{ work_id: string; work_title: string; ref_count: number }>;
+  citation_count: number;
 }
 
 @Injectable()
@@ -155,6 +156,13 @@ export class KnowledgeTrashService {
         ref_count: refs.filter((r) => r.work_id === wid).length
       }));
 
+      // M-Ed-6 T05：正文引用计数（未解除）；彻底删后引用行保留，entry_id 由 FK SET NULL 派生 invalid
+      const citationRows: Array<{ count: string }> = await manager.query(
+        `SELECT count(*)::text AS count FROM knowledge_text_citations
+          WHERE entry_id = $1 AND detached_at IS NULL`,
+        [entryId]
+      );
+
       // 级联：跨条目关联（两端任一指向条目）
       const linkRepo = manager.getRepository(KnowledgeEntryLinkEntity);
       await linkRepo.delete({ source_entry_id: entryId });
@@ -177,7 +185,12 @@ export class KnowledgeTrashService {
         await clearNovelCharacterLinks(manager, authorId, entryId);
       }
 
-      return { id: entryId, purged_at: new Date().toISOString(), referenced_by };
+      return {
+        id: entryId,
+        purged_at: new Date().toISOString(),
+        referenced_by,
+        citation_count: Number(citationRows[0]?.count ?? 0)
+      };
     });
   }
 
