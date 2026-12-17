@@ -4,10 +4,12 @@ import { describe, expect, it } from 'vitest';
 import {
   buildParagraphIndex,
   countsSignature,
+  findParagraphPosition,
   gutterLabel,
   indexAnnotations,
   MAX_ANNOTATION_PARAGRAPHS,
-  paragraphAt
+  paragraphAt,
+  resolveCitationTarget
 } from './annotation-index';
 
 const CHAPTER = '11111111-1111-4111-8111-111111111111';
@@ -187,5 +189,36 @@ describe('indexAnnotations', () => {
     const one = indexAnnotations(doc, [makeRef()]).get(PIDS[0]!)!;
     const two = indexAnnotations(doc, [makeRef(), makeRef()]).get(PIDS[0]!)!;
     expect(countsSignature(one)).not.toBe(countsSignature(two));
+  });
+});
+
+describe('resolveCitationTarget / findParagraphPosition（T08 创建入口）', () => {
+  it('cites the whole paragraph when the cursor is collapsed', () => {
+    const doc = documentWith(['AAA', 'BBB']);
+    const index = buildParagraphIndex(doc);
+    const caret = index.paragraphs[0]!.from + 1;
+    expect(resolveCitationTarget(doc, caret, caret, index)).toEqual({
+      paragraphPid: PIDS[0],
+      excerpt: 'AAA'
+    });
+  });
+
+  it('clamps a cross-paragraph selection to the start paragraph (D08)', () => {
+    const doc = documentWith(['AAA', 'BBB']);
+    const index = buildParagraphIndex(doc);
+    const target = resolveCitationTarget(doc, index.paragraphs[0]!.from + 1, index.paragraphs[1]!.to, index);
+    expect(target).toEqual({
+      paragraphPid: PIDS[0],
+      excerpt: 'AA',
+      rangeStart: 1,
+      rangeEnd: 3
+    });
+  });
+
+  it('finds the paragraph position for panel jumps', () => {
+    const doc = documentWith(['AAA', 'BBB']);
+    const index = buildParagraphIndex(doc);
+    expect(findParagraphPosition(doc, PIDS[1])).toBe(index.paragraphs[1]!.from);
+    expect(findParagraphPosition(doc, '00000000-0000-4000-8000-0000000000ff')).toBeUndefined();
   });
 });

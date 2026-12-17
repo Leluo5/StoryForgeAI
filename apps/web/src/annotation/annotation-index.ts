@@ -272,3 +272,55 @@ export function gutterLabel(group: ParagraphAnnotations): string {
   const detail = parts.length > 0 ? `：${parts.join('、')}` : '';
   return `本段有 ${group.total} 条批注${detail}`;
 }
+
+/** 引用到当前段落的落点（D08：跨段选区以起段为锚点，只建一条） */
+export interface CitationTarget {
+  paragraphPid: string;
+  /** ≤120 字摘录；只保存摘录，不写正文 */
+  excerpt: string;
+  rangeStart?: number;
+  rangeEnd?: number;
+}
+
+/**
+ * 从光标 / 选区计算知识引用落点：
+ * - 无选区：整段引用（不带 range）；
+ * - 有选区：取起段内相对偏移，跨段时止于起段末尾（D08）；
+ * - 光标不在带 pid 的块内时返回 undefined（由调用方提示）。
+ */
+export function resolveCitationTarget(
+  doc: Node,
+  from: number,
+  to: number,
+  index: ParagraphIndex = buildParagraphIndex(doc)
+): CitationTarget | undefined {
+  const paragraph = paragraphAt(index, from);
+  if (!paragraph || !paragraph.pid) return undefined;
+  if (to <= from) {
+    return { paragraphPid: paragraph.pid, excerpt: paragraph.text.slice(0, 120) };
+  }
+  const startOffset = Math.max(0, Math.min(from - paragraph.from, paragraph.text.length));
+  const endOffset = Math.max(startOffset, Math.min(to - paragraph.from, paragraph.text.length));
+  const excerpt = paragraph.text.slice(startOffset, endOffset).slice(0, 120);
+  return {
+    paragraphPid: paragraph.pid,
+    excerpt,
+    rangeStart: startOffset,
+    rangeEnd: endOffset
+  };
+}
+
+/** 按 pid 找段落内容起点（跳转正文用）；找不到返回 undefined */
+export function findParagraphPosition(doc: Node, pid: string): number | undefined {
+  let position: number | undefined;
+  doc.descendants((node, pos) => {
+    if (position !== undefined) return false;
+    if (!PID_BLOCK_TYPES.has(node.type.name)) return true;
+    if (node.attrs.pid === pid) {
+      position = pos + 1;
+      return false;
+    }
+    return true;
+  });
+  return position;
+}

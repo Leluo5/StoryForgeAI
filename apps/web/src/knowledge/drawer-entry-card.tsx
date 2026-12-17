@@ -52,10 +52,14 @@ interface Props {
   onReference: (entryId: string) => void;
   /** M3c-5 T10：「加入本轮生成」入口；不传时不渲染该按钮（保持旧行为） */
   onAddToGeneration?: (entryId: string) => void;
+  /** M-Ed-6：「引用到当前段落」（正文知识引用）；不传时保持原「引用」按钮与 DOM */
+  onCitation?: ((entryId: string) => void) | undefined;
+  /** M-Ed-6：正在创建正文引用（按钮禁用） */
+  citing?: boolean | undefined;
 }
 
 /** 抽屉紧凑卡片（方案 D §3.3）。卡片整体可点，「引用」为独立按钮。 */
-export function DrawerEntryCard({ entry, current, referenced, onSelect, onReference, onAddToGeneration }: Props) {
+export function DrawerEntryCard({ entry, current, referenced, onSelect, onReference, onAddToGeneration, onCitation, citing = false }: Props) {
   const tags = entry.tags.slice(0, 2);
   const cardClass = referenced ? 'kb-drawer__card kb-drawer__card--referenced' : 'kb-drawer__card';
 
@@ -93,9 +97,11 @@ export function DrawerEntryCard({ entry, current, referenced, onSelect, onRefere
       <button
         type="button"
         className="kb-drawer__card-ref"
-        onClick={(event) => { event.stopPropagation(); onReference(entry.id); }}
+        onClick={(event) => { event.stopPropagation(); (onCitation ?? onReference)(entry.id); }}
+        disabled={onCitation ? citing : undefined}
+        {...(onCitation ? { title: '引用到当前段落' } : {})}
       >
-        引用
+        {onCitation ? '引用到当前段落' : '引用'}
       </button>
       {/* M3c-5 T10：加入本轮生成（仅开关开启时由抽屉传入回调） */}
       {onAddToGeneration && (

@@ -57,6 +57,8 @@ import { VersionPanel } from '../revision/version-panel';
 import { CommentPanel } from '../revision/comment-panel';
 import { listComments } from '../revision/collab-client';
 import { useChapterAnnotations } from '../annotation/annotation-state';
+import { AnnotationPanel } from '../annotation/annotation-panel';
+import { indexAnnotations, resolveCitationTarget, type CitationTarget } from '../annotation/annotation-index';
 import { TodoPanel } from '../revision/todo-panel';
 import { AiTaskPanel } from '../ai/ai-task-panel';
 import { createAiTask } from '../ai/ai-client';
@@ -140,13 +142,18 @@ export interface WriterViewState {
   chapterVersion: number;
   readOnly: boolean;
 }
-/** 外抛给外层的 writer 操作（仅命令，不携带状态） */
-export interface WriterApi {
+/** 外抛给外层的 writer 操作（仅命令，不携带状态） */export interface WriterApi {
   flush: () => Promise<boolean>;
   takeover: () => Promise<void>;
   restoreFromServer: () => Promise<void>;
   exportRecovery: () => Promise<string>;
   resolveConflict: (doc: ProseMirrorNode) => Promise<void>;
+}
+
+/** M-Ed-6 T08：批注面板需要的编辑器侧动作（跳转定位 / 计算引用落点） */
+export interface AnnotationActions {
+  jump: (ref: AnnotationRef) => { pid: string } | null;
+  prepareCitation: () => CitationTarget | undefined;
 }
 
 interface WorkbenchChapterViewProps {
@@ -212,6 +219,8 @@ interface WorkbenchChapterViewProps {
   commandBridgeRef: EditorBridgeRef;
   /** M3c-14 T04：选区「打开角色卡 / 查关系」→ 右栏角色面板就地展开 */
   openCharacterCard: (characterId: string, tab?: 'dossier' | 'relations') => void;
+  /** M-Ed-6 T08：批注面板动作外抛（跳转定位 / 创建引用落点） */
+  annotationActionsRef: MutableRefObject<AnnotationActions | null>;
 }
 
 /** 生成选择条目（与 GenerationBar 输入一致） */
@@ -236,7 +245,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     injectionEnabled, generationSelection, startGeneration, handleRemoveSelection,
     knowledgeDrawer, currentChapter, renameCurrentChapter, isFocus, isTypewriter, loaded,
     hookChapterOptions, commandBridgeRef, openCharacterCard,
-    annotationLayerEnabled, annotations, onOpenAnnotation
+    annotationLayerEnabled, annotations, onOpenAnnotation, annotationActionsRef
   } = props;
 
   // writer：key={chapterId} 保证每次激活章节都重建（lease 绑定首次 chapterId，硬约束）
@@ -338,6 +347,30 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
   }, [editorHandleRef, liveSnapshotRef, writer.document]);
   // 卸载时清空，避免切走页签后外层读到陈旧快照
   useEffect(() => () => { liveSnapshotRef.current = null; }, [liveSnapshotRef]);
+
+  // M-Ed-6 T08：批注面板的「定位正文 / 引用到当前段落」需要编辑器视图与当前光标，
+  // 以命令式句柄外抛给外层（与 writerApiRef 同一模式）；只读视图、不写 doc。
+  useEffect(() => {
+    annotationActionsRef.current = {
+      jump: (ref) => {
+        const handle = editorHandleRef.current;
+        const view = handle?.getView();
+        if (!handle || !view) return null;
+        const groups = indexAnnotations(view.state.doc, [ref]);
+        const first = groups.values().next().value;
+        if (!first) return null;
+        // 滚动 + 聚焦到段落起点；不修改文档
+        handle.focusDecoration({ pos: first.from });
+        return { pid: first.pid };
+      },
+      prepareCitation: () => {
+        const view = editorHandleRef.current?.getView();
+        if (!view) return undefined;
+        return resolveCitationTarget(view.state.doc, view.state.selection.from, view.state.selection.to);
+      }
+    };
+    return () => { annotationActionsRef.current = null; };
+  }, [annotationActionsRef, editorHandleRef]);
 
   // 右键菜单依赖（T08/T09/T10）：打开瞬间读取版本号作为快照 baseVersion（C8）
   const versionRef = useRef(0);
@@ -520,6 +553,9 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const persistTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const writerApiRef = useRef<WriterApi | null>(null);
+  // M-Ed-6 T08：批注面板动作（由内层 WorkbenchChapterView 注入）与引用落点
+  const annotationActionsRef = useRef<AnnotationActions | null>(null);
+  const [citationTarget, setCitationTarget] = useState<(CitationTarget & { chapterId: string }) | null>(null);
   // M-Ed-5 T03：writer 视图状态提升（页头 SaveStatusView / ConflictDialog / 右侧章节信息共用）
   const [writerView, setWriterView] = useState<WriterViewState>({
     status: 'local_saving', conflict: undefined, chapterTitle: undefined, chapterVersion: 0, readOnly: false
@@ -700,6 +736,28 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     next.set('pid', pid);
     setSearchParams(next);
   }, [searchParams, setSearchParams]);
+  // 批注面板「定位正文」：由内层按当前文档解析段落位置并滚动，再把 pid 写回 URL 高亮
+  const jumpToAnnotation = useCallback((ref: AnnotationRef): void => {
+    const outcome = annotationActionsRef.current?.jump(ref);
+    if (!outcome) {
+      showToast('批注位置已失效，请刷新后重试', { durationMs: 3000 });
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    next.set('panel', 'annotation');
+    next.set('pid', outcome.pid);
+    setSearchParams(next);
+  }, [searchParams, setSearchParams]);
+  // 批注面板创建入口：按当前光标 / 选区计算落点，再打开知识抽屉选择条目
+  const startCitation = useCallback((): void => {
+    const target = annotationActionsRef.current?.prepareCitation();
+    if (!target) {
+      showToast('仅富文本模式支持引用到当前段落，请把光标放在正文段落内', { durationMs: 3000 });
+      return;
+    }
+    setCitationTarget({ ...target, chapterId: activeChapterId });
+    knowledgeDrawer.current?.open();
+  }, [activeChapterId]);
   // M3c-5 T10：生成前知识注入开关；关闭时不渲染生成前确认条（D18：行为与改造前一致）
   const injectionEnabled = readAllFeatureFlags()['knowledge-injection'];
   // M-Rec-1 T01：智能推荐开关（recommendation.v1 默认关闭，灰度按作者开启，T08）
@@ -777,8 +835,9 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   }, [plotApi, workId]);
 
   // 合法右侧面板：chapter（章节信息）/ revision（修订）/ version（版本）/ comment（评论）/ todo（待办）/
-  // ai（AI 创作）/ agent（Agent 管理）/ plot（剧情）/ plot-version（剧情版本）/ role（角色版图）/ hooks（章末钩子）
-  const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role', 'hooks', 'facts', 'causal', 'health', 'template', 'feedback'];
+  // ai（AI 创作）/ agent（Agent 管理）/ plot（剧情）/ plot-version（剧情版本）/ role（角色版图）/ hooks（章末钩子）/
+  // facts（信息差）/ causal（因果）/ health（体检）/ template（模板）/ feedback（反馈）/ annotation（批注）
+  const PANELS = ['chapter', 'revision', 'version', 'comment', 'todo', 'ai', 'agent', 'plot', 'plot-version', 'role', 'hooks', 'facts', 'causal', 'health', 'template', 'feedback', 'annotation'];
   const templatePanelEnabled = readFeatureFlag('plot.template');
   // M3c-6 T23：读者反馈（默认关闭）
   const readerFeedbackEnabled = readFeatureFlag('reader.feedback');
@@ -1085,6 +1144,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         { key: 'revision', label: '修订' },
         { key: 'version', label: '版本' },
         { key: 'comment', label: '评论' },
+        // M-Ed-6：统一批注面板入口（开关关闭时不渲染，回滚只需关开关）
+        ...(annotationLayerEnabled ? [{ key: 'annotation', label: '批注' }] : []),
         { key: 'todo', label: '待办' },
         { key: 'ai', label: 'AI 创作' },
         { key: 'agent', label: 'Agent 管理' },
@@ -1108,6 +1169,27 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       body = <VersionPanel workId={workId} chapterId={chapterId} />;
     } else if (currentPanel === 'comment') {
       body = <CommentPanel workId={workId} chapterId={chapterId} onChanged={setCommentAnchors} />;
+    } else if (currentPanel === 'annotation') {
+      // M-Ed-6 T08：统一批注面板；开关关闭时只提示不可用，不请求聚合（D04）
+      body = annotationLayerEnabled ? (
+        <AnnotationPanel
+          annotations={annotationState.response?.annotations ?? []}
+          loading={annotationState.loading}
+          error={annotationState.error}
+          readonly={writerView.readOnly}
+          conflict={writerView.status === 'conflict' || writerView.status === 'recovering'}
+          onRetry={annotationState.reload}
+          onJump={jumpToAnnotation}
+          onOpenSource={(ref) => {
+            if (ref.source.type === 'knowledge_entry') knowledgeDrawer.current?.open(ref.source.id);
+          }}
+          onCreateCitation={startCitation}
+        />
+      ) : (
+        <section role="tabpanel" aria-label="批注" className="annotation-panel">
+          <p role="status">批注功能未开启。</p>
+        </section>
+      );
     } else if (currentPanel === 'todo') {
       body = <TodoPanel workId={workId} />;
     } else if (currentPanel === 'ai') {
@@ -1290,7 +1372,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           <Button variant="ghost" size="sm" className="panel-trigger palette-trigger"
             title="打开命令面板（Ctrl/Cmd+K）" onClick={palette.openPalette}>命令面板</Button>
         )}
-        <Button variant="primary" size="sm" className="panel-trigger right-trigger" onClick={() => openDialog(rightDialog.current)}>打开{currentPanel === 'revision' ? '修订' : currentPanel === 'version' ? '版本' : currentPanel === 'comment' ? '评论' : currentPanel === 'todo' ? '待办' : currentPanel === 'ai' ? 'AI 创作' : currentPanel === 'agent' ? 'Agent 管理' : currentPanel === 'plot' ? '剧情' : currentPanel === 'plot-version' ? '剧情版本' : '章节信息'}</Button>
+        <Button variant="primary" size="sm" className="panel-trigger right-trigger" onClick={() => openDialog(rightDialog.current)}>打开{currentPanel === 'revision' ? '修订' : currentPanel === 'version' ? '版本' : currentPanel === 'comment' ? '评论' : currentPanel === 'annotation' ? '批注' : currentPanel === 'todo' ? '待办' : currentPanel === 'ai' ? 'AI 创作' : currentPanel === 'agent' ? 'Agent 管理' : currentPanel === 'plot' ? '剧情' : currentPanel === 'plot-version' ? '剧情版本' : '章节信息'}</Button>
         {/* 右侧功能区：入口组（写作/角色版图/剧情树/创作工具）+ 返回作品库。
             整体作为单一 flex item，margin-left:auto 推到最右；容器宽度不足换行时整组仍强制右对齐（需求2），
             避免返回按钮单独换行后出现左对齐/居中异常。 */}
@@ -1407,6 +1489,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             loaded={Boolean(writerView.chapterTitle)}
             hookChapterOptions={characterChapters ?? []}
             commandBridgeRef={editorBridgeRef}
+            annotationActionsRef={annotationActionsRef}
             openCharacterCard={openCharacter}
           />
         </div>
@@ -1460,14 +1543,20 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       {navigation}
     </dialog>
     <dialog ref={rightDialog} className="workbench-dialog right-dialog" aria-labelledby="right-dialog-title" onClose={restoreDialogFocus}>
-      <h2 id="right-dialog-title">{currentPanel === 'revision' ? '修订' : currentPanel === 'version' ? '版本历史' : currentPanel === 'comment' ? '评论' : currentPanel === 'todo' ? '待办' : currentPanel === 'agent' ? 'Agent 管理' : currentPanel === 'plot' ? '剧情' : currentPanel === 'plot-version' ? '剧情版本' : currentPanel === 'role' ? '角色版图' : '章节信息'}</h2>
+      <h2 id="right-dialog-title">{currentPanel === 'revision' ? '修订' : currentPanel === 'version' ? '版本历史' : currentPanel === 'comment' ? '评论' : currentPanel === 'annotation' ? '批注' : currentPanel === 'todo' ? '待办' : currentPanel === 'agent' ? 'Agent 管理' : currentPanel === 'plot' ? '剧情' : currentPanel === 'plot-version' ? '剧情版本' : currentPanel === 'role' ? '角色版图' : '章节信息'}</h2>
       <Button variant="ghost" size="sm" block onClick={() => rightDialog.current?.close()}>关闭右侧面板</Button>
       {context('dialog')}
     </dialog>
     {/* 知识库抽屉（T29）：浮层覆盖，不改三栏宽度；关闭后焦点归还「知识库」触发按钮，正文编辑器保持挂载（D01） */}
     <KnowledgeDrawer ref={knowledgeDrawer} workId={workId}
+      citation={citationTarget ?? undefined}
+      onCitationCreated={() => {
+        // 本端创建引用后主动刷新批注聚合（02 §4.2 规则 5）
+        annotationState.reload();
+      }}
       onClose={() => {
         // 归还焦点到触发按钮（复用 returnFocus 机制，与左右侧栏 dialog 一致）
+        setCitationTarget(null);
         const trigger = window.document.querySelector<HTMLElement>('.knowledge-trigger');
         trigger?.focus();
       }} />

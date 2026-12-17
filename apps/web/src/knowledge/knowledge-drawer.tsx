@@ -18,7 +18,8 @@ import type {
   KnowledgeEntryType,
   KnowledgeImportPreviewResponse,
   KnowledgeScope,
-  KnowledgeTag
+  KnowledgeTag,
+  KnowledgeTextCitation
 } from '@storyforge/contracts';
 import type { KnowledgeImportCommitResult } from './knowledge-client';
 import {
@@ -36,6 +37,7 @@ import { DrawerEntryPreview } from './drawer-entry-preview';
 import { generationSelectionStore } from '../workbench/generation-selection';
 import { readAllFeatureFlags } from '../editor/feature-flags';
 import { useFeatureSettingNumber } from '../settings/feature-settings-context';
+import { createKnowledgeCitation } from '../annotation/annotation-client';
 import './knowledge-drawer.css';
 
 /** 搜索防抖时长（方案 D §3.2 关键词即时搜索） */
@@ -95,6 +97,22 @@ interface Props {
   /** 当前作品 id；为 null 时抽屉只允许全局素材库（无作品上下文） */
   workId: string | null;
   onClose?: () => void;
+  /**
+   * M-Ed-6：正文引用落点（由批注面板「引用知识到当前段落」注入）。
+   * 缺省时不渲染「引用到当前段落」，卡片保持原「引用」入口（行为与改造前一致）。
+   */
+  citation?: CitationTarget | undefined;
+  /** M-Ed-6：正文引用创建成功（工作台据此刷新批注聚合） */
+  onCitationCreated?: ((citation: KnowledgeTextCitation) => void) | undefined;
+}
+
+/** 正文引用落点（段内相对偏移；无选区时只带 pid 与整段摘录） */
+export interface CitationTarget {
+  chapterId: string;
+  paragraphPid: string;
+  excerpt: string;
+  rangeStart?: number | undefined;
+  rangeEnd?: number | undefined;
 }
 
 /** 抽屉内部筛选（在 knowledgeReducer 之外，供 Chip 行即时切换） */
@@ -120,7 +138,7 @@ function buildManageHref(filters: DrawerFilters, entryId: string | null): string
  * 左缘 380px 滑出，主内容区不被替换；Esc / 关闭按钮归还焦点到「知识库」触发按钮。
  */
 export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function KnowledgeDrawer(
-  { workId, onClose },
+  { workId, onClose, citation, onCitationCreated },
   ref
 ) {
   // R15：筛选状态 URL 记忆（方案 D §5.4）——打开时从 ?q=&type= 直达还原，变化写回
@@ -384,6 +402,34 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
     });
   }, [workId, showToast]);
 
+  /**
+   * M-Ed-6：引用到当前段落（knowledge_text_citations）。
+   * 只保存摘录与段内偏移，不写正文（D08/D15）；幂等由服务端唯一键保证。
+   */
+  const handleCreateCitation = useCallback((entryId: string) => {
+    if (!workId || !citation) return;
+    setReferencingId(entryId);
+    setFormError(null);
+    createKnowledgeCitation(workId, citation.chapterId, {
+      entry_id: entryId,
+      paragraph_pid: citation.paragraphPid,
+      excerpt: citation.excerpt.slice(0, 120),
+      citation_type: 'reference',
+      ...(citation.rangeStart !== undefined ? { range_start: citation.rangeStart } : {}),
+      ...(citation.rangeEnd !== undefined ? { range_end: citation.rangeEnd } : {})
+    }).then((result) => {
+      setReferencedId(entryId);
+      showToast(result.created ? '已引用到当前段落' : '该段落已引用此条目');
+      if (highlightTimer.current) window.clearTimeout(highlightTimer.current);
+      highlightTimer.current = window.setTimeout(() => setReferencedId(null), HIGHLIGHT_MS);
+      onCitationCreated?.(result.citation);
+    }).catch((cause: unknown) => {
+      setFormError(knowledgeErrorMessage(cause));
+    }).finally(() => {
+      setReferencingId(null);
+    });
+  }, [workId, citation, showToast, onCitationCreated]);
+
   const handleScopeChange = useCallback((scope: KnowledgeScope) => {
     if (scope === 'work' && !workId) return;
     dispatch({ type: 'SCOPE_SET', scope, ...(scope === 'work' && workId ? { workId } : {}) });
@@ -590,6 +636,8 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
                   referenced={referencedId === item.id}
                   onSelect={handleSelect}
                   onReference={handleReference}
+                  // M-Ed-6：由批注面板注入落点时，卡片改为「引用到当前段落」
+                  {...(citation ? { onCitation: handleCreateCitation, citing: referencingId === item.id } : {})}
                   // M3c-5 T10：开关关闭时不传该回调，卡片 DOM 与改造前一致
                   {...(injectionEnabled ? { onAddToGeneration: handleAddToGeneration } : {})}
                 />

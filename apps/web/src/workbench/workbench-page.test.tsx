@@ -379,3 +379,27 @@ describe('WorkbenchRoute 命令面板（M3c-12 T04）', () => {
     await waitFor(() => expect(api.getChapter).toHaveBeenCalledWith(workId, secondChapterId));
   });
 });
+
+describe('M-Ed-6 批注面板入口（T08）', () => {
+  it('开启 editor.annotationLayer 后深链 panel=annotation 会请求聚合并渲染面板', async () => {
+    localStorage.setItem('editor.annotationLayer', '1');
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+      const url = String(input);
+      urls.push(url);
+      const data = url.includes('/annotations')
+        ? { chapter_id: chapterId, chapter_version: 0, partial: false, truncated: false, annotations: [] }
+        : { comments: [] };
+      return new Response(JSON.stringify({ data, request_id: 'req-annotation' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }));
+    const api = client();
+    renderPage(api, `/works/${workId}/write/${chapterId}?tab=manuscript&panel=annotation`);
+    expect(await screen.findByRole('heading', { name: '批注' })).toBeVisible();
+    await waitFor(() => expect(urls.some((url) => url.includes('/annotations'))).toBe(true));
+    expect((await screen.findAllByText(/本章还没有批注/)).length).toBeGreaterThan(0);
+    vi.unstubAllGlobals();
+  });
+});
