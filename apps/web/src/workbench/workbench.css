@@ -405,4 +405,13 @@
 .workbench-hotkey-toggle[aria-pressed='true'] { color: var(--accent, #4F46E5); border-color: currentColor; }
 /* 深色主题下 --accent 与右栏底色对比不足（#6366f1 on #1e293b ≈ 3.27）；与剧情工具栏一致改用 brand-400 */
 [data-theme='dark'] .workbench-hotkey-toggle[aria-pressed='true'] { color: var(--brand-400); border-color: currentColor; }
+/* W20 T06：待处理分组折叠标题需满足 WCAG 2.2 目标尺寸（≥24×24）。默认 summary 仅 18px 高，
+   axe target-size / target-offset 报 serious；补纵向触达高度并保留分组间距。 */
+.pending-panel__group > summary {
+  min-height: 28px;
+  padding: 5px var(--sp-2);
+  line-height: 1.4;
+  cursor: pointer;
+}
+.pending-panel__group + .pending-panel__group { margin-top: var(--sp-3); }
 .panel-hint { color: var(--text-secondary); font-size: 12px; }
