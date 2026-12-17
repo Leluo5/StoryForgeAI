@@ -43,6 +43,9 @@
 
 /* M-Ed-6 T08：统一批注面板（右侧栏 / 移动端底部面板共用） */
 .annotation-panel {
+  /* M-Ed-6 a11y：12px 筛选/徽标文字在浅底上需 ≥4.5:1。
+     #1e5c3f 对 #e6f0eb ≈ 6.8:1、对 #f4f6fa ≈ 7.3:1（原 #2f855a 仅 3.89/4.19）。 */
+  --annotation-accent-strong: #1e5c3f;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -96,7 +99,7 @@
 .annotation-panel__filters button[aria-pressed='true'] {
   border-color: var(--color-accent, #2f855a);
   background: var(--color-accent-soft, rgba(47, 133, 90, 0.12));
-  color: var(--color-accent, #2f855a);
+  color: var(--annotation-accent-strong, #1e5c3f);
 }
 
 .annotation-panel__unresolved {
@@ -159,7 +162,7 @@
 }
 
 .annotation-panel__state[data-state='active'] {
-  color: var(--color-accent, #2f855a);
+  color: var(--annotation-accent-strong, #1e5c3f);
 }
 
 .annotation-panel__state[data-state='invalid'] {
