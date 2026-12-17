@@ -92,6 +92,8 @@ export function useChapterAnnotations(options: UseChapterAnnotationsOptions): Ch
   // reload 令牌：递增即强制重读（忽略缓存）
   const [reloadToken, setReloadToken] = useState(0);
   const forceRef = useRef(false);
+  // 章节切换时先清空上一章的聚合，避免新章节渲染前闪现旧批注
+  const chapterRef = useRef('');
 
   const reload = useCallback((): void => {
     forceRef.current = true;
@@ -107,6 +109,10 @@ export function useChapterAnnotations(options: UseChapterAnnotationsOptions): Ch
     }
     const forced = forceRef.current;
     forceRef.current = false;
+    if (chapterRef.current !== chapterId) {
+      chapterRef.current = chapterId;
+      setResponse(null);
+    }
     if (!forced) {
       const cached = cache.get(chapterId, version);
       if (cached) {
