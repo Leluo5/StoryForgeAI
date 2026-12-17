@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { TextSelection } from 'prosemirror-state';
 import { Button, Tabs } from '@storyforge/ui';
 import { parseDocument } from '@storyforge/editor-schema';
-import type { Chapter, Comment, EditorTabState, KnowledgeInjection, ProseMirrorNode, SaveChangeRequest, TreeResponse, WorkNavigationResponse } from '@storyforge/contracts';
+import type { Chapter, Comment, EditorTabState, KnowledgeInjection, ProseMirrorNode, SaveChangeRequest, TreeResponse, WorkNavigationResponse, AnnotationRef } from '@storyforge/contracts';
 import type { ChapterBatchRequest, ChapterBatchResponse, ChapterStage } from '@storyforge/contracts';
 import type { ProseMirrorEditorHandle } from '../editor/prosemirror-editor';
 import { EditorTabsBar } from '../editor/editor-tabs-bar';
@@ -83,6 +83,10 @@ import { KnowledgeDrawer, type KnowledgeDrawerHandle } from '../knowledge/knowle
 import { knowledgeClient } from '../knowledge/knowledge-client';
 import { chapterUrl } from './chapter-url';
 import { listComments } from '../revision/collab-client';
+import { useChapterAnnotations } from '../annotation/annotation-state';
+import { AnnotationPanel } from '../annotation/annotation-panel';
+import { findParagraphPosition } from '../annotation/annotation-index';
+import { TodoPanel } from '../revision/todo-panel';
 import { AiTaskPanel } from '../ai/ai-task-panel';
 import { createAiTask } from '../ai/ai-client';
 import { GenerationBar } from './generation-bar';
@@ -210,6 +214,10 @@ interface WorkbenchChapterViewProps {
   roleMarks: RoleMark[];
   chapterMarks: ChapterRoleMarkNotice[];
   commentAnchors: Comment[];
+  /** M-Ed-6：正文批注与知识引用开关与本章聚合（关闭时不渲染边注点） */
+  annotationLayerEnabled: boolean;
+  annotations: readonly AnnotationRef[] | undefined;
+  onOpenAnnotation: (pid: string) => void;
   highlightPid: string | undefined;
   onDismissMark: (mark: RoleMark) => void;
   onOpenComment: (commentId: string) => void;
@@ -812,6 +820,29 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   // W22 选区菜单：可发现性提示与粒度扩展独立灰度（默认关）
   const selectionDiscoverabilityEnabled = readFeatureFlag('editor.selectionDiscoverability');
   const selectionGranularityEnabled = readFeatureFlag('editor.selectionGranularity');
+  // M-Ed-6 T06：正文批注与知识引用（默认关）；关闭时不请求聚合、不渲染边注点，数据保留（D17）
+  const annotationLayerEnabled = readFeatureFlag('editor.annotationLayer');
+  const annotationState = useChapterAnnotations({
+    workId,
+    chapterId: activeChapterId,
+    version: writerView.chapterVersion,
+    enabled: annotationLayerEnabled
+  });
+  // 点击段落边注点：打开统一批注面板并把该段作为跳转目标（不移动光标）
+  const openAnnotationPanel = useCallback((pid: string): void => {
+    const next = new URLSearchParams(searchParams);
+    next.set('panel', 'annotation');
+    next.set('pid', pid);
+    setSearchParams(next);
+  }, [searchParams, setSearchParams]);
+
+  // M-Ed-6 T08：面板跳转正文（按 pid 定位段落并滚动；找不到段落时静默忽略）
+  const jumpToAnnotation = useCallback((ref: AnnotationRef): void => {
+    const pid = (ref.anchor as { pid?: string }).pid;
+    if (!pid) return;
+    const el = document.querySelector(`.ProseMirror [data-pid="${pid}"]`);
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, []);
   // M3c-5 T10：生成前知识注入开关；关闭时不渲染生成前确认条（D18：行为与改造前一致）
   const injectionEnabled = readAllFeatureFlags()['knowledge-injection'];
   // M-Rec-1 T01：智能推荐开关（recommendation.v1 默认关闭，灰度按作者开启，T08）
@@ -1487,6 +1518,23 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           }}
         />
       </section>;
+    } else if (currentPanel === 'annotation') {
+      body = <section role="tabpanel" aria-label="批注" className="annotation-panel-host">
+        {annotationLayerEnabled
+          ? <AnnotationPanel
+            annotations={annotationState.response?.annotations ?? []}
+            loading={annotationState.loading}
+            error={annotationState.error}
+            onRetry={() => { annotationState.reload(); }}
+            onJump={jumpToAnnotation}
+            onCreateCitation={() => {
+              const next = new URLSearchParams(searchParams);
+              next.set('panel', 'knowledge');
+              setSearchParams(next);
+            }}
+          />
+          : <p className="muted">批注层已关闭（editor.annotationLayer）</p>}
+      </section>
     } else if (currentPanel === 'facts') {
       body = <section role="tabpanel" aria-label="信息差" className="plot-side">
         <PlotFactsPanel
@@ -1712,6 +1760,9 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             roleMarks={roleMarks}
             chapterMarks={chapterMarks}
             commentAnchors={commentAnchors}
+            annotationLayerEnabled={annotationLayerEnabled}
+            annotations={annotationState.response?.annotations}
+            onOpenAnnotation={openAnnotationPanel}
             highlightPid={searchParams.get('pid') ?? undefined}
             onDismissMark={(mark) => {
               if (!mark.anchorId) return;

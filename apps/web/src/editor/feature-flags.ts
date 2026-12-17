@@ -6,6 +6,7 @@
 //   editor.perfDecorations 开 —— 装饰层（M-Ed-3）：关时行为与当前一致（D12）
 //   editor.linkage        开 —— 选区联动（M-Ed-4）：关时行为与当前一致（D12）
 //   editor.multiTab     关 —— 多页签编辑（M-Ed-5）：关时不渲染页签栏、不恢复页签，行为与单页签完全一致（D08）
+//   editor.annotationLayer 关 —— M-Ed-6 正文批注与知识引用：关时不建边注点装饰、不请求批注聚合（D04/D17）
 //   knowledge-tag-v2  关 —— 标签治理（管理页分类/搜索/合并/禁用 + 建议区）：关时隐藏治理入口与建议区，保持旧行为
 //   knowledge-injection 关 —— M3c-5 T10 生成前知识注入：关时抽屉不渲染「加入生成」、不渲染生成前确认条（D18）
 //   knowledge-refs      关 —— M3c-5 T13 引用展示：关时卡片/详情不显示引用信息，删除不预检引用（与改造前一致，D18）
@@ -19,6 +20,8 @@ export type FeatureFlagKey =
   | 'editor.linkage'
   // M-Ed-5 T01：多页签编辑（默认关闭，D08 关时行为与单页签一致）
   | 'editor.multiTab'
+  // M-Ed-6 T06：正文批注与知识引用（默认关闭；关时不建边注点、不请求聚合）
+  | 'editor.annotationLayer'
   // M3c-5 T08：知识库标签治理
   | 'knowledge-tag-v2'
   // M3c-5 T10：生成前知识注入（抽屉「加入生成」+ 生成前确认条）
@@ -76,6 +79,7 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'editor.perfDecorations': true,
   'editor.linkage': true,
   'editor.multiTab': false,
+  'editor.annotationLayer': false,
   'knowledge-tag-v2': false,
   'knowledge-injection': false,
   'knowledge-refs': false,
@@ -141,6 +145,7 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'editor.perfDecorations': readFeatureFlag('editor.perfDecorations', storage),
     'editor.linkage': readFeatureFlag('editor.linkage', storage),
     'editor.multiTab': readFeatureFlag('editor.multiTab', storage),
+    'editor.annotationLayer': readFeatureFlag('editor.annotationLayer', storage),
     'knowledge-tag-v2': readFeatureFlag('knowledge-tag-v2', storage),
     'knowledge-injection': readFeatureFlag('knowledge-injection', storage),
     'knowledge-refs': readFeatureFlag('knowledge-refs', storage),

@@ -68,5 +68,7 @@ describe('自动保存延迟设置接入（W28 T06）', () => {
     expect(config.saveChange).not.toHaveBeenCalled();
 
     await waitFor(() => expect(config.saveChange).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    // 等保存链路回到 synced，避免测试环境拆除后仍有 setStatus 的异步回调（全量并行时偶发）
+    await waitFor(() => expect(result.current.status).toBe('synced'), { timeout: 3000 });
   });
 });

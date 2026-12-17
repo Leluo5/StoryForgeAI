@@ -17,9 +17,11 @@ import { createLinkageSelectionPlugin } from './linkage/linkage-selection-plugin
 import type { SelectionContext } from './linkage/types';
 import { SelectionBar } from './selection-bar';
 import { RoleDecorationSource, marksSignature, type ChapterRoleMarkNotice, type RoleMark } from './role-marks';
-import type { Comment } from '@storyforge/contracts';
+import type { Comment, AnnotationRef } from '@storyforge/contracts';
 import { COMMENT_ANCHOR_DATA_ATTR, CommentDecorationSource, type CommentDecorationContext } from './decorations/comment-anchors';
 import './decorations/comment-anchors.css';
+import { AnnotationGutterSource } from '../annotation/annotation-gutter';
+import '../annotation/annotation.css';
 import { buildPidHighlight } from './lib/pid-highlight';
 import {
   createViewportPlugin,
@@ -85,6 +87,12 @@ export interface ProseMirrorEditorProps {
   commentAnchors?: Comment[] | undefined;
   /** 点击评论锚点标记（T05）：由工作台打开评论面板 */
   onOpenComment?: ((commentId: string) => void) | undefined;
+  /** M-Ed-6：段落边注点开关（editor.annotationLayer）；关闭时不合并边注点装饰 */
+  annotationLayerEnabled?: boolean | undefined;
+  /** M-Ed-6：本章批注聚合（与统一批注面板共用一份数据源） */
+  annotations?: readonly AnnotationRef[] | undefined;
+  /** M-Ed-6：点击段落边注点 → 打开统一批注面板（不移动光标） */
+  onOpenAnnotation?: ((pid: string) => void) | undefined;
   /** 装饰降级档位变化（T08）：状态栏展示与手动控制联动；仅在实际变化时回调 */
   onDecorationsTierChange?: ((tier: DecorationTier) => void) | undefined;
   /** 装饰构建指标（T08）：构建耗时 / widget 数 / FPS，驱动自动降级与埋点 */
@@ -128,7 +136,7 @@ export interface ProseMirrorEditorHandle {
 
 export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirrorEditorProps>(
   function ProseMirrorEditor(
-    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid, commentAnchors, onOpenComment, onDecorationsTierChange, onDecorationMetrics, perfDecorationsEnabled = true, linkageEnabled = false, linkageChapterId, onLinkageContext },
+    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid, commentAnchors, onOpenComment, onDecorationsTierChange, onDecorationMetrics, perfDecorationsEnabled = true, linkageEnabled = false, linkageChapterId, onLinkageContext, annotationLayerEnabled = false, annotations, onOpenAnnotation },
     ref: ForwardedRef<ProseMirrorEditorHandle>
   ) {
   const host = useRef<HTMLDivElement>(null);
@@ -277,6 +285,16 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   // 评论锚点装饰源（T05）：与右侧评论面板共用同一份数据，点击命中打开评论面板
   const commentSource = useRef<CommentDecorationSource | undefined>(undefined);
   if (!commentSource.current) commentSource.current = new CommentDecorationSource();
+  // M-Ed-6 边注点装饰源：段首 widget，点击只打开统一批注面板（不移动光标、不写 doc）
+  const openAnnotationRef = useRef(onOpenAnnotation);
+  openAnnotationRef.current = onOpenAnnotation;
+  const annotationSource = useRef<AnnotationGutterSource | undefined>(undefined);
+  if (!annotationSource.current) {
+    annotationSource.current = new AnnotationGutterSource((pid) => openAnnotationRef.current?.(pid));
+  }
+  // 开关经 ref 读取，避免重建 EditorView；关闭时不合并任何边注点装饰（D04）
+  const annotationLayerRef = useRef(annotationLayerEnabled);
+  annotationLayerRef.current = annotationLayerEnabled;
   // 锚点定位高亮（T15）：经 ref 读取最新 pid，重算装饰不重建 EditorState
   const highlightPidRef = useRef(highlightPid);
   highlightPidRef.current = highlightPid;
@@ -323,12 +341,21 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
         ? { ...(range ? { range } : {}), tier: 'L0', forcedCommentId: forced.commentId }
         : { ...(range ? { range } : {}), tier: commentTier };
       const comments = commentSource.current?.decorations(state, commentContext) ?? DecorationSet.empty;
+      // 边注点优先级 P2：L1/L2/L3 降级时随 P2 关闭（02 §八）；开关关闭时不生成（D04）
+      const annotations =
+        annotationLayerRef.current && plan.allowedWidgetPriorities.includes('P2')
+          ? (annotationSource.current?.decorations(state, {
+              ...(range ? { range } : {}),
+              maxWidgets: plan.widgetBudget
+            }) ?? DecorationSet.empty)
+          : DecorationSet.empty;
       const highlight = plan.hideAll
         ? DecorationSet.empty
         : buildPidHighlight(state.doc, highlightPidRef.current);
       // DecorationSet.add(doc, decorations[])：把预览、评论锚点与高亮装饰并入角色标记集合
       let merged = preview === DecorationSet.empty ? role : role.add(state.doc, preview.find());
       if (comments !== DecorationSet.empty) merged = merged.add(state.doc, comments.find());
+      if (annotations !== DecorationSet.empty) merged = merged.add(state.doc, annotations.find());
       if (highlight !== DecorationSet.empty) merged = merged.add(state.doc, highlight.find());
       // T08：构建打点。widget 数 = 装饰总数（node+inline+widget 条目）；FPS 由 rAF 采样循环写入。
       const widgetCount = merged.find().length;
@@ -479,6 +506,14 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
     if (!source.setComments(commentAnchors)) return;
     view.current?.setProps({ decorations: combinedDecorations });
   }, [commentAnchors, combinedDecorations]);
+
+  // M-Ed-6 批注变化：只刷新装饰，不触发 dispatch、不重建文档。
+  useEffect(() => {
+    const source = annotationSource.current;
+    if (!source) return;
+    if (!source.setAnnotations(annotations)) return;
+    view.current?.setProps({ decorations: combinedDecorations });
+  }, [annotations, combinedDecorations]);
 
   // 锚点定位高亮变化（T07/T15）：高亮目标 pid 走 forced 路径，即使处于 L1/L2 也以 widget 呈现，
   // 下一帧清除 forced 恢复正常视口装饰；只刷新装饰，不修改文档。

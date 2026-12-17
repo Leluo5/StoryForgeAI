@@ -11,7 +11,7 @@
 export type WorkbenchPanel = 'recommend' | 'role' | 'ai' | 'pending' | 'knowledge';
 export type AuxPanel =
   | 'foreshadow' | 'timeline' | 'consistency' | 'hooks' | 'facts'
-  | 'causal' | 'health' | 'template' | 'feedback' | 'plot-version';
+  | 'causal' | 'health' | 'template' | 'feedback' | 'plot-version' | 'annotation';
 export type PanelKey = WorkbenchPanel | AuxPanel;
 export type CenterTab = 'manuscript' | 'plot' | 'roles' | 'tools';
 export type PendingGroup = 'revisions' | 'todos' | 'comments' | 'versions';
@@ -21,7 +21,7 @@ export const DEFAULT_PANEL: WorkbenchPanel = 'recommend';
 
 export const AUX_PANELS: readonly AuxPanel[] = [
   'foreshadow', 'timeline', 'consistency', 'hooks', 'facts',
-  'causal', 'health', 'template', 'feedback', 'plot-version'
+  'causal', 'health', 'template', 'feedback', 'plot-version', 'annotation'
 ];
 
 export const PENDING_GROUPS: readonly PendingGroup[] = ['revisions', 'todos', 'comments', 'versions'];
@@ -41,7 +41,8 @@ export const PANEL_LABELS: Record<PanelKey, string> = {
   health: '体检',
   template: '模板',
   feedback: '反馈',
-  'plot-version': '剧情版本'
+  'plot-version': '剧情版本',
+  annotation: '批注'
 };
 
 export const PENDING_GROUP_LABELS: Record<PendingGroup, string> = {
