@@ -654,6 +654,8 @@ export const knowledgeEntrySummarySchema = z
     favorite: z.boolean(),
     pinned: z.boolean(),
     ref_status: knowledgeRefStatusSchema.optional(),
+    // M-Ed-6 T01：仅 kind='reference' 返回来源；缺省不输出，旧响应可解析
+    origin: z.enum(['manual', 'citation']).optional(),
     // M3c-5 T11 引用计数（02 §3.1 / §5.5）：被多少个不同作品引用。
     // 可选：0 时不输出该字段；旧调用方不传/不读均兼容。
     ref_work_count: z.number().int().nonnegative().optional(),
@@ -731,6 +733,10 @@ export const knowledgeLinkSchema = z
   .strict();
 export type KnowledgeLink = z.infer<typeof knowledgeLinkSchema>;
 
+// M-Ed-6 T01：作品库引用来源（手动加入 / 正文引用自动收录）；存量默认 manual
+export const knowledgeRefOriginSchema = z.enum(['manual', 'citation']);
+export type KnowledgeRefOrigin = z.infer<typeof knowledgeRefOriginSchema>;
+
 // 作品引用（快照）
 export const knowledgeRefSchema = z
   .object({
@@ -743,10 +749,126 @@ export const knowledgeRefSchema = z
     status: knowledgeRefStatusSchema,
     favorite: z.boolean(),
     pinned: z.boolean(),
+    // M-Ed-6 T01：来源徽标；缺省 manual（兼容旧数据与旧响应）
+    origin: knowledgeRefOriginSchema.default('manual'),
     created_at: timestamp
   })
   .strict();
 export type KnowledgeRef = z.infer<typeof knowledgeRefSchema>;
+
+// M-Ed-6 T01：作品库引用列表过滤（不传 origin 返回全部，兼容旧客户端）
+export const knowledgeRefsQuerySchema = z
+  .object({
+    origin: knowledgeRefOriginSchema.optional()
+  })
+  .strict();
+export type KnowledgeRefsQuery = z.infer<typeof knowledgeRefsQuerySchema>;
+
+// ───────────────────── M-Ed-6 T01：正文知识引用（knowledge_text_citations） ─────────────────────
+// 口径（02 §2.2 / §五）：
+//   - citation_type：reference（引用）/ excerpt（摘录，不改正文）/ inspiration（灵感，不自动收录）；
+//   - status 不落库，读取时派生：detached_at → detached；entry_id 为空 → invalid；
+//     条目 deleted_at → source_deleted；否则 active；
+//   - excerpt ≤120 字，任何类型都不写正文、不改 content_hash。
+
+export const KNOWLEDGE_CITATION_EXCERPT_MAX = 120;
+
+export const knowledgeCitationTypeSchema = z.enum(['reference', 'excerpt', 'inspiration']);
+export type KnowledgeCitationType = z.infer<typeof knowledgeCitationTypeSchema>;
+
+export const knowledgeCitationStatusSchema = z.enum(['active', 'source_deleted', 'invalid', 'detached']);
+export type KnowledgeCitationStatus = z.infer<typeof knowledgeCitationStatusSchema>;
+
+export const knowledgeTextCitationSchema = z
+  .object({
+    id,
+    work_id: id,
+    entry_id: id.nullable(),
+    entry_title: z.string().max(KNOWLEDGE_TITLE_MAX),
+    entry_type: z.string().max(32),
+    chapter_id: id,
+    paragraph_pid: id,
+    range_start: z.number().int().nonnegative().nullable(),
+    range_end: z.number().int().nonnegative().nullable(),
+    excerpt: z.string().max(KNOWLEDGE_CITATION_EXCERPT_MAX),
+    citation_type: knowledgeCitationTypeSchema,
+    status: knowledgeCitationStatusSchema,
+    created_at: timestamp,
+    updated_at: timestamp
+  })
+  .strict();
+export type KnowledgeTextCitation = z.infer<typeof knowledgeTextCitationSchema>;
+
+const citationRangeShape = {
+  paragraph_pid: id,
+  range_start: z.number().int().nonnegative().nullable().optional(),
+  range_end: z.number().int().nonnegative().nullable().optional(),
+  excerpt: z.string().max(KNOWLEDGE_CITATION_EXCERPT_MAX).optional()
+};
+
+function assertCitationRange(value: {
+  range_start?: number | null | undefined;
+  range_end?: number | null | undefined;
+}): boolean {
+  if (value.range_start === undefined || value.range_start === null) return true;
+  if (value.range_end === undefined || value.range_end === null) return true;
+  return value.range_end >= value.range_start;
+}
+
+/** 创建引用（幂等：同 entry + 章 + 段落已存在则更新并返回 created=false） */
+export const knowledgeCitationCreateRequestSchema = z
+  .object({
+    entry_id: id,
+    ...citationRangeShape,
+    citation_type: knowledgeCitationTypeSchema.default('reference')
+  })
+  .strict()
+  .refine(assertCitationRange, { message: 'range_end 必须不小于 range_start', path: ['range_end'] });
+export type KnowledgeCitationCreateRequest = z.infer<typeof knowledgeCitationCreateRequestSchema>;
+
+export const knowledgeCitationCreateResponseSchema = z
+  .object({
+    citation: knowledgeTextCitationSchema,
+    /** true=新建（201），false=幂等更新/恢复（200） */
+    created: z.boolean()
+  })
+  .strict();
+export type KnowledgeCitationCreateResponse = z.infer<typeof knowledgeCitationCreateResponseSchema>;
+
+/** 重挂到同章新段落（跨章 409；已解除引用拒绝，需重新创建） */
+export const knowledgeCitationRebindRequestSchema = z
+  .object({
+    ...citationRangeShape
+  })
+  .strict()
+  .refine(assertCitationRange, { message: 'range_end 必须不小于 range_start', path: ['range_end'] });
+export type KnowledgeCitationRebindRequest = z.infer<typeof knowledgeCitationRebindRequestSchema>;
+
+export const knowledgeCitationDetachResponseSchema = z
+  .object({
+    citation: knowledgeTextCitationSchema
+  })
+  .strict();
+export type KnowledgeCitationDetachResponse = z.infer<typeof knowledgeCitationDetachResponseSchema>;
+
+/** 删除响应：citation_count 顶层可选，不依赖 referenced_by；旧响应可解析 */
+export const knowledgeDeleteResponseSchema = z
+  .object({
+    referenced_by: z
+      .array(
+        z
+          .object({
+            work_id: id,
+            work_title: z.string().max(200),
+            ref_count: z.number().int().nonnegative()
+          })
+          .strict()
+      )
+      .max(1000),
+    citation_count: z.number().int().nonnegative().optional().default(0)
+  })
+  .strict();
+export type KnowledgeDeleteResponse = z.infer<typeof knowledgeDeleteResponseSchema>;
 
 // ───────────────────────────── 请求 Schema（§3.3 / §3.4） ─────────────────────────────
 
