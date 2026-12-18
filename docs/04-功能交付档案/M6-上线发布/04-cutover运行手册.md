@@ -16,7 +16,7 @@
 | 发布形态 | 单机 Compose + 独立迁移 job + 允许短暂停机（≤30 分钟） | 已定（2026-12-17） |
 | 编排文件 | `infra/docker-compose.release.yml` | 已备（B1 交付） |
 | 环境文件 | `infra/release.env.example` 复制为真机 `release.env` 并填实 | 待真机/预发 |
-| 镜像 | `storyforge-api:${IMAGE_TAG}`、`storyforge-web:${IMAGE_TAG}` | 待真机（Docker build 未跑） |
+| 镜像 | `storyforge-api:${IMAGE_TAG}`、`storyforge-web:${IMAGE_TAG}` | 已本机构建与冒烟通过（2026-12-18）；真机按相同命令构建 |
 | 域名与证书 | `infra/nginx/storyforge.conf` 的 443 段与证书路径 | 待真机/预发 |
 | 备份 | `pg_dump` 全量 + 卷快照 | 待真机/预发 |
 
@@ -64,7 +64,7 @@
 | 序 | 动作 | 命令 / 判据 | 失败处理 |
 | --- | --- | --- | --- |
 | 1 | 备份 | `pg_dump` + 数据卷快照；记录备份路径与大小 | 中止 |
-| 2 | 构建镜像 | `docker compose -f infra/docker-compose.release.yml build` | 中止（待真机验证） |
+| 2 | 构建镜像 | `docker compose -f infra/docker-compose.release.yml build` | 中止（已本机验证，2026-12-18） |
 | 3 | 起基础服务 | `docker compose -f infra/docker-compose.release.yml up -d postgres redis`；等待 healthy | 中止 |
 | 4 | 迁移 job | `docker compose -f infra/docker-compose.release.yml --env-file infra/release.env run --rm migrate`；退出码 0 | 中止并保留备份；不启新版本 |
 | 5 | 起 api/worker | `... up -d api worker`；`api` 健康检查通过 | 按 R3 回 API |

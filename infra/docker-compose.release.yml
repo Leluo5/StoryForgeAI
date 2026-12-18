@@ -78,6 +78,13 @@ services:
       DATABASE_URL: postgresql://storyforge:${POSTGRES_PASSWORD:?}@postgres:5432/storyforge
       REDIS_URL: redis://redis:6379
       WEB_ORIGIN: ${PUBLIC_ORIGIN:-http://127.0.0.1:8080}
+      # 持久化落盘目录（统一挂载到命名卷 storyforge_release_data，容器重建后数据不丢）
+      WORK_UPLOADS_DIR: /app/data/uploads
+      STORYFORGE_AVATAR_DIR: /app/data/character-avatars
+      STORYFORGE_BACKUP_DIR: /app/data/knowledge-backups
+      STORYFORGE_WORK_BACKUP_DIR: /app/data/work-backups
+    volumes:
+      - storyforge_release_data:/app/data
     depends_on:
       postgres:
         condition: service_healthy
@@ -114,6 +121,13 @@ services:
       QUEUE_WORKERS_ENABLED: "true"
       DATABASE_URL: postgresql://storyforge:${POSTGRES_PASSWORD:?}@postgres:5432/storyforge
       REDIS_URL: redis://redis:6379
+      # 队列任务（知识库备份等）落盘目录与 api 共用同一持久化卷
+      WORK_UPLOADS_DIR: /app/data/uploads
+      STORYFORGE_AVATAR_DIR: /app/data/character-avatars
+      STORYFORGE_BACKUP_DIR: /app/data/knowledge-backups
+      STORYFORGE_WORK_BACKUP_DIR: /app/data/work-backups
+    volumes:
+      - storyforge_release_data:/app/data
     depends_on:
       postgres:
         condition: service_healthy
@@ -155,3 +169,4 @@ services:
 volumes:
   storyforge_release_pg:
   storyforge_release_redis:
+  storyforge_release_data:

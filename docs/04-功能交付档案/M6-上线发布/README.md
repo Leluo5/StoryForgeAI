@@ -1,6 +1,6 @@
 # 《M6-上线发布》功能交付档案
 
-> 版本：v1.1 · 状态：物料备齐、未上真机（B1 T01–T05 已交付；C4–C6 物料已备；2026-12-17）
+> 版本：v1.2 · 状态：C1 本机冒烟通过、未上真机（B1 T01–T05 已交付；C4–C6 物料已备；2026-12-18）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 类型：功能交付档案分册索引
 > 所属：[功能交付档案总索引](../README.md)
@@ -47,7 +47,7 @@ M6 把「M5 验收通过」与「对外提供服务」之间缺失的一段显�
 | --- | --- |
 | 进入条件 | M5 验收通过（2026-12-16，已满足）；B1 真实模型接入已核验（`b958531`）；12 条门禁可核验 |
 | 完成判据 | 观察期 7 天无 P0；上线记录签署；运维手册与值班交接完成 |
-| 当前缺口 | C1 发布形态（无容器化与自动化迁移）；C2 环境项（Edge/Safari、WAL RPO）；CI 复跑 |
+| 当前缺口 | C1 已在本机完成 Docker 构建与 Compose 冒烟（2026-12-18）；剩余 C2 环境项（Edge/Safari、WAL RPO）与真机/预发项（域名 TLS、真实模型凭据、环境清单） |
 
 ## 五、变更记录
 
@@ -55,3 +55,4 @@ M6 把「M5 验收通过」与「对外提供服务」之间缺失的一段显�
 | --- | --- | --- |
 | 2026-12-17 | 建档（骨架） | 新建 01/02/03：C1–C6 步骤、12 条门禁、五级回滚、13 项材料与责任方映射；默认发布形态「单机 Compose + 独立迁移 job + 短暂停机」；O1–O7 待确认；不改产品代码 |
 | 2026-12-17 | B1 交付 + 物料备齐 | T01–T05 交付：`apps/api/Dockerfile`、`apps/web/Dockerfile`、`infra/docker-compose.release.yml`（含独立 migrate job）、`infra/nginx/storyforge.conf` 同源反代、`infra/release.env.example`、`/api/v1/health/ready` 与 `/api/v1/ops/metrics`（`x-ops-token`，未配置 404）；打包入口修正为真实产物 `dist/apps/api/src/main.js`；新建 04–07（cutover 手册、检查单、回滚脚本、观察期与交接模板）；决定先不上真机，O4/O5/O6、Edge/Safari、官方浏览器复跑、Docker build 与 compose 冒烟、域名 TLS 统一标「待真机/预发」 |
+| 2026-12-18 | C1 本机冒烟通过 | 空环境 Docker 构建 + Compose 启动通过（启动顺序、同源反代、ready、ops/metrics、密钥隔离、down/up 后数据不丢）；修复 `.dockerignore` 排除 docs 导致镜像构建失败、自动注册通知 id 为空导致 500、容器数据目录不可写/无持久化卷 3 项；证据见 03 §1.3 |

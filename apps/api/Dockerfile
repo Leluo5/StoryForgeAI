@@ -49,7 +49,8 @@ COPY --from=build /app/packages/editor-schema/package.json ./packages/editor-sch
 COPY --from=build /app/apps/api/dist/packages/editor-schema/src ./apps/api/dist/node_modules/@storyforge/editor-schema
 RUN printf '%s' '{"name":"@storyforge/editor-schema","version":"0.0.0","main":"index.js"}' \
       > ./apps/api/dist/node_modules/@storyforge/editor-schema/package.json \
- && chown -R node:node ./apps/api/dist
+ && mkdir -p ./data/uploads ./data/character-avatars ./data/knowledge-backups ./data/work-backups \
+ && chown -R node:node ./apps/api/dist ./data
 USER node
 EXPOSE 3002
 # 产物结构说明：api 编译时包含 docs/ 提示词与 editor-schema 源码，

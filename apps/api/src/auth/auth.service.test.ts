@@ -59,8 +59,10 @@ describe('AuthService.loginOrRegister', () => {
     // 通知留存：写入了一条包含账号信息的通知
     const notifRepo = service['notifications'] as unknown as { save: ReturnType<typeof vi.fn> };
     expect(notifRepo.save).toHaveBeenCalledTimes(1);
-    const notice = notifRepo.save.mock.calls[0]?.[0] as { content: string };
+    const notice = notifRepo.save.mock.calls[0]?.[0] as { id: string; content: string };
     expect(notice.content).toContain('new@example.com');
+    // notifications.id 在迁移中无默认值，必须由应用生成，否则生产库插入报 not-null 约束
+    expect(notice.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     // 会话已创建
     const sessionRepo = service['sessions'] as unknown as { save: ReturnType<typeof vi.fn> };
     expect(sessionRepo.save).toHaveBeenCalledTimes(1);

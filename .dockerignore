@@ -1,5 +1,7 @@
 # M6 T01 · Docker 构建上下文裁剪（构建上下文 = 仓库根）
-# 目标：只保留安装与构建所需内容，避免把密钥、文档、测试产物打进镜像层（G-09）。
+# 目标：只保留安装与构建所需内容，避免把密钥、测试产物打进镜像层（G-09）。
+# 注意：docs/ 不能排除 —— apps/api 编译期从 docs/02-技术与架构/knowledge-prompts 导入提示词真源；
+#       文档只进入 build 阶段，运行层仅拷贝 dist，不会进入最终镜像。
 node_modules
 **/node_modules
 dist
@@ -7,7 +9,6 @@ dist
 .git
 .github
 .vscode
-docs
 tests
 infra
 playwright-report

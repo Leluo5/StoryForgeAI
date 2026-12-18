@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Author } from '@storyforge/contracts';
@@ -104,6 +104,8 @@ export class AuthService {
     rawPassword: string
   ): Promise<void> {
     await repository.save(repository.create({
+      // notifications.id 无数据库默认值（迁移未设 DEFAULT），需与 notification.service 一致由应用生成
+      id: randomUUID(),
       recipient_id: authorId,
       type: 'system',
       linked_object: null,
