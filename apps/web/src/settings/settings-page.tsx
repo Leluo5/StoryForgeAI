@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   type FeatureSettingItem,
@@ -228,8 +228,9 @@ export function SettingsPage(): JSX.Element {
   // 单项恢复默认会触发快照更新：只重置该键，保留其他未保存草稿
   const pendingReset = useRef<string | null>(null);
 
-  // 服务端快照变化（首次加载、保存、重置）后重置草稿；未保存的编辑只存在本地
-  useEffect(() => {
+  // 服务端快照变化（首次加载、保存、重置）后重置草稿；未保存的编辑只存在本地。
+  // 用 layout effect 保证草稿在首屏提交时就位，避免慢机下首帧内输入被随后的被动 effect 覆盖。
+  useLayoutEffect(() => {
     if (status !== 'ready' || !snapshot || appliedSnapshot.current === snapshot) return;
     appliedSnapshot.current = snapshot;
     const resetKey = pendingReset.current;
