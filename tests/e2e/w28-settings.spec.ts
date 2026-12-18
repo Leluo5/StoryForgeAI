@@ -47,7 +47,7 @@ test.describe('W28 功能设置页', () => {
     }
   });
 
-  test('高级参数二次确认后只读，深链定位与未知键回落', async ({ page }) => {
+  test('未接线高级参数二次确认后只读，深链定位与未知键回落', async ({ page }) => {
     await login(page);
 
     await page.goto('/settings?key=interface.toast_duration_ms');
@@ -57,7 +57,8 @@ test.describe('W28 功能设置页', () => {
     await page.getByRole('button', { name: '开启高级参数' }).click();
     await expect(page.getByRole('alertdialog', { name: '开启高级参数确认' })).toBeVisible();
     await page.getByRole('button', { name: '确认开启' }).click();
-    const advancedCard = page.getByRole('article', { name: '改写候选数' });
+    // 写作批次 4 项已接线（active）可编辑，这里取知识库未接线项验证只读口径
+    const advancedCard = page.getByRole('article', { name: '知识库上传文件上限' });
     await expect(advancedCard).toBeVisible();
     await expect(advancedCard.getByText(/现在只展示/)).toBeVisible();
     await expect(advancedCard.getByRole('spinbutton')).toHaveCount(0);
