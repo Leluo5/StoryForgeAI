@@ -1,6 +1,7 @@
 # CI 免费额度优化与时长监控方案
 
 > 日期：2026-11-20
+> 版本：v1.1 · 更新：2026-12-19（docs-only 门禁口径改为「必需检查以空操作 success 收尾」；v1.0 为 2026-11-20 初版）
 > 范围：`.github/workflows/ci.yml`、`scripts/verify-m1.mjs`、`scripts/ci-billing.mjs`、`.github/actions/setup-node-pnpm`
 > 目标：在不降低门禁强度的前提下，把全量 CI 墙钟时长降低 30% 以上，并建立可持续的额度监控与预警
 
@@ -15,7 +16,7 @@
 | 单次全量「计费分钟」 | 13 ~ 15 min | **12 min** | -1 min |
 | 失控运行上限 | 无（实例：21 621 s / 366 min） | 单作业 ≤ 35 min 自动终止 | 消除跑飞风险 |
 
-墙钟降幅来自「拆分并行 + 去重 + 缓存」，额度降幅来自「docs-only 跳过 + 并发取消 + 超时兜底」。
+墙钟降幅来自「拆分并行 + 去重 + 缓存」，额度降幅来自「docs-only 空操作 + 并发取消 + 超时兜底」。
 
 ---
 
@@ -160,7 +161,7 @@ GitHub 按**每个作业向上取整到分钟**计费。实测单次全量运行
 
 | 措施 | 效果 |
 | --- | --- |
-| docs-only 跳过 | 历史上约一半运行是文档提交，单次 11~15 min → 1 min |
+| docs-only 空操作 | 历史上约一半运行是文档提交：重活步骤跳过，6 个必需检查以空操作 **success** 收尾；单次 11~15 min → 约 1 min，且 PR 不再因 `skipped` 卡在 blocked |
 | `concurrency` 取消 | 同一分支连续推送只保留最后一次 |
 | `timeout-minutes` | 消灭 366 分钟的失控运行 |
 
@@ -207,6 +208,7 @@ node scripts/ci-billing.mjs --limit 3000    # 额度调整后覆盖
 ## 七、风险与回滚
 
 1. **分支保护**：三个原有作业名保持不变；新增 `changes` / `docs` / `legacy` / `e2e`。若此前把某些新增作业设为必需检查，注意 PR 精简模式下它们会显示为 `skipped`（GitHub 视为通过）。
+   **docs-only 口径（2026-12-18 起）**：`quality` / `unit` / `test`（matrix 1–4）不再用 job 级 `if` 跳过——那会让 main 分支保护的 6 个必需检查收尾为 `skipped`（matrix 分片甚至不产生），PR 一直 `blocked`。现改为 job 与 matrix 照常实例化，重活步骤用 step 级 `if: needs.changes.outputs.docs_only != 'true'` 跳过，另置首步空操作（`docs_only == 'true'`）让本作业以 **success** 收尾；检查名、job 名、分片命名与必需检查清单均未变，非 docs 路径行为不变。已用纯文档 PR（#31，仅 `docs/` 改动）实测：6 个必需检查全部 success、`mergeable_state=clean`。
 2. **m1 触发范围**：`m1` 汇总作业只在主干 push / 手动触发时运行，PR 阶段一律不运行；因此主干合并后才会生成《M1 写作基座验收报告》。PR 的代码门禁由 quality / test（必要时加 legacy / e2e）承担。
 3. **缓存失效**：pnpm / Playwright 缓存均绑定 `pnpm-lock.yaml`，锁文件变更自动重建；缓存损坏时删除对应 cache key 即可。
 4. **回滚**：`git revert` 本次提交即可恢复单作业串行版本；`scripts/verify-m1.mjs` 保留全量模式（`pnpm verify:m1`），本地验证路径不受影响。
