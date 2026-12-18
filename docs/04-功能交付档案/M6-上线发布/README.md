@@ -1,6 +1,6 @@
 # 《M6-上线发布》功能交付档案
 
-> 版本：v1.6 · 状态：C1 本机冒烟通过、C2 本机项、发布栈 WAL 归档与 TLS 前置配置完成、CI 全绿、未上真机（B1 T01–T05 已交付；C4–C6 物料已备；2026-12-18）
+> 版本：v1.7 · 状态：C1 本机冒烟通过、C2 本机项与观测复核、发布栈 WAL 归档与 TLS 前置配置完成、CI 全绿、未上真机（B1 T01–T05 已交付；C4–C6 物料已备；2026-12-18）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 类型：功能交付档案分册索引
 > 所属：[功能交付档案总索引](../README.md)
@@ -47,7 +47,7 @@ M6 把「M5 验收通过」与「对外提供服务」之间缺失的一段显�
 | --- | --- |
 | 进入条件 | M5 验收通过（2026-12-16，已满足）；B1 真实模型接入已核验（`b958531`）；12 条门禁可核验 |
 | 完成判据 | 观察期 7 天无 P0；上线记录签署；运维手册与值班交接完成 |
-| 当前缺口 | C1 本机冒烟与 C2 本机项（R1–R5 回滚、备份恢复、PITR、发布栈 WAL 归档配置、Edge/WebKit/Chromium/Firefox 矩阵、画布拖拽跨内核修复、本地与远端 CI 全绿）已完成（2026-12-18）；仍待真机/预发：真实 Safari（macOS）、生产对象存储 WAL 归档与告警、域名 TLS、真实模型灰度、预发参考机性能/队列复测、环境清单 |
+| 当前缺口 | C1 本机冒烟与 C2 本机项（R1–R5 回滚、备份恢复、PITR、发布栈 WAL 归档配置、观测端点复核、Edge/WebKit/Chromium/Firefox 矩阵、画布拖拽跨内核修复、本地与远端 CI 全绿）已完成（2026-12-18）；仍待真机/预发：真实 Safari（macOS）、生产对象存储 WAL 归档与告警/保留、真实域名与 CA 证书、真实模型灰度、预发参考机性能/队列复测、环境清单与值班表 |
 
 ## 五、变更记录
 
@@ -60,3 +60,4 @@ M6 把「M5 验收通过」与「对外提供服务」之间缺失的一段显�
 | 2026-12-18 | C2 剩余本机项 | 修复 `plot-canvas` 拖拽过期闭包（`dragRef` + 回归单测 `plot-canvas.test.tsx`）→ WebKit 32/32；Firefox 非沙盒 31/32 + axe 单跑 2/2；R5 快照清卷回挂 18.8s；性能复采记录（SSE/编辑器/千章达标，接口 P95 与队列采样受本机环境限制，预发参考机复测）；证据见 03 §1.4、M5 报告 v1.2/v1.1 |
 | 2026-12-18 | T08 WAL 归档配置就绪 | `docker-compose.release.yml` 增加 `wal-archive-init` + postgres `wal_level=replica` / `archive_mode=on` / `archive_command`（命名卷 `storyforge_release_wal_archive`）/ `archive_timeout`（默认 60s），`release.env.example` 补 `WAL_ARCHIVE_TIMEOUT`；本机栈验证 `pg_switch_wal()` 归档落盘、`archived_count=1/failed=0`、服务 ready 200；证据见 03 §1.4 T08、M5 发布回滚手册 v1.1 |
 | 2026-12-18 | 发布栈 PITR 复验 + TLS 前置校验 | 用发布栈真实归档完成时间点恢复（RTO 1.4s，目标前作品保留、目标后排除）；`infra/nginx/storyforge.conf` 443 段对齐 Compose（整站反代 web `HTTP_PORT`），修复原 `/api→127.0.0.1:3002` 在 Compose 拓扑 502；自签证书本地验证 `nginx -t`、301、HTTPS 200 + 安全头、`/api/v1/health` 200；真实域名/CA 证书与生产对象存储归档仍待真机 |
+| 2026-12-18 | 观测复核 + C2 文档交叉同步 | 发布栈 `/api/v1/ops/metrics` 复核（无令牌 404、带令牌 200，`queue`/`tasks`/`sse` 字段齐全，G-11/P-12）；02 技术方案正文补 WAL 归档/PITR 行（v1.4）；05 检查单（v1.1）、04 手册门禁备注（v1.2）、01（v1.8）、03（v1.9）同步；M5 无障碍报告 v1.1 §五 Windows 四引擎复测、M5 备份恢复演练 v1.1 §六、M5 回滚演练记录 v1.1 §六补 C2 复验；仍待真机/预发项不变 |
