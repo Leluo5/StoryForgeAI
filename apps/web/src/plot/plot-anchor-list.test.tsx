@@ -154,14 +154,20 @@ describe('PlotAnchorList', () => {
   it('移除关联段落：调用解除接口并从列表删除', async () => {
     const target = anchor({ id: 'a1', paragraph_pid: pidA, excerpt: '第一段摘要' });
     const deleteAnchor = vi.fn(async () => ({ deleted: true }));
-    renderList(makeAnchorClient({
-      listAnchors: vi.fn(async () => ({ anchors: [target] })),
-      deleteAnchor
-    }));
+    // 解除成功后组件会 notifyAnchorsChanged 并重新 listAnchors；第二次必须返回已删除后的列表，
+    // 否则刷新会把被删锚点重新灌回列表（表现为“移除后仍在”的时序抖动）。
+    const listAnchors = vi.fn(async () => ({ anchors: [] as PlotTextAnchor[] }));
+    listAnchors.mockResolvedValueOnce({ anchors: [target] });
+    renderList(makeAnchorClient({ listAnchors, deleteAnchor }));
 
+    const excerpt = await screen.findByText('第一段摘要');
     fireEvent.click(await screen.findByRole('button', { name: '移除关联段落 第一段摘要' }));
+    // 解除接口 resolve 后组件才过滤列表：先等请求完成，再等这个列表项真正离开 DOM。
+    // 不要在点击后同步断言移除结果（CI 慢机下请求/状态更新尚未完成会抖动）。
     await waitFor(() => expect(deleteAnchor).toHaveBeenCalledWith(workId, nodeId, 'a1'));
-    // 解除接口 resolve 后才刷新列表，CI 慢机下需等待 DOM 移除，避免在微任务完成前断言
-    await waitFor(() => expect(screen.queryByText('第一段摘要')).toBeNull());
+    await waitFor(() => {
+      expect(excerpt).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '移除关联段落 第一段摘要' })).toBeNull();
+    });
   });
 });
