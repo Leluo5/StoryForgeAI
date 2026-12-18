@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -22,13 +23,16 @@ import {
 } from '@storyforge/contracts';
 import { SessionGuard } from '../auth/session.guard';
 import { CsrfGuard } from '../auth/csrf.guard';
+import { env } from '../config/env';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { ForeshadowService } from './foreshadow.service';
 
 // W25a F1 §2.8 伏笔台账接口层（设计 §2.3，5 端点）。
-// 按产品口径不设灰度开关与 404 门禁（三开关设计另行确认）。
+// 开关：PLOT_FORESHADOW 关闭时全部端点返回 404（剧情强化设计 §〇 / M3c-11 补口），数据保留。
 // 读取仅 SessionGuard；写操作额外 CsrfGuard，写审计在服务层。
+export const PLOT_FORESHADOW_DISABLED = 'PLOT_FORESHADOW_DISABLED';
+
 type ForeshadowCreateRequest = z.infer<typeof foreshadowCreateRequestSchema>;
 type ForeshadowPatchRequest = z.infer<typeof foreshadowPatchRequestSchema>;
 type ForeshadowListQuery = z.infer<typeof foreshadowListQuerySchema>;
@@ -39,6 +43,15 @@ type ForeshadowEventCreateRequest = z.infer<typeof foreshadowEventCreateRequestS
 export class ForeshadowController {
   constructor(@Inject(ForeshadowService) private readonly foreshadows: ForeshadowService) {}
 
+  private assertEnabled(): void {
+    if (!env.PLOT_FORESHADOW) {
+      throw new NotFoundException({
+        code: PLOT_FORESHADOW_DISABLED,
+        message: '伏笔台账功能未开启'
+      });
+    }
+  }
+
   /** 伏笔列表：状态 / 章节 / 逾期 / 关键字过滤 */
   @Get('works/:workId/foreshadows')
   async list(
@@ -46,6 +59,7 @@ export class ForeshadowController {
     @Param('workId') workId: string,
     @Query(new ZodValidationPipe(foreshadowListQuerySchema)) query: ForeshadowListQuery
   ) {
+    this.assertEnabled();
     return ok(request, await this.foreshadows.list(workId, request.author.id, query));
   }
 
@@ -58,6 +72,7 @@ export class ForeshadowController {
     @Param('workId') workId: string,
     @Body(new ZodValidationPipe(foreshadowCreateRequestSchema)) input: ForeshadowCreateRequest
   ) {
+    this.assertEnabled();
     return ok(request, await this.foreshadows.create(workId, request.author.id, input));
   }
 
@@ -68,6 +83,7 @@ export class ForeshadowController {
     @Param('workId') workId: string,
     @Param('foreshadowId') foreshadowId: string
   ) {
+    this.assertEnabled();
     return ok(request, { events: await this.foreshadows.listEvents(workId, request.author.id, foreshadowId) });
   }
 
@@ -81,6 +97,7 @@ export class ForeshadowController {
     @Param('foreshadowId') foreshadowId: string,
     @Body(new ZodValidationPipe(foreshadowEventCreateRequestSchema)) input: ForeshadowEventCreateRequest
   ) {
+    this.assertEnabled();
     return ok(request, await this.foreshadows.addEvent(workId, request.author.id, foreshadowId, input));
   }
 
@@ -93,6 +110,7 @@ export class ForeshadowController {
     @Param('foreshadowId') foreshadowId: string,
     @Body(new ZodValidationPipe(foreshadowPatchRequestSchema)) input: ForeshadowPatchRequest
   ) {
+    this.assertEnabled();
     return ok(request, { foreshadow: await this.foreshadows.patch(workId, request.author.id, foreshadowId, input) });
   }
 
@@ -105,6 +123,7 @@ export class ForeshadowController {
     @Param('workId') workId: string,
     @Param('foreshadowId') foreshadowId: string
   ) {
+    this.assertEnabled();
     return ok(request, await this.foreshadows.remove(workId, request.author.id, foreshadowId));
   }
 }

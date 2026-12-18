@@ -118,6 +118,10 @@ describe('readAllFeatureFlags', () => {
       'reader.feedback': false,
       // W17 T06：树可观测性开关默认关（plot.health 灰度）
       'plot.health': false,
+      // W25a：伏笔 / 时间线 / 一致性开关默认关
+      'plot.foreshadow': false,
+      'plot.timeline': false,
+      'plot.consistency': false,
       // W18 T04-T05：知识库可扫读开关默认关（knowledge.preview 灰度）
       'knowledge.preview': false,
       // W21：章节导航六开关默认关
