@@ -9,7 +9,10 @@
 # 说明：
 #   - 只暴露 web 的 ${HTTP_PORT}；api/worker 不发布端口，TLS 由外层反代终结（P-02）；
 #   - 镜像标签用 git sha：IMAGE_TAG=$(git rev-parse --short HEAD)；
-#   - 迁移不在 api 启动流程里执行（O2），失败即停发布、保留备份。
+#   - 迁移不在 api 启动流程里执行（O2），失败即停发布、保留备份；
+#   - 数据保存目录可选：STORYFORGE_PG_DATA_DIR / STORYFORGE_REDIS_DATA_DIR /
+#     STORYFORGE_DATA_DIR / STORYFORGE_WAL_ARCHIVE_DIR 在 release.env 中配置后以 bind mount
+#     落盘到宿主机目录；留空或未配置则回退同名 Docker 命名卷（默认行为不变）。
 name: storyforge-release
 
 services:
@@ -19,7 +22,7 @@ services:
     user: "0:0"
     command: ["bash", "-c", "mkdir -p /archive && chown postgres:postgres /archive && chmod 700 /archive"]
     volumes:
-      - storyforge_release_wal_archive:/archive
+      - ${STORYFORGE_WAL_ARCHIVE_DIR:-storyforge_release_wal_archive}:/archive
     restart: "no"
 
   postgres:
@@ -42,8 +45,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 infra/release.env 配置 POSTGRES_PASSWORD}
       POSTGRES_DB: storyforge
     volumes:
-      - storyforge_release_pg:/var/lib/postgresql/data
-      - storyforge_release_wal_archive:/var/lib/postgresql/wal-archive
+      - ${STORYFORGE_PG_DATA_DIR:-storyforge_release_pg}:/var/lib/postgresql/data
+      - ${STORYFORGE_WAL_ARCHIVE_DIR:-storyforge_release_wal_archive}:/var/lib/postgresql/wal-archive
     depends_on:
       wal-archive-init:
         condition: service_completed_successfully
@@ -59,7 +62,7 @@ services:
     # 单机发布开启 AOF，重启不丢队列元数据（BullMQ 任务本身可从 DB 重建）
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
-      - storyforge_release_redis:/data
+      - ${STORYFORGE_REDIS_DATA_DIR:-storyforge_release_redis}:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -109,7 +112,7 @@ services:
       STORYFORGE_BACKUP_DIR: /app/data/knowledge-backups
       STORYFORGE_WORK_BACKUP_DIR: /app/data/work-backups
     volumes:
-      - storyforge_release_data:/app/data
+      - ${STORYFORGE_DATA_DIR:-storyforge_release_data}:/app/data
     depends_on:
       postgres:
         condition: service_healthy
@@ -152,7 +155,7 @@ services:
       STORYFORGE_BACKUP_DIR: /app/data/knowledge-backups
       STORYFORGE_WORK_BACKUP_DIR: /app/data/work-backups
     volumes:
-      - storyforge_release_data:/app/data
+      - ${STORYFORGE_DATA_DIR:-storyforge_release_data}:/app/data
     depends_on:
       postgres:
         condition: service_healthy
