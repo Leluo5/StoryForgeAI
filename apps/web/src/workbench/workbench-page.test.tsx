@@ -311,6 +311,45 @@ describe('WorkbenchRoute generation bar', () => {
   });
 });
 
+describe('WorkbenchRoute W25a 剧情 P1 前半程开关', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('三开关默认关闭：剧情页签不渲染伏笔/时间线/一致性入口', async () => {
+    renderPage(client(), `/works/${workId}/write/${chapterId}?tab=plot&panel=recommend`);
+    await screen.findByRole('heading', { name: '深链作品' });
+    await screen.findByRole('button', { name: '新建空树' });
+    expect(screen.queryByLabelText('剧情强化入口')).toBeNull();
+    expect(screen.queryByRole('button', { name: '伏笔台账' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '时间线' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '一致性检查' })).toBeNull();
+  });
+
+  it('逐个开启只放行自身入口', async () => {
+    localStorage.setItem('plot.timeline', '1');
+    renderPage(client(), `/works/${workId}/write/${chapterId}?tab=plot&panel=recommend`);
+    await screen.findByRole('heading', { name: '深链作品' });
+    const entries = await screen.findByLabelText('剧情强化入口');
+    expect(within(entries).getByRole('button', { name: '时间线' })).toBeInTheDocument();
+    expect(within(entries).queryByRole('button', { name: '伏笔台账' })).toBeNull();
+    expect(within(entries).queryByRole('button', { name: '一致性检查' })).toBeNull();
+  });
+
+  it('关闭态深链 panel=foreshadow 只提示未开启，不请求伏笔端点', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ data: {}, request_id: 'req-w25a-off' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }));
+    renderPage(client(), `/works/${workId}/write/${chapterId}?tab=manuscript&panel=foreshadow`);
+    expect((await screen.findAllByText('伏笔台账未开启；可在设置里按作者开启灰度。')).length).toBeGreaterThan(0);
+    expect(urls.some((url) => url.includes('/foreshadows'))).toBe(false);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('WorkbenchRoute W19 工作台六项接入', () => {
   it('布局预设开启后渲染切换条，点击「改稿」切换右栏与宽度', async () => {
     localStorage.setItem('workbench.layout', '1');

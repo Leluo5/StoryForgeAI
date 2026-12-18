@@ -1,6 +1,7 @@
 // W25a 剧情 §2.8–§2.10 端点（真实 PostgreSQL）
-// 口径：不设三开关灰度与 404 门禁（产品已确认另行给方案），端点默认可用；
-// 伏笔创建/追加事件、时间线只读、一致性检查与忽略计数在同一作品内闭环。
+// 口径：三开关 PLOT_FORESHADOW / PLOT_TIMELINE / PLOT_CONSISTENCY 默认关，关闭态端点 404；
+// 此处显式开启后验证伏笔创建/追加事件、时间线只读、一致性检查与忽略计数在同一作品内闭环，
+// 末尾覆盖三开关关闭与逐开关独立性（关闭后数据保留，重开即可用）。
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -19,13 +20,25 @@ describe('W25a foreshadow/timeline/consistency (real PostgreSQL)', () => {
   let session: { cookie: string; csrf: string; token: string };
   let workId: string;
   let chapterId: string;
+  let originalFlags: { foreshadow: boolean; timeline: boolean; consistency: boolean };
 
   beforeAll(async () => {
-    const [{ AppModule }, { configureApp }, { createDataSource }] = await Promise.all([
+    const [{ AppModule }, { configureApp }, { createDataSource }, { env }] = await Promise.all([
       import('../src/app.module'),
       import('../src/app.setup'),
-      import('../src/database/data-source')
+      import('../src/database/data-source'),
+      import('../src/config/env')
     ]);
+    // isolate: false 单进程共享 env 模块：保存/恢复开关，避免泄漏到其他测试文件
+    originalFlags = {
+      foreshadow: env.PLOT_FORESHADOW,
+      timeline: env.PLOT_TIMELINE,
+      consistency: env.PLOT_CONSISTENCY
+    };
+    env.PLOT_FORESHADOW = true;
+    env.PLOT_TIMELINE = true;
+    env.PLOT_CONSISTENCY = true;
+
     migrationDataSource = createDataSource(databaseUrl);
     if (!migrationDataSource.isInitialized) await migrationDataSource.initialize();
     await migrationDataSource.runMigrations();
@@ -39,6 +52,10 @@ describe('W25a foreshadow/timeline/consistency (real PostgreSQL)', () => {
   });
 
   beforeEach(async () => {
+    const { env } = await import('../src/config/env');
+    env.PLOT_FORESHADOW = true;
+    env.PLOT_TIMELINE = true;
+    env.PLOT_CONSISTENCY = true;
     await clearAuthTables(dataSource);
     const [{ AuthorEntity }, { PasswordService }] = await Promise.all([
       import('../src/database/author.entity'),
@@ -71,6 +88,10 @@ describe('W25a foreshadow/timeline/consistency (real PostgreSQL)', () => {
   });
 
   afterAll(async () => {
+    const { env } = await import('../src/config/env');
+    env.PLOT_FORESHADOW = originalFlags.foreshadow;
+    env.PLOT_TIMELINE = originalFlags.timeline;
+    env.PLOT_CONSISTENCY = originalFlags.consistency;
     await app.close();
     await destroyTestDatabase(migrationDataSource);
   });
@@ -148,5 +169,53 @@ describe('W25a foreshadow/timeline/consistency (real PostgreSQL)', () => {
   it('跨作品一律 404（其他作者的检查历史）', async () => {
     const other = await get(`/api/v1/works/${randomUUID()}/consistency/runs`).expect(404);
     expect(other.body.error.code).toBe('NOT_FOUND');
+  });
+
+  it('三开关关闭：伏笔 / 时间线 / 一致性端点全部 404，既有路径不受影响', async () => {
+    const { env } = await import('../src/config/env');
+    env.PLOT_FORESHADOW = false;
+    env.PLOT_TIMELINE = false;
+    env.PLOT_CONSISTENCY = false;
+    try {
+      const foreshadowList = await get(`/api/v1/works/${workId}/foreshadows`).expect(404);
+      expect(foreshadowList.body.error.details.code).toBe('PLOT_FORESHADOW_DISABLED');
+      const foreshadowCreate = await post(`/api/v1/works/${workId}/foreshadows`)
+        .send({ title: '断剑', chapter_id: chapterId })
+        .expect(404);
+      expect(foreshadowCreate.body.error.details.code).toBe('PLOT_FORESHADOW_DISABLED');
+
+      const timeline = await get(`/api/v1/works/${workId}/timeline`).expect(404);
+      expect(timeline.body.error.details.code).toBe('PLOT_TIMELINE_DISABLED');
+
+      const check = await post(`/api/v1/works/${workId}/consistency/check`).send({}).expect(404);
+      expect(check.body.error.details.code).toBe('PLOT_CONSISTENCY_DISABLED');
+      const ignoreStats = await get(`/api/v1/works/${workId}/consistency/ignore-stats`).expect(404);
+      expect(ignoreStats.body.error.details.code).toBe('PLOT_CONSISTENCY_DISABLED');
+
+      // 关闭只停用端点，既有剧情树读取不受影响
+      await get(`/api/v1/works/${workId}/tree`).expect(200);
+    } finally {
+      env.PLOT_FORESHADOW = true;
+      env.PLOT_TIMELINE = true;
+      env.PLOT_CONSISTENCY = true;
+    }
+  });
+
+  it('逐开关开启只放行自身，其余仍 404', async () => {
+    const { env } = await import('../src/config/env');
+    env.PLOT_FORESHADOW = false;
+    env.PLOT_TIMELINE = true;
+    env.PLOT_CONSISTENCY = false;
+    try {
+      await get(`/api/v1/works/${workId}/timeline`).expect(200);
+      const foreshadowList = await get(`/api/v1/works/${workId}/foreshadows`).expect(404);
+      expect(foreshadowList.body.error.details.code).toBe('PLOT_FORESHADOW_DISABLED');
+      const ignoreStats = await get(`/api/v1/works/${workId}/consistency/ignore-stats`).expect(404);
+      expect(ignoreStats.body.error.details.code).toBe('PLOT_CONSISTENCY_DISABLED');
+    } finally {
+      env.PLOT_FORESHADOW = true;
+      env.PLOT_TIMELINE = true;
+      env.PLOT_CONSISTENCY = true;
+    }
   });
 });

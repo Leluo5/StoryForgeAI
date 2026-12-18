@@ -963,6 +963,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const readerFeedbackEnabled = readFeatureFlag('reader.feedback');
   // W17 T06：树可观测性体检（默认关闭）
   const healthPanelEnabled = readFeatureFlag('plot.health');
+  // W25a：伏笔 / 时间线 / 一致性（默认关闭；关闭时入口与页签不渲染，API 404）
+  const foreshadowEnabled = readFeatureFlag('plot.foreshadow');
+  const timelineEnabled = readFeatureFlag('plot.timeline');
+  const consistencyEnabled = readFeatureFlag('plot.consistency');
   // W25a：检查器「标记伏笔」把节点带进伏笔面板（一次性的上下文，切换面板不重复携带）
   const [foreshadowNodeId, setForeshadowNodeId] = useState<string | null>(null);
   // 中央页签：写作 / 剧情 / 角色版图 / 创作工具；非法深链参数就地归一化
@@ -1430,12 +1434,16 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   function chapterGranularityItems(targetChapterId: string): GranularityMenuItem[] {
     return bindChapterGranularityMenu(
       {
-        checkConsistency: (chapterId) => {
-          const next = new URLSearchParams(searchParams);
-          next.set('panel', 'consistency');
-          next.set('chapter', chapterId);
-          setSearchParams(next);
-        },
+        ...(consistencyEnabled
+          ? {
+            checkConsistency: (chapterId: string) => {
+              const next = new URLSearchParams(searchParams);
+              next.set('panel', 'consistency');
+              next.set('chapter', chapterId);
+              setSearchParams(next);
+            }
+          }
+          : {}),
         exportChapter: (chapterId) => { void exportChapterMarkdown(chapterId); }
       },
       targetChapterId
@@ -1599,52 +1607,58 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       body = <KnowledgeSummaryPanel workId={workId} onOpenDrawer={() => knowledgeDrawer.current?.open()} />;
     } else if (currentPanel === 'foreshadow') {
       body = <section role="tabpanel" aria-label="伏笔台账" className="plot-side">
-        <ForeshadowPanel
-          workId={workId}
-          client={client.foreshadow ?? foreshadowClient}
-          chapters={factChapters}
-          currentChapterId={activeChapterId}
-          nodeId={foreshadowNodeId ?? undefined}
-          onNotice={(message) => showToast(message, { durationMs: 2000 })}
-        />
+        {foreshadowEnabled
+          ? <ForeshadowPanel
+            workId={workId}
+            client={client.foreshadow ?? foreshadowClient}
+            chapters={factChapters}
+            currentChapterId={activeChapterId}
+            nodeId={foreshadowNodeId ?? undefined}
+            onNotice={(message) => showToast(message, { durationMs: 2000 })}
+          />
+          : <p className="panel-hint">伏笔台账未开启；可在设置里按作者开启灰度。</p>}
       </section>;
     } else if (currentPanel === 'timeline') {
       body = <section role="tabpanel" aria-label="时间线" className="plot-side">
-        <TimelinePanel
-          workId={workId}
-          client={client.timeline ?? timelineClient}
-          chapters={factChapters}
-          onOpenChapter={(targetChapterId) => {
-            if (multiTab) {
-              const result = editorTabs.open(targetChapterId);
-              if (!result.ok && result.reason === 'limit_reached') {
-                showToast(`最多同时打开 ${editorTabs.MAX_TABS} 个页签`, { durationMs: 3000 });
+        {timelineEnabled
+          ? <TimelinePanel
+            workId={workId}
+            client={client.timeline ?? timelineClient}
+            chapters={factChapters}
+            onOpenChapter={(targetChapterId) => {
+              if (multiTab) {
+                const result = editorTabs.open(targetChapterId);
+                if (!result.ok && result.reason === 'limit_reached') {
+                  showToast(`最多同时打开 ${editorTabs.MAX_TABS} 个页签`, { durationMs: 3000 });
+                }
+              } else {
+                navigate(chapterUrl(workId, targetChapterId));
               }
-            } else {
-              navigate(chapterUrl(workId, targetChapterId));
-            }
-          }}
-          onFocusNode={openPlotNode}
-        />
+            }}
+            onFocusNode={openPlotNode}
+          />
+          : <p className="panel-hint">时间线未开启；可在设置里按作者开启灰度。</p>}
       </section>;
     } else if (currentPanel === 'consistency') {
       body = <section role="tabpanel" aria-label="一致性检查" className="plot-side">
-        <ConsistencyPanel
-          workId={workId}
-          client={client.consistency ?? consistencyClient}
-          chapterId={searchParams.get('chapter') ?? undefined}
-          onFocusNode={openPlotNode}
-          onOpenChapter={(targetChapterId) => {
-            if (multiTab) {
-              const result = editorTabs.open(targetChapterId);
-              if (!result.ok && result.reason === 'limit_reached') {
-                showToast(`最多同时打开 ${editorTabs.MAX_TABS} 个页签`, { durationMs: 3000 });
+        {consistencyEnabled
+          ? <ConsistencyPanel
+            workId={workId}
+            client={client.consistency ?? consistencyClient}
+            chapterId={searchParams.get('chapter') ?? undefined}
+            onFocusNode={openPlotNode}
+            onOpenChapter={(targetChapterId) => {
+              if (multiTab) {
+                const result = editorTabs.open(targetChapterId);
+                if (!result.ok && result.reason === 'limit_reached') {
+                  showToast(`最多同时打开 ${editorTabs.MAX_TABS} 个页签`, { durationMs: 3000 });
+                }
+              } else {
+                navigate(chapterUrl(workId, targetChapterId));
               }
-            } else {
-              navigate(chapterUrl(workId, targetChapterId));
-            }
-          }}
-        />
+            }}
+          />
+          : <p className="panel-hint">一致性检查未开启；可在设置里按作者开启灰度。</p>}
       </section>;
     } else if (currentPanel === 'plot-version') {
       body = <section role="tabpanel" aria-label="剧情版本" className="plot-side">
@@ -1715,9 +1729,11 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     } else if (currentPanel === 'health' && healthPanelEnabled) {
       body = <section role="tabpanel" aria-label="剧情体检" className="plot-side">
         {/* W25a：工作台「体检」入口 → 同一一致性页面（与剧情面板共用） */}
-        <div className="plot-extra-entries" aria-label="一致性入口">
-          <button type="button" onClick={() => switchPanel('consistency')}>一致性检查</button>
-        </div>
+        {consistencyEnabled ? (
+          <div className="plot-extra-entries" aria-label="一致性入口">
+            <button type="button" onClick={() => switchPanel('consistency')}>一致性检查</button>
+          </div>
+        ) : null}
         <PlotHealthPanel
           workId={workId}
           client={client.plot ?? plotClient}
@@ -1966,20 +1982,26 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           {/* W20 T01：剧情不再占右栏，检查器随中央剧情页签就地展示；
               W25a 的伏笔/时间线/一致性入口一并留在这里（与工作台「体检」共用同一页面）。 */}
           <aside className="plot-tab-inspector" aria-label="剧情检查器">
-            <div className="plot-extra-entries" aria-label="剧情强化入口">
-              <button type="button" onClick={() => switchPanel('foreshadow')}>伏笔台账</button>
-              <button type="button" onClick={() => switchPanel('timeline')}>时间线</button>
-              <button type="button" onClick={() => switchPanel('consistency')}>一致性检查</button>
-            </div>
+            {foreshadowEnabled || timelineEnabled || consistencyEnabled ? (
+              <div className="plot-extra-entries" aria-label="剧情强化入口">
+                {foreshadowEnabled ? <button type="button" onClick={() => switchPanel('foreshadow')}>伏笔台账</button> : null}
+                {timelineEnabled ? <button type="button" onClick={() => switchPanel('timeline')}>时间线</button> : null}
+                {consistencyEnabled ? <button type="button" onClick={() => switchPanel('consistency')}>一致性检查</button> : null}
+              </div>
+            ) : null}
             <PlotInspector
               chapters={characterChapters}
               onOpenChapter={(targetChapterId, paragraphPid) => {
                 navigate(`/works/${workId}/write/${targetChapterId}?pid=${paragraphPid}`);
               }}
-              onMarkForeshadow={(nodeId) => {
-                setForeshadowNodeId(nodeId);
-                switchPanel('foreshadow');
-              }}
+              {...(foreshadowEnabled
+                ? {
+                  onMarkForeshadow: (nodeId: string) => {
+                    setForeshadowNodeId(nodeId);
+                    switchPanel('foreshadow');
+                  }
+                }
+                : {})}
             />
             <PlotDerivationPanel workId={workId} client={client.plot ?? plotClient} />
           </aside>
