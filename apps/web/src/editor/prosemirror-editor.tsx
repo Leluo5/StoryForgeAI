@@ -3,13 +3,19 @@ import { canonicalizeContent, parseDocument } from '@storyforge/editor-schema';
 import { baseKeymap } from 'prosemirror-commands';
 import { history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
-import { EditorState, Selection, type Plugin } from 'prosemirror-state';
+import { EditorState, Selection, TextSelection, type Plugin } from 'prosemirror-state';
 import { DecorationSet, EditorView } from 'prosemirror-view';
 import { PreviewDecorationSource, type PreviewActions } from './ai/inline-preview';
 import './ai/inline-preview.css';
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, forwardRef, type ForwardedRef } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, forwardRef, type DragEvent as ReactDragEvent, type ForwardedRef, type MouseEvent as ReactMouseEvent } from 'react';
 import 'prosemirror-view/style/prosemirror.css';
-import { EditorContextMenuHost, type EditorMenuHostDeps } from './context-menu/context-menu-host';
+import { EditorContextMenuHost, type EditorMenuHostDeps, DEFAULT_CAPABILITIES, createEditorCommandHost } from './context-menu/context-menu-host';
+import { buildCommandContext } from './commands/context';
+import { createEditorCommandRegistry } from './commands/registry';
+import { buildGranularityMenu, createGranularityRegistry, createParagraphGranularityCommands } from './commands/granularity';
+import { moveTopLevelBlock, textBlockAt, topLevelBlockStart, type TextBlockRange } from './paragraph-handle';
+import { ParagraphHandleMenu, type ParagraphMenuItem } from './paragraph-handle-menu';
+import { resolveAvailability, type CommandId, type EditorCommandContext } from './types';
 import { createContextMenuPlugin, type ContextMenuRequest, type ContextMenuTrigger } from './plugins/context-menu';
 import { createSelectionBarPlugin, type SelectionBarInfo } from './plugins/selection-bar';
 import { createTypewriterPlugin } from './plugins/typewriter';
@@ -108,6 +114,8 @@ export interface ProseMirrorEditorProps {
   linkageChapterId?: string | undefined;
   /** 联动选区变化（T04）：context 非空 = 有选区；null = 清空。宿主（EditorPane）发布到总线 */
   onLinkageContext?: ((context: SelectionContext | null) => void) | undefined;
+  /** W22 段落把手（editor.selectionGranularity）：悬停段落左侧显示把手，点击开段落命令组、拖动重排 */
+  paragraphHandleEnabled?: boolean | undefined;
 }
 
 /** 跳转目标（T07）：按 pid 强制渲染角色归档 widget，或按 commentId 强制渲染评论锚点 */
@@ -136,7 +144,7 @@ export interface ProseMirrorEditorHandle {
 
 export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirrorEditorProps>(
   function ProseMirrorEditor(
-    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid, commentAnchors, onOpenComment, onDecorationsTierChange, onDecorationMetrics, perfDecorationsEnabled = true, linkageEnabled = false, linkageChapterId, onLinkageContext, annotationLayerEnabled = false, annotations, onOpenAnnotation },
+    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid, commentAnchors, onOpenComment, onDecorationsTierChange, onDecorationMetrics, perfDecorationsEnabled = true, linkageEnabled = false, linkageChapterId, onLinkageContext, annotationLayerEnabled = false, annotations, onOpenAnnotation, paragraphHandleEnabled = false },
     ref: ForwardedRef<ProseMirrorEditorHandle>
   ) {
   const host = useRef<HTMLDivElement>(null);
@@ -146,6 +154,14 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   menuDeps.current = menu;
   const menuEnabled = useRef(contextMenuEnabled);
   menuEnabled.current = contextMenuEnabled;
+  // W22 段落把手：开关与菜单依赖都经 ref 读取，避免重建 EditorState
+  const paragraphHandleEnabledRef = useRef(paragraphHandleEnabled);
+  paragraphHandleEnabledRef.current = paragraphHandleEnabled;
+  const [paragraphHandle, setParagraphHandle] = useState<{ left: number; top: number; block: TextBlockRange } | null>(null);
+  const [paragraphMenu, setParagraphMenu] = useState<{ left: number; top: number; items: ParagraphMenuItem[] } | null>(null);
+  const paragraphDragRef = useRef<TextBlockRange | null>(null);
+  // 三入口共用同一注册表（D12）；段落组只复用既有 AI / 注释命令，不新写第二套执行逻辑
+  const paragraphRegistry = useMemo(() => createEditorCommandRegistry(), []);
   const typewriterEnabled = useRef(typewriter === true);
   typewriterEnabled.current = typewriter === true;
   // 菜单请求：插件上报后渲染宿主；选区塌陷时清空（§3.4）
@@ -578,6 +594,171 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       trigger: 'keyboard'
     });
   }, [selectionBarInfo]);
+
+  // ───────────────────────── W22 段落把手（粒度扩展补齐） ─────────────────────────
+  // 悬停顶层文本块 → 左侧把手；点击开段落命令组（润色/扩写/改写/加待办），拖动重排顶层块。
+  // 命令一律复用同一 EditorCommand 注册表与宿主，不新写执行逻辑；关闭开关时完全不渲染。
+  function buildParagraphContext(block: TextBlockRange): EditorCommandContext | null {
+    const deps = menuDeps.current;
+    const editor = view.current;
+    if (!deps || !editor) return null;
+    return buildCommandContext(
+      {
+        snapshot: {
+          from: block.from,
+          to: block.to,
+          text: block.text,
+          baseVersion: deps.getBaseVersion()
+        },
+        readonly: deps.readonly,
+        saveState: deps.saveState,
+        aiTaskRunning: deps.aiTaskRunning ?? false,
+        capabilities: deps.capabilities ?? DEFAULT_CAPABILITIES,
+        host: createEditorCommandHost(deps, editor)
+      },
+      typeof localStorage !== 'undefined' ? localStorage : undefined
+    );
+  }
+
+  function paragraphHandlerFor(id: CommandId, context: EditorCommandContext): (() => void) | undefined {
+    const command = paragraphRegistry.get(id);
+    if (!command) return undefined;
+    const availability = resolveAvailability(context, command.when);
+    if (availability.hidden || !availability.available) return undefined;
+    return () => { void command.run(context); };
+  }
+
+  function openParagraphMenu(block: TextBlockRange): void {
+    const editor = view.current;
+    const context = buildParagraphContext(block);
+    if (!editor || !context) return;
+    // 先选中整段：菜单打开期间选区稳定，菜单动作以快照为准
+    editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, block.from, block.to)));
+    const items = buildGranularityMenu(
+      createGranularityRegistry(
+        createParagraphGranularityCommands({
+          polish: paragraphHandlerFor('ai.polish', context),
+          expand: paragraphHandlerFor('ai.expand', context),
+          rewrite: paragraphHandlerFor('ai.rewrite', context),
+          addTodo: paragraphHandlerFor('todo.add', context)
+        })
+      ),
+      'paragraph'
+    ).map((item) => ({
+      id: item.id,
+      label: item.label,
+      cost: item.cost,
+      disabled: item.disabled,
+      run: item.run
+    }));
+    let coords = { left: paragraphHandle?.left ?? 8, top: paragraphHandle?.top ?? 8 };
+    try {
+      const at = editor.coordsAtPos(block.from);
+      coords = { left: at.left, top: at.bottom + 4 };
+    } catch {
+      // jsdom / 布局异常时保持把手位置，不阻塞菜单
+    }
+    setParagraphMenu({
+      left: Math.max(8, Math.min(coords.left, window.innerWidth - 160)),
+      top: Math.max(8, Math.min(coords.top, window.innerHeight - 132)),
+      items
+    });
+  }
+
+  function handleParagraphMouseMove(event: ReactMouseEvent<HTMLDivElement>): void {
+    if (!paragraphHandleEnabledRef.current || !menuDeps.current || menuDeps.current.readonly || paragraphMenu) {
+      return;
+    }
+    // 指针落在把手/菜单自身时不重算，避免刚移到把手就因坐标脱离正文而消失
+    const target = event.target;
+    if (target instanceof Element && target.closest('.paragraph-handle, .paragraph-handle-menu')) return;
+    const editor = view.current;
+    if (!editor) return;
+    const pos = editor.posAtCoords({ left: event.clientX, top: event.clientY });
+    if (!pos) {
+      setParagraphHandle(null);
+      return;
+    }
+    const block = textBlockAt(editor.state.doc, pos.pos);
+    if (!block) {
+      setParagraphHandle(null);
+      return;
+    }
+    let top = 0;
+    try { top = editor.coordsAtPos(block.from).top; } catch { top = 0; }
+    const rect = editor.dom.getBoundingClientRect();
+    const left = Math.max(4, rect.left - 30);
+    setParagraphHandle((current) =>
+      current
+      && current.block.index === block.index
+      && current.block.from === block.from
+      && Math.abs(current.top - top) < 0.5
+      && Math.abs(current.left - left) < 0.5
+        ? current
+        : { left, top, block }
+    );
+  }
+
+  function handleParagraphClick(event: ReactMouseEvent<HTMLButtonElement>): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const editor = view.current;
+    if (!editor || !paragraphHandle) return;
+    const block = textBlockAt(editor.state.doc, paragraphHandle.block.from) ?? paragraphHandle.block;
+    openParagraphMenu(block);
+  }
+
+  function handleParagraphDragStart(event: ReactDragEvent<HTMLButtonElement>): void {
+    if (!paragraphHandle) return;
+    paragraphDragRef.current = paragraphHandle.block;
+    event.dataTransfer.setData('application/x-storyforge-paragraph', String(paragraphHandle.block.index));
+    event.dataTransfer.effectAllowed = 'move';
+  }
+
+  function handleParagraphDrop(event: ReactDragEvent<HTMLDivElement>): void {
+    const source = paragraphDragRef.current;
+    paragraphDragRef.current = null;
+    if (!source) return;
+    event.preventDefault();
+    const editor = view.current;
+    if (!editor) return;
+    const pos = editor.posAtCoords({ left: event.clientX, top: event.clientY });
+    if (!pos) return;
+    const target = textBlockAt(editor.state.doc, pos.pos);
+    if (!target || target.index === source.index) return;
+    const dom = editor.nodeDOM(topLevelBlockStart(editor.state.doc, target.index));
+    const rect = dom instanceof HTMLElement ? dom.getBoundingClientRect() : null;
+    const after = rect ? event.clientY > rect.top + rect.height / 2 : false;
+    const tr = editor.state.tr;
+    if (moveTopLevelBlock(tr, source.index, target.index, after)) {
+      editor.dispatch(tr);
+      editor.focus();
+    }
+    setParagraphHandle(null);
+  }
+
+  // 菜单点外关闭；滚动时把手与菜单一起收起，避免固定定位残留
+  useEffect(() => {
+    if (!paragraphMenu) return;
+    const onDown = (event: MouseEvent): void => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.paragraph-handle-menu, .paragraph-handle')) return;
+      setParagraphMenu(null);
+    };
+    window.document.addEventListener('mousedown', onDown, true);
+    return () => window.document.removeEventListener('mousedown', onDown, true);
+  }, [paragraphMenu]);
+
+  useEffect(() => {
+    if (!paragraphHandle && !paragraphMenu) return;
+    const hide = (): void => {
+      setParagraphHandle(null);
+      setParagraphMenu(null);
+    };
+    window.addEventListener('scroll', hide, true);
+    return () => window.removeEventListener('scroll', hide, true);
+  }, [paragraphHandle, paragraphMenu]);
+
   useEffect(() => {
     const editor = view.current;
     if (!editor) return;
@@ -588,7 +769,13 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   }, [initialDocument]);
 
   return (
-    <div className="role-mark-editor">
+    <div
+      className="role-mark-editor"
+      onMouseMove={paragraphHandleEnabled ? handleParagraphMouseMove : undefined}
+      onMouseLeave={() => { if (!paragraphMenu) setParagraphHandle(null); }}
+      onDragOver={(event) => { if (paragraphDragRef.current) event.preventDefault(); }}
+      onDrop={handleParagraphDrop}
+    >
       {notices.length > 0 ? (
         <div role="status" className="role-mark-notice" aria-label="归档角色提示">
           {notices.map((notice) => (
@@ -607,6 +794,36 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       ) : null}
       {/* contenteditable 的通用容器必须带 textbox 角色，aria-label 才合法 */}
       <div ref={host} role="textbox" aria-multiline="true" aria-label="富文本正文" />
+      {/* W22 段落把手：点击开段落命令组；拖动调整顶层块顺序（开关关闭时不渲染） */}
+      {paragraphHandleEnabled && paragraphHandle ? (
+        <button
+          type="button"
+          className="paragraph-handle"
+          style={{ left: paragraphHandle.left, top: paragraphHandle.top }}
+          aria-label="段落操作，可拖动调整顺序"
+          title="拖动调整段落顺序；点击打开段落操作"
+          draggable
+          onClick={handleParagraphClick}
+          onDragStart={handleParagraphDragStart}
+          onDragEnd={() => { paragraphDragRef.current = null; }}
+        >
+          <svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true">
+            <g fill="currentColor">
+              <circle cx="3" cy="3" r="1.2" /><circle cx="7" cy="3" r="1.2" />
+              <circle cx="3" cy="8" r="1.2" /><circle cx="7" cy="8" r="1.2" />
+              <circle cx="3" cy="13" r="1.2" /><circle cx="7" cy="13" r="1.2" />
+            </g>
+          </svg>
+        </button>
+      ) : null}
+      {paragraphMenu ? (
+        <ParagraphHandleMenu
+          items={paragraphMenu.items}
+          left={paragraphMenu.left}
+          top={paragraphMenu.top}
+          onClose={() => setParagraphMenu(null)}
+        />
+      ) : null}
       {/* T31 撤销条：3s 内可还原写类动作（§3.13 + D26 + TC-ED-MENU-10） */}
       <UndoBar view={viewReady} />
       {/* T08/T09/T10 菜单宿主：插件上报请求 → 命令注册表 → Portal（§三决策 1） */}

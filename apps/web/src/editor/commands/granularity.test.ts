@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   bindChapterGranularityMenu,
+  bindPlotNodeGranularityMenu,
   buildGranularityMenu,
   createChapterGranularityCommands,
   createGranularityRegistry,
   createParagraphGranularityCommands,
+  createPlotNodeGranularityCommands,
   type GranularityCommand
 } from './granularity';
 
@@ -67,6 +69,46 @@ describe('W22 粒度注册表', () => {
     const items = bindChapterGranularityMenu({ checkConsistency }, 'chapter-9');
     items[0]!.run();
     expect(checkConsistency).toHaveBeenCalledWith('chapter-9');
+  });
+
+  it('章节导出接线后可用，并按章节 id 调用宿主', () => {
+    const exportChapter = vi.fn();
+    const items = buildGranularityMenu(
+      createGranularityRegistry(createChapterGranularityCommands({ exportChapter })),
+      'chapter'
+    );
+    expect(items.find((item) => item.id === 'chapter.export')).toMatchObject({ disabled: false, cost: 'short' });
+    bindChapterGranularityMenu({ exportChapter }, 'chapter-1')
+      .find((item) => item.id === 'chapter.export')!
+      .run();
+    expect(exportChapter).toHaveBeenCalledWith('chapter-1');
+  });
+
+  it('剧情节点组：推衍起点/起草本章/查看锚点，缺宿主时禁用', () => {
+    const items = buildGranularityMenu(
+      createGranularityRegistry(createPlotNodeGranularityCommands({})),
+      'plotNode'
+    );
+    expect(items.map((item) => [item.label, item.cost, item.disabled])).toEqual([
+      ['作为推衍起点', 'short', true],
+      ['起草本章', 'long', true],
+      ['查看锚点', 'short', true]
+    ]);
+  });
+
+  it('bindPlotNodeGranularityMenu 把命令绑定到具体节点', () => {
+    const startDerivation = vi.fn();
+    const draftChapter = vi.fn();
+    const viewAnchors = vi.fn();
+    const items = bindPlotNodeGranularityMenu(
+      { startDerivation, draftChapter, viewAnchors },
+      'node-7'
+    );
+    expect(items.every((item) => item.disabled === false)).toBe(true);
+    for (const item of items) item.run();
+    expect(startDerivation).toHaveBeenCalledWith('node-7');
+    expect(draftChapter).toHaveBeenCalledWith('node-7');
+    expect(viewAnchors).toHaveBeenCalledWith('node-7');
   });
 
   it('段落组：润色/扩写/改写为中，加待办为短（本地动作）', () => {

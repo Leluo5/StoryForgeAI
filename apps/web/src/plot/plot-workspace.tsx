@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type JSX, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type JSX, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type {
   ArchivedOwnerNode,
   PlotBranch,
@@ -11,6 +11,8 @@ import type {
   PlotTreeResponse,
   PlotVersion
 } from '@storyforge/contracts';
+import { SELECTION_COST_LABEL } from '@storyforge/contracts';
+import { bindPlotNodeGranularityMenu, type GranularityMenuItem } from '../editor/commands/granularity';
 import { plotClient, type PlotBranchListResult, type PlotClient } from './plot-client';
 import { autoLayout, diffPositions, positionSnapshot, NODE_HEIGHT, NODE_WIDTH, ROW_GAP, type PositionUpdate } from './plot-layout';
 import { PlotCanvas } from './plot-canvas';
@@ -546,9 +548,24 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
 export interface PlotWorkspaceProps {
   /** 外部定位目标：反查段落点击节点后，切到剧情页签并定位该节点 */
   focusNodeId?: string | null | undefined;
+  /** W22 粒度扩展：节点右键菜单开关（editor.selectionGranularity） */
+  nodeMenuEnabled?: boolean | undefined;
+  /** W22 起草本章：宿主动作（未接线时菜单项禁用，不臆造链路） */
+  onDraftChapter?: ((nodeId: string) => void | Promise<void>) | undefined;
 }
 
-export function PlotWorkspace({ focusNodeId }: PlotWorkspaceProps = {}): JSX.Element {
+const NODE_MENU_WIDTH = 168;
+const NODE_MENU_HEIGHT = 132;
+
+/** 剧情节点右键菜单定位：越界时收回到视口内 */
+function clampNodeMenuPosition(x: number, y: number): { left: number; top: number } {
+  return {
+    left: Math.max(8, Math.min(x, window.innerWidth - NODE_MENU_WIDTH - 8)),
+    top: Math.max(8, Math.min(y, window.innerHeight - NODE_MENU_HEIGHT - 8))
+  };
+}
+
+export function PlotWorkspace({ focusNodeId, nodeMenuEnabled = false, onDraftChapter }: PlotWorkspaceProps = {}): JSX.Element {
   const store = usePlotStore();
   const [search, setSearch] = useState('');
   const [originFilter, setOriginFilter] = useState<PlotNodeOrigin | 'all'>('all');
@@ -561,6 +578,14 @@ export function PlotWorkspace({ focusNodeId }: PlotWorkspaceProps = {}): JSX.Ele
   const [linkType, setLinkType] = useState<PlotLink['type']>('linear');
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<string | null>(null);
+  // W22 节点右键菜单（粒度注册表 plotNode 组）
+  const [nodeMenu, setNodeMenu] = useState<{
+    left: number;
+    top: number;
+    nodeId: string;
+    items: readonly GranularityMenuItem[];
+  } | null>(null);
+  const [draftingNodeId, setDraftingNodeId] = useState<string | null>(null);
   // M3c-6 T12：只看因果 —— 隐藏未标注因果类型的连线（设计 §7.3）
   const [causalOnly, setCausalOnly] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -613,6 +638,58 @@ export function PlotWorkspace({ focusNodeId }: PlotWorkspaceProps = {}): JSX.Ele
     // focusNode 依赖当前 zoom；目标或树数据变化才重新定位，避免每次渲染都重置视口
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusNodeId, store.data.nodes]);
+
+  // 节点右键菜单：点击菜单外关闭（与章节树右键菜单同一交互）
+  useEffect(() => {
+    if (!nodeMenu) return;
+    const onDown = (event: MouseEvent): void => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.plot-node-menu')) return;
+      setNodeMenu(null);
+    };
+    window.document.addEventListener('mousedown', onDown, true);
+    return () => window.document.removeEventListener('mousedown', onDown, true);
+  }, [nodeMenu]);
+
+  async function runDraftChapter(nodeId: string): Promise<void> {
+    if (!onDraftChapter || draftingNodeId) return;
+    setDraftingNodeId(nodeId);
+    store.setError('');
+    try {
+      await onDraftChapter(nodeId);
+      store.setNotice('起草任务已创建，结果将进入修订集');
+    } catch (cause) {
+      store.setError(plotErrorMessage(cause));
+    } finally {
+      setDraftingNodeId(null);
+    }
+  }
+
+  /** 打开节点右键菜单：命令组来自统一粒度注册表（plotNode），脚本只做宿主注入 */
+  function openNodeMenu(nodeId: string, event: ReactMouseEvent<HTMLElement>): void {
+    if (!nodeMenuEnabled) return;
+    const node = store.data.nodes.find((item) => item.id === nodeId);
+    if (!node) return;
+    event.preventDefault();
+    const { left, top } = clampNodeMenuPosition(event.clientX, event.clientY);
+    const items = bindPlotNodeGranularityMenu(
+      {
+        startDerivation: (id) => {
+          store.selectNode(id);
+          store.setNotice(`已将「${node.title}」设为推衍起点`);
+        },
+        draftChapter: onDraftChapter
+          ? (id) => { void runDraftChapter(id); }
+          : undefined,
+        viewAnchors: (id) => {
+          store.selectNode(id);
+          store.setNotice('已在检查器展示节点关联段落');
+        }
+      },
+      nodeId
+    );
+    setNodeMenu({ left, top, nodeId, items });
+  }
 
   function fitView() {
     if (store.data.nodes.length === 0) return;
@@ -804,6 +881,7 @@ export function PlotWorkspace({ focusNodeId }: PlotWorkspaceProps = {}): JSX.Ele
             onDeleteNode={setPendingDeleteId}
             onMove={(updates) => void store.savePositions(updates)}
             onZoom={handleZoom}
+            onNodeContextMenu={nodeMenuEnabled ? (node, event) => openNodeMenu(node.id, event) : undefined}
           />
         ) : (
           <PlotNodeList
@@ -812,10 +890,32 @@ export function PlotWorkspace({ focusNodeId }: PlotWorkspaceProps = {}): JSX.Ele
             onSelect={focusNode}
             onDelete={setPendingDeleteId}
             archivedNodeIds={store.archivedOwnerNodes.map((node) => node.node_id)}
+            onNodeContextMenu={nodeMenuEnabled ? (nodeId, event) => openNodeMenu(nodeId, event) : undefined}
           />
         )}
       </div>
       )}
+      {nodeMenu ? (
+        <div className="plot-node-menu" role="menu" aria-label="剧情节点操作"
+          style={{ left: nodeMenu.left, top: nodeMenu.top }}>
+          {nodeMenu.items.map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              role="menuitem"
+              disabled={item.disabled || draftingNodeId === nodeMenu.nodeId}
+              aria-label={item.cost ? `${item.label}（预计耗时${SELECTION_COST_LABEL[item.cost]}）` : item.label}
+              onClick={() => {
+                setNodeMenu(null);
+                void item.run();
+              }}
+            >
+              {item.label}
+              <span className="plot-node-menu-cost" aria-hidden="true">{SELECTION_COST_LABEL[item.cost]}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
     </section>
   );
 }

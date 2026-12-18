@@ -97,6 +97,8 @@ export interface EditorPaneProps {
    * 面板据此整组隐藏编辑器命令；不传时行为与改造前一致。
    */
   commandBridgeRef?: EditorBridgeRef | undefined;
+  /** W22 段落把手（editor.selectionGranularity）：关闭时不渲染把手，行为与改造前一致 */
+  paragraphHandleEnabled?: boolean | undefined;
 }
 
 export function EditorPane({
@@ -104,7 +106,7 @@ export function EditorPane({
   menu, contextMenuEnabled = true, linkageEnabled = false, chapterId, isFocus = false, typewriter = false, onAiAccepted,
   documentVersion, hasPendingWrites = false, selectionBar = false, highlightPid, commentAnchors, onOpenComment,
   perfDecorationsEnabled = true, editorHandleRef, hookChapterOptions, commandBridgeRef,
-  annotationLayerEnabled = false, annotations, onOpenAnnotation
+  annotationLayerEnabled = false, annotations, onOpenAnnotation, paragraphHandleEnabled = false
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
   const [document, setDocument] = useState(initialDocument);
@@ -422,6 +424,7 @@ export function EditorPane({
           annotationLayerEnabled={annotationLayerEnabled}
           annotations={annotations}
           onOpenAnnotation={onOpenAnnotation}
+          paragraphHandleEnabled={paragraphHandleEnabled}
           onDecorationsTierChange={setDecorationTier}
           onDocument={(operations, next) => {
           setDocument(next); onDocument(operations, next);

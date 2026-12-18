@@ -1,4 +1,4 @@
-import { useEffect, useRef, type JSX, type KeyboardEvent } from 'react';
+import { useEffect, useRef, type JSX, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import type { PlotNode } from '@storyforge/contracts';
 import { buildTreeRows, ORIGIN_LABEL } from './plot-state';
 
@@ -9,6 +9,8 @@ interface Props {
   onDelete: (nodeId: string) => void;
   /** 因专属归属者归档而隐藏的节点 id：其子节点退化为顶层并带文字提示（M3c-2 T40） */
   archivedNodeIds?: string[];
+  /** W22 粒度扩展：节点右键菜单（列表与画布同一入口） */
+  onNodeContextMenu?: ((nodeId: string, event: ReactMouseEvent<HTMLDivElement>) => void) | undefined;
 }
 
 /** 列表视图：画布的等价键盘操作路径（02-技术方案 §6.4） */
@@ -78,6 +80,11 @@ export function PlotNodeList(props: Props): JSX.Element {
             className={`plot-list-row${selected ? ' is-selected' : ''}`}
             style={{ paddingLeft: 12 + depth * 20 }}
             onClick={() => props.onSelect(node.id)}
+            onContextMenu={(event) => {
+              if (!props.onNodeContextMenu) return;
+              event.preventDefault();
+              props.onNodeContextMenu(node.id, event);
+            }}
             onKeyDown={(event) => handleKeyDown(event, index, node)}
           >
             <span className="plot-list-title">{node.title}</span>

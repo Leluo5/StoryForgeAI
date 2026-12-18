@@ -72,7 +72,7 @@ export interface ChapterGranularityHandlers {
   editMeta?: ((chapterId: string) => void) | undefined;
   /** 批量重命名（进入章节树批量条） */
   batchRename?: ((chapterId: string) => void) | undefined;
-  /** 导出章节 Markdown（暂无服务端导出端点时禁用） */
+  /** 导出章节 Markdown（复用既有章节读取 + 前端序列化，不新增导出端点） */
   exportChapter?: ((chapterId: string) => void) | undefined;
 }
 
@@ -139,7 +139,7 @@ export function bindChapterGranularityMenu(
   }));
 }
 
-/** 段落粒度命令（设计 §4.1 段落组：润色、扩写、改写、加待办）——由选择级命令承载，这里只声明分组 */
+/** 段落粒度命令（设计 §4.1 段落组：润色、扩写、改写、加待办）——选择级菜单与段落把手共用 */
 export interface ParagraphGranularityHandlers {
   polish?: (() => void) | undefined;
   expand?: (() => void) | undefined;
@@ -156,4 +156,75 @@ export function createParagraphGranularityCommands(
     { id: 'edit.rewrite', label: '改写', granularity: 'paragraph', cost: 'medium', when: () => Boolean(handlers.rewrite), run: () => handlers.rewrite?.() },
     { id: 'edit.addTodo', label: '加待办', granularity: 'paragraph', cost: 'short', when: () => Boolean(handlers.addTodo), run: () => handlers.addTodo?.() }
   ];
+}
+
+/** 剧情节点粒度宿主动作（设计 §4.1 节点组：作为推衍起点、起草本章、查看锚点） */
+export interface PlotNodeGranularityHandlers {
+  /** 作为推衍起点：选中节点，推衍面板以该节点发起 */
+  startDerivation?: ((nodeId: string) => void) | undefined;
+  /** 起草本章：按节点上下文创建章节起草任务（结果只进修订集，不直接写正文） */
+  draftChapter?: ((nodeId: string) => void) | undefined;
+  /** 查看锚点：选中节点，检查器展示关联段落 */
+  viewAnchors?: ((nodeId: string) => void) | undefined;
+}
+
+/**
+ * 剧情节点粒度命令（设计 §4.1）：由剧情画布右键菜单注入。
+ * 「起草本章」走 AI 整章链路，按耗时口径标「长」；推衍起点/查看锚点为只读定位标「短」。
+ */
+export function createPlotNodeGranularityCommands(
+  handlers: PlotNodeGranularityHandlers
+): GranularityCommand[] {
+  return [
+    {
+      id: 'plot.startDerivation',
+      label: '作为推衍起点',
+      granularity: 'plotNode',
+      cost: 'short',
+      when: () => Boolean(handlers.startDerivation),
+      run: () => undefined
+    },
+    {
+      id: 'plot.draftChapter',
+      label: '起草本章',
+      granularity: 'plotNode',
+      cost: 'long',
+      when: () => Boolean(handlers.draftChapter),
+      run: () => undefined
+    },
+    {
+      id: 'plot.viewAnchors',
+      label: '查看锚点',
+      granularity: 'plotNode',
+      cost: 'short',
+      when: () => Boolean(handlers.viewAnchors),
+      run: () => undefined
+    }
+  ];
+}
+
+/** 把剧情节点粒度命令绑定到具体节点（右键时一次性构造，避免闭包捕获旧节点） */
+export function bindPlotNodeGranularityMenu(
+  handlers: PlotNodeGranularityHandlers,
+  nodeId: string
+): GranularityMenuItem[] {
+  const registry = createGranularityRegistry(createPlotNodeGranularityCommands(handlers));
+  return buildGranularityMenu(registry, 'plotNode').map((item) => ({
+    ...item,
+    run: () => {
+      switch (item.id) {
+        case 'plot.startDerivation':
+          handlers.startDerivation?.(nodeId);
+          break;
+        case 'plot.draftChapter':
+          handlers.draftChapter?.(nodeId);
+          break;
+        case 'plot.viewAnchors':
+          handlers.viewAnchors?.(nodeId);
+          break;
+        default:
+          break;
+      }
+    }
+  }));
 }
