@@ -46,6 +46,10 @@ export type FeatureFlagKey =
   | 'reader.feedback'
   // W17 T06：树可观测性（默认关闭；关闭时「体检」面板与节点状态切换不渲染，API 404 优雅降级）
   | 'plot.health'
+  // W25a 剧情 §2.8–§2.10（默认关闭；关闭时伏笔/时间线/一致性入口与页签不渲染，API 404 优雅降级）
+  | 'plot.foreshadow'
+  | 'plot.timeline'
+  | 'plot.consistency'
   // W18 T04-T05：知识库列表可扫读（默认关闭；关闭时不渲染 preview/状态簇与密度切换，保持旧卡片）
   | 'knowledge.preview'
   // W21 章节导航（默认关闭；各切片独立灰度，关闭时保持旧章节树/抽屉）
@@ -96,6 +100,10 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'plot.template': false,
   'reader.feedback': false,
   'plot.health': false,
+  // W25a：伏笔台账 / 时间线 / 一致性，三项独立灰度
+  'plot.foreshadow': false,
+  'plot.timeline': false,
+  'plot.consistency': false,
   'knowledge.preview': false,
   'nav.health': false,
   'nav.panels': false,
@@ -163,6 +171,9 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'plot.template': readFeatureFlag('plot.template', storage),
     'reader.feedback': readFeatureFlag('reader.feedback', storage),
     'plot.health': readFeatureFlag('plot.health', storage),
+    'plot.foreshadow': readFeatureFlag('plot.foreshadow', storage),
+    'plot.timeline': readFeatureFlag('plot.timeline', storage),
+    'plot.consistency': readFeatureFlag('plot.consistency', storage),
     'knowledge.preview': readFeatureFlag('knowledge.preview', storage),
     'nav.health': readFeatureFlag('nav.health', storage),
     'nav.panels': readFeatureFlag('nav.panels', storage),

@@ -1,6 +1,6 @@
 # 《M3c-11-剧情强化P1前半程》功能交付档案
 
-> 状态：✅ 已交付（T01–T08，2026-12-17；三开关设计未实现，待产品单独给方案） · 评审：已评审（有条件，2026-12-02）
+> 状态：✅ 已交付（T01–T08，2026-12-17；三开关与 404 门禁已于 2026-12-18 补齐） · 评审：已评审（有条件，2026-12-02）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 类型：功能交付档案分册索引
 > 所属：[功能交付档案总索引](../README.md)
@@ -24,8 +24,11 @@
   首版 6 条确定性规则全做，检查请求可传 `rules` 子集实现按规则分批灰度；
   忽略必须填原因，计数按作品保留、不随 run 清理；run 保留最近 50 次 / 90 天。
 
-**明确未实现（范围外）**：`plot.foreshadow` / `plot.timeline` / `plot.consistency` 三开关与 404 门禁。
-产品口径为「三开关设计除外，等用户单独给方案」，本切片端点默认可用；补开关时只加门禁，不改数据模型。
+**三开关补记（2026-12-18，v1.1）**：`plot.foreshadow` / `plot.timeline` / `plot.consistency` 与对应 404 门禁已补齐——
+服务端 `PLOT_FORESHADOW` / `PLOT_TIMELINE` / `PLOT_CONSISTENCY` 在 `apps/api/src/config/env.ts` 默认关，
+前端同名开关在 `apps/web/src/editor/feature-flags.ts` 默认关；关闭态对应端点返回 404
+（`PLOT_FORESHADOW_DISABLED` / `PLOT_TIMELINE_DISABLED` / `PLOT_CONSISTENCY_DISABLED`），数据保留、重开即恢复。
+原「三开关设计除外，等用户单独给方案」的交付结论保留为历史记录；本次只加门禁，未改数据模型与接口形状。
 
 ## 二、产品口径落地（11 条）
 
@@ -78,7 +81,8 @@
 - 契约 41 文件 / 442 通过；API 全量见 [03-验证结论](./03-验证结论.md)；
 - 新增 API 单测 4 文件（33 用例）与 e2e 1 文件（4 用例）；
 - web 全量 196 文件 / 1527 通过；lint / typecheck / build 通过；
-- 隔离库 `1762800002100` / `1762800002200` up → down → up 通过。
+- 隔离库 `1762800002100` / `1762800002200` up → down → up 通过；
+- 三开关补齐后新增/调整测试：`apps/api/src/config/w25a.switches.test.ts`、`apps/api/test/w25a-consistency.e2e-spec.ts`（开关开/关两态）、`apps/web/src/editor/w25a-flags.test.ts` 与 `workbench-page.test.tsx` 关闭态入口用例，详见 [03-验证结论](./03-验证结论.md) §五。
 
 ## 七、相关文档
 

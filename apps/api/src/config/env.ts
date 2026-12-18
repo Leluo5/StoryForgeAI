@@ -332,6 +332,24 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // W25a 剧情 §2.8–§2.10 三开关（剧情强化设计-2.8至2.13 §〇 开关 / M3c-11 补口）。
+  // 全部默认关：关闭态对应端点按规划返回 404，既有剧情树与章节链路不变。
+  // PLOT_FORESHADOW：伏笔台账五端点；PLOT_TIMELINE：时间线只读端点；PLOT_CONSISTENCY：一致性四端点 + 忽略统计。
+  PLOT_FORESHADOW: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  PLOT_TIMELINE: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  PLOT_CONSISTENCY: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   // W25b F4 §2.11 锚点后半程（剧情强化设计-2.8至2.13 §五）。
   // 默认关：关闭态失效列表/重挂/解除/批量四端点 404，既有锚点 CRUD 与惰性判定行为不变。
   PLOT_ANCHOR_LIFECYCLE: z
