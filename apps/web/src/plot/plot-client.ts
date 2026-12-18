@@ -12,6 +12,7 @@ import {
   createPlotGroupRequestSchema,
   createPlotLinkRequestSchema,
   createPlotNodeRequestSchema,
+  createPlotNodeDraftRequestSchema,
   createPlotTextAnchorRequestSchema,
   createPlotTreeRequestSchema,
   createPlotVersionRequestSchema,
@@ -30,6 +31,7 @@ import {
   plotGroupSchema,
   plotLinkSchema,
   plotNodeSchema,
+  plotNodeDraftSchema,
   plotTextAnchorSchema,
   plotTreeResponseSchema,
   plotTreeSchema,
@@ -57,6 +59,7 @@ import {
   type PlotGroup,
   type PlotLink,
   type PlotNode,
+  type PlotNodeDraft,
   type PlotNodeStatus,
   type PlotTextAnchor,
   type PlotTree,
@@ -251,6 +254,12 @@ export interface PlotClient {
   deleteAnchor(workId: string, nodeId: string, anchorId: string): Promise<{ deleted: boolean }>;
   /** 章节反查：该章各段落被哪些剧情节点引用 */
   listChapterRefs(workId: string, chapterId: string): Promise<PlotChapterPlotNodeRefs>;
+  /** W17 T08 节点到正文：按节点上下文起草本章（结果只进修订集） */
+  createNodeDraft(
+    workId: string,
+    nodeId: string,
+    input: z.input<typeof createPlotNodeDraftRequestSchema>
+  ): Promise<{ draft: PlotNodeDraft }>;
   /** W17 T06：树可观测性体检清单（refresh 绕过 5 分钟缓存） */
   workHealth(workId: string, refresh?: boolean): Promise<PlotWorkHealthResponse>;
   /** W17 T06：手改落笔状态；status 传 null 清除手改、回到锚点推导 */
@@ -483,6 +492,13 @@ export const plotClient: PlotClient = {
     return apiRequest(
       `/api/v1/works/${part(workId)}/chapters/${part(chapterId)}/plot-node-refs`,
       chapterPlotNodeRefsSchema
+    );
+  },
+  createNodeDraft(workId, nodeId, input) {
+    return apiRequest(
+      `${root(workId)}/nodes/${part(nodeId)}/draft`,
+      z.object({ draft: plotNodeDraftSchema }),
+      json('POST', createPlotNodeDraftRequestSchema.parse(input))
     );
   },
   workHealth(workId, refresh) {

@@ -94,6 +94,7 @@ import { EditorModeSlotContext } from '../editor/editor-mode-slot';
 import { KnowledgeDrawer, type KnowledgeDrawerHandle } from '../knowledge/knowledge-drawer';
 import { knowledgeClient } from '../knowledge/knowledge-client';
 import { chapterUrl } from './chapter-url';
+import { chapterMarkdownFileName, chapterToMarkdown, downloadTextFile } from './chapter-export';
 import { listComments } from '../revision/collab-client';
 import { useChapterAnnotations } from '../annotation/annotation-state';
 import { AnnotationPanel } from '../annotation/annotation-panel';
@@ -248,6 +249,8 @@ interface WorkbenchChapterViewProps {
   perfDecorationsEnabled: boolean;
   /** W22：可发现性首次提示开关（关闭时不挂载提示） */
   selectionDiscoverabilityEnabled: boolean;
+  /** W22：段落把手开关（editor.selectionGranularity，关闭时不渲染把手） */
+  paragraphHandleEnabled: boolean;
   /** W22：打开右栏角色卡（实体联动，同名纠正后也走这里） */
   onOpenCharacter: (characterId: string) => void;
   /** 剧情锚点可用（决定命令是否渲染） */
@@ -294,7 +297,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     annotationLayerEnabled, annotations, onOpenAnnotation, commandBridgeRef,
     highlightPid, onDismissMark, onOpenComment, switchPanel, contextMenuEnabled,
     aiMenuEnabled, selectionBarEnabled, linkageEnabled, perfDecorationsEnabled,
-    selectionDiscoverabilityEnabled, onOpenCharacter,
+    selectionDiscoverabilityEnabled, paragraphHandleEnabled, onOpenCharacter,
     plotTreeExists, setComposer, setAnchorComposer, setNodeRefs,
     injectionEnabled, generationSelection, startGeneration, handleRemoveSelection,
     knowledgeDrawer, currentChapter, renameCurrentChapter, isFocus, isTypewriter, loaded,
@@ -519,6 +522,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
         chapterId={chapterId} menu={menuDeps} contextMenuEnabled={contextMenuEnabled}
         isFocus={isFocus} typewriter={isTypewriter} selectionBar={selectionBarEnabled}
         linkageEnabled={linkageEnabled} perfDecorationsEnabled={perfDecorationsEnabled}
+        paragraphHandleEnabled={paragraphHandleEnabled}
         highlightPid={highlightPid}
         documentVersion={writer.chapter?.version ?? 0}
         hasPendingWrites={hasPendingWrites}
@@ -1409,6 +1413,20 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
 
   // W22 粒度扩展：章节右键菜单「一致性检查（本章）」直接打开 W25a 现有入口（口径 5），
   // 用 ?chapter= 传章节，页面内按章检查（耗时「中」）。
+  // 章节导出复用既有 GET /chapters/:chapterId 读取正文，前端序列化 Markdown（不新增导出端点）。
+  async function exportChapterMarkdown(chapterId: string): Promise<void> {
+    try {
+      const chapter = await client.getChapter(workId, chapterId);
+      downloadTextFile(
+        chapterMarkdownFileName(chapter.title),
+        chapterToMarkdown({ title: chapter.title, document: chapter.document })
+      );
+      showToast('已导出章节 Markdown', { durationMs: 2000 });
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : '章节导出失败', { durationMs: 0 });
+    }
+  }
+
   function chapterGranularityItems(targetChapterId: string): GranularityMenuItem[] {
     return bindChapterGranularityMenu(
       {
@@ -1417,10 +1435,18 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           next.set('panel', 'consistency');
           next.set('chapter', chapterId);
           setSearchParams(next);
-        }
+        },
+        exportChapter: (chapterId) => { void exportChapterMarkdown(chapterId); }
       },
       targetChapterId
     );
+  }
+
+  // W22 剧情节点右键「起草本章」：按当前打开章节创建节点起草任务（W17 T08 既有端点，
+  // 结果只进修订集、不直接写正文）；未打开章节时由命令项禁用兜底。
+  async function draftChapterFromNode(nodeId: string): Promise<void> {
+    const plot = client.plot ?? plotClient;
+    await plot.createNodeDraft(workId, nodeId, { chapter_id: activeChapterId });
   }
 
   // W19 T01/T02：应用布局预设 —— 先触发一次 flush（不阻塞切换，编辑器保持挂载不会丢正文），
@@ -1911,6 +1937,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             linkageEnabled={linkageEnabled}
             perfDecorationsEnabled={perfDecorationsEnabled}
             selectionDiscoverabilityEnabled={selectionDiscoverabilityEnabled}
+            paragraphHandleEnabled={selectionGranularityEnabled}
             onOpenCharacter={openCharacter}
             plotTreeExists={plotTreeExists}
             setComposer={setComposer}
@@ -1931,7 +1958,11 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           />
         </div>
         <div hidden={currentTab !== 'plot'} className="plot-tab-layout">
-          <PlotWorkspace focusNodeId={searchParams.get('plotNode')} />
+          <PlotWorkspace
+            focusNodeId={searchParams.get('plotNode')}
+            nodeMenuEnabled={selectionGranularityEnabled}
+            onDraftChapter={selectionGranularityEnabled ? draftChapterFromNode : undefined}
+          />
           {/* W20 T01：剧情不再占右栏，检查器随中央剧情页签就地展示；
               W25a 的伏笔/时间线/一致性入口一并留在这里（与工作台「体检」共用同一页面）。 */}
           <aside className="plot-tab-inspector" aria-label="剧情检查器">

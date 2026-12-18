@@ -1,0 +1,56 @@
+/* W22 段落把手（M3c-14 粒度扩展补齐）：悬停段落左侧的把手与菜单 */
+.paragraph-handle {
+  position: fixed;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 26px;
+  padding: 0;
+  color: var(--text-tertiary);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 4px);
+  box-shadow: 0 2px 8px rgb(15 23 42 / 12%);
+  cursor: grab;
+  user-select: none;
+}
+.paragraph-handle:hover { color: var(--text-primary); background: var(--bg-hover); }
+.paragraph-handle:active { cursor: grabbing; }
+.paragraph-handle:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 1px; }
+
+.paragraph-handle-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 148px;
+  padding: var(--sp-1);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 24px rgb(15 23 42 / 18%);
+}
+.paragraph-handle-menu button {
+  display: block;
+  width: 100%;
+  padding: var(--sp-2);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-body);
+  cursor: pointer;
+}
+.paragraph-handle-menu button:hover:not(:disabled) { background: var(--bg-hover); }
+.paragraph-handle-menu button:disabled { color: var(--text-tertiary); cursor: not-allowed; }
+.paragraph-handle-menu .paragraph-handle-cost {
+  float: right;
+  margin-left: var(--sp-2);
+  color: var(--text-tertiary);
+  font-size: var(--fs-small);
+}

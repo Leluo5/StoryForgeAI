@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type JSX, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type JSX, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ArchivedOwnerNode, PlotGroup, PlotLink, PlotNode } from '@storyforge/contracts';
 import { NODE_HEIGHT, NODE_WIDTH, clampPosition, type PositionUpdate } from './plot-layout';
 import { ORIGIN_LABEL, NODE_STATUS_LABEL } from './plot-state';
@@ -37,6 +37,8 @@ interface Props {
   onDeleteNode: (nodeId: string) => void;
   onMove: (updates: PositionUpdate[]) => void;
   onZoom: (direction: 1 | -1) => void;
+  /** W22 粒度扩展：节点右键菜单（不传时保留系统菜单） */
+  onNodeContextMenu?: ((node: PlotNode, event: ReactMouseEvent<HTMLButtonElement>) => void) | undefined;
 }
 
 function center(node: PlotNode): { x: number; y: number } {
@@ -72,6 +74,8 @@ export function PlotCanvas(props: Props): JSX.Element {
   }, [props.onZoom]);
 
   function handlePointerDown(event: ReactPointerEvent<HTMLButtonElement>, node: PlotNode) {
+    // 只处理主键拖拽；右键交给 onContextMenu，避免右键按下进入拖拽态
+    if (event.button !== 0) return;
     try {
       event.currentTarget.setPointerCapture?.(event.pointerId);
     } catch {
@@ -261,6 +265,11 @@ export function PlotCanvas(props: Props): JSX.Element {
               onPointerUp={handlePointerUp}
               onClick={() => props.onSelectNode(node.id)}
               onDoubleClick={() => props.onSelectNode(node.id)}
+              onContextMenu={(event) => {
+                if (!props.onNodeContextMenu) return;
+                event.preventDefault();
+                props.onNodeContextMenu(node, event);
+              }}
               onKeyDown={(event) => {
                 if (event.key === 'Delete' || event.key === 'Backspace') {
                   event.preventDefault();
