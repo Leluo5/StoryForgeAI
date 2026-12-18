@@ -78,6 +78,29 @@ describe('SettingsPage', () => {
     expect(document.getElementById('setting-input-writing.selection_max_candidates')).toBeNull();
   });
 
+  it('已接线高级项可编辑，保存时带二次确认标记', async () => {
+    vi.mocked(updateFeatureSettings).mockResolvedValue(
+      buildTestSnapshot({ 'writing.continue_before_limit': 1500 })
+    );
+    renderPage();
+    await waitReady();
+
+    await userEvent.click(screen.getByRole('button', { name: '开启高级参数' }));
+    await userEvent.click(screen.getByRole('button', { name: '确认开启' }));
+
+    const input = document.getElementById('setting-input-writing.continue_before_limit');
+    expect(input).toBeInstanceOf(HTMLInputElement);
+    fireEvent.change(input as HTMLInputElement, { target: { value: '1500' } });
+    expect(screen.getByText('1 项未保存')).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: '保存更改' }));
+    await waitFor(() => expect(updateFeatureSettings).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(updateFeatureSettings).mock.calls[0]?.[0]).toEqual({
+      values: { 'writing.continue_before_limit': 1500 },
+      advanced: true
+    });
+  });
+
   it('编辑基础项后保存只提交变更键', async () => {
     vi.mocked(updateFeatureSettings).mockResolvedValue(
       buildTestSnapshot({ 'writing.autosave_delay_ms': 500 })

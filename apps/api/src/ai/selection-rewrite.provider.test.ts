@@ -216,6 +216,27 @@ describe('selection-rewrite provider', () => {
       const window_ = { windowBefore: '前文', windowAfter: '后文', chapterTitle: '章节' };
       expect(trimToBudget(window_, '选区')).toEqual(window_);
     });
+
+    it('作者级预算生效：续写前文上限与提示词预算按传入参数裁剪', () => {
+      const input = {
+        mode: 'continue' as const,
+        windowBefore: `${repeat('前', 300)}\n\n${repeat('前', 300)}`,
+        windowAfter: '后文。',
+        selectionText: '',
+        chapterTitle: '章节'
+      };
+      // 续写前文上限调小到 500 字：两段拼接后裁剪到 500
+      const window_ = buildSelectionWindow(input, { continueBeforeLimit: 500, promptBudgetChars: 6000 });
+      expect(window_.windowBefore).toHaveLength(500);
+      // 提示词预算调小到 100 字：两段窗口都清空，只保留选区 + 标题
+      const trimmed = trimToBudget(
+        { windowBefore: repeat('前', 150), windowAfter: repeat('后', 150), chapterTitle: '章节' },
+        '选',
+        100
+      );
+      expect(trimmed.windowBefore).toBe('');
+      expect(trimmed.windowAfter).toBe('');
+    });
   });
 
   describe('候选 id 派生（去重幂等）', () => {

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { env } from '../config/env';
 import { KnowledgeCozeClient } from '../knowledge/knowledge-coze.client';
 import { KnowledgeOpenAiClient } from '../knowledge/knowledge-openai.client';
+import { DEFAULT_SELECTION_PROMPT_BUDGET, type SelectionPromptBudget } from './selection-prompt-budget';
 
 // ───────────────────────────── 端口与入参 ─────────────────────────────
 
@@ -104,11 +105,8 @@ export function buildSelectionPrompt(input: SelectionRewriteInput): string {
 }
 
 // ───────────────────────────── 上下文窗口裁剪 ─────────────────────────────
-
-/** 提示词总预算（设计文档 §一约束 2） */
-const PROMPT_BUDGET_CHARS = 6000;
-/** 续写前文窗口上限：前 3 段 / ≤2000 字 */
-const CONTINUE_BEFORE_LIMIT = 2000;
+// 提示词预算与续写前文上限：默认取自功能设置注册表（W28 P1 首批已接线，
+// 作者可在 /settings 调整；缺省时行为与 P0 常量一致）。
 
 /** 按段落切分纯文本：空行分段，行内空格拼接 */
 export function splitParagraphs(text: string): string[] {
@@ -119,43 +117,47 @@ export function splitParagraphs(text: string): string[] {
 }
 
 /** 组装一个模式的原始上下文窗口（裁剪前） */
-export function buildSelectionWindow(input: {
-  mode: SelectionMode;
-  windowBefore: string;
-  windowAfter: string;
-  selectionText: string;
-  chapterTitle: string;
-}): { windowBefore: string; windowAfter: string; chapterTitle: string } {
+export function buildSelectionWindow(
+  input: {
+    mode: SelectionMode;
+    windowBefore: string;
+    windowAfter: string;
+    selectionText: string;
+    chapterTitle: string;
+  },
+  budget: SelectionPromptBudget = DEFAULT_SELECTION_PROMPT_BUDGET
+): { windowBefore: string; windowAfter: string; chapterTitle: string } {
   const beforeParagraphs = splitParagraphs(input.windowBefore);
   const afterParagraphs = splitParagraphs(input.windowAfter);
-  // 续写：前 3 段 / ≤2000 字；后 1 段可选。其余：前 1 段 + 后 1 段
+  // 续写：前 3 段 / ≤续写前文上限；后 1 段可选。其余：前 1 段 + 后 1 段
   const beforeTake = input.mode === 'continue' ? 3 : 1;
   const afterTake = input.mode === 'continue' ? 1 : 1;
   let before = beforeParagraphs.slice(0, beforeTake).join('\n\n');
-  if (input.mode === 'continue') before = before.slice(0, CONTINUE_BEFORE_LIMIT);
+  if (input.mode === 'continue') before = before.slice(0, budget.continueBeforeLimit);
   const after = afterParagraphs.slice(0, afterTake).join('\n\n');
   return { windowBefore: before, windowAfter: after, chapterTitle: input.chapterTitle };
 }
 
 /**
- * 预算裁剪：超出 6000 字按「后文窗口 → 前文窗口 → 子图边（本期无注入）」顺序裁剪；
+ * 预算裁剪：超出预算按「后文窗口 → 前文窗口 → 子图边（本期无注入）」顺序裁剪；
  * 裁到下限仍超则只保留选区 + 章节标题（此时窗口全部清空）。
  */
 export function trimToBudget(
   windowPart: { windowBefore: string; windowAfter: string; chapterTitle: string },
-  selectionText: string
+  selectionText: string,
+  budgetChars: number = DEFAULT_SELECTION_PROMPT_BUDGET.promptBudgetChars
 ): { windowBefore: string; windowAfter: string; chapterTitle: string } {
   const budget = (part: { windowBefore: string; windowAfter: string; chapterTitle: string }) =>
     part.windowBefore.length + part.windowAfter.length + part.chapterTitle.length + selectionText.length;
 
   const result = { ...windowPart };
-  if (budget(result) <= PROMPT_BUDGET_CHARS) return result;
+  if (budget(result) <= budgetChars) return result;
   // ① 后文窗口
   result.windowAfter = '';
-  if (budget(result) <= PROMPT_BUDGET_CHARS) return result;
+  if (budget(result) <= budgetChars) return result;
   // ② 前文窗口
   result.windowBefore = '';
-  if (budget(result) <= PROMPT_BUDGET_CHARS) return result;
+  if (budget(result) <= budgetChars) return result;
   // ③ 裁到下限仍超：只保留选区 + 章节标题
   return { windowBefore: '', windowAfter: '', chapterTitle: result.chapterTitle };
 }

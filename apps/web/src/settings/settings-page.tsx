@@ -16,7 +16,8 @@ import './settings-page.css';
 
 // ───────────────────────────── 设置页（W28 T05/T07） ─────────────────────────────
 // 口径：功能常量与设置面板设计 v1.1 §五 / §5.3、技术方案 v0.2 §七。
-// - 基础 7 项可编辑并保存；高级 26 项需二次确认后只读展示（P0 pending_wire，P1 生效）；
+// - 基础 7 项可编辑并保存；已接线高级项（runtime_state=active）同样可编辑，
+//   其余高级项需二次确认后只读展示（pending_wire，P1 生效）；
 // - 锁定 32 项只读展示当前值、来源与锁定原因（security/contract/cost/geometry）；
 // - 搜索按中文名/键/分类/注解/来源；恢复默认走 DELETE；未保存离开提示；
 // - `?key=` 深链定位并高亮，未知键回落到设置首页（open_settings 迁移口径）。
@@ -77,11 +78,19 @@ function describeSaveError(error: unknown): string {
   return error instanceof Error ? error.message : '保存失败';
 }
 
+/**
+ * 可编辑判定：已接入运行时（runtime_state=active）且非锁定项。
+ * P1 接线后的高级项与基础项同样可改；pending_wire 高级项仍只读展示。
+ */
+function isEditableItem(item: FeatureSettingItem): boolean {
+  return item.runtime_state === 'active' && item.level !== 'locked';
+}
+
 function buildDraft(snapshot: FeatureSettingsSnapshot): Draft {
   const draft: Draft = {};
   for (const category of snapshot.categories) {
     for (const item of category.items) {
-      if (item.level !== 'basic' || item.runtime_state !== 'active') continue;
+      if (!isEditableItem(item)) continue;
       draft[item.key] = snapshot.values[item.key] ?? item.default;
     }
   }
@@ -109,7 +118,7 @@ function SettingCard({
   onDraftChange,
   onReset
 }: CardProps): JSX.Element {
-  const editable = item.level === 'basic' && item.runtime_state === 'active';
+  const editable = isEditableItem(item);
   const currentValue = item.value;
   const range = item.min !== undefined && item.max !== undefined
     ? `${item.min}–${item.max}${item.unit ? ` ${item.unit}` : ''}`
@@ -189,7 +198,7 @@ function SettingCard({
         {!editable && (
           <p className="settings-card__readonly">
             当前值：<strong>{formatValue(currentValue, item)}</strong>
-            {item.level === 'advanced' && '　（P1 生效：现在只展示，保存不会改变运行时）'}
+            {item.level === 'advanced' && item.runtime_state === 'pending_wire' && '　（P1 生效：现在只展示，保存不会改变运行时）'}
             {item.level === 'locked' && item.lock_reason && `　（${LOCK_REASON_LABEL[item.lock_reason]}）`}
           </p>
         )}
@@ -253,6 +262,7 @@ export function SettingsPage(): JSX.Element {
   const basicItems = useMemo(() => allItems.filter((item) => item.level === 'basic'), [allItems]);
   const advancedItems = useMemo(() => allItems.filter((item) => item.level === 'advanced'), [allItems]);
   const lockedItems = useMemo(() => allItems.filter((item) => item.level === 'locked'), [allItems]);
+  const editableItems = useMemo(() => allItems.filter(isEditableItem), [allItems]);
 
   const categoryOf = useMemo(() => {
     const map = new Map<string, string>();
@@ -266,14 +276,14 @@ export function SettingsPage(): JSX.Element {
 
   const dirtyKeys = useMemo(() => {
     if (!snapshot) return [];
-    return basicItems
+    return editableItems
       .filter((item) => {
         const next = draft[item.key];
         if (next === undefined) return false;
         return next !== (snapshot.values[item.key] ?? item.default);
       })
       .map((item) => item.key);
-  }, [snapshot, basicItems, draft]);
+  }, [snapshot, editableItems, draft]);
   const dirty = dirtyKeys.length > 0;
 
   // 未保存离开提示：刷新/关闭标签页触发浏览器原生确认
@@ -318,7 +328,7 @@ export function SettingsPage(): JSX.Element {
     const changes: Record<string, FeatureSettingValue> = {};
     const errors: Record<string, string> = {};
     if (!snapshot) return { changes, errors };
-    for (const item of basicItems) {
+    for (const item of editableItems) {
       const next = draft[item.key];
       if (next === undefined) continue;
       const current = snapshot.values[item.key] ?? item.default;
@@ -355,11 +365,15 @@ export function SettingsPage(): JSX.Element {
       return;
     }
     if (Object.keys(changes).length === 0) return;
+    // 含已接线的高级项时带上二次确认标记（服务端要求 advanced=true）
+    const hasAdvancedChange = Object.keys(changes).some(
+      (key) => allItems.find((item) => item.key === key)?.level === 'advanced'
+    );
     setSaving(true);
     setSaveError('');
     setNotice('');
     try {
-      await save({ values: changes });
+      await save(hasAdvancedChange ? { values: changes, advanced: true } : { values: changes });
       setNotice('已保存；设置对新请求生效');
     } catch (cause) {
       setSaveError(describeSaveError(cause));
