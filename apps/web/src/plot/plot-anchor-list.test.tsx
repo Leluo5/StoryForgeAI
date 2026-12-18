@@ -161,6 +161,7 @@ describe('PlotAnchorList', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '移除关联段落 第一段摘要' }));
     await waitFor(() => expect(deleteAnchor).toHaveBeenCalledWith(workId, nodeId, 'a1'));
-    expect(screen.queryByText('第一段摘要')).toBeNull();
+    // 解除接口 resolve 后才刷新列表，CI 慢机下需等待 DOM 移除，避免在微任务完成前断言
+    await waitFor(() => expect(screen.queryByText('第一段摘要')).toBeNull());
   });
 });
