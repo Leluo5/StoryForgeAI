@@ -47,7 +47,7 @@ M6 把「M5 验收通过」与「对外提供服务」之间缺失的一段显�
 | --- | --- |
 | 进入条件 | M5 验收通过（2026-12-16，已满足）；B1 真实模型接入已核验（`b958531`）；12 条门禁可核验 |
 | 完成判据 | 观察期 7 天无 P0；上线记录签署；运维手册与值班交接完成 |
-| 当前缺口 | C1 本机冒烟与 C2 本机可做项（R1–R4 回滚、备份恢复、PITR、Edge/WebKit/Chromium 矩阵、本地 CI 全绿）已完成（2026-12-18）；仍待真机/预发：真实 Safari、生产 WAL 归档配置、R5 快照回挂、远端 CI 复跑全绿、域名 TLS、真实模型灰度、环境清单 |
+| 当前缺口 | C1 本机冒烟与 C2 本机可做项（R1–R4 回滚、备份恢复、PITR、Edge/WebKit/Chromium 矩阵、本地与远端 CI 全绿 `50238404613`）已完成（2026-12-18）；仍待真机/预发：真实 Safari、生产 WAL 归档配置、R5 快照回挂、域名 TLS、真实模型灰度、环境清单 |
 
 ## 五、变更记录
 
@@ -56,4 +56,4 @@ M6 把「M5 验收通过」与「对外提供服务」之间缺失的一段显�
 | 2026-12-17 | 建档（骨架） | 新建 01/02/03：C1–C6 步骤、12 条门禁、五级回滚、13 项材料与责任方映射；默认发布形态「单机 Compose + 独立迁移 job + 短暂停机」；O1–O7 待确认；不改产品代码 |
 | 2026-12-17 | B1 交付 + 物料备齐 | T01–T05 交付：`apps/api/Dockerfile`、`apps/web/Dockerfile`、`infra/docker-compose.release.yml`（含独立 migrate job）、`infra/nginx/storyforge.conf` 同源反代、`infra/release.env.example`、`/api/v1/health/ready` 与 `/api/v1/ops/metrics`（`x-ops-token`，未配置 404）；打包入口修正为真实产物 `dist/apps/api/src/main.js`；新建 04–07（cutover 手册、检查单、回滚脚本、观察期与交接模板）；决定先不上真机，O4/O5/O6、Edge/Safari、官方浏览器复跑、Docker build 与 compose 冒烟、域名 TLS 统一标「待真机/预发」 |
 | 2026-12-18 | C1 本机冒烟通过 | 空环境 Docker 构建 + Compose 启动通过（启动顺序、同源反代、ready、ops/metrics、密钥隔离、down/up 后数据不丢）；修复 `.dockerignore` 排除 docs 导致镜像构建失败、自动注册通知 id 为空导致 500、容器数据目录不可写/无持久化卷 3 项；证据见 03 §1.3 |
-| 2026-12-18 | C2 本机可做项演练 | T06 本地 CI 全绿（API 4 分片 283 文件 / 2684 用例）+ 远端 CI 10/11（web 单测时序抖动改 `waitFor`，待推送复跑）；T07 Edge 32/32、Chromium 32/32、WebKit 30/32（2 项发现）、Firefox 本机启动超时沿用 M5；T08 备份恢复 2.2s / 实库恢复 12.6s、WAL PITR RTO 1.5s / RPO 0.276s；T09 R1–R4 4.5/4.8s、1.4s、3.9s、12.6s 与 G-10 开关默认关基线；证据见 03 §1.4、06 §九 |
+| 2026-12-18 | C2 本机可做项演练 | T06 本地 CI 全绿（API 4 分片 283 文件 / 2684 用例）+ 远端 CI `50238404613` 执行作业全部通过（两次 web 单测时序抖动已改 `waitFor`）；T07 Edge 32/32、Chromium 32/32、WebKit 30/32（2 项发现）、Firefox 本机启动超时沿用 M5；T08 备份恢复 2.2s / 实库恢复 12.6s、WAL PITR RTO 1.5s / RPO 0.276s；T09 R1–R4 4.5/4.8s、1.4s、3.9s、12.6s 与 G-10 开关默认关基线；证据见 03 §1.4、06 §九 |
