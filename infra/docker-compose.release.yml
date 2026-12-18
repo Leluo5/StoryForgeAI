@@ -13,15 +13,40 @@
 name: storyforge-release
 
 services:
+  # T08 · WAL 归档目录初始化：命名卷首次挂载为 root 所有，需 chown 给 postgres 用户（幂等）
+  wal-archive-init:
+    image: pgvector/pgvector:pg16
+    user: "0:0"
+    command: ["bash", "-c", "mkdir -p /archive && chown postgres:postgres /archive && chmod 700 /archive"]
+    volumes:
+      - storyforge_release_wal_archive:/archive
+    restart: "no"
+
   postgres:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
+    # T08 · 连续归档：archive_timeout 默认 60s 强制切段，配合基础备份可达 RPO ≤5 分钟；
+    # 归档写入命名卷 storyforge_release_wal_archive（生产需替换为对象存储/异地存储并配失败告警与保留策略）
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - "archive_command=test ! -f /var/lib/postgresql/wal-archive/%f && cp %p /var/lib/postgresql/wal-archive/%f"
+      - -c
+      - "archive_timeout=${WAL_ARCHIVE_TIMEOUT:-60}"
     environment:
       POSTGRES_USER: storyforge
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 infra/release.env 配置 POSTGRES_PASSWORD}
       POSTGRES_DB: storyforge
     volumes:
       - storyforge_release_pg:/var/lib/postgresql/data
+      - storyforge_release_wal_archive:/var/lib/postgresql/wal-archive
+    depends_on:
+      wal-archive-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U storyforge -d storyforge"]
       interval: 5s
@@ -170,3 +195,4 @@ volumes:
   storyforge_release_pg:
   storyforge_release_redis:
   storyforge_release_data:
+  storyforge_release_wal_archive:
