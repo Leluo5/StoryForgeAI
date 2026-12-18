@@ -73,9 +73,10 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('alertdialog', { name: '开启高级参数确认' })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: '确认开启' }));
 
-    const advancedCard = screen.getByRole('article', { name: '改写候选数' });
+    // 未接线的高级项仍只读展示（写作批次 4 项已 active，这里取知识库未接线项）
+    const advancedCard = screen.getByRole('article', { name: '知识库上传文件上限' });
     expect(within(advancedCard).getByText(/现在只展示/)).toBeVisible();
-    expect(document.getElementById('setting-input-writing.selection_max_candidates')).toBeNull();
+    expect(document.getElementById('setting-input-knowledge.upload_max_mb')).toBeNull();
   });
 
   it('已接线高级项可编辑，保存时带二次确认标记', async () => {

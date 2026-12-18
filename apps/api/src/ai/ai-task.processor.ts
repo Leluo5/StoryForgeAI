@@ -54,8 +54,13 @@ import { readSelectionFromDocument } from '../editor/selection-document';
 import { FeatureSettingsService } from '../feature-settings/feature-settings.service';
 import type { FeatureSettingValue } from '@storyforge/contracts';
 import {
+  DEFAULT_SELECTION_LIMITS,
   DEFAULT_SELECTION_PROMPT_BUDGET,
+  clampSelectionCandidates,
+  resolveSelectionLimits,
   resolveSelectionPromptBudget,
+  type SelectionLimitKey,
+  type SelectionLimits,
   type SelectionPromptBudget,
   type SelectionPromptBudgetKey
 } from './selection-prompt-budget';
@@ -951,23 +956,34 @@ export class AiTaskProcessor {
   // 候选只写 ai_task_events.payload（不进 revision_sets、不进正文）；接受时才惰性物化。
 
   /**
-   * W28 P1 首批：读取作者级选区预算生效值。
+   * W28 P1 写作批次：读取作者级选区生效值（提示词预算 + 请求额度）。
    * 未注入 FeatureSettingsService（单测）或读取失败（DB 异常）→ 注册表默认，不阻断任务。
    */
-  private async resolveSelectionPromptBudget(authorId: string): Promise<SelectionPromptBudget> {
-    if (!this.featureSettings) return DEFAULT_SELECTION_PROMPT_BUDGET;
+  private async resolveSelectionSettings(
+    authorId: string
+  ): Promise<{ budget: SelectionPromptBudget; limits: SelectionLimits }> {
+    const fallback = { budget: DEFAULT_SELECTION_PROMPT_BUDGET, limits: DEFAULT_SELECTION_LIMITS };
+    if (!this.featureSettings) return fallback;
     try {
-      const [continueBefore, promptBudget] = await Promise.all([
+      const [continueBefore, promptBudget, maxChars, maxCandidates] = await Promise.all([
         this.featureSettings.getEffectiveValue(authorId, 'writing.continue_before_limit'),
-        this.featureSettings.getEffectiveValue(authorId, 'writing.prompt_budget_chars')
+        this.featureSettings.getEffectiveValue(authorId, 'writing.prompt_budget_chars'),
+        this.featureSettings.getEffectiveValue(authorId, 'writing.selection_max_chars'),
+        this.featureSettings.getEffectiveValue(authorId, 'writing.selection_max_candidates')
       ]);
-      const values: Partial<Record<SelectionPromptBudgetKey, FeatureSettingValue>> = {};
-      if (continueBefore !== undefined) values['writing.continue_before_limit'] = continueBefore;
-      if (promptBudget !== undefined) values['writing.prompt_budget_chars'] = promptBudget;
-      return resolveSelectionPromptBudget(values);
+      const budgetValues: Partial<Record<SelectionPromptBudgetKey, FeatureSettingValue>> = {};
+      if (continueBefore !== undefined) budgetValues['writing.continue_before_limit'] = continueBefore;
+      if (promptBudget !== undefined) budgetValues['writing.prompt_budget_chars'] = promptBudget;
+      const limitValues: Partial<Record<SelectionLimitKey, FeatureSettingValue>> = {};
+      if (maxChars !== undefined) limitValues['writing.selection_max_chars'] = maxChars;
+      if (maxCandidates !== undefined) limitValues['writing.selection_max_candidates'] = maxCandidates;
+      return {
+        budget: resolveSelectionPromptBudget(budgetValues),
+        limits: resolveSelectionLimits(limitValues)
+      };
     } catch (error) {
-      this.logger.warn(`读取选区提示词预算失败，回落默认值：${String((error as Error)?.message ?? error)}`);
-      return DEFAULT_SELECTION_PROMPT_BUDGET;
+      this.logger.warn(`读取选区功能设置失败，回落默认值：${String((error as Error)?.message ?? error)}`);
+      return fallback;
     }
   }
 
@@ -986,7 +1002,10 @@ export class AiTaskProcessor {
     const to = Number(summary.to ?? 0);
     const tone = (summary.tone as EditorProcessContext['tone']) ?? 'webnovel';
     const ratioRaw = Number(summary.ratio);
-    const candidates = Math.max(1, Math.min(3, Math.round(Number(summary.candidates ?? 1)) || 1));
+    // W28 P1：续写前文上限、提示词预算、选区上限、候选上限按作者生效值收敛
+    const { budget, limits } = await this.resolveSelectionSettings(task.created_by);
+    // 候选数按作者上限收敛（不报错）；Provider 实际能产多少由 Provider 决定，按可用多少返多少
+    const candidates = clampSelectionCandidates(Math.round(Number(summary.candidates ?? 1)) || 1, limits);
     const ratio = Number.isFinite(ratioRaw) ? ratioRaw : null;
     if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) {
       throw new SelectionRewriteError('选区范围非法', false, 'INVALID_RANGE');
@@ -1005,8 +1024,7 @@ export class AiTaskProcessor {
       to
     );
     const chapterTitle = chapter.title;
-    // W28 P1 首批：续写前文上限与提示词预算按作者生效值裁剪（缺省 = 注册表默认，行为不变）
-    const budget = await this.resolveSelectionPromptBudget(task.created_by);
+    // W28 P1：续写前文上限与提示词预算按作者生效值裁剪（缺省 = 注册表默认，行为不变）
     const window = trimToBudget(
       buildSelectionWindow({ mode, windowBefore, windowAfter, selectionText, chapterTitle }, budget),
       selectionText,

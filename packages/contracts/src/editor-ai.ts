@@ -24,13 +24,17 @@ export const selectionRewriteRequestSchema = z.object({
   mode: selectionRewriteModeSchema,
   from: z.number().int().nonnegative(),
   to: z.number().int().nonnegative(),
-  selection_text: z.string().max(4000),
+  // 上限取功能设置 writing.selection_max_chars 的注册表最大值（20000），
+  // 逐作者实际可用上限由服务端按生效值收敛（默认 4000）
+  selection_text: z.string().max(20000),
   base_version: z.number().int().nonnegative(),
   window_before: z.string().max(2000).optional(),
   window_after: z.string().max(2000).optional(),
   tone: selectionRewriteToneSchema.optional(),
   ratio: z.number().min(0.3).max(2.5).optional(),
-  candidates: z.number().int().min(1).max(3).default(1),
+  // 上限取功能设置 writing.selection_max_candidates 的注册表最大值（5），
+  // 逐作者实际可用上限由服务端按生效值收敛（默认 3）
+  candidates: z.number().int().min(1).max(5).default(1),
   client_request_id: z.string().uuid(),
 });
 

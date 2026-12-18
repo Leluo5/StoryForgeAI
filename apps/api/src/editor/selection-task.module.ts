@@ -3,6 +3,7 @@ import type Redis from 'ioredis';
 import { AiTaskModule } from '../ai/ai-task.module';
 import { AuthModule } from '../auth/auth.module';
 import { RevisionModule } from '../revision/revision.module';
+import { FeatureSettingsModule } from '../feature-settings/feature-settings.module';
 import { env } from '../config/env';
 import { SelectionTaskController } from './selection-task.controller';
 import { SelectionTaskService, createSelectionRateLimiterClient, SELECTION_RATE_LIMITER } from './selection-task.service';
@@ -14,7 +15,7 @@ import { SelectionTaskService, createSelectionRateLimiterClient, SELECTION_RATE_
  * - 限流 Redis 客户端由本模块自建（短超时 + 不重连），不可达时降级放行
  */
 @Module({
-  imports: [AiTaskModule, RevisionModule, AuthModule],
+  imports: [AiTaskModule, RevisionModule, AuthModule, FeatureSettingsModule],
   controllers: [SelectionTaskController],
   providers: [
     SelectionTaskService,

@@ -160,7 +160,7 @@ export const FEATURE_SETTINGS = [
     unit: '字',
     level: 'advanced',
     source_kind: 'service',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/api/src/editor/selection-task.service.ts'
   },
   {
@@ -176,7 +176,7 @@ export const FEATURE_SETTINGS = [
     unit: '个',
     level: 'advanced',
     source_kind: 'service',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/api/src/editor/selection-task.service.ts'
   },
   {

@@ -86,10 +86,15 @@ describe('功能设置注册表：等级与运行时状态', () => {
   it('高级 26 项按分类计数正确，且已接线项与待接线项可区分', () => {
     const advanced = registry.filter((item) => item.level === 'advanced');
     expect(advanced).toHaveLength(26);
-    // P1 首批（技术方案 §6.3 第 1 条）已接线并改 active：续写前文上限、改写提示词预算
+    // P1 写作批次已接线并改 active：选区上限、候选数、续写前文上限、改写提示词预算
     const wired = advanced.filter((item) => item.runtime_state === 'active').map((item) => item.key).sort();
-    expect(wired).toEqual(['writing.continue_before_limit', 'writing.prompt_budget_chars']);
-    expect(advanced.filter((item) => item.runtime_state === 'pending_wire')).toHaveLength(24);
+    expect(wired).toEqual([
+      'writing.continue_before_limit',
+      'writing.prompt_budget_chars',
+      'writing.selection_max_candidates',
+      'writing.selection_max_chars'
+    ]);
+    expect(advanced.filter((item) => item.runtime_state === 'pending_wire')).toHaveLength(22);
     const byCategory = Object.fromEntries(
       FEATURE_SETTING_CATEGORIES.map((category) => [
         category,

@@ -297,9 +297,9 @@ describe('editor selection AI task flow (real PostgreSQL)', () => {
   });
 
   it('rejects an over-long selection with 422', async () => {
-    // 选区原文上限 4000 字：契约层 zod max 直接拦（VALIDATION_ERROR + field_errors）
+    // 契约上限已放宽到注册表 max=20000（W28 P1）；超过契约上限仍由 zod 直接拦（VALIDATION_ERROR + field_errors）
     const overContract = await post('/api/v1/editor/selection-tasks',
-      await payload({ selection_text: '夜'.repeat(4001) })).expect(422);
+      await payload({ selection_text: '夜'.repeat(20001) })).expect(422);
     expect(overContract.body.error.code).toBe('VALIDATION_ERROR');
     expect(overContract.body.error.details.field_errors.selection_text).toBeDefined();
   });

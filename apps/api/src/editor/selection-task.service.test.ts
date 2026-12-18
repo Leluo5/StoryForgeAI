@@ -150,6 +150,16 @@ describe('mode 与选区匹配校验（422）', () => {
     , SELECTION_ERROR.SELECTION_TOO_LONG);
   });
 
+  it('W28 P1：作者上限 6000 时 4500 字放行（不再判 SELECTION_TOO_LONG，落到文本一致性校验）', async () => {
+    const longText = '春'.repeat(4500);
+    await expectSelectionCode(() =>
+      validateSelection(makeInput({ from: 0, to: 0, selection_text: longText }), document, {
+        maxChars: 6000,
+        maxCandidates: 5
+      })
+    , SELECTION_ERROR.SELECTION_TEXT_MISMATCH);
+  });
+
   it('合法改写请求通过校验，返回服务端重算哈希与选区长度', () => {
     const result = validateSelection(makeInput({ mode: 'rewrite', from: 1, to: 6 }), document);
     expect(result.length).toBe(5);
