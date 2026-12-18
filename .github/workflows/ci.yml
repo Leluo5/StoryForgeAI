@@ -101,32 +101,41 @@ jobs:
       - name: Skip heavy gates
         run: echo "仅文档/静态资源变更，跳过代码门禁与浏览器验收"
 
+  # docs-only 模式不再用 job 级 if 跳过：job 级跳过会让必需检查收尾为 skipped（matrix 分片甚至不产生），
+  # 而 main 的分支保护把质量/单测/API 四片列为必需检查，PR 会一直 blocked。
+  # 现改为 job 与 matrix 照常实例化，重活步骤用 step 级 if 跳过，另置一个空操作步骤保证本作业 success。
   # 快速静态门禁：lint（等价于 typecheck）+ build，命中 pnpm 缓存后约 1 分钟
   quality:
     name: 静态质量门禁（lint / typecheck / build）
     needs: changes
-    if: needs.changes.outputs.docs_only == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Skip heavyweight gates on docs-only
+        if: needs.changes.outputs.docs_only == 'true'
+        run: echo "仅文档/静态资源变更：本作业空操作并成功收尾（保留必需检查的 success 结论）"
       - name: Checkout
+        if: needs.changes.outputs.docs_only != 'true'
         uses: actions/checkout@v4
         with:
           # 门禁不扫提交历史（无全量 commitlint / 历史 diff），浅克隆只取最近一次提交，缩短 clone 耗时
           fetch-depth: 1
       - name: Setup Node.js and pnpm
+        if: needs.changes.outputs.docs_only != 'true'
         uses: ./.github/actions/setup-node-pnpm
         with:
           node-version: "22.16.0"
       - name: Install workspace dependencies
+        if: needs.changes.outputs.docs_only != 'true'
         run: pnpm install --frozen-lockfile
       # 各包 lint 与 typecheck 均为 tsc --noEmit，CI 只跑一次类型检查（root scripts.quality）
       - name: Run static gates
+        if: needs.changes.outputs.docs_only != 'true'
         run: pnpm verify:m1
         env:
           M1_STAGES: quality
       - name: Upload evidence
-        if: always()
+        if: (always()) && needs.changes.outputs.docs_only != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: m1-evidence-quality
@@ -139,30 +148,36 @@ jobs:
   unit:
     name: 单元测试（vitest，无数据库）
     needs: changes
-    if: needs.changes.outputs.docs_only == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       NODE_ENV: test
     steps:
+      - name: Skip heavyweight gates on docs-only
+        if: needs.changes.outputs.docs_only == 'true'
+        run: echo "仅文档/静态资源变更：本作业空操作并成功收尾（保留必需检查的 success 结论）"
       - name: Checkout
+        if: needs.changes.outputs.docs_only != 'true'
         uses: actions/checkout@v4
         with:
           # 门禁不扫提交历史（无全量 commitlint / 历史 diff），浅克隆只取最近一次提交，缩短 clone 耗时
           fetch-depth: 1
       - name: Setup Node.js and pnpm
+        if: needs.changes.outputs.docs_only != 'true'
         uses: ./.github/actions/setup-node-pnpm
         with:
           node-version: "22.16.0"
       - name: Install workspace dependencies
+        if: needs.changes.outputs.docs_only != 'true'
         run: pnpm install --frozen-lockfile
       # test:unit 通过 --project=!@storyforge/api 排除依赖真实数据库的 API 项目，可与 test 作业并行
       - name: Run unit gates
+        if: needs.changes.outputs.docs_only != 'true'
         run: pnpm verify:m1
         env:
           M1_STAGES: unit-test
       - name: Upload acceptance evidence
-        if: always()
+        if: (always()) && needs.changes.outputs.docs_only != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: m1-evidence-unit
@@ -175,7 +190,6 @@ jobs:
   test:
     name: 单元与 API E2E 测试（vitest）
     needs: changes
-    if: needs.changes.outputs.docs_only == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -200,31 +214,41 @@ jobs:
       CI_SHARD_INDEX: ${{ matrix.shard }}
       CI_SHARD_TOTAL: 4
     steps:
+      - name: Skip heavyweight gates on docs-only
+        if: needs.changes.outputs.docs_only == 'true'
+        run: echo "仅文档/静态资源变更：本作业空操作并成功收尾（保留必需检查的 success 结论）"
       - name: Checkout
+        if: needs.changes.outputs.docs_only != 'true'
         uses: actions/checkout@v4
         with:
           # 门禁不扫提交历史（无全量 commitlint / 历史 diff），浅克隆只取最近一次提交，缩短 clone 耗时
           fetch-depth: 1
       - name: Setup Node.js and pnpm
+        if: needs.changes.outputs.docs_only != 'true'
         uses: ./.github/actions/setup-node-pnpm
         with:
           node-version: "22.16.0"
       # infra/docker-compose.yml 将 storyforge_pg 标为 external（复用本地数据卷），CI 干净环境需预先创建，否则 compose up 失败
       - name: Start disposable pgvector PostgreSQL 16 and Redis 7
+        if: needs.changes.outputs.docs_only != 'true'
         run: |
           docker volume create infra_storyforge_pg
           docker compose -f infra/docker-compose.yml up -d postgres --wait
           docker compose -f infra/docker-compose.yml exec -T postgres psql -U storyforge -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE storyforge_test"
           docker compose -f infra/docker-compose.yml up -d redis --wait
       - name: Install workspace dependencies
+        if: needs.changes.outputs.docs_only != 'true'
         run: pnpm install --frozen-lockfile
       # 分片 job 只跑 api-e2e，不经过 quality / unit-test 阶段内的 contracts 构建；
       # @storyforge/contracts 的 main/exports 指向 dist/index.js，缺 dist 时 vitest 解析包入口直接失败。
       - name: Build shared contracts
+        if: needs.changes.outputs.docs_only != 'true'
         run: pnpm --filter @storyforge/contracts build
       - name: Check required author secrets without printing them
+        if: needs.changes.outputs.docs_only != 'true'
         run: node -e "for (const key of ['AUTHOR_EMAIL','AUTHOR_PASSWORD']) { if (!process.env[key]) throw new Error(key + ' repository secret is required'); }"
       - name: Run database-backed gates
+        if: needs.changes.outputs.docs_only != 'true'
         run: pnpm verify:m1
         env:
           # 分片 job 只执行 api-e2e；docker/migration-*/knowledge/database-failure 由下方 test-migrations 作业统一执行
@@ -232,7 +256,7 @@ jobs:
           M1_API_SHARD: ${{ matrix.shard }}/4
           M1_ALLOW_DATABASE_RESTART: "1"
       - name: Upload acceptance evidence
-        if: always()
+        if: (always()) && needs.changes.outputs.docs_only != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: m1-evidence-test
@@ -240,7 +264,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
       - name: Upload test artifacts
-        if: always()
+        if: (always()) && needs.changes.outputs.docs_only != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: unit-api-e2e-evidence
