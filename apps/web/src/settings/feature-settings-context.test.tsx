@@ -76,7 +76,8 @@ describe('FeatureSettingsProvider', () => {
     renderProbe();
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'));
     expect(screen.getByTestId('autosave')).toHaveTextContent('900');
-    expect(document.documentElement.dataset.reduceMotion).toBe('true');
+    // 减弱动效由独立 effect 写入 <html>，CI 慢机下可能与状态提交错帧，统一用 waitFor 等待
+    await waitFor(() => expect(document.documentElement.dataset.reduceMotion).toBe('true'));
     expect(getRuntimeFeatureNumber('writing.autosave_delay_ms', 300)).toBe(900);
   });
 
