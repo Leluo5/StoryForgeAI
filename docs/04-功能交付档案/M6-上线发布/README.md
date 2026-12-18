@@ -1,6 +1,6 @@
 # 《M6-上线发布》功能交付档案
 
-> 版本：v1.5 · 状态：C1 本机冒烟通过、C2 本机项与发布栈 WAL 归档配置完成、CI 全绿、未上真机（B1 T01–T05 已交付；C4–C6 物料已备；2026-12-18）
+> 版本：v1.6 · 状态：C1 本机冒烟通过、C2 本机项、发布栈 WAL 归档与 TLS 前置配置完成、CI 全绿、未上真机（B1 T01–T05 已交付；C4–C6 物料已备；2026-12-18）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 类型：功能交付档案分册索引
 > 所属：[功能交付档案总索引](../README.md)
@@ -59,3 +59,4 @@ M6 把「M5 验收通过」与「对外提供服务」之间缺失的一段显�
 | 2026-12-18 | C2 本机可做项演练 | T06 本地 CI 全绿（API 4 分片 283 文件 / 2684 用例）+ 远端 CI `50238404613` 执行作业全部通过（两次 web 单测时序抖动已改 `waitFor`）；T07 Edge 32/32、Chromium 32/32、WebKit 30/32（2 项发现）、Firefox 本机启动超时沿用 M5；T08 备份恢复 2.2s / 实库恢复 12.6s、WAL PITR RTO 1.5s / RPO 0.276s；T09 R1–R4 4.5/4.8s、1.4s、3.9s、12.6s 与 G-10 开关默认关基线；证据见 03 §1.4、06 §九 |
 | 2026-12-18 | C2 剩余本机项 | 修复 `plot-canvas` 拖拽过期闭包（`dragRef` + 回归单测 `plot-canvas.test.tsx`）→ WebKit 32/32；Firefox 非沙盒 31/32 + axe 单跑 2/2；R5 快照清卷回挂 18.8s；性能复采记录（SSE/编辑器/千章达标，接口 P95 与队列采样受本机环境限制，预发参考机复测）；证据见 03 §1.4、M5 报告 v1.2/v1.1 |
 | 2026-12-18 | T08 WAL 归档配置就绪 | `docker-compose.release.yml` 增加 `wal-archive-init` + postgres `wal_level=replica` / `archive_mode=on` / `archive_command`（命名卷 `storyforge_release_wal_archive`）/ `archive_timeout`（默认 60s），`release.env.example` 补 `WAL_ARCHIVE_TIMEOUT`；本机栈验证 `pg_switch_wal()` 归档落盘、`archived_count=1/failed=0`、服务 ready 200；证据见 03 §1.4 T08、M5 发布回滚手册 v1.1 |
+| 2026-12-18 | 发布栈 PITR 复验 + TLS 前置校验 | 用发布栈真实归档完成时间点恢复（RTO 1.4s，目标前作品保留、目标后排除）；`infra/nginx/storyforge.conf` 443 段对齐 Compose（整站反代 web `HTTP_PORT`），修复原 `/api→127.0.0.1:3002` 在 Compose 拓扑 502；自签证书本地验证 `nginx -t`、301、HTTPS 200 + 安全头、`/api/v1/health` 200；真实域名/CA 证书与生产对象存储归档仍待真机 |
