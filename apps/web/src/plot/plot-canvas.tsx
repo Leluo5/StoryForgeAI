@@ -49,7 +49,13 @@ export function PlotCanvas(props: Props): JSX.Element {
   // M3c-6 T12：因果连线使用独立箭头，阻断用断头线（设计 §7.1）
   const causalMarkerId = `${markerId}-causal`;
   const containerRef = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<DragState | null>(null);
+  const [drag, setDragState] = useState<DragState | null>(null);
+  // 指针事件可能在 React 重新渲染前连续到达（快滑/慢机/WebKit），handler 必须读 ref 而不是渲染闭包里的 drag
+  const dragRef = useRef<DragState | null>(null);
+  function setDrag(next: DragState | null) {
+    dragRef.current = next;
+    setDragState(next);
+  }
   const nodeMap = new Map(props.nodes.map((node) => [node.id, node]));
   const archivedMap = archivedNodeMap(props.archivedNodes ?? []);
   const archivedIds = archivedNodeIds(props.archivedNodes ?? []);
@@ -66,7 +72,11 @@ export function PlotCanvas(props: Props): JSX.Element {
   }, [props.onZoom]);
 
   function handlePointerDown(event: ReactPointerEvent<HTMLButtonElement>, node: PlotNode) {
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      // 部分内核在指针未激活时抛 NotFoundError，忽略后仍可基于冒泡的 pointer 事件拖拽
+    }
     setDrag({
       id: node.id,
       startX: event.clientX,
@@ -80,23 +90,29 @@ export function PlotCanvas(props: Props): JSX.Element {
   }
 
   function handlePointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (!drag) return;
-    const dx = (event.clientX - drag.startX) / props.zoom;
-    const dy = (event.clientY - drag.startY) / props.zoom;
+    const current = dragRef.current;
+    if (!current) return;
+    const dx = (event.clientX - current.startX) / props.zoom;
+    const dy = (event.clientY - current.startY) / props.zoom;
     if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
-      setDrag({ ...drag, dx, dy, moved: true });
+      setDrag({ ...current, dx, dy, moved: true });
     }
   }
 
   function handlePointerUp(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (!drag) return;
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
-    if (drag.moved) {
+    const current = dragRef.current;
+    if (!current) return;
+    try {
+      event.currentTarget.releasePointerCapture?.(event.pointerId);
+    } catch {
+      // 捕获可能已被内核自动释放（pointerup 默认行为），不影响提交位置
+    }
+    if (current.moved) {
       props.onMove([
         {
-          node_id: drag.id,
-          x: clampPosition(drag.originX + drag.dx),
-          y: clampPosition(drag.originY + drag.dy)
+          node_id: current.id,
+          x: clampPosition(current.originX + current.dx),
+          y: clampPosition(current.originY + current.dy)
         }
       ]);
     }

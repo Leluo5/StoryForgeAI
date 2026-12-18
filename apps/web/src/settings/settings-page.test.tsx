@@ -143,8 +143,9 @@ describe('SettingsPage', () => {
     await userEvent.click(within(card).getByRole('button', { name: '恢复默认' }));
     await waitFor(() => expect(resetFeatureSetting).toHaveBeenCalledWith('writing.autosave_delay_ms'));
 
-    expect(pageSizeInput).toHaveValue(30);
-    expect(screen.getByText('1 项未保存')).toBeVisible();
+    // 恢复默认后由异步状态更新回填输入框，CI 慢机下需等待 DOM 值稳定
+    await waitFor(() => expect(pageSizeInput).toHaveValue(30));
+    await waitFor(() => expect(screen.getByText('1 项未保存')).toBeVisible());
   });
 
   it('搜索按中文名过滤，并提示未展开的高级命中', async () => {

@@ -13,7 +13,10 @@ test('author can log in, restore a session and log out', async ({ page }, testIn
   await expect(page.getByRole('heading', { name: '作品库' })).toBeVisible();
   await expect(page.getByText(authorDisplayName)).toBeVisible();
   const sessionCookie = (await page.context().cookies()).find((cookie) => cookie.name === 'storyforge_session');
-  expect(sessionCookie).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: '/' });
+  // Playwright WebKit（Windows 构建）会把服务端 Set-Cookie 的 SameSite=Lax 归一化报告为 None
+  // （已用独立本地服务器复现：响应头写 Lax、context.cookies() 返回 None）；真实 Safari 另测。
+  const expectedSameSite = testInfo.project.name === 'webkit' ? 'None' : 'Lax';
+  expect(sessionCookie).toMatchObject({ httpOnly: true, sameSite: expectedSameSite, path: '/' });
   const visibleCookies = await page.evaluate(() => document.cookie);
   expect(visibleCookies).not.toContain('storyforge_session=');
   expect(visibleCookies).toContain('storyforge_csrf=');
