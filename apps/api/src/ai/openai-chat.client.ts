@@ -48,6 +48,47 @@ export interface OpenAiChatInput {
   maxTokens?: number;
 }
 
+/**
+ * 请求体字段白名单：OpenAI 兼容上游只接受下列字段。
+ * 未支持的参数（含 undefined / 非有限数 / 非正 max_tokens）一律不入包，
+ * 避免多传参数被上游判为 400（W28 参数接线口径：不支持的忽略而不是透传）。
+ */
+export interface ChatCompletionRequestBody {
+  model: string;
+  messages: Array<{ role: 'system' | 'user'; content: string }>;
+  temperature: number;
+  max_tokens?: number;
+}
+
+/** 未显式指定时沿用的默认温度（与 P0 行为一致） */
+export const DEFAULT_CHAT_TEMPERATURE = 0.7;
+
+/** 组装 chat/completions 请求体（纯函数，供单测直接断言最终请求体） */
+export function buildChatCompletionBody(input: {
+  model: string;
+  system: string;
+  user: string;
+  temperature?: number;
+  maxTokens?: number;
+}): ChatCompletionRequestBody {
+  const body: ChatCompletionRequestBody = {
+    model: input.model,
+    messages: [
+      { role: 'system', content: input.system },
+      { role: 'user', content: input.user }
+    ],
+    temperature:
+      typeof input.temperature === 'number' && Number.isFinite(input.temperature)
+        ? input.temperature
+        : DEFAULT_CHAT_TEMPERATURE
+  };
+  // 仅在显式给出正数时写入 max_tokens；0 / NaN / 未提供都不写键
+  if (typeof input.maxTokens === 'number' && Number.isFinite(input.maxTokens) && input.maxTokens > 0) {
+    body.max_tokens = Math.floor(input.maxTokens);
+  }
+  return body;
+}
+
 interface ChatCompletionsResponse {
   choices?: Array<{ message?: { content?: string } }>;
   error?: { message?: string };
@@ -116,15 +157,15 @@ export class OpenAiCompatibleChatClient {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${this.credentials.apiKey}`
           },
-          body: JSON.stringify({
-            model: this.credentials.model,
-            messages: [
-              { role: 'system', content: input.system },
-              { role: 'user', content: input.user }
-            ],
-            temperature: input.temperature ?? 0.7,
-            ...(input.maxTokens ? { max_tokens: input.maxTokens } : {})
-          }),
+          body: JSON.stringify(
+            buildChatCompletionBody({
+              model: this.credentials.model,
+              system: input.system,
+              user: input.user,
+              ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
+              ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {})
+            })
+          ),
           signal: controller.signal
         });
       } catch (error) {

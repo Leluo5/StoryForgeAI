@@ -51,6 +51,14 @@ import {
   type SelectionRewriteProvider
 } from './selection-rewrite.provider';
 import { readSelectionFromDocument } from '../editor/selection-document';
+import { FeatureSettingsService } from '../feature-settings/feature-settings.service';
+import type { FeatureSettingValue } from '@storyforge/contracts';
+import {
+  DEFAULT_SELECTION_PROMPT_BUDGET,
+  resolveSelectionPromptBudget,
+  type SelectionPromptBudget,
+  type SelectionPromptBudgetKey
+} from './selection-prompt-budget';
 
 // ───────────────────────────── 结果映射端口（A6 实现，避免 A5↔A6 循环依赖） ─────────────────────────────
 
@@ -272,7 +280,14 @@ export class AiTaskProcessor {
     private readonly workflowRunHandler?: WorkflowRunHandler,
     @Optional()
     @Inject(SELECTION_REWRITE_PROVIDER)
-    private readonly selectionRewrite: SelectionRewriteProvider = new MockSelectionRewriteProvider()
+    private readonly selectionRewrite: SelectionRewriteProvider = new MockSelectionRewriteProvider(),
+    /**
+     * W28 P1 首批：选区提示词预算的作者级生效值来源。
+     * 可选注入：单测直接 new 或未装配时回落到注册表默认，行为与 P0 完全一致。
+     */
+    @Optional()
+    @Inject(FeatureSettingsService)
+    private readonly featureSettings: FeatureSettingsService | null = null
   ) {}
 
   /** RA-2 T05：角色记忆注入服务（懒实例化，仅依赖 DataSource，避免与 CharacterModule 循环依赖） */
@@ -936,6 +951,27 @@ export class AiTaskProcessor {
   // 候选只写 ai_task_events.payload（不进 revision_sets、不进正文）；接受时才惰性物化。
 
   /**
+   * W28 P1 首批：读取作者级选区预算生效值。
+   * 未注入 FeatureSettingsService（单测）或读取失败（DB 异常）→ 注册表默认，不阻断任务。
+   */
+  private async resolveSelectionPromptBudget(authorId: string): Promise<SelectionPromptBudget> {
+    if (!this.featureSettings) return DEFAULT_SELECTION_PROMPT_BUDGET;
+    try {
+      const [continueBefore, promptBudget] = await Promise.all([
+        this.featureSettings.getEffectiveValue(authorId, 'writing.continue_before_limit'),
+        this.featureSettings.getEffectiveValue(authorId, 'writing.prompt_budget_chars')
+      ]);
+      const values: Partial<Record<SelectionPromptBudgetKey, FeatureSettingValue>> = {};
+      if (continueBefore !== undefined) values['writing.continue_before_limit'] = continueBefore;
+      if (promptBudget !== undefined) values['writing.prompt_budget_chars'] = promptBudget;
+      return resolveSelectionPromptBudget(values);
+    } catch (error) {
+      this.logger.warn(`读取选区提示词预算失败，回落默认值：${String((error as Error)?.message ?? error)}`);
+      return DEFAULT_SELECTION_PROMPT_BUDGET;
+    }
+  }
+
+  /**
    * 构建选区上下文：按 chapter_id 读权威正文，用 from/to 从 document 取选区文本。
    * input_summary 只存参数摘要（不存选区原文）；与 input_summary.length 不一致时以服务端为准。
    */
@@ -969,9 +1005,12 @@ export class AiTaskProcessor {
       to
     );
     const chapterTitle = chapter.title;
+    // W28 P1 首批：续写前文上限与提示词预算按作者生效值裁剪（缺省 = 注册表默认，行为不变）
+    const budget = await this.resolveSelectionPromptBudget(task.created_by);
     const window = trimToBudget(
-      buildSelectionWindow({ mode, windowBefore, windowAfter, selectionText, chapterTitle }),
-      selectionText
+      buildSelectionWindow({ mode, windowBefore, windowAfter, selectionText, chapterTitle }, budget),
+      selectionText,
+      budget.promptBudgetChars
     );
     // 一致性校验：选区长度以服务端 document 为准（input_summary.length 仅供诊断，不一致时记日志）
     const declaredLength = Number(summary.length);

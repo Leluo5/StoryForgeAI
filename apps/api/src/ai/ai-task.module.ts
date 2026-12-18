@@ -32,6 +32,7 @@ import {
 } from './selection-rewrite.provider';
 import { CharacterModule } from '../character/character.module';
 import { CollabModule } from '../collab/collab.module';
+import { FeatureSettingsModule } from '../feature-settings/feature-settings.module';
 
 /**
  * AI 创作基座模块（M3a）。
@@ -56,7 +57,9 @@ import { CollabModule } from '../collab/collab.module';
     AuthModule,
     AgentModule,
     forwardRef(() => CharacterModule),
-    forwardRef(() => CollabModule)
+    forwardRef(() => CollabModule),
+    // W28 P1 首批：选区提示词预算按作者生效值（功能设置）裁剪
+    FeatureSettingsModule
   ],
   providers: [
     AuditService,

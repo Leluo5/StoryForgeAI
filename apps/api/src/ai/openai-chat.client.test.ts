@@ -1,8 +1,10 @@
 // B1 · OpenAI 兼容对话客户端：超时 / 重试 / 错误映射（纯单测，不触网、不依赖数据库）
 import { describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_CHAT_TEMPERATURE,
   OpenAiChatError,
   OpenAiCompatibleChatClient,
+  buildChatCompletionBody,
   resolveOpenAiChatCredentials
 } from './openai-chat.client';
 
@@ -71,6 +73,43 @@ describe('OpenAiCompatibleChatClient', () => {
       { role: 'user', content: '用户' }
     ]);
     expect(body.temperature).toBe(0.7);
+  });
+
+  it('默认请求体字段白名单：未显式给参数时不写 max_tokens，默认温度 0.7', async () => {
+    const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => okResponse('ok'));
+    const { client } = makeClient(fetcher as never);
+    await client.chat({ system: '系统', user: '用户' });
+
+    const body = JSON.parse(String(fetcher.mock.calls[0]![1]!.body));
+    expect(Object.keys(body).sort()).toEqual(['messages', 'model', 'temperature']);
+    expect(body.temperature).toBe(DEFAULT_CHAT_TEMPERATURE);
+    expect('max_tokens' in body).toBe(false);
+  });
+
+  it('显式温度与 max_tokens 按 OpenAI 兼容字段名入包', async () => {
+    const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => okResponse('ok'));
+    const { client } = makeClient(fetcher as never);
+    await client.chat({ system: '系统', user: '用户', temperature: 0.3, maxTokens: 2048.7 });
+
+    const body = JSON.parse(String(fetcher.mock.calls[0]![1]!.body));
+    expect(body.temperature).toBe(0.3);
+    expect(body.max_tokens).toBe(2048);
+  });
+
+  it('上游不支持的取值被忽略：非正 / 非有限 max_tokens 与未知字段都不入包（不会 400）', () => {
+    for (const maxTokens of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const body = buildChatCompletionBody({ model: 'm', system: 's', user: 'u', maxTokens });
+      expect('max_tokens' in body).toBe(false);
+    }
+    // provider 不支持的字段（如 top_p / seed）不得透传：白名单外的键一律丢弃
+    const body = buildChatCompletionBody({
+      model: 'm',
+      system: 's',
+      user: 'u',
+      top_p: 0.9,
+      seed: 42
+    } as never);
+    expect(Object.keys(body).sort()).toEqual(['messages', 'model', 'temperature']);
   });
 
   it('401 鉴权失败不重试，只调用一次', async () => {
