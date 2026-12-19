@@ -86,6 +86,11 @@ const envSchema = z.object({
     (value) => value === '' ? undefined : value,
     z.enum(['auto', 'openai', 'mock']).default('auto')
   ),
+  // M4-T8 AI 建图（角色版图关系边）：独立开关，未配置凭据时装配层回退 Mock（与章节 / 剧情同口径）。
+  CHARACTER_MAP_LLM_PROVIDER: z.preprocess(
+    (value) => value === '' ? undefined : value,
+    z.enum(['auto', 'openai', 'mock']).default('auto')
+  ),
   AI_OPENAI_BASE_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
   AI_OPENAI_API_KEY: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   AI_OPENAI_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
@@ -93,6 +98,8 @@ const envSchema = z.object({
   AI_OPENAI_MAX_RETRIES: z.coerce.number().int().nonnegative().max(5).default(2),
   // 剧情模型名可选覆盖；未配置时复用 AI_OPENAI_MODEL。
   PLOT_OPENAI_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
+  // 建图模型名可选覆盖；未配置时复用 AI_OPENAI_MODEL。
+  CHARACTER_MAP_OPENAI_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   // ── M3c-5 知识库增强开关 ──
   // KNOWLEDGE_TAG_V2：双域标签新端点（POST 分域 / PATCH 治理 / merge）。
   // 生产默认关闭（按 02 §7 灰度）；测试环境默认开启以便覆盖新端点，旧端点行为不受开关影响。

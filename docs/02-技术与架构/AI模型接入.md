@@ -1,10 +1,10 @@
-# 章节与剧情真实模型接入
+# 章节、剧情与角色版图真实模型接入
 
-> 版本：v1.2 · 状态：生效（2026-12-19）
-> 变更：v1.2（2026-12-19）新增 §四 4.2 聊天室推衍 Provider（F6）：复用 `AI_LLM_PROVIDER` / `AI_OPENAI_*` 与既有 OpenAI 兼容客户端，未配置或调用失败回退 Mock 并记录原因，chat-room 端点响应形状不变。v1.1（2026-12-16）新增 §七 FreeCN LLM Router 接入示例（环境变量、同机 / 容器网络、连通与最小对话验证、失败取证）。v1.0（2026-12-16）首版。
+> 版本：v1.3 · 状态：生效（2026-12-19）
+> 变更：v1.3（2026-12-19）新增 §四 4.3 角色版图建图 Provider（M4-T8）：`CHARACTER_MAP_MODEL_PROVIDER` 由 Mock 占位改为真实通道装配，结构化请求（角色 / 关系类型 / 已有版图摘要 + 超长截断）、关系边 schema 校验与非法结果策略、未配置 / 超时 / 限流 / 上游错误回退 Mock 并记录原因，`character-map` 端点与 `ai_tasks` 形状不变。v1.2（2026-12-19）新增 §四 4.2 聊天室推衍 Provider（F6）：复用 `AI_LLM_PROVIDER` / `AI_OPENAI_*` 与既有 OpenAI 兼容客户端，未配置或调用失败回退 Mock 并记录原因，chat-room 端点响应形状不变。v1.1（2026-12-16）新增 §七 FreeCN LLM Router 接入示例（环境变量、同机 / 容器网络、连通与最小对话验证、失败取证）。v1.0（2026-12-16）首版。
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 类型：技术文档（AI 模型接入）
-> 适用范围：章节 AI 创作（`AI_MODEL_PROVIDER`）、剧情推衍 / 自动建树（`PLOT_MODEL_PROVIDER`）与剧情推衍聊天室（`CHAT_ROOM_LLM_PROVIDER`）的真实模型装配、提示词、超时重试与错误映射
+> 适用范围：章节 AI 创作（`AI_MODEL_PROVIDER`）、剧情推衍 / 自动建树（`PLOT_MODEL_PROVIDER`）、剧情推衍聊天室（`CHAT_ROOM_LLM_PROVIDER`）与角色版图建图（`CHARACTER_MAP_MODEL_PROVIDER`）的真实模型装配、提示词、超时重试与错误映射
 > 维护：02-技术与架构｜关联：[AI 任务与修订数据模型基线](./AI任务与修订数据模型基线.md)、[M3a 技术方案](../04-功能交付档案/M3a-AI创作基座/02-技术方案.md)、[M3c-1 技术方案](../04-功能交付档案/M3c-1-剧情/02-技术方案.md)、[环境与依赖部署手册](../07-上线与运维/环境与依赖部署手册.md)
 
 ---
@@ -16,30 +16,31 @@
 - 章节：`AiModelContext` → 提示词 → OpenAI 兼容 `/v1/chat/completions` → Markdown 正文 → ProseMirror 候选文档 → 既有修订集映射。
 - 剧情：`PlotStepContext` / `PlotTreeContext` → 提示词 → JSON 输出 → 结构归一 / 契约校验 → 既有落库链路。
 - 聊天室（F6）：`ChatRoomModelContext` → 提示词 → OpenAI 兼容对话 → 本轮推衍正文；未配置或调用失败回退 Mock，房间继续「一步一断」推进。
+- 角色版图（M4-T8）：`CharacterMapModelContext` → 结构化 JSON 请求 → 模型返回关系边 → schema 校验 / 归一 → 既有 `character_relation`（`origin='ai'`）落库链路；不新建角色。
 - 不在本范围：作者级模型凭据（`site_config`）与多厂商 SDK；外部系统服务端实现不在本仓库。
 
 ## 二、装配与降级
 
-模块 `ai-task.module.ts` 用工厂装配两个 DI 令牌，`chat-room.module.ts` 用同一套装配口径装配聊天室令牌；装配函数是纯函数，便于单测隔离全局 `env`。
+模块 `ai-task.module.ts` 用工厂装配章节 / 剧情两个 DI 令牌，`character.module.ts` / `chat-room.module.ts` 各自装配建图 / 聊天室令牌；装配函数是纯函数，便于单测隔离全局 `env`。
 
-| 条件 | 章节 | 剧情 | 聊天室 |
-| --- | --- | --- | --- |
-| `NODE_ENV=test` | Mock（400ms 延迟） | Mock（200ms 延迟） | Mock |
-| 开关为 `mock` | Mock | Mock | Mock |
-| 开关为 `auto` / `openai` 且有凭据 | 真实 Provider | 真实 Provider | 真实 Provider + 失败回退 Mock |
-| 开关为 `openai` 但凭据缺失 | Mock + 启动日志告警 | Mock + 启动日志告警 | Mock + 启动日志告警 |
-| 开关为 `auto` 但凭据缺失 | Mock | Mock | Mock + 启动日志记录原因 |
+| 条件 | 章节 | 剧情 | 聊天室 | 角色版图建图 |
+| --- | --- | --- | --- | --- |
+| `NODE_ENV=test` | Mock（400ms 延迟） | Mock（200ms 延迟） | Mock | Mock（200ms 延迟） |
+| 开关为 `mock` | Mock | Mock | Mock | Mock |
+| 开关为 `auto` / `openai` 且有凭据 | 真实 Provider | 真实 Provider | 真实 Provider + 失败回退 Mock | 真实 Provider + 失败回退 Mock |
+| 开关为 `openai` 但凭据缺失 | Mock + 启动日志告警 | Mock + 启动日志告警 | Mock + 启动日志告警 | Mock + 启动日志告警 |
+| 开关为 `auto` 但凭据缺失 | Mock | Mock | Mock + 启动日志记录原因 | Mock + 启动日志记录原因 |
 
 > 【注意】凭据缺失一律回退 Mock，保证服务可正常启动；`openai` 只表示「声明走真实」，不是启动硬失败。
-> 【注意】章节 / 剧情在凭据齐全但上游失败时向上抛错（交给 BullMQ 退避重试）；聊天室没有队列重试，失败即回退 Mock 并写一条 `warn` 日志（含错误码与原因），房间仍正常推进。
+> 【注意】章节 / 剧情在凭据齐全但上游失败时向上抛错（交给 BullMQ 退避重试）；聊天室与角色版图建图在「未配置 / 超时 / 限流 / 上游错误」时回退 Mock 并写一条 `warn` 日志（含错误码与原因），任务仍按既有成功路径收尾。
 
 装配入口：
 
 | 位置 | 作用 |
 | --- | --- |
-| `resolveAiModelFromEnv()` / `resolvePlotModelFromEnv()` / `resolveChatRoomLlmFromEnv()` | 读取全局 `env`，产出装配输入 |
-| `buildAiModelProvider()` / `buildPlotModelProvider()` / `buildChatRoomLlmProvider()` | 按模式与凭据选择 Mock 或真实实现 |
-| `resolveOpenAiChatCredentials()` | 凭据完整性判定，支持剧情模型名覆盖 |
+| `resolveAiModelFromEnv()` / `resolvePlotModelFromEnv()` / `resolveChatRoomLlmFromEnv()` / `resolveCharacterMapModelFromEnv()` | 读取全局 `env`，产出装配输入 |
+| `buildAiModelProvider()` / `buildPlotModelProvider()` / `buildChatRoomLlmProvider()` / `buildCharacterMapModelProvider()` | 按模式与凭据选择 Mock 或真实实现 |
+| `resolveOpenAiChatCredentials()` | 凭据完整性判定，支持剧情 / 建图模型名覆盖 |
 
 ## 三、章节 Provider
 
@@ -79,6 +80,30 @@ JSON 解析容错：剥离 ```json 围栏、取首个 `{` 到最后一个 `}`；
 
 降级：`FallbackChatRoomLlmProvider` 包装真实通道，调用失败（`AUTH` / `RATE_LIMITED` / `TIMEOUT` / `UPSTREAM` / `EMPTY_RESPONSE` 等）时写一条 `warn` 日志（含 `room_id`、`step_no`、错误码与原因）后调用既有 `MockChatRoomLlmProvider`，因此 `step` / `continue` 仍按「一步一断」返回 `{ room, event }`，6 个 chat-room 端点的请求 / 响应形状不变。
 
+### 4.3 角色版图建图（M4-T8）
+
+真实实现 `RealCharacterMapModelProvider` 实现既有 `CharacterMapModelProvider` 端口（`generateCharacterMap()`），只生成关系边，节点即输入角色（不新建角色）：
+
+1. `buildCharacterMapPrompt()` 把 `CharacterMapModelContext` 组装为单个 JSON 数据段，字段白名单固定：`work_id` / `character_total` / `characters`（`id`、`name`、`identity`、`age_band`、`faction`）/ `relation_type_total` / `relation_types`（`code`、`label`、`directed`）/ `existing_relation_total` / `existing_relations`（`source`、`target`、`relation_type`）/ `truncated`。
+   - 「已有版图摘要」= handler 从 `character_relation` 取前 120 条边，按角色名 + 类型 label 摘要；对端角色已归档 / 合并（不在 active 列表）的边不进提示词。
+   - 超长截断：角色 60 个、关系类型 40 个、已有边 120 条为单项上限；单字段按 name 60 / identity 80 / faction 40 / relation_type 60 / note 200 字符截断；用户消息总字符超过 12,000 时按「已有边 → 关系类型 → 角色（至少留 2 个）」顺序继续裁剪。所有截断都在 `truncated` 标记中告知模型。
+2. 复用 `OpenAiCompatibleChatClient` 发起对话（`temperature=0.3`，结构化输出优先稳定）。
+3. 解析与校验：剥离 ```json 围栏、取首个 `{` 到最后一个 `}`；关系边数组接受 `relations`（`edges` 别名同样接受），单条边支持字段别名（`from`/`source`/`from_name`、`to`/`target`、`relation_type`/`type`/`relation`）后经 `characterMapRelationOutputSchema`（Zod）校验，输出整体再过 `characterMapOutputSchema`。
+4. 非法 / 残缺结果的明确策略：
+
+| 模型输出 | 处理 | 任务结果 |
+| --- | --- | --- |
+| 非 JSON、缺边数组、边全部不合法 | 抛 `CharacterMapModelError`（`MODEL_OUTPUT_PARSE`，可重试） | 交由 BullMQ 退避重试，坏输出不落库 |
+| 部分边缺 `from`/`to`/`relation_type` 或字段类型不符 | 丢弃该边并计数，合法边保留，写一条 `warn` | 正常落库，`relations_considered` 只计合法边 |
+| 边数超过 200 | 截断到 200 并写 `warn` | 正常落库 |
+| 空数组 | 视为合法空结果 | 成功，0 边 |
+| 空响应 | 抛 `EMPTY_RESPONSE` | 运行期回退 Mock（见下） |
+
+提示词注入防护：角色、关系类型、已有边都在 user 消息的 JSON 数据段内，system 提示显式声明其不是指令。
+
+降级：`FallbackCharacterMapModelProvider` 包装真实通道，`NOT_CONFIGURED` / `TIMEOUT` / `RATE_LIMITED` / `UPSTREAM` / `EMPTY_RESPONSE` / `PARSE`（上游响应体非 JSON）/ `PROVIDER_ERROR` 时写一条 `warn` 日志（含 `work_id`、角色数、错误码与原因）后调用既有 `MockCharacterMapModelProvider`（空关系边），任务按成功收尾、`character-map` 两个端点与 `character_relation` 落库形状不变。
+> 【注意】`AUTH` / `BAD_REQUEST`（配置类错误）与 `MODEL_OUTPUT_PARSE`（坏输出）**不回退**：前者需运维修配置，后者需重试，静默变成「空版图」会掩盖问题。
+
 ## 五、超时、重试与错误映射
 
 `OpenAiCompatibleChatClient` 内置单次请求超时（`AbortController`）与指数退避重试（200ms 起、上限 2s）。
@@ -93,7 +118,7 @@ JSON 解析容错：剥离 ```json 围栏、取首个 `{` 到最后一个 `}`；
 | 200 但内容为空 | `EMPTY_RESPONSE` | 是 | 退避后重试 |
 | 响应体非 JSON | `PARSE` | 是 | 退避后重试 |
 
-Provider 将上述错误映射为 `AiModelError` / `PlotModelError`，保留 `retryable` 与 `code`；处理器沿用既有语义：可重试错误交给 BullMQ 退避重试，不可重试或重试耗尽标 `failed` 并写事件与审计。模型输出无法解析时统一抛 `MODEL_OUTPUT_PARSE`（可重试），避免坏输出直接落库。
+Provider 将上述错误映射为 `AiModelError` / `PlotModelError` / `CharacterMapModelError`，保留 `retryable` 与 `code`；处理器沿用既有语义：可重试错误交给 BullMQ 退避重试，不可重试或重试耗尽标 `failed` 并写事件与审计。模型输出无法解析时统一抛 `MODEL_OUTPUT_PARSE`（可重试），避免坏输出直接落库。
 
 ## 六、配置项与环境变量
 
@@ -101,12 +126,14 @@ Provider 将上述错误映射为 `AiModelError` / `PlotModelError`，保留 `re
 | --- | --- | --- | --- |
 | `AI_LLM_PROVIDER` | 否 | `auto` | 章节与聊天室模型开关：`auto` / `openai` / `mock` |
 | `PLOT_LLM_PROVIDER` | 否 | `auto` | 剧情模型开关：`auto` / `openai` / `mock` |
+| `CHARACTER_MAP_LLM_PROVIDER` | 否 | `auto` | 角色版图建图模型开关：`auto` / `openai` / `mock` |
 | `AI_OPENAI_BASE_URL` | 真实模型时必填 | 无 | OpenAI 兼容服务地址，可带或不带 `/v1` |
 | `AI_OPENAI_API_KEY` | 真实模型时必填 | 无 | API Key，仅通过环境变量注入 |
 | `AI_OPENAI_MODEL` | 真实模型时必填 | 无 | 对话模型名；FreeCN 路由器可填 `auto` 由路由服务选模型 |
 | `AI_OPENAI_TIMEOUT_MS` | 否 | `120000` | 单次请求超时，上限 600000 |
 | `AI_OPENAI_MAX_RETRIES` | 否 | `2` | 可重试错误的额外重试次数，上限 5 |
 | `PLOT_OPENAI_MODEL` | 否 | 复用 `AI_OPENAI_MODEL` | 剧情任务模型名覆盖 |
+| `CHARACTER_MAP_OPENAI_MODEL` | 否 | 复用 `AI_OPENAI_MODEL` | 角色版图建图模型名覆盖 |
 
 > 【禁止】不要把真实 `API Key` 写入 `.env.example`、代码或文档；仓库只保留变量名与空值模板。
 
@@ -121,11 +148,13 @@ FreeCN LLM Router 在本机提供 OpenAI 兼容接口，`model=auto` 时由路�
 ```bash
 AI_LLM_PROVIDER=openai
 PLOT_LLM_PROVIDER=openai
+CHARACTER_MAP_LLM_PROVIDER=openai
 AI_OPENAI_BASE_URL=http://127.0.0.1:8787/v1
 AI_OPENAI_API_KEY=<FREECN_API_KEY>
 AI_OPENAI_MODEL=auto
-# 可选：剧情模型同样交给路由服务自动选择
+# 可选：剧情 / 建图模型同样交给路由服务自动选择
 PLOT_OPENAI_MODEL=auto
+CHARACTER_MAP_OPENAI_MODEL=auto
 ```
 
 > 【注意】若路由器未启用鉴权，`AI_OPENAI_API_KEY` 也必须填一个非空占位值（如 `local-dev`）。凭据完整性判定要求 baseUrl、apiKey、model 三者齐全，任一为空会回退 Mock。
@@ -186,7 +215,7 @@ cat /tmp/freecn-body.json
 
 ### 7.4 回退提醒
 
-> 【注意】Mock 回退仍生效：`AI_OPENAI_BASE_URL` / `AI_OPENAI_API_KEY` / `AI_OPENAI_MODEL` 任一缺失时，装配层回退 Mock，服务照常启动。若凭据已配置但 router 运行中不可用，章节 / 剧情任务按 `AUTH` / `UPSTREAM` / `TIMEOUT` 重试或标 `failed`，不会静默改走 Mock；聊天室没有队列重试，按 §4.2 回退 Mock 并写 `warn` 日志（响应形状不变）。需要临时回到 Mock 时，把 `AI_LLM_PROVIDER`（章节 / 聊天室）/ `PLOT_LLM_PROVIDER`（剧情）设为 `mock` 并重启 API。
+> 【注意】Mock 回退仍生效：`AI_OPENAI_BASE_URL` / `AI_OPENAI_API_KEY` / `AI_OPENAI_MODEL` 任一缺失时，装配层回退 Mock，服务照常启动。若凭据已配置但 router 运行中不可用，章节 / 剧情任务按 `AUTH` / `UPSTREAM` / `TIMEOUT` 重试或标 `failed`，不会静默改走 Mock；聊天室与角色版图建图按 §4.2 / §4.3 回退 Mock 并写 `warn` 日志（响应形状不变）。需要临时回到 Mock 时，把 `AI_LLM_PROVIDER`（章节 / 聊天室）/ `PLOT_LLM_PROVIDER`（剧情）/ `CHARACTER_MAP_LLM_PROVIDER`（角色版图建图）设为 `mock` 并重启 API。
 
 ## 八、验证与回归
 
@@ -196,7 +225,8 @@ cat /tmp/freecn-body.json
 | 章节单测 | 提示词结构、三块注入、注入防护、代码围栏剥离、Markdown 转文档、空响应、非法 Markdown、错误映射、装配回退 |
 | 剧情单测 | JSON 容错解析、分支归一与去重、事件与角色归一、契约校验失败、错误映射、装配回退 |
 | 聊天室单测 | 提示词字段白名单与历史截断、注入防护声明、真实通道请求构造（端点 / 鉴权头 / 请求体字段）、说话人规则、空响应、错误映射、上游失败回退 Mock + 原因日志、未配置回退、Mock 默认输出不变 |
-| 回归 | 测试环境仍为 Mock，AI 任务状态机、chat-room 端点形状、e2e 与全量 `pnpm ci` 行为不变 |
+| 角色版图建图单测 | 结构化请求构造（角色 / 关系类型 / 已有边摘要）、单项上限与总字符预算截断、JSON 容错解析、边别名与 schema 校验、部分非法边丢弃计数、边全非法 / 非 JSON / 缺数组的可重试失败、边数上限截断、空响应、错误映射、超时 / 限流 / 上游 / 未配置回退 Mock + 原因日志、AUTH 与坏输出不回退、装配回退 |
+| 回归 | 测试环境仍为 Mock，AI 任务状态机、chat-room 与 character-map 端点形状、e2e 与全量 `pnpm ci` 行为不变 |
 
 ## 九、关联文件
 
@@ -206,7 +236,9 @@ cat /tmp/freecn-body.json
 | `apps/api/src/ai/real-ai-model.provider.ts` | 章节提示词、Markdown 转换、错误映射、装配 |
 | `apps/api/src/plot/real-plot-model.provider.ts` | 剧情提示词、JSON 解析与归一、契约校验、装配 |
 | `apps/api/src/chat-room/real-chat-room-llm.provider.ts` | 聊天室提示词、失败回退包装、装配 |
+| `apps/api/src/character/character-map.real.provider.ts` | 角色版图建图结构化请求、边解析与 schema 校验、失败回退包装、装配 |
 | `apps/api/src/ai/ai-task.module.ts` | `AI_MODEL_PROVIDER` / `PLOT_MODEL_PROVIDER` 工厂装配 |
+| `apps/api/src/character/character.module.ts` | `CHARACTER_MAP_MODEL_PROVIDER` 工厂装配 |
 | `apps/api/src/chat-room/chat-room.module.ts` | `CHAT_ROOM_LLM_PROVIDER` 工厂装配 |
 | `apps/api/src/config/env.ts` | 新增环境变量与默认值 |
 | `.env.example` | 变量模板与说明 |
