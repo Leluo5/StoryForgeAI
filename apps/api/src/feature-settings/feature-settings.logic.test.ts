@@ -40,7 +40,7 @@ describe('buildFeatureSettingsSnapshot', () => {
     expect(snapshot.categories.flatMap((category) => category.items)).toHaveLength(FEATURE_SETTING_COUNTS.total);
   });
 
-  it('只认 active 键的覆盖，未接线键继续用默认值', () => {
+  it('只认 active 键的覆盖，锁定项继续用默认值', () => {
     const snapshot = buildFeatureSettingsSnapshot({
       'writing.autosave_delay_ms': 500,
       'knowledge.link_similarity_threshold': 0.5,
@@ -48,9 +48,9 @@ describe('buildFeatureSettingsSnapshot', () => {
     });
     expect(snapshot.values['writing.autosave_delay_ms']).toBe(500);
     expect(snapshot.overrides['writing.autosave_delay_ms']).toBe(500);
-    // 高级（pending_wire）与锁定（display_only）都不读取覆盖
-    expect(snapshot.values['knowledge.link_similarity_threshold']).toBe(0.15);
-    expect(snapshot.overrides['knowledge.link_similarity_threshold']).toBeUndefined();
+    // 高级项已全部接线（active）→ 覆盖生效；锁定项（display_only）不读取覆盖
+    expect(snapshot.values['knowledge.link_similarity_threshold']).toBe(0.5);
+    expect(snapshot.overrides['knowledge.link_similarity_threshold']).toBe(0.5);
     expect(snapshot.values['character.alias_max']).toBe(10);
     expect(snapshot.overrides['character.alias_max']).toBeUndefined();
   });
@@ -98,10 +98,9 @@ describe('validateFeatureSettingPatch', () => {
     if (!result.ok) expect(result.failure).toMatchObject({ status: 409, code: 'FEATURE_SETTING_READONLY' });
   });
 
-  it('未接线项 409 NOT_WIRED（P0 高级项）', () => {
+  it('已接线高级项带确认后可写入', () => {
     const result = validateFeatureSettingPatch({ 'knowledge.chunk_size': 4000 }, { advanced: true });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.failure).toMatchObject({ status: 409, code: 'FEATURE_SETTING_NOT_WIRED' });
+    expect(result).toEqual({ ok: true, normalized: { 'knowledge.chunk_size': 4000 } });
   });
 
   it('高级项未带 advanced 确认 409 ADVANCED_REQUIRED', () => {
@@ -112,11 +111,11 @@ describe('validateFeatureSettingPatch', () => {
     }
   });
 
-  it('确认后仍未接线（P0）409 NOT_WIRED', () => {
-    const result = validateFeatureSettingPatch({ 'knowledge.chunk_size': 4000 }, { advanced: true });
+  it('确认后仍按注册表范围校验（分块大小越界 422）', () => {
+    const result = validateFeatureSettingPatch({ 'knowledge.chunk_size': 99_999 }, { advanced: true });
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.failure).toMatchObject({ status: 409, code: 'FEATURE_SETTING_NOT_WIRED' });
+      expect(result.failure).toMatchObject({ status: 422, code: 'FEATURE_SETTING_INVALID' });
     }
   });
 

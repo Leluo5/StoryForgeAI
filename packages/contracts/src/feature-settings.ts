@@ -440,7 +440,7 @@ export const FEATURE_SETTINGS = [
     unit: '字',
     level: 'advanced',
     source_kind: 'service',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/api/src/knowledge/knowledge-parser.service.ts'
   },
   {
@@ -472,7 +472,7 @@ export const FEATURE_SETTINGS = [
     max: 1,
     level: 'advanced',
     source_kind: 'service',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/api/src/knowledge/knowledge-linker.service.ts'
   },
   {
@@ -487,7 +487,7 @@ export const FEATURE_SETTINGS = [
     max: 1,
     level: 'advanced',
     source_kind: 'service',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/api/src/knowledge/knowledge-structure.handler.ts'
   },
   {
@@ -502,7 +502,7 @@ export const FEATURE_SETTINGS = [
     max: 1,
     level: 'advanced',
     source_kind: 'service',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/api/src/knowledge/knowledge-type-orchestrator.ts'
   },
   {
@@ -517,7 +517,7 @@ export const FEATURE_SETTINGS = [
     max: 1,
     level: 'advanced',
     source_kind: 'service',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/api/src/knowledge/knowledge-type-orchestrator.ts'
   },
 
@@ -1091,7 +1091,7 @@ export const FEATURE_SETTINGS = [
     level: 'advanced',
     source_kind: 'service',
     hard_max: 16000,
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/api/src/knowledge/knowledge-parser.service.ts'
   },
   {

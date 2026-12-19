@@ -86,7 +86,7 @@ describe('功能设置注册表：等级与运行时状态', () => {
   it('高级 26 项按分类计数正确，且已接线项与待接线项可区分', () => {
     const advanced = registry.filter((item) => item.level === 'advanced');
     expect(advanced).toHaveLength(26);
-    // P1 已接线并改 active：写作批次 4 项 + 后端批次 6 项 + 前端界面批次 10 项（W28 P1 两批并行合并）
+    // P1 已全部接线并改 active：写作批次 4 项 + 后端批次 6 项 + 前端界面批次 10 项 + 知识库作者上下文批次 6 项
     const wired = advanced.filter((item) => item.runtime_state === 'active').map((item) => item.key).sort();
     expect(wired).toEqual([
       'ai.agent_version_max',
@@ -98,6 +98,12 @@ describe('功能设置注册表：等级与运行时状态', () => {
       'interface.ai_task_page_size',
       'interface.character_zoom_max',
       'interface.knowledge_list_limit',
+      'knowledge.chunk_size',
+      'knowledge.chunk_threshold',
+      'knowledge.confidence_auto_threshold',
+      'knowledge.confidence_confirm_threshold',
+      'knowledge.link_similarity_threshold',
+      'knowledge.structure_similarity_threshold',
       'knowledge.upload_max_mb',
       'plot.collab_max_citations',
       'plot.derivation_preview_poll_limit',
@@ -110,7 +116,7 @@ describe('功能设置注册表：等级与运行时状态', () => {
       'writing.selection_max_candidates',
       'writing.selection_max_chars'
     ]);
-    expect(advanced.filter((item) => item.runtime_state === 'pending_wire')).toHaveLength(6);
+    expect(advanced.filter((item) => item.runtime_state === 'pending_wire')).toHaveLength(0);
     const byCategory = Object.fromEntries(
       FEATURE_SETTING_CATEGORIES.map((category) => [
         category,

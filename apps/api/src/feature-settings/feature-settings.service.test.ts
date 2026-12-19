@@ -92,7 +92,7 @@ describe('FeatureSettingsService 写入', () => {
     expect(rows[0]?.feature_settings ?? {}).toEqual({});
   });
 
-  it('未知 / 锁定 / 未接线项分别返回 422 / 409', async () => {
+  it('未知 / 锁定项分别返回 422 / 409，已接线高级项可写入', async () => {
     await expectFailure(
       () => service.update(fixture.authorId, { values: { 'writing.not_exist': 1 } }),
       422,
@@ -103,11 +103,12 @@ describe('FeatureSettingsService 写入', () => {
       409,
       'FEATURE_SETTING_READONLY'
     );
-    await expectFailure(
-      () => service.update(fixture.authorId, { values: { 'knowledge.chunk_size': 4000 }, advanced: true }),
-      409,
-      'FEATURE_SETTING_NOT_WIRED'
-    );
+    // W28 知识库作者上下文批次接线后：分块大小已是 active，可正常写入
+    const snapshot = await service.update(fixture.authorId, {
+      values: { 'knowledge.chunk_size': 4000 },
+      advanced: true
+    });
+    expect(snapshot.values['knowledge.chunk_size']).toBe(4000);
   });
 
   it('写入不覆盖站点设置，站点设置更新也不覆盖功能设置', async () => {

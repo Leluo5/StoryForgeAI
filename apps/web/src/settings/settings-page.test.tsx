@@ -65,7 +65,7 @@ describe('SettingsPage', () => {
     expect(document.getElementById('setting-input-interface.reduce_motion')).toBeInstanceOf(HTMLInputElement);
   });
 
-  it('高级参数需要二次确认后只读展示', async () => {
+  it('高级参数需要二次确认，确认后 26 项全部可编辑', async () => {
     renderPage();
     await waitReady();
 
@@ -73,10 +73,12 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('alertdialog', { name: '开启高级参数确认' })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: '确认开启' }));
 
-    // 未接线的高级项仍只读展示（写作批次 4 项与后端批次 6 项已 active，这里取知识库未接线项）
+    // W28 P1 全部接线后高级 26 项均为 active：知识库分块/相似度项同样可编辑
     const advancedCard = screen.getByRole('article', { name: '自动关联相似度' });
-    expect(within(advancedCard).getByText(/现在只展示/)).toBeVisible();
-    expect(document.getElementById('setting-input-knowledge.link_similarity_threshold')).toBeNull();
+    expect(within(advancedCard).queryByText(/现在只展示/)).toBeNull();
+    expect(document.getElementById('setting-input-knowledge.link_similarity_threshold')).toBeInstanceOf(
+      HTMLInputElement
+    );
   });
 
   it('已接线高级项可编辑，保存时带二次确认标记', async () => {

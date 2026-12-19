@@ -128,6 +128,30 @@ describe('KnowledgeJobWorker', () => {
     expect(saved!.status).toBe('succeeded');
   });
 
+  it('structure 作业：新载荷带 authorId → 作者上下文快照传到 handler', async () => {
+    const entry = await makeEntry();
+    const job = await makeJob('structure', entry.id);
+    const handleSpy = vi.fn().mockImplementation(async () => ({ ok: true, structured: null }));
+    const mockHandler = { handle: handleSpy } as unknown as KnowledgeStructureHandler;
+    const w = makeWorker(mockHandler);
+    await w.process({ data: { jobId: job.id, authorId: 'author-from-payload' } } as never);
+    const input = handleSpy.mock.calls[0]?.[1] as { authorId?: string };
+    expect(input.authorId).toBe('author-from-payload');
+  });
+
+  it('structure 作业：旧载荷缺 authorId → 回落作业表 owner_id，不报错', async () => {
+    const entry = await makeEntry();
+    const job = await makeJob('structure', entry.id);
+    const handleSpy = vi.fn().mockImplementation(async () => ({ ok: true, structured: null }));
+    const mockHandler = { handle: handleSpy } as unknown as KnowledgeStructureHandler;
+    const w = makeWorker(mockHandler);
+    // 旧版本队列消息只有 jobId
+    await w.process({ data: { jobId: job.id } } as never);
+    const input = handleSpy.mock.calls[0]?.[1] as { authorId?: string };
+    expect(input.authorId).toBe(fixture.authorId);
+    expect(input).toMatchObject({ ownerId: fixture.authorId });
+  });
+
   it('非 queued 作业跳过处理', async () => {
     const entry = await makeEntry();
     const job = await makeJob('structure', entry.id, 'cancelled');

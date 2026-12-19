@@ -9,6 +9,10 @@ import type {
 } from '@storyforge/contracts';
 import { KNOWLEDGE_LLM_PROVIDER, type KnowledgeLlmContext, type KnowledgeLlmProvider } from './knowledge-llm.provider';
 import { KnowledgeOutlineService } from './knowledge-outline.service';
+import {
+  DEFAULT_KNOWLEDGE_CHUNKING,
+  type KnowledgeChunking
+} from '../feature-settings/feature-limits';
 
 /** 类型识别不确定（前端弹确认框手动指定） */
 export class TypeUncertainError extends Error {
@@ -25,9 +29,8 @@ export interface ParsedEntry {
   degraded: boolean;
 }
 
-// 超大文本分块阈值与块大小（对齐旧 F5 §4.6）
-const CHUNK_THRESHOLD = 6000;
-const CHUNK_SIZE = 3000;
+// 超大文本分块阈值与块大小：默认对齐旧 F5 §4.6（6000 / 3000）。
+// W28：调用方可传入作者生效值（knowledge.chunk_threshold / chunk_size）；缺省即默认，行为不变。
 
 @Injectable()
 export class KnowledgeParserService {
@@ -55,17 +58,18 @@ export class KnowledgeParserService {
    */
   async parseEntry(
     context: KnowledgeLlmContext,
-    manualType?: KnowledgeType
+    manualType?: KnowledgeType,
+    chunking: KnowledgeChunking = DEFAULT_KNOWLEDGE_CHUNKING
   ): Promise<ParsedEntry> {
     const type = await this.detectType(context, manualType);
     try {
       let structured: KnowledgeStructured;
       if (type === 'article') {
-        structured = await this.parseArticle(context);
+        structured = await this.parseArticle(context, chunking);
       } else if (type === 'paper') {
-        structured = await this.parsePaper(context);
+        structured = await this.parsePaper(context, chunking);
       } else if (type === 'novel') {
-        structured = await this.parseNovel(context);
+        structured = await this.parseNovel(context, chunking);
       } else {
         structured = await this.parseInspiration(context);
       }
@@ -79,11 +83,14 @@ export class KnowledgeParserService {
   /**
    * 文章拆分：分块（>阈值）逐块解析再合并。
    */
-  async parseArticle(context: KnowledgeLlmContext): Promise<ArticleStructured> {
-    if (context.rawContent.length <= CHUNK_THRESHOLD) {
+  async parseArticle(
+    context: KnowledgeLlmContext,
+    chunking: KnowledgeChunking = DEFAULT_KNOWLEDGE_CHUNKING
+  ): Promise<ArticleStructured> {
+    if (context.rawContent.length <= chunking.threshold) {
       return this.llm.parseArticle(context);
     }
-    return this.parseInChunks(context, (chunkCtx) => this.llm.parseArticle(chunkCtx), (chunks) => ({
+    return this.parseInChunks(context, chunking.chunkSize, (chunkCtx) => this.llm.parseArticle(chunkCtx), (chunks) => ({
       paragraphs: chunks.flatMap((c) => c.paragraphs),
       key_points: chunks.flatMap((c) => c.key_points).slice(0, 10),
       summary: chunks[0]?.summary ?? '',
@@ -91,11 +98,14 @@ export class KnowledgeParserService {
     }));
   }
 
-  async parsePaper(context: KnowledgeLlmContext): Promise<PaperStructured> {
-    if (context.rawContent.length <= CHUNK_THRESHOLD) {
+  async parsePaper(
+    context: KnowledgeLlmContext,
+    chunking: KnowledgeChunking = DEFAULT_KNOWLEDGE_CHUNKING
+  ): Promise<PaperStructured> {
+    if (context.rawContent.length <= chunking.threshold) {
       return this.llm.parsePaper(context);
     }
-    return this.parseInChunks(context, (chunkCtx) => this.llm.parsePaper(chunkCtx), (chunks) => ({
+    return this.parseInChunks(context, chunking.chunkSize, (chunkCtx) => this.llm.parsePaper(chunkCtx), (chunks) => ({
       research_question: chunks[0]?.research_question ?? '',
       research_method: chunks[0]?.research_method ?? '',
       core_conclusion: chunks[chunks.length - 1]?.core_conclusion ?? '',
@@ -104,11 +114,14 @@ export class KnowledgeParserService {
     }));
   }
 
-  async parseNovel(context: KnowledgeLlmContext): Promise<NovelStructured> {
-    if (context.rawContent.length <= CHUNK_THRESHOLD) {
+  async parseNovel(
+    context: KnowledgeLlmContext,
+    chunking: KnowledgeChunking = DEFAULT_KNOWLEDGE_CHUNKING
+  ): Promise<NovelStructured> {
+    if (context.rawContent.length <= chunking.threshold) {
       return this.llm.parseNovel(context);
     }
-    return this.parseInChunks(context, (chunkCtx) => this.llm.parseNovel(chunkCtx), (chunks) => ({
+    return this.parseInChunks(context, chunking.chunkSize, (chunkCtx) => this.llm.parseNovel(chunkCtx), (chunks) => ({
       characters: chunks.flatMap((c) => c.characters).slice(0, 50),
       plot_lines: chunks.flatMap((c) => c.plot_lines).slice(0, 100),
       narrative_style: chunks.flatMap((c) => c.narrative_style).slice(0, 20),
@@ -130,15 +143,16 @@ export class KnowledgeParserService {
     return { ...novelStructured, outline: outline.outline };
   }
 
-  /** 超大文本分块：按 CHUNK_SIZE 切块，逐块解析，合并结果 */
+  /** 超大文本分块：按 chunkSize 切块，逐块解析，合并结果 */
   private async parseInChunks<T>(
     context: KnowledgeLlmContext,
+    chunkSize: number,
     parseChunk: (chunkCtx: KnowledgeLlmContext) => Promise<T>,
     merge: (chunks: T[]) => T
   ): Promise<T> {
     const chunks: T[] = [];
-    for (let i = 0; i < context.rawContent.length; i += CHUNK_SIZE) {
-      const slice = context.rawContent.slice(i, i + CHUNK_SIZE);
+    for (let i = 0; i < context.rawContent.length; i += chunkSize) {
+      const slice = context.rawContent.slice(i, i + chunkSize);
       chunks.push(await parseChunk({ ...context, rawContent: slice }));
     }
     return merge(chunks);

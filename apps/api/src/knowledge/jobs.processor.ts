@@ -121,9 +121,9 @@ export class KnowledgeJobService {
     });
     await repo.save(job);
 
-    // 写 queued 事件（seq=1）并投递队列
+    // 写 queued 事件（seq=1）并投递队列（携带作者上下文快照，旧消费者可忽略）
     await this.appendEvent(job.id, 'queued', { kind: input.kind });
-    await this.queue.add(job.id);
+    await this.queue.add(job.id, input.ownerId);
     return this.getJob(job.id);
   }
 
