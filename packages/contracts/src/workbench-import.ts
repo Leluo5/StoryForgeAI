@@ -3,12 +3,14 @@ import { chapterSummarySchema } from './writing';
 
 // ============================================================================
 // W19 T08 · 工作台 Markdown / 大纲拖入导入契约
-// 依据：docs/01-产品与设计/工作台强化设计.md §七。
+// 依据：docs/01-产品与设计/工作台强化设计.md §七；A-5 补齐知识引用块（M-Ed-7 补充切片）。
 // 边界：
 //   - 解析与预览在前端完成（本地纯函数，不改动正文）；落库由服务端单事务完成，
 //     失败整体回滚，不产生「半章」。
 //   - 只导入标题与正文；不写锚点、不改既有章节顺序，新卷排在现有卷之后。
-//   - 知识库条目拖入正文的「引用块」依赖 M-Ed-6 的正文引用节点，未交付前不做。
+//   - 知识引用块标记 `[[kb:条目标题]]`：服务端按标题归一后匹配知识条目，
+//     命中则落 `knowledge_text_citations` 并从正文移除标记；未命中保留原文，
+//     在响应的 `unresolved_citations` 里回报标题。
 // ============================================================================
 
 /** 单次导入上限：卷数 / 每卷章数 / 单章正文字符 / 整批正文字符 */
@@ -55,7 +57,9 @@ export const workImportPreviewSchema = z.object({
   volume_count: z.number().int().nonnegative(),
   chapter_count: z.number().int().nonnegative(),
   characters: z.number().int().nonnegative(),
-  volumes: z.array(workImportPreviewVolumeSchema)
+  volumes: z.array(workImportPreviewVolumeSchema),
+  /** A-5：已解析的知识引用块数量（未命中的标记不计入，保留原文） */
+  citation_count: z.number().int().nonnegative().default(0)
 });
 export type WorkImportPreview = z.infer<typeof workImportPreviewSchema>;
 
@@ -65,6 +69,10 @@ export const workImportResponseSchema = z.object({
   created_volume_ids: z.array(z.string().uuid()),
   created_chapter_ids: z.array(z.string().uuid()),
   /** 导入后的章节摘要（按卷序 + 章序） */
-  created_chapters: z.array(chapterSummarySchema)
+  created_chapters: z.array(chapterSummarySchema),
+  /** A-5：本次落库的知识引用数（按「条目 + 章节 + 段落」去重后的行数） */
+  citation_count: z.number().int().nonnegative().default(0),
+  /** A-5：未匹配到知识条目的标记标题（正文保留原标记，便于作者修正） */
+  unresolved_citations: z.array(z.string()).default([])
 });
 export type WorkImportResponse = z.infer<typeof workImportResponseSchema>;

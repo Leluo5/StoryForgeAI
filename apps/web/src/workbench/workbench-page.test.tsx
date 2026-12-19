@@ -9,6 +9,16 @@ import { WorkbenchRoute, type WorkbenchClient } from './workbench-page';
 import { generationSelectionStore } from './generation-selection';
 import { ApiError } from '../api/client';
 
+// M3c-13 A-4：右栏生成态条带会拉取本章 AI 任务列表；本文件不验收该条带，
+// 统一返回空列表，避免测试环境向不存在的 API 发请求（其余 ai-client 导出保持真实实现）。
+vi.mock('../ai/ai-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../ai/ai-client')>();
+  return {
+    ...actual,
+    listAiTasks: async () => ({ tasks: [], total: 0, page: 1, page_size: 5 })
+  };
+});
+
 const workId = crypto.randomUUID();
 const chapterId = crypto.randomUUID();
 const volumeId = crypto.randomUUID();

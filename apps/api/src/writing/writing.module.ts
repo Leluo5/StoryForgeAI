@@ -25,6 +25,7 @@ import { ExperienceController } from './experience.controller';
 import { ExperienceService } from './experience.service';
 import { RevisionModule } from '../revision/revision.module';
 import { PlotModule } from '../plot/plot.module';
+import { KnowledgeRefsService } from '../knowledge/refs.service';
 import { env } from '../config/env';
 
 @Module({
@@ -46,6 +47,9 @@ import { env } from '../config/env';
     ChapterContextService,
     ChapterSaveService,
     ExperienceService,
+    // A-5：导入的知识引用与 M-Ed-6 §5.1 同口径自动收录作品库；
+    // 只在该模块内提供 refs 服务实例，避免把知识库整模块（BullMQ 队列 / worker）拉进写作模块
+    KnowledgeRefsService,
     {
       provide: WorkUploadService,
       useFactory: (dataSource: DataSource) => new WorkUploadService(dataSource, env.WORK_UPLOADS_DIR),

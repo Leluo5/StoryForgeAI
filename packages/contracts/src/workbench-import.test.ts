@@ -76,4 +76,25 @@ describe('workbench markdown import contract (W19)', () => {
     expect(parsed.preview.chapter_count).toBe(1);
     expect(parsed.created_chapters[0]?.volume_id).toBe(volumeId);
   });
+
+  it('A-5：引用数字段缺省为 0 / 空数组，旧响应仍可解析', () => {
+    const legacy = workImportResponseSchema.parse({
+      dry_run: true,
+      preview: { volume_count: 0, chapter_count: 0, characters: 0, volumes: [] },
+      created_volume_ids: [],
+      created_chapter_ids: [],
+      created_chapters: []
+    });
+    expect(legacy.preview.citation_count).toBe(0);
+    expect(legacy.citation_count).toBe(0);
+    expect(legacy.unresolved_citations).toEqual([]);
+    const filled = workImportResponseSchema.parse({
+      ...legacy,
+      preview: { ...legacy.preview, citation_count: 2 },
+      citation_count: 2,
+      unresolved_citations: ['没有这条']
+    });
+    expect(filled.citation_count).toBe(2);
+    expect(filled.unresolved_citations).toEqual(['没有这条']);
+  });
 });
