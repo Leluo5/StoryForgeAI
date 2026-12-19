@@ -620,7 +620,7 @@ export class ConsistencyService {
     const repository = this.dataSource.getRepository(ConsistencyIgnoreEntity);
     const existing = await repository.findOneBy({ work_id: workId, rule_code: ruleCode, fingerprint });
     if (!existing) {
-      const created = await repository.save(
+      await repository.save(
         repository.create({
           work_id: workId,
           rule_code: ruleCode,
@@ -639,7 +639,8 @@ export class ConsistencyService {
           [workId, ruleCode, fingerprint]
         );
       }
-      return created;
+      // 时间戳由数据库默认值生成，回读一次保证响应完整
+      return repository.findOneByOrFail({ work_id: workId, rule_code: ruleCode, fingerprint });
     }
     existing.reason = reason;
     existing.status = status;
