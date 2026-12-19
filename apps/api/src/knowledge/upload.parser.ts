@@ -25,6 +25,11 @@ export interface UploadParseResult {
   encoding: 'utf8' | 'gb18030';
 }
 
+export interface UploadParseOptions {
+  /** 单文件上限（字节）；缺省用 UPLOAD_MAX_BYTES（20MB），W28 P1 由作者生效值传入 */
+  maxBytes?: number;
+}
+
 // 归一化文件扩展名（小写，含点）
 function normalizeExtension(fileName: string): string {
   const ext = fileName.slice(fileName.lastIndexOf('.')).toLowerCase();
@@ -84,7 +89,8 @@ export async function extractUploadText(
   ext: string,
   buf: Buffer,
   fileName: string,
-  mime?: string
+  mime?: string,
+  options: UploadParseOptions = {}
 ): Promise<UploadParseResult> {
   const normalized = normalizeExtension(ext || fileName);
   if (!isSupportedExtension(normalized)) {
@@ -93,10 +99,11 @@ export async function extractUploadText(
       message: `不支持的文件类型：${fileName}`
     });
   }
-  if (buf.length > UPLOAD_MAX_BYTES) {
+  const maxBytes = options.maxBytes ?? UPLOAD_MAX_BYTES;
+  if (buf.length > maxBytes) {
     throw new PayloadTooLargeException({
       code: 'KNOWLEDGE_FILE_TOO_LARGE',
-      message: `文件超过 ${UPLOAD_MAX_BYTES / 1024 / 1024}MB 上限：${fileName}`
+      message: `文件超过 ${Math.round(maxBytes / 1024 / 1024)}MB 上限：${fileName}`
     });
   }
 

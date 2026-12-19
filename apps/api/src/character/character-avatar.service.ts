@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { DataSource } from 'typeorm';
 import { CharacterEntity } from '../database/character.entity';
@@ -9,13 +9,14 @@ import { CharacterAvatarAssetEntity } from '../database/character-avatar-asset.e
 import type { AvatarMime } from '../database/character-enums';
 import { WorkEntity } from '../database/work.entity';
 import { AuditService } from '../revision/audit.service';
+import { FeatureSettingsService } from '../feature-settings/feature-settings.service';
+import { DEFAULT_AVATAR_MAX_BYTES, resolveAvatarMaxBytes } from '../feature-settings/feature-limits';
 import {
   CharacterAvatarModelProvider,
   type AvatarProviderOutput
 } from './character-model.provider';
 
 const ALLOWED_MIMES: readonly AvatarMime[] = ['image/svg+xml', 'image/png'];
-const MAX_BYTE_SIZE = 1 * 1024 * 1024; // 1 MB
 const AVATAR_STORAGE_DIR = process.env.STORYFORGE_AVATAR_DIR ?? 'data/character-avatars';
 
 // F2 §2.2.8、§4.5、§5.6、§11.2 头像资产生命周期
@@ -23,11 +24,30 @@ const AVATAR_STORAGE_DIR = process.env.STORYFORGE_AVATAR_DIR ?? 'data/character-
 // 幂等：同一 task_id 重复调用返回既有 asset
 @Injectable()
 export class CharacterAvatarService {
+  private readonly logger = new Logger(CharacterAvatarService.name);
+
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(AuditService) private readonly audit: AuditService,
-    @Inject(CharacterAvatarModelProvider) private readonly provider: CharacterAvatarModelProvider
+    @Inject(CharacterAvatarModelProvider) private readonly provider: CharacterAvatarModelProvider,
+    /** W28 P1：头像体积上限按作者生效值；缺省注入时回落到注册表默认（1MB） */
+    @Optional() @Inject(FeatureSettingsService) private readonly featureSettings: FeatureSettingsService | null = null
   ) {}
+
+  /**
+   * 读取作者级头像体积上限（W28 P1）。
+   * 未注入 FeatureSettingsService（单测）或读取失败（DB 异常）→ 注册表默认，不阻断生成。
+   */
+  private async readMaxBytes(authorId: string): Promise<number> {
+    if (!this.featureSettings) return DEFAULT_AVATAR_MAX_BYTES;
+    try {
+      const value = await this.featureSettings.getEffectiveValue(authorId, 'character.avatar_max_mb');
+      return resolveAvatarMaxBytes(value === undefined ? {} : { 'character.avatar_max_mb': value });
+    } catch (error) {
+      this.logger.warn(`读取头像上限失败，回落默认值：${String((error as Error)?.message ?? error)}`);
+      return DEFAULT_AVATAR_MAX_BYTES;
+    }
+  }
 
   private async assertOwnedWork(manager: EntityManager, authorId: string, workId: string): Promise<void> {
     const work = await manager.getRepository(WorkEntity).findOneBy({ id: workId, author_id: authorId });
@@ -57,6 +77,8 @@ export class CharacterAvatarService {
     characterId: string,
     options: { task_id?: string; prompt_hint?: string; mime?: AvatarMime } = {}
   ): Promise<CharacterAvatarAssetEntity> {
+    // 逐作者体积上限（读取失败 → 注册表默认，不阻断生成）
+    const maxBytes = await this.readMaxBytes(authorId);
     return this.dataSource.transaction(async (manager) => {
       await this.assertOwnedWork(manager, authorId, workId);
       const char = await manager.getRepository(CharacterEntity).findOneBy({ id: characterId, work_id: workId });
@@ -84,8 +106,8 @@ export class CharacterAvatarService {
         throw new Error(`Provider 输出 mime 非白名单: ${output.mime}`);
       }
       const bytes = Buffer.from(output.data, output.mime === 'image/svg+xml' ? 'utf8' : 'base64');
-      if (bytes.byteLength > MAX_BYTE_SIZE) {
-        throw new Error(`Provider 输出超 1MB: ${bytes.byteLength}`);
+      if (bytes.byteLength > maxBytes) {
+        throw new Error(`Provider 输出超 ${Math.round(maxBytes / (1024 * 1024))}MB: ${bytes.byteLength}`);
       }
       const contentHash = createHash('sha256').update(bytes).digest('hex');
 

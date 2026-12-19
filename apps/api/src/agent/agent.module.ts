@@ -10,6 +10,7 @@ import { AgentProvisionController } from './agent-provision.controller';
 import { AuditService } from '../revision/audit.service';
 import { AuditLogEntity } from '../database/audit-log.entity';
 import { AuthModule } from '../auth/auth.module';
+import { FeatureSettingsModule } from '../feature-settings/feature-settings.module';
 import { AgentVersionService } from './agent-version.service';
 import { AgentGroupService } from './agent-group.service';
 import { FlowProgressService } from './flow-progress.service';
@@ -36,7 +37,9 @@ import { AgentVersionEntity } from './agent-version.entity';
       RoleAgentBindingEntity,
       AgentVersionEntity
     ]),
-    AuthModule
+    AuthModule,
+    // W28 P1：版本保留数读 agent 归属作者生效值
+    FeatureSettingsModule
   ],
   providers: [
     AgentService,

@@ -82,6 +82,47 @@ describe('AgentVersionService（独立 agent_version 表）', () => {
     expect(rows[rows.length - 1]!.version_no).toBe(total);
   });
 
+  // W28 P1 #20：版本保留数按 agent 归属作者生效值（缺省仍为注册表默认 50）
+  it('作者覆盖 ai.agent_version_max → 按生效值保留版本行', async () => {
+    const agent = await persistAgent();
+    const overridden = new AgentVersionService(
+      fixture.dataSource,
+      fixture.dataSource.getRepository(AgentVersionEntity),
+      {
+        getEffectiveValue: async (_authorId: string, key: string) =>
+          key === 'ai.agent_version_max' ? 10 : undefined
+      } as never
+    );
+    for (let no = 1; no <= 15; no += 1) {
+      const snap = overridden.buildSnapshot(makeAgent({ name: `v${no}` }));
+      await overridden.appendVersion(agent.id, no, 'update', `第 ${no} 版`, snap);
+    }
+    const rows = await fixture.dataSource
+      .getRepository(AgentVersionEntity)
+      .find({ where: { agent_id: agent.id }, order: { version_no: 'ASC' } });
+    expect(rows).toHaveLength(10);
+    expect(rows[0]!.version_no).toBe(6);
+    expect(rows[rows.length - 1]!.version_no).toBe(15);
+  });
+
+  it('读取版本保留数失败 → 回落默认 50，版本写入不阻断', async () => {
+    const agent = await persistAgent();
+    const failing = new AgentVersionService(
+      fixture.dataSource,
+      fixture.dataSource.getRepository(AgentVersionEntity),
+      {
+        getEffectiveValue: async () => {
+          throw new Error('db down');
+        }
+      } as never
+    );
+    await failing.appendVersion(agent.id, 1, 'create', '创建 Agent', failing.buildSnapshot(agent));
+    const rows = await fixture.dataSource
+      .getRepository(AgentVersionEntity)
+      .find({ where: { agent_id: agent.id } });
+    expect(rows).toHaveLength(1);
+  });
+
   it('listVersions 返回降序且不含 snapshot', async () => {
     const agent = await persistAgent();
     await service.appendVersion(agent.id, 1, 'create', '创建 Agent', service.buildSnapshot(agent));

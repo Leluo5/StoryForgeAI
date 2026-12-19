@@ -31,6 +31,7 @@ import { AuditLogEntity } from '../database/audit-log.entity';
 import { AuditService } from '../revision/audit.service';
 import { AuthModule } from '../auth/auth.module';
 import { SelectionModule } from '../selection/selection.module';
+import { FeatureSettingsModule } from '../feature-settings/feature-settings.module';
 import { PlotOwnerService } from '../plot/plot-owner.service';
 import { CharacterController } from './character.controller';
 import { CharacterRelationController } from './character-relation.controller';
@@ -116,6 +117,8 @@ import { env } from '../config/env';
     AuthModule,
     // W22：characters/index 需要复用选区实体索引服务（与 knowledge/index 同口径）
     SelectionModule,
+    // W28 P1：角色列表额度 / 头像上限读作者生效值
+    FeatureSettingsModule,
     forwardRef(() => AiTaskModule)
   ],
   providers: [
