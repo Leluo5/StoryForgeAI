@@ -77,10 +77,13 @@ describe('WorkImportService (W19 T08, real PostgreSQL)', () => {
   async function insertEntry(title: string, scope: 'work' | 'global' = 'work'): Promise<string> {
     const id = randomUUID();
     await fixture.dataSource.query(
+      // 同一参数复用在不同类型的列上会让 PostgreSQL 无法推断类型（inconsistent types deduced
+      // for parameter $5），此处按列类型显式转型：title / title_key 为 varchar(200)，正文类为 text
       `INSERT INTO knowledge_entries
          (id, owner_id, library_scope, work_id, entry_type, type_source, title, title_key,
           original_text, content_hash, search_text, structure_status)
-       VALUES ($1, $2, $3, $4, 'character', 'manual', $5, $5, $5, $6, $5, 'ready')`,
+       VALUES ($1, $2, $3, $4, 'character', 'manual',
+               $5::varchar(200), $5::varchar(200), $5::text, $6, $5::text, 'ready')`,
       [
         id,
         fixture.authorId,
