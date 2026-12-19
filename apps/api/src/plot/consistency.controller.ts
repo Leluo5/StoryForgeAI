@@ -29,11 +29,14 @@ import { CsrfGuard } from '../auth/csrf.guard';
 import { env } from '../config/env';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { ConsistencyService } from './consistency.service';
 
 // W25a F3 §2.10 一致性检查接口层（设计 §4.4，4 端点 + 忽略统计）。
 // 开关：PLOT_CONSISTENCY 关闭时全部端点返回 404（剧情强化设计 §〇 / M3c-11 补口），数据保留。
 // W1–W4 缺口 #3：忽略状态三端点另受 PLOT_CONSISTENCY_IGNORES 门禁（默认关，关闭即回到 v1）。
+// 批次 2（灰度计划 §三）：PLOT_CONSISTENCY 改走 runtimeFlags.isEnabled；PLOT_CONSISTENCY_IGNORES
+// 属敏感名单（批次 4），本阶段仍为 env 直读，不随 PLOT_CONSISTENCY 一起放开。
 export const PLOT_CONSISTENCY_DISABLED = 'PLOT_CONSISTENCY_DISABLED';
 export const PLOT_CONSISTENCY_IGNORES_DISABLED = 'PLOT_CONSISTENCY_IGNORES_DISABLED';
 const FINGERPRINT_PATTERN = /^[0-9a-f]{64}$/;
@@ -46,10 +49,17 @@ type ConsistencyIgnorePutRequest = z.infer<typeof consistencyIgnorePutRequestSch
 @Controller()
 @UseGuards(SessionGuard)
 export class ConsistencyController {
-  constructor(@Inject(ConsistencyService) private readonly consistency: ConsistencyService) {}
+  constructor(
+    @Inject(ConsistencyService) private readonly consistency: ConsistencyService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
+  ) {}
 
-  private assertEnabled(): void {
-    if (!env.PLOT_CONSISTENCY) {
+  private async assertEnabled(request: AuthenticatedRequest, workId: string): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('PLOT_CONSISTENCY', {
+      authorId: request.author.id,
+      workId
+    });
+    if (!enabled) {
       throw new NotFoundException({
         code: PLOT_CONSISTENCY_DISABLED,
         message: '一致性检查功能未开启'
@@ -57,8 +67,8 @@ export class ConsistencyController {
     }
   }
 
-  private assertIgnoresEnabled(): void {
-    this.assertEnabled();
+  private async assertIgnoresEnabled(request: AuthenticatedRequest, workId: string): Promise<void> {
+    await this.assertEnabled(request, workId);
     if (!env.PLOT_CONSISTENCY_IGNORES) {
       throw new NotFoundException({
         code: PLOT_CONSISTENCY_IGNORES_DISABLED,
@@ -76,7 +86,7 @@ export class ConsistencyController {
     @Param('workId') workId: string,
     @Body(new ZodValidationPipe(consistencyCheckRequestSchema)) input: ConsistencyCheckRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.consistency.check(workId, request.author.id, input));
   }
 
@@ -87,7 +97,7 @@ export class ConsistencyController {
     @Param('workId') workId: string,
     @Query(new ZodValidationPipe(consistencyRunListQuerySchema)) query: ConsistencyRunListQuery
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, {
       runs: await this.consistency.listRuns(workId, request.author.id, query.limit ?? 20)
     });
@@ -101,7 +111,7 @@ export class ConsistencyController {
     @Param('runId') runId: string,
     @Query(new ZodValidationPipe(consistencyFindingsQuerySchema)) query: ConsistencyFindingsQuery
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, {
       findings: await this.consistency.listFindings(workId, request.author.id, runId, query.status)
     });
@@ -116,7 +126,7 @@ export class ConsistencyController {
     @Param('findingId') findingId: string,
     @Body(new ZodValidationPipe(consistencyFindingPatchRequestSchema)) input: ConsistencyFindingPatchRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, {
       finding: await this.consistency.patchFinding(workId, request.author.id, findingId, input)
     });
@@ -125,14 +135,14 @@ export class ConsistencyController {
   /** 作品级忽略计数（跨 run 保留） */
   @Get('works/:workId/consistency/ignore-stats')
   async ignoreStats(@Req() request: AuthenticatedRequest, @Param('workId') workId: string) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, { stats: await this.consistency.ignoreStats(workId, request.author.id) });
   }
 
   /** #3 作品级忽略状态（含 resolved，供折叠与解除；不改变 findings 列表语义） */
   @Get('works/:workId/consistency/ignores')
   async listIgnores(@Req() request: AuthenticatedRequest, @Param('workId') workId: string) {
-    this.assertIgnoresEnabled();
+    await this.assertIgnoresEnabled(request, workId);
     return ok(request, { ignores: await this.consistency.listIgnores(workId, request.author.id) });
   }
 
@@ -145,7 +155,7 @@ export class ConsistencyController {
     @Param('workId') workId: string,
     @Body(new ZodValidationPipe(consistencyIgnorePutRequestSchema)) input: ConsistencyIgnorePutRequest
   ) {
-    this.assertIgnoresEnabled();
+    await this.assertIgnoresEnabled(request, workId);
     return ok(request, { ignore: await this.consistency.putIgnore(workId, request.author.id, input) });
   }
 
@@ -158,7 +168,7 @@ export class ConsistencyController {
     @Param('workId') workId: string,
     @Param('fingerprint') fingerprint: string
   ) {
-    this.assertIgnoresEnabled();
+    await this.assertIgnoresEnabled(request, workId);
     if (!FINGERPRINT_PATTERN.test(fingerprint)) {
       throw new BadRequestException({ code: 'INVALID_FINGERPRINT', message: '指纹格式不正确' });
     }

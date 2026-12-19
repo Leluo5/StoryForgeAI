@@ -21,6 +21,7 @@ import { SessionGuard } from '../auth/session.guard';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { ChapterNavigationService } from './chapter-navigation.service';
 import { ChapterSearchService } from './chapter-search.service';
 import { ChapterBatchService } from './chapter-batch.service';
@@ -41,6 +42,8 @@ function assertEnabled(enabled: boolean, code: string, message: string): void {
 
 // W21 章节导航接口（章节导航强化设计 §二 §四 §五 §六 §七）。
 // 四个切片各自由一个开关控制，默认关闭时端点 404；既有 /tree 与章节保存路径不变。
+// 批次 2（灰度计划 §三）：AGGREGATE / SEARCH / LINKAGE 三个只读开关改走 runtimeFlags.isEnabled；
+// CHAPTER_NAV_BATCH 属批次 3 写路径，本阶段仍为 env 直读。
 @Controller('works/:workId')
 @UseGuards(SessionGuard)
 export class ChapterNavigationController {
@@ -48,12 +51,28 @@ export class ChapterNavigationController {
     @Inject(ChapterNavigationService) private readonly navigation: ChapterNavigationService,
     @Inject(ChapterSearchService) private readonly search: ChapterSearchService,
     @Inject(ChapterBatchService) private readonly batch: ChapterBatchService,
-    @Inject(ChapterContextService) private readonly context: ChapterContextService
+    @Inject(ChapterContextService) private readonly context: ChapterContextService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
   ) {}
+
+  /** 运行态开关判断（RUNTIME_FLAGS_ENABLED=false 时等价 env 直读） */
+  private async assertFlagEnabled(
+    flagKey: string,
+    code: string,
+    message: string,
+    request: AuthenticatedRequest,
+    workId: string
+  ): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled(flagKey, {
+      authorId: request.author.id,
+      workId
+    });
+    assertEnabled(enabled, code, message);
+  }
 
   @Get('navigation')
   async workNavigation(@Req() request: AuthenticatedRequest, @Param('workId') workId: string) {
-    assertEnabled(env.CHAPTER_NAV_AGGREGATE, CHAPTER_NAV_DISABLED, '章节导航健康度未开启');
+    await this.assertFlagEnabled('CHAPTER_NAV_AGGREGATE', CHAPTER_NAV_DISABLED, '章节导航健康度未开启', request, workId);
     return ok(request, await this.navigation.navigation(request.author.id, workId));
   }
 
@@ -74,7 +93,7 @@ export class ChapterNavigationController {
     @Param('workId') workId: string,
     @Query(new ZodValidationPipe(chapterSearchQuerySchema)) query: ChapterSearchQuery
   ) {
-    assertEnabled(env.CHAPTER_NAV_SEARCH, CHAPTER_NAV_SEARCH_DISABLED, '章节检索未开启');
+    await this.assertFlagEnabled('CHAPTER_NAV_SEARCH', CHAPTER_NAV_SEARCH_DISABLED, '章节检索未开启', request, workId);
     return ok(request, await this.search.search(request.author.id, workId, query.q, query.limit));
   }
 
@@ -86,7 +105,7 @@ export class ChapterNavigationController {
     @Param('chapterId') chapterId: string,
     @Body(new ZodValidationPipe(chapterMetaPatchRequestSchema)) input: ChapterMetaPatchRequest
   ) {
-    assertEnabled(env.CHAPTER_NAV_AGGREGATE, CHAPTER_NAV_DISABLED, '章节导航健康度未开启');
+    await this.assertFlagEnabled('CHAPTER_NAV_AGGREGATE', CHAPTER_NAV_DISABLED, '章节导航健康度未开启', request, workId);
     return ok(request, await this.navigation.updateMeta(request.author.id, workId, chapterId, input));
   }
 
@@ -96,7 +115,7 @@ export class ChapterNavigationController {
     @Param('workId') workId: string,
     @Param('chapterId') chapterId: string
   ) {
-    assertEnabled(env.CHAPTER_NAV_LINKAGE, CHAPTER_NAV_LINKAGE_DISABLED, '章节跨模块联动未开启');
+    await this.assertFlagEnabled('CHAPTER_NAV_LINKAGE', CHAPTER_NAV_LINKAGE_DISABLED, '章节跨模块联动未开启', request, workId);
     return ok(request, await this.context.context(request.author.id, workId, chapterId));
   }
 }

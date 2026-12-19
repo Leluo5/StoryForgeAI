@@ -16,7 +16,7 @@ import { CsrfGuard } from '../auth/csrf.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { PLOT_NODE_HEALTH_DISABLED, PlotHealthService } from './plot-health.service';
 
 type PlotHealthQuery = z.infer<typeof plotHealthQuerySchema>;
@@ -27,13 +27,21 @@ type UpdatePlotNodeStatusRequest = z.infer<typeof updatePlotNodeStatusRequestSch
 //   PATCH /works/:workId/plot-tree/nodes/:nodeId/status  手改落笔状态（审计来源）
 // 设计稿路径为 /plot/works/:workId/health，本仓库统一带 works 前缀并归入 plot-tree 命名空间，语义不变。
 // 开关 PLOT_NODE_HEALTH 默认关：关闭时两端点 404，既有剧情读写路径不受影响。
+// 批次 2（灰度计划 §三）：改走 runtimeFlags.isEnabled；RUNTIME_FLAGS_ENABLED=false 时等价 env 直读。
 @Controller()
 @UseGuards(SessionGuard)
 export class PlotHealthController {
-  constructor(@Inject(PlotHealthService) private readonly health: PlotHealthService) {}
+  constructor(
+    @Inject(PlotHealthService) private readonly health: PlotHealthService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
+  ) {}
 
-  private assertEnabled(): void {
-    if (!env.PLOT_NODE_HEALTH) {
+  private async assertEnabled(request: AuthenticatedRequest, workId: string): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('PLOT_NODE_HEALTH', {
+      authorId: request.author.id,
+      workId
+    });
+    if (!enabled) {
       throw new NotFoundException({
         code: PLOT_NODE_HEALTH_DISABLED,
         message: '剧情树体检功能未开启'
@@ -47,7 +55,7 @@ export class PlotHealthController {
     @Param('workId') workId: string,
     @Query(new ZodValidationPipe(plotHealthQuerySchema)) query: PlotHealthQuery
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.health.getHealth(request.author.id, workId, query.refresh));
   }
 
@@ -59,7 +67,7 @@ export class PlotHealthController {
     @Param('nodeId') nodeId: string,
     @Body(new ZodValidationPipe(updatePlotNodeStatusRequestSchema)) input: UpdatePlotNodeStatusRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.health.updateNodeStatus(request.author.id, workId, nodeId, input));
   }
 }
