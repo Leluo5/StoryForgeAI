@@ -285,6 +285,9 @@ interface WorkbenchChapterViewProps {
   voiceEnabled: boolean;
   /** W1 5a：打开本章大纲（工具栏入口） */
   onOpenChapterOutline: () => void;
+  /** W2 5c：章信息条「检查本章」入口 */
+  chapterConsistencyEnabled: boolean;
+  onCheckChapter: () => void;
 }
 
 /** 生成选择条目（与 GenerationBar 输入一致） */
@@ -312,7 +315,9 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     knowledgeDrawer, currentChapter, renameCurrentChapter, isFocus, isTypewriter, loaded,
     voiceEnabled,
     hookChapterOptions,
-    onOpenChapterOutline
+    onOpenChapterOutline,
+    chapterConsistencyEnabled,
+    onCheckChapter
   } = props;
 
   // writer：key={chapterId} 保证每次激活章节都重建（lease 绑定首次 chapterId，硬约束）
@@ -403,6 +408,26 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
         }
       },
       focus: () => editorHandleRef.current?.getView()?.focus(),
+      jumpToParagraphOffset: (pid: string | null, offset: number, length: number) => {
+        const view = editorHandleRef.current?.getView();
+        if (!view) return;
+        if (!pid) {
+          editorHandleRef.current?.focusAt(0);
+          return;
+        }
+        const textStart = findParagraphPosition(view.state.doc, pid);
+        if (textStart === undefined) {
+          // pid 失效：退回最近段落而不是章首（§6.4 / 6a 同一降级口径）
+          editorHandleRef.current?.focusAt(Math.min(1, view.state.doc.content.size));
+          showToast('上次位置已失效，已回到最近段落', { durationMs: 3000 });
+          return;
+        }
+        const size = view.state.doc.content.size;
+        const from = Math.max(0, Math.min(textStart + offset, size));
+        const to = Math.max(from, Math.min(from + length, size));
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)).scrollIntoView());
+        view.focus();
+      },
       openFind: (query: string, replacement: string) => {
         setFindRequest({ query, replacement, expand: true, nonce: Date.now() });
       }
@@ -567,6 +592,11 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
         <h2 className="chapter-info-bar__title" title={currentChapter?.title ?? ''}
           onDoubleClick={renameCurrentChapter}>{currentChapter?.title ?? '正在读取章节'}</h2>
         <span className="chapter-info-bar__words">本章 {currentChapter?.word_count ?? 0} 字</span>
+        {chapterConsistencyEnabled ? (
+          <button type="button" className="chapter-info-bar__check" onClick={onCheckChapter}>
+            检查本章
+          </button>
+        ) : null}
         {/* W19 T09：语音输入 → 直接写入当前光标；不支持时按钮禁用并提示系统输入法 */}
         <SpeechInputButton
           enabled={voiceEnabled}
@@ -1529,18 +1559,18 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     }
   }
 
+  function openChapterConsistency(chapterId: string): void {
+    const next = new URLSearchParams(searchParams);
+    next.set('panel', 'consistency');
+    next.set('chapter', chapterId);
+    setSearchParams(next);
+  }
+
   function chapterGranularityItems(targetChapterId: string): GranularityMenuItem[] {
     return bindChapterGranularityMenu(
       {
         ...(consistencyEnabled
-          ? {
-            checkConsistency: (chapterId: string) => {
-              const next = new URLSearchParams(searchParams);
-              next.set('panel', 'consistency');
-              next.set('chapter', chapterId);
-              setSearchParams(next);
-            }
-          }
+          ? { checkConsistency: (chapterId: string) => openChapterConsistency(chapterId) }
           : {}),
         exportChapter: (chapterId) => { void exportChapterMarkdown(chapterId); }
       },
@@ -1744,7 +1774,12 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             workId={workId}
             client={client.consistency ?? consistencyClient}
             chapterId={searchParams.get('chapter') ?? undefined}
+            characterChapterId={activeChapterId}
             onFocusNode={openPlotNode}
+            characterClient={characterClient}
+            onOpenCharacter={openCharacter}
+            loadTree={client.getTree}
+            loadChapter={client.getChapter}
             onOpenChapter={(targetChapterId) => {
               if (multiTab) {
                 const result = editorTabs.open(targetChapterId);
@@ -2073,6 +2108,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             hookChapterOptions={characterChapters ?? []}
             voiceEnabled={wbVoiceEnabled}
             onOpenChapterOutline={openChapterOutline}
+            chapterConsistencyEnabled={consistencyEnabled && readFeatureFlag('editor.consistencyChapter')}
+            onCheckChapter={() => openChapterConsistency(activeChapterId)}
           />
         </div>
         <div hidden={currentTab !== 'plot'} className="plot-tab-layout">

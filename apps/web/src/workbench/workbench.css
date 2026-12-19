@@ -129,6 +129,16 @@
 [data-theme='dark'] .chapter-info-bar__title { color: var(--brand-400); }
 [data-theme='dark'] .chapter-info-bar__title:hover { color: var(--brand-300); }
 .chapter-info-bar__words { font-size: var(--fs-small); color: var(--text-tertiary); white-space: nowrap; }
+/* W2 5c：章信息条「检查本章」入口（开关关闭时不渲染） */
+.chapter-info-bar__check {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border-subtle, #cbd5e1);
+  border-radius: 4px;
+  background: var(--color-surface, #fff);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
 .workbench-center > section { width: min(100%, 720px); margin: 0 auto; }
 /* 需求3：富文本 / Markdown 切换按钮移出后，正文文本框填满中央区可用宽度 */
 .workbench-center > section[aria-label='正文编辑器'] { width: 100%; }

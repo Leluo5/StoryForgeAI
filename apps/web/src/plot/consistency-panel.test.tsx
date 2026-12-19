@@ -68,6 +68,34 @@ function makeClient() {
   };
 }
 
+describe('ConsistencyPanel · W2 5c 角色称呼规则组', () => {
+  it('does not render the character group when editor.consistencyChapter is off', () => {
+    const mocks = makeClient();
+    render(<ConsistencyPanel workId={workId} client={mocks.client} chapterId="c1" />);
+    expect(screen.queryByText('角色称呼')).toBeNull();
+    expect(screen.getByRole('heading', { name: '一致性检查' })).toBeInTheDocument();
+  });
+
+  it('renders the character group and chapter header when the flag is on', async () => {
+    localStorage.setItem('editor.consistencyChapter', 'true');
+    const mocks = makeClient();
+    const listCharacters = vi.fn().mockResolvedValue({ items: [], next_cursor: null });
+    const characterClient = { listCharacters };
+    render(
+      <ConsistencyPanel
+        workId={workId}
+        client={mocks.client}
+        chapterId="c1"
+        characterClient={characterClient as never}
+      />
+    );
+    expect(screen.getByRole('heading', { name: '一致性检查 · 本章' })).toBeInTheDocument();
+    expect(screen.getByText('角色称呼')).toBeInTheDocument();
+    await waitFor(() => expect(listCharacters).toHaveBeenCalled());
+    localStorage.removeItem('editor.consistencyChapter');
+  });
+});
+
 describe('ConsistencyPanel', () => {
   it('开始检查按选中规则执行并展示分组与严重度', async () => {
     const mocks = makeClient();

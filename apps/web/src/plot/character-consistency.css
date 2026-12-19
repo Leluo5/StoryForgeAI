@@ -1,0 +1,84 @@
+/* W2 · 5c 角色称呼一致性规则组 */
+.character-consistency {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--color-border-subtle, #e2e8f0);
+}
+
+.character-consistency__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.character-consistency__head h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.character-consistency__scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.character-consistency__scope button[aria-pressed='true'] {
+  border-color: var(--color-accent, #059669);
+  background: var(--color-accent-soft, rgba(5, 150, 105, 0.12));
+}
+
+.character-consistency__severity {
+  margin-left: 4px;
+  color: var(--color-text-muted, #64748b);
+  font-size: 11px;
+}
+
+.character-consistency__findings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.character-consistency__findings > li {
+  padding: 8px;
+  border: 1px solid var(--color-border-subtle, #e2e8f0);
+  border-radius: 6px;
+}
+
+.character-consistency__findings > li[data-severity='P1'] {
+  border-left: 3px solid var(--color-danger, #dc2626);
+}
+
+.character-consistency__findings > li[data-severity='P2'] {
+  border-left: 3px solid var(--color-warning, #d97706);
+}
+
+.character-consistency__badges {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 4px;
+  color: var(--color-text-muted, #64748b);
+  font-size: 11px;
+}
+
+.character-consistency__excerpt {
+  margin: 0 0 4px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: var(--color-surface-sunken, #f8fafc);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.character-consistency__excerpt mark {
+  padding: 0 2px;
+  border-radius: 2px;
+  background: var(--color-find-active-bg, #ffb648);
+  color: inherit;
+}

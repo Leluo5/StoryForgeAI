@@ -11,6 +11,10 @@ import {
   CONSISTENCY_RULE_SEVERITY
 } from '@storyforge/contracts';
 import { consistencyClient, type ConsistencyClient } from './consistency-client';
+import { readFeatureFlag } from '../editor/feature-flags';
+import { CharacterConsistencySection } from './character-consistency-section';
+import { characterClient as defaultCharacterClient } from '../character/character-client';
+import { getChapter as defaultGetChapter, getTree as defaultGetTree } from '../works/writing-client';
 
 // W25a F3 §2.10 一致性检查共用页面（设计 §4）。
 // 工作台「体检」与剧情面板两处入口都打开这个页面：同一次检查、同一份结果。
@@ -26,8 +30,16 @@ interface Props {
    * 缺省按全书检查；两种情况共用本页面与 W25a 端点（口径 5）。
    */
   chapterId?: string | undefined;
+  /** W2 5c：角色称呼规则始终针对当前活动章，即使 W25a 仍按全书运行 */
+  characterChapterId?: string | undefined;
   onOpenChapter?: ((chapterId: string) => void) | undefined;
   onFocusNode?: ((nodeId: string) => void) | undefined;
+  /** W2 5c：角色称呼规则组（测试可注入角色客户端） */
+  characterClient?: Pick<typeof defaultCharacterClient, 'listCharacters'> | undefined;
+  onOpenCharacter?: ((characterId: string) => void) | undefined;
+  /** W2 5c：全书检查时按章读取正文（测试可注入） */
+  loadTree?: typeof defaultGetTree | undefined;
+  loadChapter?: typeof defaultGetChapter | undefined;
 }
 
 export function ConsistencyPanel({
@@ -35,9 +47,15 @@ export function ConsistencyPanel({
   client = consistencyClient,
   defaultRules,
   chapterId,
+  characterChapterId,
   onOpenChapter,
-  onFocusNode
+  onFocusNode,
+  characterClient = defaultCharacterClient,
+  onOpenCharacter,
+  loadTree,
+  loadChapter
 }: Props): JSX.Element {
+  const chapterConsistencyEnabled = readFeatureFlag('editor.consistencyChapter');
   const [rules, setRules] = useState<ConsistencyRuleCode[]>(defaultRules ?? [...CONSISTENCY_RULE_CODES]);
   const [run, setRun] = useState<ConsistencyRun | null>(null);
   const [findings, setFindings] = useState<ConsistencyFinding[]>([]);
@@ -145,7 +163,7 @@ export function ConsistencyPanel({
   return (
     <section className="plot-consistency-panel" aria-label="一致性检查">
       <header className="plot-panel-header">
-        <h2>一致性检查</h2>
+        <h2>{chapterConsistencyEnabled && chapterId ? '一致性检查 · 本章' : '一致性检查'}</h2>
         <button type="button" onClick={() => void runCheck()} disabled={loading}>
           {loading ? '检查中…' : '开始检查'}
         </button>
@@ -231,6 +249,19 @@ export function ConsistencyPanel({
           </ul>
         </section>
       ))}
+
+      {/* W2 5c：同一页面内的角色称呼规则组；开关关闭时不渲染，既有六条规则不受影响 */}
+      {chapterConsistencyEnabled && (characterChapterId ?? chapterId) ? (
+        <CharacterConsistencySection
+          workId={workId}
+          chapterId={(characterChapterId ?? chapterId)!}
+          characterClient={characterClient}
+          onOpenChapter={onOpenChapter}
+          onOpenCharacter={onOpenCharacter}
+          {...(loadTree ? { loadTree } : {})}
+          {...(loadChapter ? { loadChapter } : {})}
+        />
+      ) : null}
 
       {runs.length > 0 ? (
         <section aria-label="检查历史">
