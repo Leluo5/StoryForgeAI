@@ -21,6 +21,7 @@ import {
   characterPortabilityJobSchema,
   plotNodeOwnersResponseSchema,
   aiTaskSchema,
+  characterMapTaskSchema,
   createCharacterRequestSchema,
   updateCharacterRequestSchema,
   randomCharacterRequestSchema,
@@ -64,6 +65,7 @@ import {
   type CharacterAiCandidateItem,
   type ChapterRoleMarks,
   type AiTask,
+  type CharacterMapTask,
   type ArchiveScan,
   type CharacterPortabilityJob,
   type CharacterView
@@ -227,8 +229,8 @@ export interface CharacterClient {
   // M4-T8 AI 建图 2 端点
   /** 发起建图（后端幂等：同作品重复发起返回既有任务） */
   generateCharacterMap(workId: string): Promise<{ aiTaskId: string }>;
-  /** 查询建图任务状态（含失败原因，供轮询与重试） */
-  getCharacterMapTask(workId: string, taskId: string): Promise<AiTask>;
+  /** 查询建图任务状态（含失败原因与成功统计，供轮询、重试与结果展示） */
+  getCharacterMapTask(workId: string, taskId: string): Promise<CharacterMapTask>;
 
   // T27 锚点与扫描 4 端点
   getChapterRoleMarks(workId: string, chapterId: string): Promise<ChapterRoleMarks>;
@@ -402,7 +404,7 @@ export const characterClient: CharacterClient = {
     return apiRequest(`${root}/${part(workId)}/character-map/generate`, characterMapGenerateResultSchema, { method: 'POST' });
   },
   getCharacterMapTask(workId, taskId) {
-    return apiRequest(`${root}/${part(workId)}/character-map/tasks/${part(taskId)}`, aiTaskSchema);
+    return apiRequest(`${root}/${part(workId)}/character-map/tasks/${part(taskId)}`, characterMapTaskSchema);
   },
 
   // T26 AI 候选

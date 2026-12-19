@@ -1,16 +1,29 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { AiTask } from '@storyforge/contracts';
+import type { AiTask, CharacterMapTask, CharacterMapTaskSummary } from '@storyforge/contracts';
 import type { CharacterClient } from './character-client';
 import { CharacterMapAi } from './character-map-ai';
 
 // 硬约束：用 mock client，不连真实后端
 const workId = '11111111-1111-4111-8111-111111111111';
 const taskId = '22222222-2222-4222-8222-222222222222';
+const taskId2 = '44444444-4444-4444-8444-444444444444';
 const userId = '33333333-3333-4333-8333-333333333333';
 
-function makeTask(overrides: Partial<AiTask> = {}): AiTask {
+function makeSummary(overrides: Partial<CharacterMapTaskSummary> = {}): CharacterMapTaskSummary {
+  return {
+    relations_considered: 3,
+    relations_created: 3,
+    relations_skipped_missing_char: 0,
+    relations_skipped_self: 0,
+    relations_skipped_dup: 0,
+    relations_skipped_unknown_type: 0,
+    ...overrides
+  };
+}
+
+function makeTask(overrides: Partial<CharacterMapTask> = {}): CharacterMapTask {
   return {
     id: taskId,
     work_id: workId,
@@ -25,6 +38,7 @@ function makeTask(overrides: Partial<AiTask> = {}): AiTask {
     result_revision_set_id: null,
     error: null,
     attempts: 0,
+    summary: null,
     created_by: userId,
     created_at: '2026-12-19T00:00:00Z',
     updated_at: '2026-12-19T00:00:00Z',
@@ -79,22 +93,73 @@ describe('CharacterMapAi · M4-T8 AI 建图', () => {
     expect(screen.getByRole('button', { name: '开始建图' })).toBeDisabled();
   });
 
-  it('开始建图后展示进度，成功时刷新版图并提示完成', async () => {
-    const getCharacterMapTask = vi.fn(async () => makeTask({ status: 'succeeded' }));
+  it('开始建图后展示进度，成功时展示新增/跳过统计并刷新版图', async () => {
+    const getCharacterMapTask = vi.fn(async () => makeTask({
+      status: 'succeeded',
+      summary: makeSummary({
+        relations_considered: 5,
+        relations_created: 3,
+        relations_skipped_missing_char: 1,
+        relations_skipped_dup: 1
+      })
+    }));
     const client = makeClient({ getCharacterMapTask });
     const { onCompleted } = renderPanel(client);
 
     await userEvent.click(screen.getByRole('button', { name: '开始建图' }));
 
     await waitFor(() => expect(client.generateCharacterMap).toHaveBeenCalledWith(workId));
-    expect(await screen.findByText(/建图完成，版图已刷新/)).toBeVisible();
+    expect(await screen.findByText('建图完成：新增 3 条 / 跳过 2 条，版图已刷新。')).toBeVisible();
     expect(getCharacterMapTask).toHaveBeenCalledWith(workId, taskId);
     expect(onCompleted).toHaveBeenCalledTimes(1);
   });
 
+  it('成功但后端没有统计时展示通用完成文案，不显示数量', async () => {
+    const client = makeClient({
+      getCharacterMapTask: vi.fn(async () => makeTask({ status: 'succeeded', summary: null }))
+    });
+    renderPanel(client);
+
+    await userEvent.click(screen.getByRole('button', { name: '开始建图' }));
+
+    expect(await screen.findByText(/建图完成，版图已刷新/)).toBeVisible();
+    expect(screen.queryByText(/新增 \d+ 条/)).toBeNull();
+  });
+
+  it('成功后提供重新建图入口，按次发起新任务并展示新统计', async () => {
+    const getCharacterMapTask = vi.fn()
+      .mockResolvedValueOnce(makeTask({
+        status: 'succeeded',
+        summary: makeSummary({ relations_considered: 2, relations_created: 2 })
+      }))
+      .mockResolvedValue(makeTask({
+        id: taskId2,
+        status: 'succeeded',
+        summary: makeSummary({
+          relations_considered: 3,
+          relations_created: 1,
+          relations_skipped_missing_char: 2
+        })
+      }));
+    const generateCharacterMap = vi.fn()
+      .mockResolvedValueOnce({ aiTaskId: taskId })
+      .mockResolvedValueOnce({ aiTaskId: taskId2 });
+    const client = makeClient({ generateCharacterMap, getCharacterMapTask });
+    const { onCompleted } = renderPanel(client);
+
+    await userEvent.click(screen.getByRole('button', { name: '开始建图' }));
+    expect(await screen.findByText('建图完成：新增 2 条 / 跳过 0 条，版图已刷新。')).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: '重新建图' }));
+    await waitFor(() => expect(generateCharacterMap).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('建图完成：新增 1 条 / 跳过 2 条，版图已刷新。')).toBeVisible();
+    expect(getCharacterMapTask).toHaveBeenLastCalledWith(workId, taskId2);
+    expect(onCompleted).toHaveBeenCalledTimes(2);
+  });
+
   it('进行中展示任务状态与等待时长（长耗时轮询不阻塞界面）', async () => {
     const client = makeClient({
-      getCharacterMapTask: vi.fn(async () => makeTask({ status: 'running', attempts: 1 }))
+      getCharacterMapTask: vi.fn(async () => makeTask({ status: 'running', attempts: 1, summary: makeSummary() }))
     });
     const { unmount } = render(
       <CharacterMapAi
@@ -116,6 +181,8 @@ describe('CharacterMapAi · M4-T8 AI 建图', () => {
     expect(progress).toBeVisible();
     expect(await screen.findByText(/正在分析角色并生成关系/)).toBeVisible();
     expect(screen.getByText(/已等待 \d+ 秒/)).toBeVisible();
+    // 进行中不展示成功统计
+    expect(screen.queryByText(/新增 \d+ 条/)).toBeNull();
     // 轮询进行中仍可关闭弹层（转后台继续），说明界面未被长时间任务卡死
     expect(screen.getByRole('button', { name: '后台继续' })).toBeEnabled();
     unmount();
@@ -123,7 +190,12 @@ describe('CharacterMapAi · M4-T8 AI 建图', () => {
 
   it('任务失败展示后端原因并可重试，重试成功后刷新版图', async () => {
     const getCharacterMapTask = vi.fn()
-      .mockResolvedValueOnce(makeTask({ status: 'failed', error: { message: '模型超时', retryable: true }, attempts: 1 }))
+      .mockResolvedValueOnce(makeTask({
+        status: 'failed',
+        error: { message: '模型超时', retryable: true },
+        attempts: 1,
+        summary: makeSummary()
+      }))
       .mockResolvedValue(makeTask({ status: 'succeeded' }));
     const retryTask = vi.fn(async () => ({ task: makeTask({ status: 'queued' }) }));
     const client = makeClient({ getCharacterMapTask });
@@ -133,6 +205,8 @@ describe('CharacterMapAi · M4-T8 AI 建图', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('模型超时');
+    // 失败不展示成功统计
+    expect(screen.queryByText(/新增 \d+ 条/)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: '重试' }));
 
     await waitFor(() => expect(retryTask).toHaveBeenCalledWith(workId, taskId));
