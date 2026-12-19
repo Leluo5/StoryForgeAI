@@ -193,6 +193,27 @@ describe('plot causal endpoints (M3c-6 T12, real PostgreSQL)', () => {
     expect(offCheckup.body.error.details.code).toBe('PLOT_CAUSAL_DISABLED');
   });
 
+  it('按作者灰度：全局关闭时名单命中可用、未命中 404', async () => {
+    const { env } = await import('../src/config/env');
+    const injectedIds = env.PLOT_GRAY_AUTHOR_IDS;
+    const seeded = await seedTree();
+    try {
+      env.PLOT_CAUSAL = false;
+      env.PLOT_GRAY_AUTHOR_IDS = [authorId];
+      const allowed = await get(checkupUrl()).expect(200);
+      expect(Array.isArray(allowed.body.data.groups)).toBe(true);
+      // 名单命中同时放开写端点
+      await patch(linkUrl(seeded.links.ab), { causal_type: 'block' }).expect(200);
+
+      env.PLOT_GRAY_AUTHOR_IDS = [randomUUID()];
+      const denied = await get(checkupUrl()).expect(404);
+      expect(denied.body.error.details.code).toBe('PLOT_CAUSAL_DISABLED');
+    } finally {
+      env.PLOT_GRAY_AUTHOR_IDS = injectedIds;
+      env.PLOT_CAUSAL = true;
+    }
+  });
+
   it('未登录 401，写入缺 CSRF 403', async () => {
     const seeded = await seedTree();
     await request(app.getHttpServer()).get(checkupUrl()).expect(401);

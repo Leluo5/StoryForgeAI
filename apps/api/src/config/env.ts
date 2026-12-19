@@ -191,6 +191,20 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // PLOT_GRAY_AUTHOR_IDS：M3c-6 五个剧情开关的按作者灰度白名单（信息差 / 因果 / 弧光 / 节拍落树 / 反馈）。
+  // 逗号分隔的作者 id；默认空 = 名单为空，五个开关保持「全局关闭」基线。
+  // 仅作补充闸门：对应 `env.<开关>=true` 时对全部作者生效，与名单无关（判定见 plot/plot-flag.ts）。
+  // 名单由部署环境注入，不在仓库写死作者；改后需重启 API（env 在启动时解析，不热更新）。
+  PLOT_GRAY_AUTHOR_IDS: z
+    .string()
+    .optional()
+    .default('')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0)
+    ),
   // PLOT_DERIVE_FORK：W17 分叉推衍开关（剧情强化设计 §2.2 / §七 回滚）。
   // false（默认，生产灰度关闭）：分叉四端点 404，线性推衍与回写候选路径不变；
   // true：创建分叉 / 续推 / 并排比较 / 采纳回写可用。同 DUET：显式 'true'/'false' 转布尔。

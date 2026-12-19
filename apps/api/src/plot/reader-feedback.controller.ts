@@ -25,7 +25,7 @@ import { CsrfGuard } from '../auth/csrf.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { env } from '../config/env';
+import { isPlotFeatureEnabled } from './plot-flag';
 import { PLOT_READER_FEEDBACK_DISABLED, ReaderFeedbackService } from './reader-feedback.service';
 
 // M3c-6 T22 读者反馈接口（读者反馈闭环设计 §5.2）：
@@ -34,7 +34,8 @@ import { PLOT_READER_FEEDBACK_DISABLED, ReaderFeedbackService } from './reader-f
 //   GET    /works/:workId/reader-signals/summary   按章汇总与 R-01–R-03 洞察
 //   PATCH  /works/:workId/reader-signals/:linkId   改区间 / 信号 / 数值 / 备注
 //   DELETE /works/:workId/reader-signals/:linkId   删除关联（不删知识库条目）
-// 路由顺序：summary 静态段先于 :linkId（RF-16）。开关 PLOT_READER_FEEDBACK 默认关（G6）。
+// 路由顺序：summary 静态段先于 :linkId（RF-16）。开关 PLOT_READER_FEEDBACK 默认关（G6）；
+// 全局关闭时 PLOT_GRAY_AUTHOR_IDS 命中的作者仍可用（见 plot-flag.ts）。
 
 type ListQuery = z.infer<typeof readerFeedbackListQuerySchema>;
 type SummaryQuery = z.infer<typeof readerFeedbackSummaryQuerySchema>;
@@ -46,8 +47,8 @@ type UpdateBody = z.infer<typeof updateReaderFeedbackLinkRequestSchema>;
 export class ReaderFeedbackController {
   constructor(@Inject(ReaderFeedbackService) private readonly feedback: ReaderFeedbackService) {}
 
-  private assertEnabled(): void {
-    if (!env.PLOT_READER_FEEDBACK) {
+  private assertEnabled(authorId: string): void {
+    if (!isPlotFeatureEnabled('PLOT_READER_FEEDBACK', authorId)) {
       throw new NotFoundException({
         code: PLOT_READER_FEEDBACK_DISABLED,
         message: '读者反馈功能未开启'
@@ -61,7 +62,7 @@ export class ReaderFeedbackController {
     @Param('workId') workId: string,
     @Query(new ZodValidationPipe(readerFeedbackSummaryQuerySchema)) query: SummaryQuery
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, await this.feedback.summary(request.author.id, workId, query));
   }
 
@@ -71,7 +72,7 @@ export class ReaderFeedbackController {
     @Param('workId') workId: string,
     @Query(new ZodValidationPipe(readerFeedbackListQuerySchema)) query: ListQuery
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, await this.feedback.list(request.author.id, workId, query));
   }
 
@@ -82,7 +83,7 @@ export class ReaderFeedbackController {
     @Param('workId') workId: string,
     @Body(new ZodValidationPipe(createReaderFeedbackLinkRequestSchema)) body: CreateBody
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, await this.feedback.create(request.author.id, workId, body));
   }
 
@@ -94,7 +95,7 @@ export class ReaderFeedbackController {
     @Param('linkId') linkId: string,
     @Body(new ZodValidationPipe(updateReaderFeedbackLinkRequestSchema)) body: UpdateBody
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, await this.feedback.update(request.author.id, workId, linkId, body));
   }
 
@@ -106,7 +107,7 @@ export class ReaderFeedbackController {
     @Param('workId') workId: string,
     @Param('linkId') linkId: string
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, await this.feedback.remove(request.author.id, workId, linkId));
   }
 }

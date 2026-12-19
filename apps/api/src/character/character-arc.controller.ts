@@ -19,11 +19,11 @@ import {
   replaceCharacterArcStagesRequestSchema,
   updateCharacterArcRequestSchema
 } from '@storyforge/contracts';
-import { env } from '../config/env';
 import { SessionGuard } from '../auth/session.guard';
 import { CsrfGuard } from '../auth/csrf.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
+import { isPlotFeatureEnabled } from '../plot/plot-flag';
 import { CharacterArcService, CHARACTER_ARC_DISABLED } from './character-arc.service';
 
 // M3c-6 T16 角色弧光接口层（角色弧光绑定设计 §5.2）：
@@ -35,7 +35,8 @@ import { CharacterArcService, CHARACTER_ARC_DISABLED } from './character-arc.ser
 //   PUT    /works/:workId/character-arcs/:arcId/stages        替换阶段列表并重排
 //   GET    /works/:workId/plot-tree/nodes/:nodeId/character-progress  节点反查（设计 §7.3）
 // 路由顺序：checkup 静态段先于 :arcId 注册，请求 /character-arcs/checkup 不会被当作 arcId（A-15）。
-// 开关：CHARACTER_ARC 关闭时全部端点 404，旧路径不变。
+// 开关：CHARACTER_ARC 关闭时全部端点 404，旧路径不变；全局关闭时
+// PLOT_GRAY_AUTHOR_IDS 命中的作者仍可用（见 plot/plot-flag.ts）。
 
 type CreateArcRequest = z.infer<typeof createCharacterArcRequestSchema>;
 type UpdateArcRequest = z.infer<typeof updateCharacterArcRequestSchema>;
@@ -47,8 +48,8 @@ type ArcCheckupQuery = z.infer<typeof characterArcCheckupQuerySchema>;
 export class CharacterArcController {
   constructor(@Inject(CharacterArcService) private readonly arcs: CharacterArcService) {}
 
-  private assertEnabled(): void {
-    if (!env.CHARACTER_ARC) {
+  private assertEnabled(authorId: string): void {
+    if (!isPlotFeatureEnabled('CHARACTER_ARC', authorId)) {
       throw new NotFoundException({ code: CHARACTER_ARC_DISABLED, message: '角色弧光功能未开启' });
     }
   }
@@ -59,7 +60,7 @@ export class CharacterArcController {
     @Param('workId') workId: string,
     @Param('characterId') characterId: string
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, await this.arcs.list(request.author.id, workId, characterId));
   }
 
@@ -71,7 +72,7 @@ export class CharacterArcController {
     @Param('characterId') characterId: string,
     @Body(new ZodValidationPipe(createCharacterArcRequestSchema)) input: CreateArcRequest
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, await this.arcs.create(request.author.id, workId, characterId, input));
   }
 
@@ -82,7 +83,7 @@ export class CharacterArcController {
     @Param('workId') workId: string,
     @Query(new ZodValidationPipe(characterArcCheckupQuerySchema)) query: ArcCheckupQuery
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, await this.arcs.checkup(request.author.id, workId, query.character_id));
   }
 
@@ -92,7 +93,7 @@ export class CharacterArcController {
     @Param('workId') workId: string,
     @Param('arcId') arcId: string
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, await this.arcs.detail(request.author.id, workId, arcId));
   }
 
@@ -104,7 +105,7 @@ export class CharacterArcController {
     @Param('arcId') arcId: string,
     @Body(new ZodValidationPipe(updateCharacterArcRequestSchema)) input: UpdateArcRequest
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, await this.arcs.update(request.author.id, workId, arcId, input));
   }
 
@@ -116,7 +117,7 @@ export class CharacterArcController {
     @Param('arcId') arcId: string,
     @Body(new ZodValidationPipe(replaceCharacterArcStagesRequestSchema)) input: ReplaceStagesRequest
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, await this.arcs.replaceStages(request.author.id, workId, arcId, input));
   }
 
@@ -126,7 +127,7 @@ export class CharacterArcController {
     @Param('workId') workId: string,
     @Param('nodeId') nodeId: string
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, { items: await this.arcs.nodeProgress(request.author.id, workId, nodeId) });
   }
 }

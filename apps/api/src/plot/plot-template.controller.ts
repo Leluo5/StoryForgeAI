@@ -17,7 +17,7 @@ import { CsrfGuard } from '../auth/csrf.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { env } from '../config/env';
+import { isPlotFeatureEnabled } from './plot-flag';
 import { PLOT_TEMPLATE_DISABLED, PlotTemplateService } from './plot-template.service';
 
 // M3c-6 T19 节拍表落树接口（节拍表落树设计 §5.2）：
@@ -25,7 +25,8 @@ import { PLOT_TEMPLATE_DISABLED, PlotTemplateService } from './plot-template.ser
 //   GET  /works/:workId/plot-tree/template-drafts/:draftId        读取草稿（过期 410）
 //   POST /works/:workId/plot-tree/template-drafts/:draftId/commit 提交落树（幂等）
 //   POST /works/:workId/plot-tree/template-drafts/:draftId/discard 丢弃草稿
-// 开关 PLOT_TEMPLATE_APPLY 默认关：关闭时四端点 404，旧 /generations 路径不受影响（B-11）。
+// 开关 PLOT_TEMPLATE_APPLY 默认关：关闭时四端点 404，旧 /generations 路径不受影响（B-11）；
+// 全局关闭时 PLOT_GRAY_AUTHOR_IDS 命中的作者仍可用（见 plot-flag.ts）。
 
 type PreviewRequest = z.infer<typeof plotTemplatePreviewRequestSchema>;
 
@@ -34,8 +35,8 @@ type PreviewRequest = z.infer<typeof plotTemplatePreviewRequestSchema>;
 export class PlotTemplateController {
   constructor(@Inject(PlotTemplateService) private readonly templates: PlotTemplateService) {}
 
-  private assertEnabled(): void {
-    if (!env.PLOT_TEMPLATE_APPLY) {
+  private assertEnabled(authorId: string): void {
+    if (!isPlotFeatureEnabled('PLOT_TEMPLATE_APPLY', authorId)) {
       throw new NotFoundException({ code: PLOT_TEMPLATE_DISABLED, message: '节拍表落树功能未开启' });
     }
   }
@@ -47,7 +48,7 @@ export class PlotTemplateController {
     @Param('workId') workId: string,
     @Body(new ZodValidationPipe(plotTemplatePreviewRequestSchema)) input: PreviewRequest
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, await this.templates.preview(request.author.id, workId, input));
   }
 
@@ -57,7 +58,7 @@ export class PlotTemplateController {
     @Param('workId') workId: string,
     @Param('draftId') draftId: string
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, await this.templates.get(request.author.id, workId, draftId));
   }
 
@@ -69,7 +70,7 @@ export class PlotTemplateController {
     @Param('workId') workId: string,
     @Param('draftId') draftId: string
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, await this.templates.commit(request.author.id, workId, draftId));
   }
 
@@ -81,7 +82,7 @@ export class PlotTemplateController {
     @Param('workId') workId: string,
     @Param('draftId') draftId: string
   ) {
-    this.assertEnabled();
+    this.assertEnabled(request.author.id);
     return ok(request, await this.templates.discard(request.author.id, workId, draftId));
   }
 }

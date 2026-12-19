@@ -160,6 +160,7 @@ describe('PlotAnchorList', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '移除关联段落 第一段摘要' }));
     await waitFor(() => expect(deleteAnchor).toHaveBeenCalledWith(workId, nodeId, 'a1'));
-    expect(screen.queryByText('第一段摘要')).toBeNull();
+    // 解除后列表重渲染是异步提交：等待条目消失，避免全量并行时抢在 React 提交前断言
+    await waitFor(() => expect(screen.queryByText('第一段摘要')).toBeNull());
   });
 });
