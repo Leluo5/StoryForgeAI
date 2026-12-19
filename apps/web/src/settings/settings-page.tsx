@@ -231,12 +231,21 @@ export function SettingsPage(): JSX.Element {
   // 服务端快照变化（首次加载、保存、重置）后重置草稿；未保存的编辑只存在本地
   useEffect(() => {
     if (status !== 'ready' || !snapshot || appliedSnapshot.current === snapshot) return;
+    // 首次应用快照前用户可能已经输入（被动 effect 尚未执行）：保留这些键，避免初始化把输入冲掉
+    const firstApply = appliedSnapshot.current === null;
     appliedSnapshot.current = snapshot;
     const resetKey = pendingReset.current;
     pendingReset.current = null;
     setDraft((prev) => {
       const next = buildDraft(snapshot);
-      if (!resetKey) return next;
+      if (!resetKey) {
+        if (firstApply) {
+          for (const key of Object.keys(prev)) {
+            if (key in next) next[key] = prev[key] as DraftValue;
+          }
+        }
+        return next;
+      }
       for (const key of Object.keys(next)) {
         if (key !== resetKey && key in prev) next[key] = prev[key] as DraftValue;
       }

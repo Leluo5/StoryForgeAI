@@ -87,7 +87,8 @@ describe('SettingsPage', () => {
 
     const input = document.getElementById('setting-input-writing.autosave_delay_ms') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '500' } });
-    expect(screen.getByText('1 项未保存')).toBeVisible();
+    // 快照应用是被动 effect：等脏值状态出现后再点保存，避免读到草稿尚未初始化的窗口
+    await waitFor(() => expect(screen.getByText('1 项未保存')).toBeVisible());
 
     await userEvent.click(screen.getByRole('button', { name: '保存更改' }));
     await waitFor(() => expect(updateFeatureSettings).toHaveBeenCalledTimes(1));
@@ -103,6 +104,7 @@ describe('SettingsPage', () => {
 
     const input = document.getElementById('setting-input-writing.autosave_delay_ms') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '50' } });
+    await waitFor(() => expect(screen.getByText('1 项未保存')).toBeVisible());
     await userEvent.click(screen.getByRole('button', { name: '保存更改' }));
 
     expect(updateFeatureSettings).not.toHaveBeenCalled();
@@ -142,7 +144,7 @@ describe('SettingsPage', () => {
     await waitFor(() => expect(resetFeatureSetting).toHaveBeenCalledWith('writing.autosave_delay_ms'));
 
     expect(pageSizeInput).toHaveValue(30);
-    expect(screen.getByText('1 项未保存')).toBeVisible();
+    await waitFor(() => expect(screen.getByText('1 项未保存')).toBeVisible());
   });
 
   it('搜索按中文名过滤，并提示未展开的高级命中', async () => {
@@ -177,6 +179,8 @@ describe('SettingsPage', () => {
 
     const input = document.getElementById('setting-input-writing.autosave_delay_ms') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '600' } });
+    // beforeunload 监听在脏值 effect 中注册：先等脏值出现，避免与被动 effect 竞态
+    await waitFor(() => expect(screen.getByText('1 项未保存')).toBeVisible());
 
     const event = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(event);

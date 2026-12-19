@@ -14,6 +14,7 @@
     "verify:m1": "node scripts/verify-m1.mjs",
     "perf:m5": "node tests/perf/m5/run.mjs",
     "perf:m5:report": "node tests/perf/m5/report.mjs",
+    "perf:plot-facts": "vitest run --config tests/perf/plot-facts-map/vitest.config.ts",
     "monitor:recommend": "node scripts/monitor-recommend-gray.mjs",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
