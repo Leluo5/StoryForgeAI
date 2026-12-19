@@ -62,8 +62,13 @@ function renderStrip(props: {
   return { ...view, onOpenPanel };
 }
 
-/** 取出条带当前订阅的回调，模拟服务端 SSE 事件 */
-function emit(event: { seq: number; type: string; payload: Record<string, unknown> }): void {
+/**
+ * 推一条服务端 SSE 事件。
+ * 先等订阅挂上：findByTestId 可能在 passive effect 之前就返回，此时 emit 会推给空订阅，
+ * 事件被静默丢弃，后续断言只能读到旧的运行态。
+ */
+async function emit(event: { seq: number; type: string; payload: Record<string, unknown> }): Promise<void> {
+  await waitFor(() => expect(subscribeTaskEvents).toHaveBeenCalled(), { timeout: 2_000 });
   const call = subscribeTaskEvents.mock.calls.at(-1) as
     | [string, string, { onEvent: (frame: unknown) => void }]
     | undefined;
@@ -99,7 +104,7 @@ describe('GenerationStrip', () => {
     listAiTasks.mockResolvedValue({ tasks: [task()], total: 1, page: 1, page_size: 5 });
     renderStrip();
     await screen.findByTestId('generation-strip');
-    emit({ seq: 2, type: 'progress', payload: { progress: 42 } });
+    await emit({ seq: 2, type: 'progress', payload: { progress: 42 } });
     expect(await screen.findByText(/42%/)).toBeInTheDocument();
   });
 
@@ -121,11 +126,13 @@ describe('GenerationStrip', () => {
     const { onOpenPanel } = renderStrip();
     await screen.findByTestId('generation-strip');
 
-    emit({ seq: 2, type: 'succeeded', payload: {} });
-    const strip = await screen.findByTestId('generation-strip');
+    await emit({ seq: 2, type: 'succeeded', payload: {} });
+    // 先等成功态落到渲染（确认条专属动作出现），再断言条带内容与转确认条行为
+    const viewResult = await screen.findByRole('button', { name: '查看结果' });
+    const strip = screen.getByTestId('generation-strip');
     expect(strip).toHaveTextContent('生成完成');
 
-    await user.click(screen.getByRole('button', { name: '查看结果' }));
+    await user.click(viewResult);
     expect(onOpenPanel).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('button', { name: '忽略' }));
@@ -138,12 +145,14 @@ describe('GenerationStrip', () => {
     const { onOpenPanel } = renderStrip();
     await screen.findByTestId('generation-strip');
 
-    emit({ seq: 2, type: 'failed', payload: { error: { message: '模型配额不足' } } });
-    const strip = await screen.findByTestId('generation-strip');
+    await emit({ seq: 2, type: 'failed', payload: { error: { message: '模型配额不足' } } });
+    // 先等失败态落到渲染（失败角标按钮出现），再断言条带
+    const failedToggle = await screen.findByRole('button', { name: /^生成失败/ });
+    const strip = screen.getByTestId('generation-strip');
     expect(strip).toHaveTextContent('生成失败');
     expect(screen.queryByRole('alert')).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: /^生成失败/ }));
+    await user.click(failedToggle);
     expect(await screen.findByRole('alert')).toHaveTextContent('模型配额不足');
 
     await user.click(screen.getByRole('button', { name: '打开生成面板' }));
