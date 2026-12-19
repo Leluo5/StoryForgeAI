@@ -113,11 +113,12 @@ describe('CharacterMapService', () => {
   it('查询任务：succeeded 事件统计映射为 summary，无事件时为 null', async () => {
     const { aiTaskId } = await service.generate(fixture.authorId, fixture.workId);
     const events = fixture.dataSource.getRepository(AiTaskEventEntity);
+    // 建图任务创建时已写一条 queued 事件（event_seq=1），收尾事件取 2
     await events.save(
       events.create({
         id: randomUUID(),
         task_id: aiTaskId,
-        event_seq: 1,
+        event_seq: 2,
         type: 'succeeded',
         payload: {
           tool: CHARACTER_MAP_TOOL,
