@@ -21,6 +21,7 @@ import { PlotNodeList } from './plot-node-list';
 import { PlotToolbar } from './plot-toolbar';
 import { PlotBranchSwitcher } from './plot-branch-switcher';
 import { PlotGenerationPreview } from './plot-generation-preview';
+import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 import {
   PlotStoreContext,
   emptyPlotData,
@@ -556,6 +557,10 @@ export interface PlotWorkspaceProps {
 
 const NODE_MENU_WIDTH = 168;
 const NODE_MENU_HEIGHT = 132;
+/** 剧情画布最大缩放：注册表 plot.zoom_max 的默认值，作者覆盖优先 */
+const ZOOM_MAX = 2;
+/** 适应视图的放大上限：只影响「适应视图」，与手动缩放上限解耦 */
+const FIT_ZOOM_MAX = 1.2;
 
 /** 剧情节点右键菜单定位：越界时收回到视口内 */
 function clampNodeMenuPosition(x: number, y: number): { left: number; top: number } {
@@ -567,6 +572,8 @@ function clampNodeMenuPosition(x: number, y: number): { left: number; top: numbe
 
 export function PlotWorkspace({ focusNodeId, nodeMenuEnabled = false, onDraftChapter }: PlotWorkspaceProps = {}): JSX.Element {
   const store = usePlotStore();
+  // W28 P1：画布最大缩放读运行时生效值（作者覆盖优先，未覆盖用注册表默认 2 倍）
+  const zoomMax = useFeatureSettingNumber('plot.zoom_max', ZOOM_MAX);
   const [search, setSearch] = useState('');
   const [originFilter, setOriginFilter] = useState<PlotNodeOrigin | 'all'>('all');
   const [groupFilter, setGroupFilter] = useState<string>('all');
@@ -702,13 +709,13 @@ export function PlotWorkspace({ focusNodeId, nodeMenuEnabled = false, onDraftCha
     const element = viewportRef.current;
     const width = element?.clientWidth || 900;
     const height = element?.clientHeight || 600;
-    const nextZoom = Math.max(0.25, Math.min(1.2, Math.min((width - 80) / boundsWidth, (height - 80) / boundsHeight)));
+    const nextZoom = Math.max(0.25, Math.min(FIT_ZOOM_MAX, zoomMax, Math.min((width - 80) / boundsWidth, (height - 80) / boundsHeight)));
     setZoom(nextZoom);
     setPan({ x: (width - boundsWidth * nextZoom) / 2 - minX * nextZoom, y: (height - boundsHeight * nextZoom) / 2 - minY * nextZoom });
   }
 
   function handleZoom(direction: 1 | -1) {
-    setZoom((current) => Math.max(0.25, Math.min(2, Number((current + direction * 0.1).toFixed(2)))));
+    setZoom((current) => Math.max(0.25, Math.min(zoomMax, Number((current + direction * 0.1).toFixed(2)))));
   }
 
   function handleExport() {

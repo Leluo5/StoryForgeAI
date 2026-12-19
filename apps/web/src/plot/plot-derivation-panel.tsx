@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type JSX } from 'react';
 import type { AiTask, DerivationCharacterRef, DerivationStep } from '@storyforge/contracts';
 import { subscribeTaskEvents, type TaskEventStream } from '../ai/ai-client';
+import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 import { plotClient, type PlotClient, type PlotSessionDetail } from './plot-client';
 import { PlotCharacterPicker } from './plot-character-picker';
 import { plotErrorMessage, usePlotStore } from './plot-state';
@@ -18,6 +19,7 @@ interface CharacterDraft {
   description: string;
 }
 
+/** 推衍预览轮询上限：注册表 plot.derivation_preview_poll_limit 的默认值，作者覆盖优先 */
 const MAX_POLLS = 40;
 
 function sleep(ms: number): Promise<void> {
@@ -32,6 +34,8 @@ export function PlotDerivationPanel({
   subscribeEvents = subscribeTaskEvents
 }: Props): JSX.Element {
   const store = usePlotStore();
+  // W28 P1：轮询上限读运行时生效值（作者覆盖优先，未覆盖用注册表默认 40 次）
+  const maxPolls = useFeatureSettingNumber('plot.derivation_preview_poll_limit', MAX_POLLS);
   const node = store.data.nodes.find((item) => item.id === store.selectedNodeId) ?? null;
   const [detail, setDetail] = useState<PlotSessionDetail | null>(null);
   const [place, setPlace] = useState('');
@@ -79,7 +83,7 @@ export function PlotDerivationPanel({
     if (pollingRef.current) return;
     pollingRef.current = true;
     try {
-      for (let attempt = 0; attempt < MAX_POLLS; attempt += 1) {
+      for (let attempt = 0; attempt < maxPolls; attempt += 1) {
         await sleep(pollIntervalMs);
         if (stoppedRef.current) return;
         const next = await refresh(sessionId);

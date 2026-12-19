@@ -23,8 +23,10 @@ import { CharacterCanvas } from './character-canvas';
 import { CharacterList } from './character-list';
 import { CharacterArchiveView } from './character-archive-view';
 import { CharacterAnchorPanel } from './character-anchor-panel';
+import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 
 const ZOOM_MIN = 0.25;
+/** 角色画布最大缩放：注册表 interface.character_zoom_max 的默认值，作者覆盖优先 */
 const ZOOM_MAX = 2;
 const ZOOM_STEP = 0.1;
 const DEFAULT_PAN = { x: 40, y: 40 };
@@ -36,9 +38,9 @@ interface ProviderProps {
   children: ReactNode;
 }
 
-function clampZoom(value: number): number {
+function clampZoom(value: number, zoomMax: number): number {
   if (value < ZOOM_MIN) return ZOOM_MIN;
-  if (value > ZOOM_MAX) return ZOOM_MAX;
+  if (value > zoomMax) return zoomMax;
   return Number(value.toFixed(2));
 }
 
@@ -227,6 +229,8 @@ interface ArchiveFlow {
 /** 角色版图主视图：工具栏 + 画布/列表/归档，持有缩放与平移本地状态（T33 / T34 / T38） */
 function CharacterBoard(props: CharacterBoardProps): JSX.Element {
   const store = useCharacterStore();
+  // W28 P1：画布最大缩放读运行时生效值（作者覆盖优先，未覆盖用注册表默认 2 倍）
+  const zoomMax = useFeatureSettingNumber('interface.character_zoom_max', ZOOM_MAX);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState(DEFAULT_PAN);
   const [viewMode, setViewMode] = useState<CharacterViewMode>('canvas');
@@ -247,8 +251,8 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
   );
 
   const handleZoom = useCallback((direction: 1 | -1) => {
-    setZoom((current) => clampZoom(current + direction * ZOOM_STEP));
-  }, []);
+    setZoom((current) => clampZoom(current + direction * ZOOM_STEP, zoomMax));
+  }, [zoomMax]);
 
   const handleFit = useCallback(() => {
     const bounds = characterLayoutBounds(positions);
@@ -257,13 +261,13 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
     const width = element?.clientWidth || 900;
     const height = element?.clientHeight || 600;
     const padding = 80;
-    const nextZoom = clampZoom(Math.min((width - padding) / bounds.width, (height - padding) / bounds.height));
+    const nextZoom = clampZoom(Math.min((width - padding) / bounds.width, (height - padding) / bounds.height), zoomMax);
     setZoom(nextZoom);
     setPan({
       x: (width - bounds.width * nextZoom) / 2 - bounds.minX * nextZoom,
       y: (height - bounds.height * nextZoom) / 2 - bounds.minY * nextZoom
     });
-  }, [positions]);
+  }, [positions, zoomMax]);
 
   const handleReset = useCallback(() => {
     setZoom(1);

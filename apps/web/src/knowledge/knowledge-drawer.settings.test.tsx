@@ -71,3 +71,21 @@ describe('知识抽屉设置接入（W28 T06）', () => {
     }, { timeout: 2000 });
   });
 });
+
+describe('知识抽屉列表条数接入（W28 P1）', () => {
+  it('没有覆盖时按注册表默认 50 条请求（默认行为不变）', async () => {
+    vi.mocked(getFeatureSettings).mockResolvedValue(buildTestSnapshot());
+    openDrawer();
+
+    await waitFor(() => expect(listEntries).toHaveBeenCalledWith(expect.objectContaining({ limit: 50 })));
+  });
+
+  it('作者覆盖 interface.knowledge_list_limit 后按覆盖值请求', async () => {
+    vi.mocked(getFeatureSettings).mockResolvedValue(
+      buildTestSnapshot({ 'interface.knowledge_list_limit': 20 })
+    );
+    openDrawer();
+
+    await waitFor(() => expect(listEntries).toHaveBeenCalledWith(expect.objectContaining({ limit: 20 })));
+  });
+});

@@ -164,6 +164,31 @@
   color: var(--accent-600);
 }
 
+/* 分页（条数来自设置面板 interface.agent_page_size，超出一页才出现） */
+.agents-page__pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  margin-top: var(--sp-5);
+  font-size: var(--fs-body);
+  color: var(--text-secondary);
+}
+
+.agents-page__pagination button {
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.agents-page__pagination button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 @media (max-width: 767px) {
   .agents-page {
     padding: var(--sp-5, 24px) var(--sp-4, 16px);

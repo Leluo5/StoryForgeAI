@@ -42,6 +42,8 @@ import './knowledge-drawer.css';
 const SEARCH_DEBOUNCE_MS = 300;
 /** 引用成功高亮时长 */
 const HIGHLIGHT_MS = 1800;
+/** 列表单次条数：注册表 interface.knowledge_list_limit 的默认值，作者覆盖优先 */
+const LIST_LIMIT = 50;
 
 // R15：抽屉宽度可配置（方案 D §5.4）——360~420px 可调，localStorage 持久化
 const DRAWER_WIDTH_MIN = 360;
@@ -147,6 +149,8 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
   const [width, setWidth] = useState<number>(() => loadDrawerWidth(configuredWidth));
   // W28 T06：搜索防抖由设置面板控制（interface.knowledge_search_debounce_ms），缺省 300ms
   const searchDebounceMs = useFeatureSettingNumber('interface.knowledge_search_debounce_ms', SEARCH_DEBOUNCE_MS);
+  // W28 P1：列表单次条数读运行时生效值（作者覆盖优先，未覆盖用注册表默认 50 条）
+  const listLimit = useFeatureSettingNumber('interface.knowledge_list_limit', LIST_LIMIT);
 
   const [filters, setFilters] = useState<DrawerFilters>({ keyword: urlQuery, types: urlTypes, tagIds: [] });
   const [tags, setTags] = useState<KnowledgeTag[]>([]);
@@ -300,7 +304,7 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
       ...(filters.types.length > 0 ? { types: filters.types } : {}),
       ...(filters.tagIds.length > 0 ? { tag_ids: filters.tagIds } : {}),
       ...(opts?.append && state.nextCursor ? { cursor: state.nextCursor } : {}),
-      limit: 50
+      limit: listLimit
     }).then((res) => {
       const items = opts?.append ? [...state.items, ...res.items] : res.items;
       dispatch({ type: 'LIST_LOADED', items, nextCursor: res.next_cursor, total: res.total, cacheKey });
@@ -309,7 +313,7 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
       dispatch({ type: 'LIST_LOADED', items: [], nextCursor: null, total: 0, cacheKey });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeScope, workId, filters, state.listCache, state.nextCursor, state.items]);
+  }, [activeScope, workId, filters, state.listCache, state.nextCursor, state.items, listLimit]);
 
   // 首次打开或筛选变化时加载列表
   useEffect(() => {
