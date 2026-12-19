@@ -27,7 +27,7 @@ import type { ChapterRoleMarkNotice, RoleMark } from './role-marks';
 import type { DecorationTier } from './decorations/tier';
 import { getLinkageBus } from './linkage/linkage-bus';
 import type { SelectionContext } from './linkage/types';
-import { EditorStatusBar } from './status-bar/editor-status-bar';
+import { EditorStatusBar, type EditorSessionStats } from './status-bar/editor-status-bar';
 import { PlotChapterHooks } from '../plot/plot-chapter-hooks';
 import { PlotChapterFacts } from '../plot/plot-chapter-facts';
 import { PlotChapterFeedback } from '../plot/plot-chapter-feedback';
@@ -114,6 +114,12 @@ export interface EditorPaneProps {  initialDocument: ProseMirrorNode;
   onOpenChapterOutline?: (() => void) | undefined;
   /** W1 5c：外部请求打开查找替换并预填（统一为规范名） */
   findRequest?: { query: string; replacement: string; expand: boolean; nonce: number } | null | undefined;
+  /** W3 6b：会话统计（跨章节，由工作台维护） */
+  sessionStats?: EditorSessionStats | undefined;
+  /** W3 6b：上报本章净增与当前字数 */
+  onSessionCount?: ((input: { chapterId: string; chapterNet: number; chars: number; reset?: boolean }) => void) | undefined;
+  /** W3 6d：阅读模式（只读、隐藏工具栏/状态栏/装饰，Esc 由工作台退出） */
+  readingMode?: boolean | undefined;
 }
 
 export function EditorPane({
@@ -122,7 +128,7 @@ export function EditorPane({
   documentVersion, hasPendingWrites = false, selectionBar = false, highlightPid, commentAnchors, onOpenComment,
   perfDecorationsEnabled = true, editorHandleRef, hookChapterOptions, commandBridgeRef,
   annotationLayerEnabled = false, annotations, onOpenAnnotation, paragraphHandleEnabled = false,
-  onOpenChapterOutline, findRequest
+  onOpenChapterOutline, findRequest, sessionStats, onSessionCount, readingMode = false
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
   const [document, setDocument] = useState(initialDocument);
@@ -222,7 +228,7 @@ export function EditorPane({
 
   // W1·5b：快捷键只在编辑区内生效；关闭开关时不拦截，浏览器查找照常（§9.2）
   useEffect(() => {
-    if (!findEnabled) return;
+    if (!findEnabled || readingMode) return;
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
@@ -235,11 +241,20 @@ export function EditorPane({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [findEnabled, openFind]);
+  }, [findEnabled, openFind, readingMode]);
   // 三入口共用注册表（D12）：工具栏只暴露编辑组的格式动作
   const toolbarRegistry = useMemo(() => createCommandRegistry(createEditCommands()), []);
   const docNode = useMemo(() => parseDocument(document), [document]);
   const count = useCharacterCount(docNode, chapterId ?? '');
+  // W3 6b：挂载时通知宿主「该章重新开始累计」，随后上报本章净增与当前字数。
+  useEffect(() => {
+    onSessionCount?.({ chapterId: chapterId ?? '', chapterNet: 0, chars: count.chars, reset: true });
+    // 仅在章节/组件挂载时重置一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chapterId]);
+  useEffect(() => {
+    onSessionCount?.({ chapterId: chapterId ?? '', chapterNet: count.todayChars, chars: count.chars });
+  }, [chapterId, count.todayChars, count.chars, onSessionCount]);
   useEffect(() => {
     setDocument(initialDocument);
     // W1·5b：外部正文变化（接受 AI / 冲突恢复）后自动重查
@@ -517,10 +532,10 @@ export function EditorPane({
       aria-pressed={mode === 'markdown'} onClick={showMarkdown}>Markdown</Button>
   </div>;
 
-  return <section ref={sectionRef} aria-label="正文编辑器">
-    {modeSlot ? createPortal(modeControl, modeSlot) : modeControl}
+  return <section ref={sectionRef} aria-label="正文编辑器" className={`editor-pane${readingMode ? ' is-reading' : ''}`}>
+    {!readingMode ? (modeSlot ? createPortal(modeControl, modeSlot) : modeControl) : null}
     {/* W1·5b：查找条位于正文上方、章信息条之下，占位不覆盖正文 */}
-    {findEnabled && mode === 'rich' && findOpen ? (
+    {!readingMode && findEnabled && mode === 'rich' && findOpen ? (
       <FindBar
         open={findOpen}
         replaceOpen={findReplaceOpen}
@@ -540,7 +555,7 @@ export function EditorPane({
         onNotify={(message) => { showToast(message, { durationMs: 3000 }); }}
       />
     ) : null}
-    {mode === 'rich' && (
+    {mode === 'rich' && !readingMode && (
       <EditorToolbar
         collapsed={toolbar.effectiveCollapsed}
         onToggleCollapse={toolbar.toggleCollapse}
@@ -549,25 +564,26 @@ export function EditorPane({
       />
     )}
     {mode === 'rich'
-      ? <ProseMirrorEditor ref={editorRef} initialDocument={document} readOnly={readOnly} roleMarks={roleMarks}
-          chapterMarks={chapterMarks} onDismissMark={onDismissMark} menu={editorMenu}
-          contextMenuEnabled={contextMenuEnabled} typewriter={typewriter} aiPreview={aiPreview}
-          selectionBar={selectionBar}
-          perfDecorationsEnabled={perfDecorationsEnabled}
+      ? <ProseMirrorEditor ref={editorRef} initialDocument={document} readOnly={readOnly || readingMode}
+          roleMarks={readingMode ? [] : roleMarks}
+          chapterMarks={readingMode ? [] : chapterMarks} onDismissMark={onDismissMark} menu={editorMenu}
+          contextMenuEnabled={contextMenuEnabled && !readingMode} typewriter={readingMode ? false : typewriter} aiPreview={aiPreview}
+          selectionBar={selectionBar && !readingMode}
+          perfDecorationsEnabled={perfDecorationsEnabled && !readingMode}
           linkageEnabled={linkageEnabled}
           linkageChapterId={chapterId}
           onLinkageContext={onLinkageContext}
-          highlightPid={highlightPid}
-          findMatches={findSnapshot.matches}
+          highlightPid={readingMode ? undefined : highlightPid}
+          findMatches={readingMode ? [] : findSnapshot.matches}
           findActiveIndex={findSnapshot.activeIndex}
           pasteSanitizeEnabled={pasteSanitizeEnabled}
           onPastePrompt={setPastePrompt}
-          commentAnchors={commentAnchors}
+          commentAnchors={readingMode ? [] : commentAnchors}
           onOpenComment={onOpenComment}
-          annotationLayerEnabled={annotationLayerEnabled}
-          annotations={annotations}
+          annotationLayerEnabled={annotationLayerEnabled && !readingMode}
+          annotations={readingMode ? [] : annotations}
           onOpenAnnotation={onOpenAnnotation}
-          paragraphHandleEnabled={paragraphHandleEnabled}
+          paragraphHandleEnabled={paragraphHandleEnabled && !readingMode}
           onDecorationsTierChange={setDecorationTier}
           onDocument={(operations, next) => {
           setDocument(next); setFindDocVersion((version) => version + 1); onDocument(operations, next);
@@ -576,26 +592,29 @@ export function EditorPane({
           roleMarks={roleMarks} chapterMarks={chapterMarks} onDismissMark={onDismissMark} />}
     {/* M3c-6 T03：本章钩子折叠面板（§6.2）。菜单提供 workId/chapterId；开关关闭时组件返回 null。
         保存只写 chapter_hooks，绝不触发 writer/saveChange（完成标准：保存不触发章节版本）。 */}
-    {menu ? <PlotChapterHooks workId={menu.workId} chapterId={menu.chapterId}
+    {!readingMode && menu ? <PlotChapterHooks workId={menu.workId} chapterId={menu.chapterId}
       chapterOptions={hookChapterOptions ?? []} onNotify={(message, kind) => menu.showToast(message, { durationMs: kind === 'error' ? 0 : 3000 })} /> : null}
     {/* M3c-6 T08：本章信息差折叠区（设计 §7.3）。默认收起；开关关闭时组件返回 null。
         只写 plot_fact_events，绝不触发 writer/saveChange（完成标准：不触发章节版本）。 */}
-    {menu ? <PlotChapterFacts workId={menu.workId} chapterId={menu.chapterId}
+    {!readingMode && menu ? <PlotChapterFacts workId={menu.workId} chapterId={menu.chapterId}
       onNotify={(message, kind) => menu.showToast(message, { durationMs: kind === 'error' ? 0 : 3000 })} /> : null}
     {/* M3c-6 T23：本章反馈折叠区（设计 §7.3）。默认收起；开关关闭时组件返回 null。
         只写 reader_feedback_links，不触发章节版本，不改正文。 */}
-    {menu ? <PlotChapterFeedback workId={menu.workId} chapterId={menu.chapterId}
+    {!readingMode && menu ? <PlotChapterFeedback workId={menu.workId} chapterId={menu.chapterId}
       onNotify={(message, kind) => menu.showToast(message, { durationMs: kind === 'error' ? 0 : 3000 })} /> : null}
     {/* W25b §2.12：段落来源小标（开关 plot.draftTrace，只读；无记录显示未知） */}
-    {draftTraceEnabled && menu && chapterId && activePid ? (
+    {!readingMode && draftTraceEnabled && menu && chapterId && activePid ? (
       <DraftOriginBadge workId={menu.workId} chapterId={chapterId} pid={activePid} />
     ) : null}
     {/* 底栏（T13）：本章字数 / 今日新增 / 目标进度（§3.11 + D10）；T08：装饰档位与手动控制 */}
-    <EditorStatusBar chars={count.chars} todayChars={count.todayChars} isFocus={isFocus}
-      decorationTier={decorationTier}
-      onRestoreDecorations={restoreDecorations}
-      onTogglePerformanceMode={togglePerformanceMode}
-      onOpenShortcuts={() => setShortcutsOpen(true)} />
+    {!readingMode ? (
+      <EditorStatusBar chars={count.chars} todayChars={count.todayChars} isFocus={isFocus}
+        sessionStats={sessionStats}
+        decorationTier={decorationTier}
+        onRestoreDecorations={restoreDecorations}
+        onTogglePerformanceMode={togglePerformanceMode}
+        onOpenShortcuts={() => setShortcutsOpen(true)} />
+    ) : null}
     {/* M-Ed-4 T06：键位设置弹窗（改键 / 恢复默认，D11 改键立即生效） */}
     <ShortcutsSettingsModal
       open={shortcutsOpen}

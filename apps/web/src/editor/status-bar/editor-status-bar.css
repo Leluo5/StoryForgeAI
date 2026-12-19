@@ -171,3 +171,43 @@
   border-top-color: transparent;
   background: transparent;
 }
+
+/* W3 6b：本次写作统计（开关开启时替代「今日 +N」） */
+.status-session {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.status-session:hover {
+  text-decoration: underline;
+}
+
+.status-session-pop {
+  min-width: 220px;
+}
+
+.status-session-pop__title {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+
+.status-session-pop dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+
+.status-session-pop dt {
+  color: var(--text-tertiary, #64748b);
+}
+
+.status-session-pop dd {
+  margin: 0;
+  text-align: right;
+}

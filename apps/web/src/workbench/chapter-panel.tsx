@@ -10,6 +10,9 @@ import { Tabs } from '@storyforge/ui';
 import { ChapterTree, type GranularityMenuEntry, type TreeAction } from './chapter-tree';
 import { ChapterSearchBox } from './chapter-search';
 import { ChapterOutlinePanel } from './chapter-outline-panel';
+import { ResumeWriteCard } from './resume-write-card';
+import type { ResumePoint } from './resume-position';
+import { readFeatureFlag } from '../editor/feature-flags';
 import { KnowledgeDrawer } from '../knowledge/knowledge-drawer';
 import './chapter-navigation.css';
 
@@ -40,6 +43,8 @@ interface Props {
   outlineClient?: Parameters<typeof ChapterOutlinePanel>[0]['outlineClient'];
   /** W1 5a：递增时强制切到「本章」大纲 */
   outlineChapterNonce?: number | undefined;
+  /** W3 6a：继续写卡片 */
+  onResume?: ((point: ResumePoint) => void) | undefined;
   /** W19 T01：受控页签（布局预设切换用）；缺省时组件自管 */
   panel?: PanelKey | undefined;
   onPanelChange?: ((panel: PanelKey) => void) | undefined;
@@ -68,6 +73,7 @@ export function ChapterPanel({
   onBadgeClick,
   outlineClient,
   outlineChapterNonce,
+  onResume,
   panel: controlledPanel,
   onPanelChange,
   granularityItems
@@ -103,6 +109,13 @@ export function ChapterPanel({
     </div>
     {/* 三个面板保持挂载：切页签不丢当前章节、选区与批量选择 */}
     <div className="chapter-panel__body" hidden={panel !== 'chapters'}>
+      {readFeatureFlag('editor.resumePosition') ? (
+        <ResumeWriteCard
+          workId={tree.work.id}
+          chapters={tree.chapters}
+          onResume={(point) => (onResume ? onResume(point) : onOpen(point.chapter_id))}
+        />
+      ) : null}
       {searchEnabled && (
         <ChapterSearchBox
           tree={tree}

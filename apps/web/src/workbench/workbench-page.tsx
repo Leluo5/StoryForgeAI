@@ -62,10 +62,20 @@ import { findJumpTarget, pushRecentChapter } from './chapter-navigation-model';
 import {
   clearChapterEditor,
   clearChapterEditorActions,
+  getChapterEditorActions,
   publishChapterEditor,
   registerChapterEditorActions
 } from './chapter-editor-bridge';
 import { FloatingChapterOutline } from './chapter-outline-panel';
+import {
+  findParagraphByIndex,
+  findScrollContainer,
+  getResumePoint,
+  locateParagraph,
+  RESUME_SAVE_INTERVAL_MS,
+  saveResumePoint
+} from './resume-position';
+import { useSessionStats, type SessionCountReport, type SessionStats } from './use-session-stats';
 import {
   DEFAULT_PANEL,
   PANEL_LABELS,
@@ -102,6 +112,7 @@ import { KnowledgeDrawer, type KnowledgeDrawerHandle } from '../knowledge/knowle
 import { knowledgeClient } from '../knowledge/knowledge-client';
 import { chapterUrl } from './chapter-url';
 import { chapterMarkdownFileName, chapterToMarkdown, downloadTextFile } from './chapter-export';
+import { ChapterExportDialog } from './chapter-export-dialog';
 import { listComments } from '../revision/collab-client';
 import { useChapterAnnotations } from '../annotation/annotation-state';
 import { AnnotationPanel } from '../annotation/annotation-panel';
@@ -288,6 +299,14 @@ interface WorkbenchChapterViewProps {
   /** W2 5c：章信息条「检查本章」入口 */
   chapterConsistencyEnabled: boolean;
   onCheckChapter: () => void;
+  /** W3 6b：会话统计与上报 */
+  sessionStats?: SessionStats | undefined;
+  onSessionCount?: ((input: SessionCountReport) => void) | undefined;
+  /** W3 6d：阅读模式 */
+  readingMode?: boolean | undefined;
+  /** W3 6e：章信息条导出入口 */
+  chapterExportEnabled?: boolean | undefined;
+  onExportChapter?: (() => void) | undefined;
 }
 
 /** 生成选择条目（与 GenerationBar 输入一致） */
@@ -317,7 +336,12 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     hookChapterOptions,
     onOpenChapterOutline,
     chapterConsistencyEnabled,
-    onCheckChapter
+    onCheckChapter,
+    sessionStats,
+    onSessionCount,
+    readingMode = false,
+    chapterExportEnabled = false,
+    onExportChapter
   } = props;
 
   // writer：key={chapterId} 保证每次激活章节都重建（lease 绑定首次 chapterId，硬约束）
@@ -434,6 +458,87 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     });
     return () => clearChapterEditorActions();
   }, [chapterId]);
+
+  // W3 6a：上次编辑位置（本机、按作品+章节）。每 5 秒输入节流 + 失焦/卸载前保存。
+  const resumeEnabled = readFeatureFlag('editor.resumePosition');
+  const lastResumeSaveRef = useRef(0);
+  const saveResume = useCallback((): void => {
+    if (!resumeEnabled) return;
+    const view = editorHandleRef.current?.getView();
+    if (!view) return;
+    const located = locateParagraph(view.state.doc, view.state.selection.from);
+    const scroller = findScrollContainer(view.dom);
+    const size = Math.max(1, view.state.doc.content.size);
+    saveResumePoint({
+      work_id: workId,
+      chapter_id: chapterId,
+      pid: located.pid,
+      offset: located.offset,
+      paragraph_index: located.paragraphIndex,
+      scroll_top: scroller?.scrollTop ?? 0,
+      percent: Math.round((Math.min(located.from, size) / size) * 100)
+    });
+    lastResumeSaveRef.current = Date.now();
+  }, [resumeEnabled, workId, chapterId]);
+
+  useEffect(() => {
+    if (!resumeEnabled || !loaded) return;
+    const timer = setInterval(saveResume, RESUME_SAVE_INTERVAL_MS);
+    const onBlur = (): void => saveResume();
+    const onBeforeUnload = (): void => saveResume();
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      saveResume();
+    };
+  }, [resumeEnabled, loaded, saveResume]);
+
+  // 深链带 pid 时以深链为准（§7.1）；否则恢复上次段落与滚动位置。
+  useEffect(() => {
+    if (!resumeEnabled || !loaded || highlightPid) return;
+    const point = getResumePoint(workId, chapterId);
+    if (!point) return;
+    let cancelled = false;
+    let frame = 0;
+    const attempt = (): void => {
+      if (cancelled) return;
+      const view = editorHandleRef.current?.getView();
+      if (!view) {
+        if (frame < 60) {
+          frame += 1;
+          requestAnimationFrame(attempt);
+        }
+        return;
+      }
+      const scroller = findScrollContainer(view.dom);
+      if (point.pid) {
+        const textStart = findParagraphPosition(view.state.doc, point.pid);
+        if (textStart !== undefined) {
+          const from = Math.max(0, Math.min(textStart + point.offset, view.state.doc.content.size));
+          view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from)).scrollIntoView());
+          view.focus();
+        } else {
+          const fallback = findParagraphByIndex(view.state.doc, point.paragraph_index);
+          if (fallback !== undefined) {
+            editorHandleRef.current?.focusAt(fallback);
+            showToast('上次位置已失效，已回到最近段落', { durationMs: 3000 });
+          }
+        }
+      } else {
+        const fallback = findParagraphByIndex(view.state.doc, point.paragraph_index);
+        if (fallback !== undefined) editorHandleRef.current?.focusAt(fallback);
+      }
+      if (scroller) scroller.scrollTop = point.scroll_top;
+    };
+    const raf = requestAnimationFrame(attempt);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+    };
+  }, [resumeEnabled, loaded, workId, chapterId, highlightPid]);
 
   // 切回恢复的 initialDocument：优先页签快照 docJSON，回退 writer.document（首载）
   const initialDocument = useMemo(() => {
@@ -597,6 +702,11 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
             检查本章
           </button>
         ) : null}
+        {chapterExportEnabled ? (
+          <button type="button" className="chapter-info-bar__check" onClick={onExportChapter}>
+            导出本篇
+          </button>
+        ) : null}
         {/* W19 T09：语音输入 → 直接写入当前光标；不支持时按钮禁用并提示系统输入法 */}
         <SpeechInputButton
           enabled={voiceEnabled}
@@ -631,7 +741,15 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
         commandBridgeRef={commandBridgeRef}
         onOpenChapterOutline={onOpenChapterOutline}
         findRequest={findRequest}
-        onDocument={(operations, next) => { void writer.append(operations, next); }}
+        sessionStats={sessionStats}
+        onSessionCount={onSessionCount}
+        readingMode={readingMode}
+        onDocument={(operations, next) => {
+          void writer.append(operations, next);
+          if (resumeEnabled && Date.now() - lastResumeSaveRef.current >= RESUME_SAVE_INTERVAL_MS) {
+            setTimeout(saveResume, 0);
+          }
+        }}
         onMarkdownDraft={writer.saveMarkdownDraft}
         editorHandleRef={editorHandleRef}
         hookChapterOptions={hookChapterOptions}
@@ -693,6 +811,21 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const [panels, setPanels] = useState<PanelState>(() => readPanelState(workId));
   const [clientId] = useState(() => crypto.randomUUID());
   const [exporting, setExporting] = useState(false);
+  // W3 6e：导出预览弹窗
+  const exportPreviewEnabled = readFeatureFlag('editor.chapterExport');
+  const [exportTarget, setExportTarget] = useState<{ chapterId: string; title: string } | null>(null);
+  // W3 6b：会话统计（跨章节、离开作品清零）
+  const sessionStatsEnabled = readFeatureFlag('editor.sessionStats');
+  const sessionTracker = useSessionStats(sessionStatsEnabled);
+  // W3 6d：阅读模式（隐藏工具栏/状态栏/侧栏，只读展示；Esc 退出并恢复进入前模式）
+  const readingModeEnabled = readFeatureFlag('editor.readingMode');
+  const [reading, setReading] = useState(false);
+  const readingPrevRef = useRef<{ focus: boolean; typewriter: boolean; scrollTop: number } | null>(null);
+  useEffect(() => {
+    if (sessionStatsEnabled) sessionTracker.reset();
+    // 只在作品切换/开关变化时清零
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workId, sessionStatsEnabled]);
   // 页头「编辑模式切换」挂载点：state 承载，供 EditorPane 通过 context 拿到容器后 portal 富文本/Markdown 按钮
   const [modeSlotEl, setModeSlotEl] = useState<HTMLDivElement | null>(null);
   const leftDialog = useRef<HTMLDialogElement>(null);
@@ -954,6 +1087,43 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [chapterOutlineEnabled, openChapterOutline]);
+
+  const enterReading = useCallback((): void => {
+    if (!readingModeEnabled) return;
+    const center = window.document.querySelector<HTMLElement>('.workbench-center');
+    readingPrevRef.current = {
+      focus: mode.isFocus,
+      typewriter: mode.isTypewriter,
+      scrollTop: center?.scrollTop ?? 0
+    };
+    setReading(true);
+  }, [readingModeEnabled, mode.isFocus, mode.isTypewriter]);
+
+  const exitReading = useCallback((): void => {
+    const previous = readingPrevRef.current;
+    readingPrevRef.current = null;
+    setReading(false);
+    if (previous?.focus && !mode.isFocus) mode.toggleFocus();
+    if (previous?.typewriter && !mode.isTypewriter) mode.toggleTypewriter();
+    requestAnimationFrame(() => {
+      const center = window.document.querySelector<HTMLElement>('.workbench-center');
+      if (center && previous) center.scrollTop = previous.scrollTop;
+      getChapterEditorActions()?.focus();
+    });
+  }, [mode.isFocus, mode.isTypewriter]);
+
+  // 阅读模式 Esc 优先退出（不触发焦点模式/预览等其他 Esc 链）
+  useEffect(() => {
+    if (!reading) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      exitReading();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [reading, exitReading]);
 
   // 评论输入浮层（T09 §3.7）：菜单「添加评论」锚定快照后弹出
   const [composer, setComposer] = useState<CommentComposerPayload | null>(null);
@@ -1470,6 +1640,13 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       panel={wbLayoutEnabled ? leftTab : undefined}
       onPanelChange={wbLayoutEnabled ? setLeftTab : undefined}
       outlineChapterNonce={outlineNonce}
+      onResume={(point) => {
+        if (point.chapter_id === activeChapterId) {
+          getChapterEditorActions()?.jumpToParagraphOffset(point.pid, point.offset, 0);
+        } else {
+          openChapter(point.chapter_id);
+        }
+      }}
       granularityItems={selectionGranularityEnabled ? chapterGranularityItems : undefined}
     /> : <ChapterTree tree={tree} currentChapterId={activeChapterId}
       hooksByChapter={readFeatureFlag('plot.hooks') ? chapterHooks : undefined}
@@ -1547,6 +1724,12 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   // 用 ?chapter= 传章节，页面内按章检查（耗时「中」）。
   // 章节导出复用既有 GET /chapters/:chapterId 读取正文，前端序列化 Markdown（不新增导出端点）。
   async function exportChapterMarkdown(chapterId: string): Promise<void> {
+    // W3 6e：开关开启时先打开预览弹窗，由弹窗 flush 后再读取并导出
+    if (exportPreviewEnabled) {
+      const chapter = tree?.chapters.find((item) => item.id === chapterId);
+      setExportTarget({ chapterId, title: chapter?.title ?? '未命名章节' });
+      return;
+    }
     try {
       const chapter = await client.getChapter(workId, chapterId);
       downloadTextFile(
@@ -1571,6 +1754,18 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       {
         ...(consistencyEnabled
           ? { checkConsistency: (chapterId: string) => openChapterConsistency(chapterId) }
+          : {}),
+        ...(getResumePoint(workId, targetChapterId)
+          ? {
+              resumeChapter: (chapterId: string) => {
+                if (chapterId === activeChapterId) {
+                  const point = getResumePoint(workId, chapterId);
+                  if (point) getChapterEditorActions()?.jumpToParagraphOffset(point.pid, point.offset, 0);
+                } else {
+                  openChapter(chapterId);
+                }
+              }
+            }
           : {}),
         exportChapter: (chapterId) => { void exportChapterMarkdown(chapterId); }
       },
@@ -1948,8 +2143,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   // 手动收起（leftCollapsed）→ 保留 44px 窄轨放展开按钮（0px 会把按钮裁剪掉，无法再展开）；
   // 展开态 → 用户拖动的实际宽度
   const style = {
-    '--left-width': leftNavHidden ? '0px' : panels.leftCollapsed ? '44px' : `${panels.leftWidth}px`,
-    '--right-width': panels.rightCollapsed ? '0px' : `${panels.rightWidth}px`
+    '--left-width': reading ? '0px' : leftNavHidden ? '0px' : panels.leftCollapsed ? '44px' : `${panels.leftWidth}px`,
+    '--right-width': reading ? '0px' : panels.rightCollapsed ? '0px' : `${panels.rightWidth}px`
   } as CSSProperties;
 
   return <EditorModeSlotContext.Provider value={modeSlotEl}>
@@ -1957,7 +2152,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     enabled={currentTab === 'plot' || currentPanel === 'plot-version'
       || anchorComposer !== null || nodeRefs !== null}
     client={client.plot ?? plotClient}>
-    <div className={`workbench${mode.isFocus ? ' is-focus' : ''}${mode.isTypewriter ? ' is-typewriter' : ''}`}>
+    <div className={`workbench${mode.isFocus ? ' is-focus' : ''}${mode.isTypewriter ? ' is-typewriter' : ''}${reading ? ' is-reading' : ''}`}>
+      {reading ? (
+        <button type="button" className="reading-exit" onClick={exitReading}>退出阅读（Esc）</button>
+      ) : null}
     <header className="workbench-header">
       {/* 第一行：最左作品名称 + 保存状态（小字淡灰，紧跟），占满整宽 */}
       <div className="workbench-header-row">
@@ -1994,6 +2192,9 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             {/* 焦点/打字机模式（D08/D09）：Ctrl+\ 与 Ctrl+Shift+\ 同效 */}
             <Button variant="ghost" size="sm" aria-pressed={mode.isFocus} onClick={mode.toggleFocus}>焦点模式</Button>
             <Button variant="ghost" size="sm" aria-pressed={mode.isTypewriter} onClick={mode.toggleTypewriter}>打字机</Button>
+            {readingModeEnabled ? (
+              <Button variant="ghost" size="sm" aria-pressed={reading} onClick={reading ? exitReading : enterReading}>阅读</Button>
+            ) : null}
           </div>
           <Button variant="ghost" size="sm" className="btn-accent" onClick={() => navigate('/works')}>返回作品库</Button>
         </div>
@@ -2107,6 +2308,11 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             loaded={Boolean(writerView.chapterTitle)}
             hookChapterOptions={characterChapters ?? []}
             voiceEnabled={wbVoiceEnabled}
+            sessionStats={sessionStatsEnabled ? sessionTracker.stats : undefined}
+            onSessionCount={sessionStatsEnabled ? sessionTracker.report : undefined}
+            readingMode={readingModeEnabled && reading}
+            chapterExportEnabled={exportPreviewEnabled}
+            onExportChapter={() => { void exportChapterMarkdown(activeChapterId); }}
             onOpenChapterOutline={openChapterOutline}
             chapterConsistencyEnabled={consistencyEnabled && readFeatureFlag('editor.consistencyChapter')}
             onCheckChapter={() => openChapterConsistency(activeChapterId)}
@@ -2253,6 +2459,19 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     ) : null}
     {nodeRefs ? (
       <PlotNodeRefs payload={nodeRefs} onLocate={openPlotNode} onClose={() => setNodeRefs(null)} />
+    ) : null}
+    {/* W3 6e：章导出预览（先 flush，再读取最新章节；失败可重试或仍然导出） */}
+    {exportPreviewEnabled && exportTarget ? (
+      <ChapterExportDialog
+        workId={workId}
+        workTitle={tree?.work.title ?? '作品'}
+        chapterId={exportTarget.chapterId}
+        chapterTitle={exportTarget.title}
+        client={client}
+        onFlush={flushActive}
+        onClose={() => setExportTarget(null)}
+        onNotify={(message) => showToast(message, { durationMs: 2000 })}
+      />
     ) : null}
     {/* W19 T07：底栏写作节奏（本地统计，不进右栏） */}
     {wbRhythmEnabled ? (
