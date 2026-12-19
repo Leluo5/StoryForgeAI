@@ -17,7 +17,7 @@ import { SessionGuard } from '../auth/session.guard';
 import { CsrfGuard } from '../auth/csrf.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
-import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { PlotAnchorService } from './plot-anchor.service';
 import { PlotAnchorLifecycleService } from './plot-anchor-lifecycle.service';
 
@@ -32,7 +32,8 @@ export class PlotAnchorController {
   constructor(
     @Inject(PlotAnchorService) private readonly anchors: PlotAnchorService,
     // W25b §2.11：开启生命周期时，打开节点详情先做带时间戳/事件的惰性校验
-    @Inject(PlotAnchorLifecycleService) private readonly lifecycle: PlotAnchorLifecycleService
+    @Inject(PlotAnchorLifecycleService) private readonly lifecycle: PlotAnchorLifecycleService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
   ) {}
 
   @Get('works/:workId/plot-tree/nodes/:nodeId/text-anchors')
@@ -41,7 +42,12 @@ export class PlotAnchorController {
     @Param('workId') workId: string,
     @Param('nodeId') nodeId: string
   ) {
-    if (env.PLOT_ANCHOR_LIFECYCLE) {
+    // 批次 3（灰度计划 §三）：惰性校验跟随 PLOT_ANCHOR_LIFECYCLE 运行态开关（作者 + 作品双约束）
+    const lifecycleEnabled = await this.runtimeFlags.isEnabled('PLOT_ANCHOR_LIFECYCLE', {
+      authorId: request.author.id,
+      workId
+    });
+    if (lifecycleEnabled) {
       await this.lifecycle.validateNode(request.author.id, workId, nodeId).catch(() => undefined);
     }
     return ok(request, {

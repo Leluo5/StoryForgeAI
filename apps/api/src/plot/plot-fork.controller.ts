@@ -20,7 +20,7 @@ import { CsrfGuard } from '../auth/csrf.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { PLOT_DERIVE_FORK_DISABLED, PlotForkService } from './plot-fork.service';
 
 type CreatePlotForksRequest = z.infer<typeof createPlotForksRequestSchema>;
@@ -34,13 +34,22 @@ type AdoptPlotForkRequest = z.infer<typeof adoptPlotForkRequestSchema>;
 //   POST /works/:workId/plot-tree/forks/:forkId/discard                 丢弃未采纳分叉（§2.3 验收）
 // 设计稿路径省略了 works/:workId，本仓库统一带作品前缀做归属校验，语义不变。
 // 开关 PLOT_DERIVE_FORK 默认关：关闭时四端点 404，线性推衍与候选回写路径不受影响。
+// 批次 3（灰度计划 §三）：改走运行态开关，按「作者 + 作品」双约束解析，错误码与响应形状不变。
 @Controller()
 @UseGuards(SessionGuard)
 export class PlotForkController {
-  constructor(@Inject(PlotForkService) private readonly forks: PlotForkService) {}
+  constructor(
+    @Inject(PlotForkService) private readonly forks: PlotForkService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
+  ) {}
 
-  private assertEnabled(): void {
-    if (!env.PLOT_DERIVE_FORK) {
+  /** 运行态开关判断（RUNTIME_FLAGS_ENABLED=false 时等价 env 直读） */
+  private async assertEnabled(request: AuthenticatedRequest, workId: string): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('PLOT_DERIVE_FORK', {
+      authorId: request.author.id,
+      workId
+    });
+    if (!enabled) {
       throw new NotFoundException({ code: PLOT_DERIVE_FORK_DISABLED, message: '分叉推衍功能未开启' });
     }
   }
@@ -54,7 +63,7 @@ export class PlotForkController {
     @Param('sessionId') sessionId: string,
     @Body(new ZodValidationPipe(createPlotForksRequestSchema)) input: CreatePlotForksRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.forks.createForks(request.author.id, workId, sessionId, input));
   }
 
@@ -64,7 +73,7 @@ export class PlotForkController {
     @Param('workId') workId: string,
     @Param('sessionId') sessionId: string
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.forks.compareForks(request.author.id, workId, sessionId));
   }
 
@@ -76,7 +85,7 @@ export class PlotForkController {
     @Param('workId') workId: string,
     @Param('forkId') forkId: string
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.forks.continueFork(request.author.id, workId, forkId));
   }
 
@@ -89,7 +98,7 @@ export class PlotForkController {
     @Param('forkId') forkId: string,
     @Body(new ZodValidationPipe(adoptPlotForkRequestSchema)) input: AdoptPlotForkRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.forks.adoptFork(request.author.id, workId, forkId, input));
   }
 
@@ -102,7 +111,7 @@ export class PlotForkController {
     @Param('workId') workId: string,
     @Param('forkId') forkId: string
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.forks.discardFork(request.author.id, workId, forkId));
   }
 }

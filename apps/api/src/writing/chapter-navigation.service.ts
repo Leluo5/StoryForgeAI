@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import type {
   ChapterMetaPatchRequest,
@@ -11,6 +11,7 @@ import { WorkEntity } from '../database/work.entity';
 import { VolumeEntity } from '../database/volume.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { countDocumentCharacters } from './work.service';
 import { buildWorkNavigation } from './chapter-navigation';
 import { ChapterStageService } from './chapter-stage.service';
@@ -26,8 +27,22 @@ async function assertOwnedWork(manager: EntityManager, workId: string, authorId:
 export class ChapterNavigationService {
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
-    @Inject(ChapterStageService) private readonly stage: ChapterStageService
+    @Inject(ChapterStageService) private readonly stage: ChapterStageService,
+    /** 批次 3：CHAPTER_STAGE_PIPELINE 运行态开关；缺省注入（单测直接 new）时回落 env 直读 */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
   ) {}
+
+  /**
+   * CHAPTER_STAGE_PIPELINE（批次 3 写路径开关）：
+   * 有 RuntimeFlagsService 时走 `isEnabled('CHAPTER_STAGE_PIPELINE', { authorId, workId })`；
+   * `RUNTIME_FLAGS_ENABLED=false` 或未注入时等价 env 直读。
+   */
+  private async resolveStagePipelineEnabled(authorId: string, workId: string): Promise<boolean> {
+    if (!this.runtimeFlags) return env.CHAPTER_STAGE_PIPELINE;
+    return this.runtimeFlags.isEnabled('CHAPTER_STAGE_PIPELINE', { authorId, workId });
+  }
 
   navigation(authorId: string, workId: string): Promise<WorkNavigationResponse> {
     return this.dataSource.transaction(async (manager) => {
@@ -74,7 +89,8 @@ export class ChapterNavigationService {
       if (!chapter) throw new NotFoundException('Chapter not found');
       // W19 T05：阶段流水线开启时，元信息里的阶段写入同样走流转校验与审计；
       // 关闭时保持 W21 的自由赋值语义，既有前端与测试不变。
-      if (input.stage !== undefined && env.CHAPTER_STAGE_PIPELINE) {
+      const stagePipelineEnabled = await this.resolveStagePipelineEnabled(authorId, workId);
+      if (input.stage !== undefined && stagePipelineEnabled) {
         await this.stage.apply(manager, { authorId, workId, chapter, to: input.stage });
       } else if (input.stage !== undefined) {
         chapter.stage = input.stage;

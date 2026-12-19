@@ -21,7 +21,7 @@ import { CsrfGuard } from '../auth/csrf.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { PLOT_NODE_DRAFT_DISABLED, PlotNodeDraftService } from './plot-node-draft.service';
 
 type CreatePlotNodeDraftRequest = z.infer<typeof createPlotNodeDraftRequestSchema>;
@@ -32,13 +32,22 @@ type AcceptPlotNodeDraftRequest = z.infer<typeof acceptPlotNodeDraftRequestSchem
 //   POST /works/:workId/plot-tree/nodes/:nodeId/draft/:taskId/accept  接受并回写锚点（source=draft）
 // 设计稿路径为 /plot/nodes/:id/draft，本仓库统一带 works 前缀并归入 plot-tree 命名空间，语义不变。
 // 开关 PLOT_NODE_DRAFT 默认关：关闭时两端点 404，既有剧情/章节路径不受影响。
+// 批次 3（灰度计划 §三）：改走运行态开关，按「作者 + 作品」双约束解析，错误码与响应形状不变。
 @Controller()
 @UseGuards(SessionGuard)
 export class PlotNodeDraftController {
-  constructor(@Inject(PlotNodeDraftService) private readonly drafts: PlotNodeDraftService) {}
+  constructor(
+    @Inject(PlotNodeDraftService) private readonly drafts: PlotNodeDraftService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
+  ) {}
 
-  private assertEnabled(): void {
-    if (!env.PLOT_NODE_DRAFT) {
+  /** 运行态开关判断（RUNTIME_FLAGS_ENABLED=false 时等价 env 直读） */
+  private async assertEnabled(request: AuthenticatedRequest, workId: string): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('PLOT_NODE_DRAFT', {
+      authorId: request.author.id,
+      workId
+    });
+    if (!enabled) {
       throw new NotFoundException({
         code: PLOT_NODE_DRAFT_DISABLED,
         message: '节点起草功能未开启'
@@ -55,7 +64,7 @@ export class PlotNodeDraftController {
     @Body(new ZodValidationPipe(createPlotNodeDraftRequestSchema)) input: CreatePlotNodeDraftRequest,
     @Res({ passthrough: true }) response: Response
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     const result = await this.drafts.createDraft(request.author.id, workId, nodeId, input);
     // 幂等命中原任务返回 200；新建返回 201（与 AI 任务创建口径一致）
     response.status(result.draft.created ? HttpStatus.CREATED : HttpStatus.OK);
@@ -72,7 +81,7 @@ export class PlotNodeDraftController {
     @Param('taskId') taskId: string,
     @Body(new ZodValidationPipe(acceptPlotNodeDraftRequestSchema)) input: AcceptPlotNodeDraftRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.drafts.acceptDraft(request.author.id, workId, nodeId, taskId, input));
   }
 }

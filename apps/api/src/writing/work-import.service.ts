@@ -158,6 +158,7 @@ export class WorkImportService {
             // 保存点隔离：来源写入失败不影响导入事务
             await manager.transaction(async (originManager) =>
               this.draftOrigins?.recordChapterImport(originManager, {
+                authorId,
                 workId,
                 chapterId: saved.id,
                 fromVersion: 0,

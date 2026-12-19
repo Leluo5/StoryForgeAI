@@ -19,6 +19,7 @@ import { TodoService } from './todo.service';
 import { NotificationService } from './notification.service';
 import { AuditService } from './audit.service';
 import { NotificationController, RevisionController } from './revision.controller';
+import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
 
 @Module({
   imports: [
@@ -33,7 +34,9 @@ import { NotificationController, RevisionController } from './revision.controlle
       ChapterEntity,
       ChapterDraftOriginEntity
     ]),
-    AuthModule
+    AuthModule,
+    // 运行态开关：PLOT_DRAFT_TRACE（批次 3 写路径开关，草稿来源读写共用）
+    RuntimeFlagsModule
   ],
   controllers: [RevisionController, NotificationController, DraftOriginController],
   providers: [RevisionService, DraftOriginService, VersionService, CommentService, TodoService, NotificationService, AuditService],

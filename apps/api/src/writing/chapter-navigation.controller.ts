@@ -20,7 +20,6 @@ import { CsrfGuard } from '../auth/csrf.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { env } from '../config/env';
 import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { ChapterNavigationService } from './chapter-navigation.service';
 import { ChapterSearchService } from './chapter-search.service';
@@ -42,8 +41,8 @@ function assertEnabled(enabled: boolean, code: string, message: string): void {
 
 // W21 章节导航接口（章节导航强化设计 §二 §四 §五 §六 §七）。
 // 四个切片各自由一个开关控制，默认关闭时端点 404；既有 /tree 与章节保存路径不变。
-// 批次 2（灰度计划 §三）：AGGREGATE / SEARCH / LINKAGE 三个只读开关改走 runtimeFlags.isEnabled；
-// CHAPTER_NAV_BATCH 属批次 3 写路径，本阶段仍为 env 直读。
+// 批次 2：AGGREGATE / SEARCH / LINKAGE 三个只读开关已改走 runtimeFlags.isEnabled；
+// 批次 3：CHAPTER_NAV_BATCH 写路径同样接入（按「作者 + 作品」双约束解析）。
 @Controller('works/:workId')
 @UseGuards(SessionGuard)
 export class ChapterNavigationController {
@@ -83,7 +82,7 @@ export class ChapterNavigationController {
     @Param('workId') workId: string,
     @Body(new ZodValidationPipe(chapterBatchRequestSchema)) input: ChapterBatchRequest
   ) {
-    assertEnabled(env.CHAPTER_NAV_BATCH, CHAPTER_NAV_BATCH_DISABLED, '章节批量操作未开启');
+    await this.assertFlagEnabled('CHAPTER_NAV_BATCH', CHAPTER_NAV_BATCH_DISABLED, '章节批量操作未开启', request, workId);
     return ok(request, await this.batch.execute(request.author.id, workId, input));
   }
 

@@ -3,6 +3,7 @@
 //   POST /knowledge/maintenance/cleanup-refs     清理失效引用（只删引用关系，dry_run 默认 true）
 //   POST /knowledge/maintenance/migrate-structured 旧 structured 分批迁移（dry_run 默认 true）
 // 开关 KNOWLEDGE_MERGE_SUGGESTIONS 默认关：关闭时全部端点 404，维护能力不对外暴露。
+// 批次 3（灰度计划 §三）：改走运行态开关（作者维度，维护能力属作者知识库、不绑定作品），错误码不变。
 import {
   Body,
   Controller,
@@ -27,7 +28,7 @@ import { CsrfGuard } from '../auth/csrf.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { KNOWLEDGE_MERGE_DISABLED } from './merge-suggestions.service';
 import { KnowledgeMergeActionsService } from './merge-actions.service';
 import { KnowledgeStructuredMigrationService } from './structured-migration.service';
@@ -38,11 +39,16 @@ export class KnowledgeMaintenanceController {
   constructor(
     @Inject(KnowledgeMergeActionsService) private readonly actions: KnowledgeMergeActionsService,
     @Inject(KnowledgeStructuredMigrationService)
-    private readonly structuredMigration: KnowledgeStructuredMigrationService
+    private readonly structuredMigration: KnowledgeStructuredMigrationService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
   ) {}
 
-  private assertEnabled(): void {
-    if (!env.KNOWLEDGE_MERGE_SUGGESTIONS) {
+  /** 运行态开关判断（RUNTIME_FLAGS_ENABLED=false 时等价 env 直读） */
+  private async assertEnabled(request: AuthenticatedRequest): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('KNOWLEDGE_MERGE_SUGGESTIONS', {
+      authorId: request.author.id
+    });
+    if (!enabled) {
       throw new NotFoundException({
         code: KNOWLEDGE_MERGE_DISABLED,
         message: '知识库合并功能未开启'
@@ -54,7 +60,7 @@ export class KnowledgeMaintenanceController {
   @UseGuards(CsrfGuard)
   @HttpCode(HttpStatus.OK)
   async undo(@Req() request: AuthenticatedRequest, @Param('entryId') entryId: string) {
-    this.assertEnabled();
+    await this.assertEnabled(request);
     return ok(request, await this.actions.undo(request.author.id, entryId));
   }
 
@@ -65,7 +71,7 @@ export class KnowledgeMaintenanceController {
     @Req() request: AuthenticatedRequest,
     @Body(new ZodValidationPipe(knowledgeRefCleanupRequestSchema)) body: KnowledgeRefCleanupRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request);
     return ok(request, await this.actions.cleanupRefs(request.author.id, body));
   }
 
@@ -79,7 +85,7 @@ export class KnowledgeMaintenanceController {
     @Body(new ZodValidationPipe(knowledgeStructuredMigrationRequestSchema))
     body: KnowledgeStructuredMigrationRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request);
     return ok(request, await this.structuredMigration.migrate(request.author.id, body));
   }
 }
