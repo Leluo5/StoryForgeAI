@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
 import { WorkImportService } from './work-import.service';
+import { KnowledgeRefsService } from '../knowledge/refs.service';
 import { VolumeEntity } from '../database/volume.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { listParagraphs } from './chapter-text';
@@ -11,7 +12,7 @@ let importer: WorkImportService;
 
 beforeEach(async () => {
   fixture = await createWritingFixture();
-  importer = new WorkImportService(fixture.dataSource);
+  importer = new WorkImportService(fixture.dataSource, new KnowledgeRefsService(fixture.dataSource));
 });
 afterEach(() => destroyWritingFixture(fixture));
 
@@ -99,6 +100,13 @@ describe('WorkImportService (W19 T08, real PostgreSQL)', () => {
     };
   }
 
+  async function refsOfWork(): Promise<Array<{ entry_id: string; origin: string; snapshot_title: string }>> {
+    return fixture.dataSource.query(
+      `SELECT entry_id, origin, snapshot_title FROM knowledge_work_refs WHERE work_id = $1`,
+      [fixture.workId]
+    );
+  }
+
   it('命中标题时落 knowledge_text_citations 并从正文移除标记', async () => {
     const entryId = await insertEntry('林远人物设定');
     const result = await importer.import(fixture.authorId, fixture.workId, citationRequest(
@@ -129,6 +137,54 @@ describe('WorkImportService (W19 T08, real PostgreSQL)', () => {
       detached_at: null
     });
     expect(citations[0].excerpt).toContain('林远推门而入');
+    // 本作品库条目已在书架，按 M-Ed-6 §5.1 不重复建作品库引用
+    expect(await refsOfWork()).toHaveLength(0);
+  });
+
+  it('全局条目命中时同步收录进作品库（origin=citation，复用 M-Ed-6 §5.1 快照）', async () => {
+    const entryId = await insertEntry('林远人物设定', 'global');
+    const result = await importer.import(fixture.authorId, fixture.workId, citationRequest(
+      '雨夜，林远推门而入。[[kb:林远人物设定]]'
+    ));
+    expect(result.citation_count).toBe(1);
+
+    const refs = await refsOfWork();
+    expect(refs).toHaveLength(1);
+    expect(refs[0]).toMatchObject({
+      entry_id: entryId,
+      origin: 'citation'
+    });
+    expect(refs[0]!.snapshot_title).toBe('林远人物设定');
+  });
+
+  it('未命中的标记不收录进作品库', async () => {
+    await insertEntry('重名设定');
+    await insertEntry('重名设定');
+    const result = await importer.import(fixture.authorId, fixture.workId, citationRequest(
+      '第一段[[kb:重名设定]]\n\n第二段[[kb:没有这条]]'
+    ));
+    expect(result.citation_count).toBe(0);
+    expect(result.unresolved_citations).toEqual(['重名设定', '没有这条']);
+    expect(await refsOfWork()).toHaveLength(0);
+  });
+
+  it('重复导入同一引用只收录一次，不重复建作品库引用', async () => {
+    const entryId = await insertEntry('林远人物设定', 'global');
+    const payload = citationRequest('雨夜，林远推门而入。[[kb:林远人物设定]]');
+    const first = await importer.import(fixture.authorId, fixture.workId, payload);
+    const second = await importer.import(fixture.authorId, fixture.workId, payload);
+    expect(first.citation_count).toBe(1);
+    expect(second.citation_count).toBe(1);
+
+    const refs = await refsOfWork();
+    expect(refs).toHaveLength(1);
+    expect(refs[0]).toMatchObject({ entry_id: entryId, origin: 'citation' });
+    const citations = await fixture.dataSource.query(
+      `SELECT count(*)::int AS total FROM knowledge_text_citations WHERE work_id = $1 AND entry_id = $2`,
+      [fixture.workId, entryId]
+    );
+    // 两次导入产生两章，引用按章节各一行
+    expect(citations[0]?.total).toBe(2);
   });
 
   it('同名多条或缺失的标记保留原文并回报标题，不建引用', async () => {

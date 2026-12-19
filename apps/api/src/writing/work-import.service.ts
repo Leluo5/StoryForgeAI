@@ -12,8 +12,10 @@ import {
 import { WorkEntity } from '../database/work.entity';
 import { VolumeEntity } from '../database/volume.entity';
 import { ChapterEntity } from '../database/chapter.entity';
+import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { DraftOriginService } from '../revision/draft-origin.service';
 import { normalizeTitleKey } from '../knowledge/knowledge.service';
+import { KnowledgeRefsService } from '../knowledge/refs.service';
 import { countDocumentCharacters } from './work.service';
 import { toChapterSummary } from './structure.service';
 import { extractPlainText, listParagraphs, normalizePlainText } from './chapter-text';
@@ -30,6 +32,8 @@ interface ParsedCitation {
   entry_type: string;
   paragraph_pid: string;
   excerpt: string;
+  /** 命中的条目实体（自动收录进作品库时需要完整快照来源） */
+  entry: KnowledgeEntryEntity;
 }
 
 interface ParsedChapter {
@@ -45,21 +49,19 @@ interface ParsedVolume {
   chapters: ParsedChapter[];
 }
 
-interface ResolvedEntry {
-  id: string;
-  title: string;
-  entry_type: string;
-}
-
 // W19 T08 工作台 Markdown / 大纲拖入导入（工作台强化设计 §七）。
 // 单事务：整批成功或整体回滚，不产生「半章」；dry_run 只算预览不落库。
 // 新卷排在现有卷之后，章内顺序按请求顺序；不写锚点、不改既有章节。
 // A-5 补齐：正文里的 `[[kb:条目标题]]` 引用块在导入时解析为 knowledge_text_citations，
 // 命中后标记从正文移除，未命中保留原文并在响应里回报（不静默丢信息）。
+// 收录口径（维护人 2026-12-20）：命中条目按 M-Ed-6 §5.1 同步自动收录进作品库
+// （复用 KnowledgeRefsService.ensureRefForEntry，origin='citation'，不复制快照逻辑）。
 @Injectable()
 export class WorkImportService {
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
+    // 正文引用自动收录：与 M-Ed-6 创建引用同一入口（writing 模块内提供实例，避免拉起知识库整模块的队列与 worker）
+    @Inject(KnowledgeRefsService) private readonly refs: KnowledgeRefsService,
     // W25b §2.12：导入章节写 import 来源（开关关闭时 no-op；单测可省略）
     @Optional() @Inject(DraftOriginService) private readonly draftOrigins?: DraftOriginService
   ) {}
@@ -142,6 +144,14 @@ export class WorkImportService {
             if (writtenThisChapter.has(citationKey)) continue;
             writtenThisChapter.add(citationKey);
             await insertCitation(manager, authorId, workId, saved.id, citation);
+            // 收录口径与 M-Ed-6 §5.1 一致：reference 引用同步把条目收进作品库
+            // （本作品库条目已在书架，service 内部直接返回；已收录不改 origin）
+            await this.refs.ensureRefForEntry(manager, {
+              actorId: authorId,
+              workId,
+              entry: citation.entry,
+              origin: 'citation'
+            });
             writtenCitations += 1;
           }
           try {
@@ -185,7 +195,7 @@ export class WorkImportService {
     workId: string,
     input: WorkImportRequest
   ): Promise<ParsedVolume[]> {
-    const cache = new Map<string, ResolvedEntry | null>();
+    const cache = new Map<string, KnowledgeEntryEntity | null>();
     const volumes: ParsedVolume[] = [];
     for (const volume of input.volumes) {
       const chapters: ParsedChapter[] = [];
@@ -202,10 +212,10 @@ export class WorkImportService {
     authorId: string,
     workId: string,
     chapter: WorkImportRequest['volumes'][number]['chapters'][number],
-    cache: Map<string, ResolvedEntry | null>
+    cache: Map<string, KnowledgeEntryEntity | null>
   ): Promise<ParsedChapter> {
     const scanned = scanCitationMarkers(chapter.markdown);
-    const resolved: Array<{ marker: CitationMarker; entry: ResolvedEntry }> = [];
+    const resolved: Array<{ marker: CitationMarker; entry: KnowledgeEntryEntity }> = [];
     const unresolvedIndexes = new Set<number>();
     const unresolvedTitles: string[] = [];
     for (const marker of scanned.markers) {
@@ -233,7 +243,8 @@ export class WorkImportService {
         entry_title: entry.title,
         entry_type: entry.entry_type,
         paragraph_pid: pid,
-        excerpt: (textByPid.get(pid) ?? '').slice(0, KNOWLEDGE_CITATION_EXCERPT_MAX)
+        excerpt: (textByPid.get(pid) ?? '').slice(0, KNOWLEDGE_CITATION_EXCERPT_MAX),
+        entry
       });
     }
 
@@ -256,13 +267,13 @@ async function resolveEntryByTitle(
   authorId: string,
   workId: string,
   title: string,
-  cache: Map<string, ResolvedEntry | null>
-): Promise<ResolvedEntry | null> {
+  cache: Map<string, KnowledgeEntryEntity | null>
+): Promise<KnowledgeEntryEntity | null> {
   const key = normalizeTitleKey(title);
   if (!key) return null;
   if (cache.has(key)) return cache.get(key) ?? null;
-  const rows: ResolvedEntry[] = await manager.query(
-    `SELECT id, title, entry_type
+  const rows: Array<{ id: string }> = await manager.query(
+    `SELECT id
        FROM knowledge_entries
       WHERE deleted_at IS NULL
         AND title_key = $1
@@ -274,7 +285,10 @@ async function resolveEntryByTitle(
       ORDER BY (library_scope = 'work') DESC, updated_at DESC`,
     [key, authorId, workId]
   );
-  const entry = rows.length === 1 ? rows[0]! : null;
+  // 命中后取实体：自动收录需要完整快照来源（标题 / 类型 / 标签 / 结构化摘要）
+  const entry = rows.length === 1
+    ? await manager.getRepository(KnowledgeEntryEntity).findOneBy({ id: rows[0]!.id })
+    : null;
   cache.set(key, entry);
   return entry;
 }
