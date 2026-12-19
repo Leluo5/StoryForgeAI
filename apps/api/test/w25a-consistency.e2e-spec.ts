@@ -112,6 +112,11 @@ describe('W25a foreshadow/timeline/consistency (real PostgreSQL)', () => {
       .delete(url)
       .set('Cookie', [session.cookie, session.csrf])
       .set('x-csrf-token', session.token);
+  const put = (url: string) =>
+    request(app.getHttpServer())
+      .put(url)
+      .set('Cookie', [session.cookie, session.csrf])
+      .set('x-csrf-token', session.token);
 
   it('伏笔：创建 → 列表 → 回收事件 → 逾期字段实时计算', async () => {
     const created = await post(`/api/v1/works/${workId}/foreshadows`)
@@ -262,7 +267,18 @@ describe('W25a foreshadow/timeline/consistency (real PostgreSQL)', () => {
       expect(rechecked.body.data.findings[0].suppressed).toBe(true);
       expect(rechecked.body.data.findings[0].status).toBe('open');
 
-      // 按指纹解除（DELETE），计数保留
+      // PUT 幂等 upsert（按指纹写入，覆盖原因），再按指纹解除（DELETE），计数保留
+      const putIgnore = await put(`/api/v1/works/${workId}/consistency/ignores`)
+        .send({
+          rule_code: 'character_alias_mixed',
+          fingerprint: findings[0]!.fingerprint,
+          reason: '复核后仍忽略',
+          status: 'ignored'
+        })
+        .expect(200);
+      expect(putIgnore.body.data.ignore.status).toBe('ignored');
+      expect(putIgnore.body.data.ignore.reason).toBe('复核后仍忽略');
+
       const removed = await del(
         `/api/v1/works/${workId}/consistency/ignores/${findings[0]!.fingerprint}`
       ).expect(200);

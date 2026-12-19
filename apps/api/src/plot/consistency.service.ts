@@ -679,8 +679,9 @@ export class ConsistencyService {
       authorId,
       input.status === 'ignored' ? 'consistency_ignore_upserted' : 'consistency_ignore_resolved',
       'consistency_ignore',
-      `${workId}:${input.fingerprint}`,
-      { work_id: workId, rule_code: input.rule_code, reason: input.reason, status: input.status },
+      // 忽略状态是复合主键（无单列 uuid），target_id 置空，指纹写进 detail
+      null,
+      { work_id: workId, rule_code: input.rule_code, fingerprint: input.fingerprint, reason: input.reason, status: input.status },
       workId
     );
     return this.toIgnore(entity);
@@ -703,7 +704,7 @@ export class ConsistencyService {
         authorId,
         'consistency_ignore_removed',
         'consistency_ignore',
-        `${workId}:${fingerprint}`,
+        null,
         { work_id: workId, fingerprint },
         workId
       );
