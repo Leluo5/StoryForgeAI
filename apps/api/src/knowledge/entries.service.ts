@@ -49,6 +49,7 @@ import {
 } from './knowledge-type-detection.port';
 import { resolveDetection } from './knowledge-type-orchestrator';
 import { FeatureSettingsService } from '../feature-settings/feature-settings.service';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import {
   DEFAULT_KNOWLEDGE_CONFIDENCE_THRESHOLDS,
   resolveKnowledgeConfidenceThresholds,
@@ -119,9 +120,9 @@ function hasOutline(outline: unknown): boolean {
 function toSummary(
   entity: KnowledgeEntryEntity,
   tagNames: string[],
-  refWorkCount?: number
+  refWorkCount: number | undefined,
+  previewEnabled: boolean
 ): KnowledgeEntrySummary {
-  const previewEnabled = env.KNOWLEDGE_PREVIEW;
   return {
     kind: 'entry',
     id: entity.id,
@@ -166,9 +167,10 @@ function toSummary(
 function toDetail(
   entity: KnowledgeEntryEntity,
   tagNames: string[],
-  refWorkCount?: number
+  refWorkCount: number | undefined,
+  previewEnabled: boolean
 ): KnowledgeEntryDetail {
-  const base = toSummary(entity, tagNames, refWorkCount);
+  const base = toSummary(entity, tagNames, refWorkCount, previewEnabled);
   return {
     ...base,
     original_text: entity.original_text,
@@ -329,8 +331,22 @@ export class KnowledgeEntriesService {
     /** W28：类型识别两段阈值按作者生效值；缺省注入时回落到注册表默认（0.75 / 0.5） */
     @Optional()
     @Inject(FeatureSettingsService)
-    private readonly featureSettings: FeatureSettingsService | null = null
+    private readonly featureSettings: FeatureSettingsService | null = null,
+    /** 批次 2：KNOWLEDGE_PREVIEW 运行态开关；缺省注入（单测直接 new）时回落 env 直读 */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
   ) {}
+
+  /**
+   * KNOWLEDGE_PREVIEW（批次 2 只读开关）：
+   * 有 RuntimeFlagsService 时走 `isEnabled('KNOWLEDGE_PREVIEW', { authorId, workId })`（支持按作品灰度）；
+   * `RUNTIME_FLAGS_ENABLED=false` 或未注入（单测 `new KnowledgeEntriesService(dataSource)`）时等价 env 直读。
+   */
+  private async resolvePreviewEnabled(authorId: string, workId?: string | null): Promise<boolean> {
+    if (!this.runtimeFlags) return env.KNOWLEDGE_PREVIEW;
+    return this.runtimeFlags.isEnabled('KNOWLEDGE_PREVIEW', { authorId, workId: workId ?? undefined });
+  }
 
   /**
    * 读取作者级类型识别两段阈值（W28）。
@@ -394,6 +410,7 @@ export class KnowledgeEntriesService {
       }
       await assertOwnedLibrary(manager, authorId, effectiveScope, homeWorkId ?? input.work_id);
       const workId = effectiveScope === 'work' ? homeWorkId : null;
+      const previewEnabled = await this.resolvePreviewEnabled(authorId, workId);
 
       // 类型识别（R08 判定编排）：用户手选优先；有凭据走 R06 LLM，否则 R07 规则兜底；三段阈值分流。
       // 创建路径无确认框交互，中置信区间默认接受（auto）；改判/弹框交互由 R09/R11 前端负责。
@@ -497,7 +514,7 @@ export class KnowledgeEntriesService {
       entity.search_text = computeSearchText(title, finalTags, entity.structured, entity.original_text);
       await repo.save(entity);
 
-      return toDetail(entity, finalTags);
+      return toDetail(entity, finalTags, undefined, previewEnabled);
     });
   }
 
@@ -513,10 +530,11 @@ export class KnowledgeEntriesService {
     return this.dataSource.transaction(async (manager) => {
       const entity = await mustFindOwned(manager, authorId, entryId, opts.scope);
       if (entity.deleted_at) throw new NotFoundException('Knowledge entry not found');
+      const previewEnabled = await this.resolvePreviewEnabled(authorId, entity.work_id);
       const tags = await loadTagNames(manager, entity.id);
       // T11：详情同样返回引用计数（0 时不输出字段）
       const refCounts = await this.countReferencesByEntryIds(authorId, [entity.id]);
-      return toDetail(entity, tags, refCounts.get(entity.id));
+      return toDetail(entity, tags, refCounts.get(entity.id), previewEnabled);
     });
   }
 
@@ -533,6 +551,7 @@ export class KnowledgeEntriesService {
       const repo = manager.getRepository(KnowledgeEntryEntity);
       const entity = await repo.findOneBy({ id: entryId });
       if (!entity || entity.deleted_at) throw new NotFoundException('Knowledge entry not found');
+      const previewEnabled = await this.resolvePreviewEnabled(authorId, entity.work_id);
 
       // 乐观锁（§4.1 / §8.2）：expected_version 与当前版本不符 → 409
       if (patch.expected_version !== undefined && patch.expected_version !== entity.version) {
@@ -597,7 +616,7 @@ export class KnowledgeEntriesService {
         await repo.save(entity);
       }
 
-      return toDetail(entity, tagNames);
+      return toDetail(entity, tagNames, undefined, previewEnabled);
     });
   }
 
@@ -654,6 +673,10 @@ export class KnowledgeEntriesService {
     const scope = query.scope;
     const timeField = query.time_field ?? 'created_at';
     const limit = query.limit ?? 50;
+    const previewEnabled = await this.resolvePreviewEnabled(
+      authorId,
+      scope === 'work' ? query.work_id : undefined
+    );
 
     const repo = this.dataSource.getRepository(KnowledgeEntryEntity);
     const qb = repo.createQueryBuilder('k');
@@ -732,7 +755,7 @@ export class KnowledgeEntriesService {
     const summaries: KnowledgeEntrySummary[] = [];
     for (const entity of page) {
       const tags = await this.loadTagsForEntries(entity.id);
-      summaries.push(toSummary(entity, tags, refCounts.get(entity.id)));
+      summaries.push(toSummary(entity, tags, refCounts.get(entity.id), previewEnabled));
     }
 
     const nextCursor = hasMore && page.length > 0

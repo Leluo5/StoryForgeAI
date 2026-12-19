@@ -25,6 +25,7 @@ import { ExperienceController } from './experience.controller';
 import { ExperienceService } from './experience.service';
 import { RevisionModule } from '../revision/revision.module';
 import { PlotModule } from '../plot/plot.module';
+import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
 import { KnowledgeRefsService } from '../knowledge/refs.service';
 import { env } from '../config/env';
 
@@ -34,7 +35,9 @@ import { env } from '../config/env';
     AuthModule,
     // W19 T05：阶段流转审计复用 M2 的 AuditService；W25b：锚点校验调度复用剧情模块
     RevisionModule,
-    PlotModule
+    PlotModule,
+    // 运行态开关：CHAPTER_NAV_AGGREGATE / SEARCH / LINKAGE（批次 2 只读开关）
+    RuntimeFlagsModule
   ],
   providers: [
     WorkService,
