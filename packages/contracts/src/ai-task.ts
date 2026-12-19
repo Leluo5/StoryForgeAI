@@ -70,6 +70,24 @@ export const aiTaskEventSchema = z.object({
 export type AiTask = z.infer<typeof aiTaskSchema>;
 export type AiTaskEvent = z.infer<typeof aiTaskEventSchema>;
 
+// ───────────────────────────── M4-T8 AI 建图任务（character_map） ─────────────────────────────
+// 建图任务查询响应 = aiTask + 最近一次 succeeded 事件里的统计（进行中 / 失败 / 取消为 null）。
+// 统计口径与 CharacterMapTaskHandler 返回值一致：considered = 合法边数，skipped_* 为各类跳过计数。
+export const characterMapTaskSummarySchema = z.object({
+  relations_considered: z.number().int().nonnegative(),
+  relations_created: z.number().int().nonnegative(),
+  relations_skipped_missing_char: z.number().int().nonnegative(),
+  relations_skipped_self: z.number().int().nonnegative(),
+  relations_skipped_dup: z.number().int().nonnegative(),
+  relations_skipped_unknown_type: z.number().int().nonnegative()
+});
+export const characterMapTaskSchema = aiTaskSchema.extend({
+  summary: characterMapTaskSummarySchema.nullable()
+});
+
+export type CharacterMapTaskSummary = z.infer<typeof characterMapTaskSummarySchema>;
+export type CharacterMapTask = z.infer<typeof characterMapTaskSchema>;
+
 // ───────────────────────────── 请求 Schema ─────────────────────────────
 
 // 发起 AI 创作任务

@@ -7,6 +7,7 @@ import { AiTaskEventBus } from '../ai/ai-task.sse';
 import { AgentService } from '../agent/agent.service';
 import { CharacterMapService, CHARACTER_MAP_TOOL } from './character-map.service';
 import { AiTaskEntity } from '../database/ai-task.entity';
+import { AiTaskEventEntity } from '../database/ai-task-event.entity';
 
 let fixture: WritingFixture;
 let service: CharacterMapService;
@@ -43,7 +44,7 @@ describe('CharacterMapService', () => {
     expect(enqueued).toEqual([aiTaskId]);
   });
 
-  it('重复发起（同幂等键）返回既有任务不重复入队', async () => {
+  it('在途重复发起（queued）：返回既有任务不重复入队', async () => {
     const first = await service.generate(fixture.authorId, fixture.workId);
     enqueued.length = 0;
     const second = await service.generate(fixture.authorId, fixture.workId);
@@ -65,5 +66,85 @@ describe('CharacterMapService', () => {
     const task = await service.getTask(fixture.authorId, fixture.workId, aiTaskId);
     expect(task.id).toBe(aiTaskId);
     expect(task.scope).toBe('character_map');
+    expect(task.summary).toBeNull(); // 未收尾：无统计
+  });
+
+  it('成功后再次发起：新建任务并入队（支持「重新建图」，幂等键带 attempt 序号）', async () => {
+    const first = await service.generate(fixture.authorId, fixture.workId);
+    const repo = fixture.dataSource.getRepository(AiTaskEntity);
+    await repo.update({ id: first.aiTaskId }, { status: 'succeeded' });
+    enqueued.length = 0;
+
+    const second = await service.generate(fixture.authorId, fixture.workId);
+    expect(second.aiTaskId).not.toBe(first.aiTaskId);
+    expect(enqueued).toEqual([second.aiTaskId]);
+
+    const firstRow = await repo.findOneByOrFail({ id: first.aiTaskId });
+    const secondRow = await repo.findOneByOrFail({ id: second.aiTaskId });
+    expect(firstRow.idempotency_key).toBe(`character_map:generate:${fixture.workId}:0`);
+    expect(secondRow.idempotency_key).toBe(`character_map:generate:${fixture.workId}:1`);
+    expect(secondRow.status).toBe('queued');
+  });
+
+  it('失败后再次发起：同样新建任务（失败重试不被旧幂等键挡住）', async () => {
+    const first = await service.generate(fixture.authorId, fixture.workId);
+    await fixture.dataSource
+      .getRepository(AiTaskEntity)
+      .update({ id: first.aiTaskId }, { status: 'failed', error: { code: 'UPSTREAM' } });
+    enqueued.length = 0;
+
+    const retry = await service.generate(fixture.authorId, fixture.workId);
+    expect(retry.aiTaskId).not.toBe(first.aiTaskId);
+    expect(enqueued).toEqual([retry.aiTaskId]);
+  });
+
+  it('在途任务（running）重复发起：复用既有任务，不再入队', async () => {
+    const first = await service.generate(fixture.authorId, fixture.workId);
+    await fixture.dataSource
+      .getRepository(AiTaskEntity)
+      .update({ id: first.aiTaskId }, { status: 'running' });
+    enqueued.length = 0;
+
+    const again = await service.generate(fixture.authorId, fixture.workId);
+    expect(again.aiTaskId).toBe(first.aiTaskId);
+    expect(enqueued).toEqual([]);
+  });
+
+  it('查询任务：succeeded 事件统计映射为 summary，无事件时为 null', async () => {
+    const { aiTaskId } = await service.generate(fixture.authorId, fixture.workId);
+    const events = fixture.dataSource.getRepository(AiTaskEventEntity);
+    await events.save(
+      events.create({
+        task_id: aiTaskId,
+        event_seq: 1,
+        type: 'succeeded',
+        payload: {
+          tool: CHARACTER_MAP_TOOL,
+          relations_considered: 4,
+          relations_created: 2,
+          relations_skipped_missing_char: 1,
+          relations_skipped_self: 0,
+          relations_skipped_dup: 1,
+          relations_skipped_unknown_type: 0
+        }
+      })
+    );
+    const task = await service.getTask(fixture.authorId, fixture.workId, aiTaskId);
+    expect(task.summary).toEqual({
+      relations_considered: 4,
+      relations_created: 2,
+      relations_skipped_missing_char: 1,
+      relations_skipped_self: 0,
+      relations_skipped_dup: 1,
+      relations_skipped_unknown_type: 0
+    });
+
+    // 无 succeeded 事件（进行中 / 失败）→ null，不抛错
+    await fixture.dataSource
+      .getRepository(AiTaskEntity)
+      .update({ id: aiTaskId }, { status: 'succeeded' });
+    const second = await service.generate(fixture.authorId, fixture.workId);
+    const bare = await service.getTask(fixture.authorId, fixture.workId, second.aiTaskId);
+    expect(bare.summary).toBeNull();
   });
 });
