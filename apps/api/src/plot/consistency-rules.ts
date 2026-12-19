@@ -11,16 +11,38 @@ import { createHash } from 'node:crypto';
 export interface RuleCandidate {
   rule_code: string;
   entity_type: string;
-  entity_id: string;
+  /** 角色称呼规则可无对应角色（同名歧义 / 未登记称呼），故可空 */
+  entity_id: string | null;
   chapter_id: string | null;
   message: string;
   suggestion: string;
+  /** W1–W4 缺口 #2：段落定位；W25a 六条对象类规则不填（落库为 null） */
+  paragraph_pid?: string | null;
+  offset?: number | null;
+  length?: number | null;
+  /** W1–W4 缺口 #3：位置/词级规则自带的稳定指纹；缺省按实体对象指纹 */
+  fingerprint?: string;
   jump: { tab: 'write' | 'plot'; chapter_id: string | null; node_id: string | null };
 }
 
 /** 同规则同对象的稳定指纹（sha256 hex，64 位） */
 export function buildFingerprint(ruleCode: string, entityType: string, entityId: string): string {
   return createHash('sha256').update(`${ruleCode}:${entityType}:${entityId}`).digest('hex');
+}
+
+/**
+ * 位置/词级指纹（契约口径方案 §四 4.1 键口径 1）：rule + chapter + paragraph_pid + match。
+ * **不含 offset**：前面增删字不会让忽略失效；同段不同错字互不连坐，同词换段仍会重新上报。
+ */
+export function buildLocationFingerprint(
+  ruleCode: string,
+  chapterId: string | null,
+  paragraphPid: string | null,
+  match: string
+): string {
+  return createHash('sha256')
+    .update(`${ruleCode}:${chapterId ?? ''}:${paragraphPid ?? ''}:${match}`)
+    .digest('hex');
 }
 
 // ───────────────────────── foreshadow_overdue ─────────────────────────

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildFingerprint,
+  buildLocationFingerprint,
   findAnchorInvalid,
   findChapterEmpty,
   findForeshadowOverdue,
@@ -18,6 +19,16 @@ describe('consistency-rules', () => {
     expect(a).toHaveLength(64);
     expect(a).not.toBe(buildFingerprint('chapter_empty', 'chapter', 'c2'));
     expect(a).not.toBe(buildFingerprint('anchor_invalid', 'chapter', 'c1'));
+  });
+
+  it('位置/词级指纹去 offset：同段同词稳定，换段/换词/换规则都变', () => {
+    const key = buildLocationFingerprint('character_alias_mixed', 'ch1', 'p1', '墨哥');
+    expect(key).toHaveLength(64);
+    expect(key).toBe(buildLocationFingerprint('character_alias_mixed', 'ch1', 'p1', '墨哥'));
+    expect(key).not.toBe(buildLocationFingerprint('character_alias_mixed', 'ch1', 'p2', '墨哥'));
+    expect(key).not.toBe(buildLocationFingerprint('character_alias_mixed', 'ch1', 'p1', '阿墨'));
+    expect(key).not.toBe(buildLocationFingerprint('character_archived_appearance', 'ch1', 'p1', '墨哥'));
+    expect(key).not.toBe(buildLocationFingerprint('character_alias_mixed', 'ch2', 'p1', '墨哥'));
   });
 
   describe('foreshadow_overdue', () => {

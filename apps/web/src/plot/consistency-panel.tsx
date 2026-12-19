@@ -6,7 +6,7 @@ import type {
   ConsistencyRun
 } from '@storyforge/contracts';
 import {
-  CONSISTENCY_RULE_CODES,
+  CONSISTENCY_DEFAULT_RULE_CODES,
   CONSISTENCY_RULE_LABEL,
   CONSISTENCY_RULE_SEVERITY
 } from '@storyforge/contracts';
@@ -56,7 +56,7 @@ export function ConsistencyPanel({
   loadChapter
 }: Props): JSX.Element {
   const chapterConsistencyEnabled = readFeatureFlag('editor.consistencyChapter');
-  const [rules, setRules] = useState<ConsistencyRuleCode[]>(defaultRules ?? [...CONSISTENCY_RULE_CODES]);
+  const [rules, setRules] = useState<ConsistencyRuleCode[]>(defaultRules ?? [...CONSISTENCY_DEFAULT_RULE_CODES]);
   const [run, setRun] = useState<ConsistencyRun | null>(null);
   const [findings, setFindings] = useState<ConsistencyFinding[]>([]);
   const [runs, setRuns] = useState<ConsistencyRun[]>([]);
@@ -155,7 +155,7 @@ export function ConsistencyPanel({
     if (chapterId && onOpenChapter) onOpenChapter(chapterId);
   }
 
-  const grouped = CONSISTENCY_RULE_CODES.map((rule) => ({
+  const grouped = CONSISTENCY_DEFAULT_RULE_CODES.map((rule) => ({
     rule,
     items: findings.filter((finding) => finding.rule_code === rule)
   })).filter((group) => group.items.length > 0);
@@ -175,7 +175,7 @@ export function ConsistencyPanel({
 
       <fieldset className="plot-consistency-rules" aria-label="检查规则">
         <legend>规则（分批灰度）</legend>
-        {CONSISTENCY_RULE_CODES.map((rule) => (
+        {CONSISTENCY_DEFAULT_RULE_CODES.map((rule) => (
           <label key={rule}>
             <input type="checkbox" checked={rules.includes(rule)} onChange={() => toggleRule(rule)} />
             {CONSISTENCY_RULE_LABEL[rule]}

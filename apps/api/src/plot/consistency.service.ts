@@ -4,7 +4,15 @@
 //   - 不设后端开关与 404 门禁（三开关另行确认）；
 //   - ignored 计数写入 consistency_ignore_stats，按作品保留，不随 run 清理；
 //   - run 保留最近 50 次 / 90 天，超限删除 run 与 findings（不删忽略计数）。
+//
+// W1–W4 遗留缺口契约口径方案 v1.0（2026-12-20 拍板）§二–§四：
+//   - #1 角色称呼四条规则经共享纯函数执行，**默认不参与**（缺省仍 W25a 六条），
+//     且受 env PLOT_CONSISTENCY_CHARACTER_RULES 开关（默认关）；
+//   - #2 角色称呼命中带 paragraph_pid / offset / length，对象类规则为 null；
+//   - #3 consistency_ignores 提供跨 run 抑制（findings 带 suppressed），三个端点在控制器层由
+//     env PLOT_CONSISTENCY_IGNORES 门禁（默认关，关闭即回到 v1「只有计数」行为）。
 import {
+  BadRequestException,
   Inject,
   Injectable,
   InternalServerErrorException,
@@ -17,11 +25,14 @@ import type {
   ConsistencyCheckResponse,
   ConsistencyFinding,
   ConsistencyFindingPatchRequest,
+  ConsistencyIgnore,
+  ConsistencyIgnorePutRequest,
   ConsistencyIgnoreStat,
   ConsistencyRun
 } from '@storyforge/contracts';
 import {
-  CONSISTENCY_RULE_CODES,
+  CONSISTENCY_CHARACTER_RULE_CODES,
+  CONSISTENCY_DEFAULT_RULE_CODES,
   CONSISTENCY_RULE_SEVERITY,
   CONSISTENCY_RULE_VERSION,
   CONSISTENCY_RUN_MAX,
@@ -29,6 +40,9 @@ import {
   consistencyCheckRequestSchema
 } from '@storyforge/contracts';
 import type { z } from 'zod';
+import { collectTextBlocks, parseDocument, runCharacterRules } from '@storyforge/editor-schema';
+import type { CharacterConsistencyRuleCode } from '@storyforge/editor-schema';
+import { env } from '../config/env';
 import { WorkEntity } from '../database/work.entity';
 import { VolumeEntity } from '../database/volume.entity';
 import { ChapterEntity } from '../database/chapter.entity';
@@ -36,15 +50,19 @@ import { PlotTreeEntity } from '../database/plot-tree.entity';
 import { PlotNodeEntity } from '../database/plot-node.entity';
 import { PlotLinkEntity } from '../database/plot-link.entity';
 import { PlotNodeTextAnchorEntity } from '../database/plot-node-text-anchor.entity';
+import { CharacterEntity } from '../database/character.entity';
+import { CharacterAliasEntity } from '../database/character-alias.entity';
 import { CharacterRelationEntity } from '../database/character-relation.entity';
 import { PlotForeshadowEntity } from '../database/plot-foreshadow.entity';
 import { ConsistencyRunEntity } from '../database/consistency-run.entity';
 import { ConsistencyFindingEntity } from '../database/consistency-finding.entity';
 import { ConsistencyIgnoreStatEntity } from '../database/consistency-ignore-stat.entity';
+import { ConsistencyIgnoreEntity } from '../database/consistency-ignore.entity';
 import { AuditService } from '../revision/audit.service';
 import { buildChapterOrder } from './chapter-order';
 import {
   buildFingerprint,
+  buildLocationFingerprint,
   findAnchorInvalid,
   findChapterEmpty,
   findForeshadowOverdue,
@@ -53,6 +71,10 @@ import {
   findRelationIntervalOverlap,
   type RuleCandidate
 } from './consistency-rules';
+
+const CHARACTER_RULE_CODES = new Set<string>(CONSISTENCY_CHARACTER_RULE_CODES);
+const CHARACTER_RULE_MESSAGE = '角色称呼规则未开启';
+const CHARACTER_RULE_CODE = 'CONSISTENCY_CHARACTER_RULES_DISABLED';
 
 @Injectable()
 export class ConsistencyService {
@@ -90,7 +112,8 @@ export class ConsistencyService {
     };
   }
 
-  private toFinding(entity: ConsistencyFindingEntity, ignoreCount: number): ConsistencyFinding {
+  private toFinding(entity: ConsistencyFindingEntity, ignoreCount: number, suppressed: boolean): ConsistencyFinding {
+    const isWriteTab = entity.rule_code === 'chapter_empty' || CHARACTER_RULE_CODES.has(entity.rule_code);
     return {
       id: entity.id,
       run_id: entity.run_id,
@@ -99,14 +122,18 @@ export class ConsistencyService {
       entity_type: entity.entity_type,
       entity_id: entity.entity_id,
       chapter_id: entity.chapter_id,
+      paragraph_pid: entity.paragraph_pid ?? null,
+      offset: entity.offset ?? null,
+      length: entity.length ?? null,
       message: entity.message,
       suggestion: entity.suggestion,
       status: entity.status as ConsistencyFinding['status'],
       fingerprint: entity.fingerprint,
       ignore_count: ignoreCount,
+      suppressed,
       created_at: entity.created_at.toISOString(),
       jump: {
-        tab: entity.rule_code === 'chapter_empty' ? 'write' : 'plot',
+        tab: isWriteTab ? 'write' : 'plot',
         chapter_id: entity.chapter_id,
         node_id: null
       }
@@ -119,6 +146,19 @@ export class ConsistencyService {
     return new Map(rows.map((row) => [`${row.rule_code}:${row.fingerprint}`, row.ignore_count]));
   }
 
+  /**
+   * 跨 run 抑制集合：只取 status='ignored' 的指纹。
+   * 读取时计算（不写 findings.status），历史 run 也能按当前忽略状态折叠，旧客户端语义不变。
+   * env 关闭时返回空集，行为回到 v1「只有计数」。
+   */
+  private async loadSuppressedFingerprints(workId: string): Promise<Set<string>> {
+    if (!env.PLOT_CONSISTENCY_IGNORES) return new Set();
+    const rows = await this.dataSource.getRepository(ConsistencyIgnoreEntity).find({
+      where: { work_id: workId, status: 'ignored' }
+    });
+    return new Set(rows.map((row) => row.fingerprint));
+  }
+
   /** 启动一次检查；同步执行，单作品量级足够 */
   async check(
     workId: string,
@@ -127,7 +167,11 @@ export class ConsistencyService {
   ): Promise<ConsistencyCheckResponse> {
     await this.assertOwnedWork(workId, authorId);
     const scope = input.scope ?? 'work';
-    const rules = [...new Set(input.rules ?? [...CONSISTENCY_RULE_CODES])];
+    // 缺省只跑 W25a 六条；角色称呼四条必须请求显式传 rules（旧客户端 z.enum 收不到新码）
+    const rules = [...new Set(input.rules ?? [...CONSISTENCY_DEFAULT_RULE_CODES])];
+    if (rules.some((rule) => CHARACTER_RULE_CODES.has(rule)) && !env.PLOT_CONSISTENCY_CHARACTER_RULES) {
+      throw new BadRequestException({ code: CHARACTER_RULE_CODE, message: CHARACTER_RULE_MESSAGE });
+    }
     const runRepository = this.dataSource.getRepository(ConsistencyRunEntity);
     const run = await runRepository.save(
       runRepository.create({
@@ -153,10 +197,10 @@ export class ConsistencyService {
         const seen = new Set<string>();
         const rows: ConsistencyFindingEntity[] = [];
         for (const candidate of scoped) {
-          const fingerprint = buildFingerprint(
+          const fingerprint = candidate.fingerprint ?? buildFingerprint(
             candidate.rule_code,
             candidate.entity_type,
-            candidate.entity_id
+            candidate.entity_id ?? ''
           );
           const key = `${candidate.rule_code}:${fingerprint}`;
           if (seen.has(key)) continue;
@@ -171,6 +215,9 @@ export class ConsistencyService {
               entity_type: candidate.entity_type,
               entity_id: candidate.entity_id,
               chapter_id: candidate.chapter_id,
+              paragraph_pid: candidate.paragraph_pid ?? null,
+              offset: candidate.offset ?? null,
+              length: candidate.length ?? null,
               message: candidate.message,
               suggestion: candidate.suggestion,
               status: 'open',
@@ -210,10 +257,15 @@ export class ConsistencyService {
         order: { created_at: 'ASC' }
       });
       const counts = await this.loadIgnoreCounts(workId);
+      const suppressed = await this.loadSuppressedFingerprints(workId);
       return {
         run: this.toRun(savedRun),
         findings: findings.map((finding) =>
-          this.toFinding(finding, counts.get(`${finding.rule_code}:${finding.fingerprint}`) ?? 0)
+          this.toFinding(
+            finding,
+            counts.get(`${finding.rule_code}:${finding.fingerprint}`) ?? 0,
+            suppressed.has(finding.fingerprint)
+          )
         )
       };
     } catch (error) {
@@ -232,9 +284,10 @@ export class ConsistencyService {
     const selected = new Set(rules);
     const candidates: RuleCandidate[] = [];
     const manager = this.dataSource.manager;
+    const characterRules = rules.filter((rule) => CHARACTER_RULE_CODES.has(rule));
 
     const needsChapters =
-      selected.has('chapter_empty') || selected.has('foreshadow_overdue');
+      selected.has('chapter_empty') || selected.has('foreshadow_overdue') || characterRules.length > 0;
     if (needsChapters) {
       const [volumes, chapters] = await Promise.all([
         manager.getRepository(VolumeEntity).find({ where: { work_id: workId } }),
@@ -261,6 +314,10 @@ export class ConsistencyService {
             order
           )
         );
+      }
+      // W1–W4 缺口 #1：角色称呼四条规则读正文 + 角色名/别名/状态，与 web 共用同一份纯函数
+      if (characterRules.length > 0) {
+        candidates.push(...await this.collectCharacterCandidates(workId, chapters, order, characterRules));
       }
     }
 
@@ -333,6 +390,78 @@ export class ConsistencyService {
     return candidates;
   }
 
+  /**
+   * W1–W4 缺口 #1：角色称呼四条规则（读正文 + 角色 name/aliases/status）。
+   * 与 web 共用 @storyforge/editor-schema 的 runCharacterRules，保证双端口径一致。
+   * 单章文档损坏时跳过该章（不因单章坏数据让整次检查失败）；指纹按 rule+chapter+pid+match（去 offset）。
+   */
+  private async collectCharacterCandidates(
+    workId: string,
+    chapters: ChapterEntity[],
+    order: Map<string, number>,
+    rules: string[]
+  ): Promise<RuleCandidate[]> {
+    const manager = this.dataSource.manager;
+    const characters = await manager.getRepository(CharacterEntity).find({
+      where: { work_id: workId },
+      order: { created_at: 'ASC' }
+    });
+    const aliases = characters.length > 0
+      ? await manager.getRepository(CharacterAliasEntity).find({
+          where: { work_id: workId },
+          order: { created_at: 'ASC' }
+        })
+      : [];
+    const aliasesById = new Map<string, string[]>();
+    for (const alias of aliases) {
+      const list = aliasesById.get(alias.character_id) ?? [];
+      list.push(alias.alias);
+      aliasesById.set(alias.character_id, list);
+    }
+    const terms = characters.map((character) => ({
+      id: character.id,
+      name: character.name,
+      aliases: aliasesById.get(character.id) ?? [],
+      status: character.status
+    }));
+    const ordered = [...chapters].sort(
+      (left, right) => (order.get(left.id) ?? 0) - (order.get(right.id) ?? 0)
+    );
+    const candidates: RuleCandidate[] = [];
+    for (const chapter of ordered) {
+      let blocks;
+      try {
+        blocks = collectTextBlocks(parseDocument(chapter.document));
+      } catch {
+        continue;
+      }
+      const findings = runCharacterRules(blocks, terms, {
+        rules: rules as CharacterConsistencyRuleCode[]
+      });
+      for (const finding of findings) {
+        candidates.push({
+          rule_code: finding.rule_code,
+          entity_type: 'character',
+          entity_id: finding.character_id,
+          chapter_id: chapter.id,
+          paragraph_pid: finding.paragraph_pid,
+          offset: finding.offset,
+          length: finding.length,
+          fingerprint: buildLocationFingerprint(
+            finding.rule_code,
+            chapter.id,
+            finding.paragraph_pid,
+            finding.match
+          ),
+          message: finding.message,
+          suggestion: finding.suggestion,
+          jump: { tab: 'write', chapter_id: chapter.id, node_id: null }
+        });
+      }
+    }
+    return candidates;
+  }
+
   /** run 保留最近 50 次 / 90 天；findings 随 run 级联删除，忽略计数保留 */
   private async cleanupRuns(manager: EntityManager, workId: string): Promise<void> {
     await manager.query(
@@ -374,7 +503,14 @@ export class ConsistencyService {
       order: { created_at: 'ASC' }
     });
     const counts = await this.loadIgnoreCounts(workId);
-    return rows.map((row) => this.toFinding(row, counts.get(`${row.rule_code}:${row.fingerprint}`) ?? 0));
+    const suppressed = await this.loadSuppressedFingerprints(workId);
+    return rows.map((row) =>
+      this.toFinding(
+        row,
+        counts.get(`${row.rule_code}:${row.fingerprint}`) ?? 0,
+        suppressed.has(row.fingerprint)
+      )
+    );
   }
 
   /** 忽略 / 修复：忽略需原因并累计作品级计数；修复不累计 */
@@ -399,11 +535,30 @@ export class ConsistencyService {
          DO UPDATE SET ignore_count = consistency_ignore_stats.ignore_count + 1, last_ignored_at = now()`,
         [workId, finding.rule_code, finding.fingerprint]
       );
+      // #3：本次忽略同时落到跨 run 忽略状态，下一次检查同一指纹即被抑制
+      if (env.PLOT_CONSISTENCY_IGNORES) {
+        await this.upsertIgnoreState(
+          workId,
+          authorId,
+          finding.rule_code,
+          finding.fingerprint,
+          input.ignore_reason ?? '',
+          'ignored'
+        );
+      }
       const stat = await this.dataSource
         .getRepository(ConsistencyIgnoreStatEntity)
         .findOneBy({ work_id: workId, rule_code: finding.rule_code, fingerprint: finding.fingerprint });
       ignoreCount = stat?.ignore_count ?? 1;
     } else {
+      // 「已修复」等同解除抑制：保留记录但置 resolved（不删计数）
+      if (env.PLOT_CONSISTENCY_IGNORES) {
+        await this.dataSource.query(
+          `UPDATE consistency_ignores SET status = 'resolved', updated_by = $4, updated_at = now()
+            WHERE work_id = $1 AND rule_code = $2 AND fingerprint = $3`,
+          [workId, finding.rule_code, finding.fingerprint, authorId]
+        );
+      }
       const stat = await this.dataSource
         .getRepository(ConsistencyIgnoreStatEntity)
         .findOneBy({ work_id: workId, rule_code: finding.rule_code, fingerprint: finding.fingerprint });
@@ -418,7 +573,8 @@ export class ConsistencyService {
       { work_id: workId, rule_code: finding.rule_code, reason: input.ignore_reason ?? '' },
       workId
     );
-    return this.toFinding(finding, ignoreCount);
+    const suppressed = env.PLOT_CONSISTENCY_IGNORES && input.status === 'ignored';
+    return this.toFinding(finding, ignoreCount, suppressed);
   }
 
   /** 作品级忽略统计（不随 run 清理） */
@@ -435,5 +591,124 @@ export class ConsistencyService {
       ignore_count: row.ignore_count,
       last_ignored_at: row.last_ignored_at.toISOString()
     }));
+  }
+
+  // ─────────────────── #3 忽略状态（PUT / DELETE / GET .../ignores） ───────────────────
+
+  private toIgnore(entity: ConsistencyIgnoreEntity): ConsistencyIgnore {
+    return {
+      work_id: entity.work_id,
+      rule_code: entity.rule_code as ConsistencyIgnore['rule_code'],
+      fingerprint: entity.fingerprint,
+      reason: entity.reason,
+      status: entity.status as ConsistencyIgnore['status'],
+      updated_by: entity.updated_by,
+      created_at: entity.created_at.toISOString(),
+      updated_at: entity.updated_at.toISOString()
+    };
+  }
+
+  /** 按指纹幂等 upsert；状态与计数分离，重复上传不重复计数 */
+  private async upsertIgnoreState(
+    workId: string,
+    authorId: string,
+    ruleCode: string,
+    fingerprint: string,
+    reason: string,
+    status: 'ignored' | 'resolved'
+  ): Promise<ConsistencyIgnoreEntity> {
+    const repository = this.dataSource.getRepository(ConsistencyIgnoreEntity);
+    const existing = await repository.findOneBy({ work_id: workId, rule_code: ruleCode, fingerprint });
+    if (!existing) {
+      await repository.save(
+        repository.create({
+          work_id: workId,
+          rule_code: ruleCode,
+          fingerprint,
+          reason,
+          status,
+          updated_by: authorId
+        })
+      );
+      if (status === 'ignored') {
+        // 首次进入忽略状态才补一次计数（DO NOTHING：PATCH 已计过则不重复）
+        await this.dataSource.query(
+          `INSERT INTO consistency_ignore_stats (work_id, rule_code, fingerprint, ignore_count, last_ignored_at)
+           VALUES ($1, $2, $3, 1, now())
+           ON CONFLICT (work_id, rule_code, fingerprint) DO NOTHING`,
+          [workId, ruleCode, fingerprint]
+        );
+      }
+      // 时间戳由数据库默认值生成，回读一次保证响应完整
+      return repository.findOneByOrFail({ work_id: workId, rule_code: ruleCode, fingerprint });
+    }
+    existing.reason = reason;
+    existing.status = status;
+    existing.updated_by = authorId;
+    existing.updated_at = new Date();
+    return repository.save(existing);
+  }
+
+  /** 作品级忽略状态列表（含 resolved，供前端折叠与解除） */
+  async listIgnores(workId: string, authorId: string): Promise<ConsistencyIgnore[]> {
+    await this.assertOwnedWork(workId, authorId);
+    const rows = await this.dataSource.getRepository(ConsistencyIgnoreEntity).find({
+      where: { work_id: workId },
+      order: { updated_at: 'DESC' },
+      take: 500
+    });
+    return rows.map((row) => this.toIgnore(row));
+  }
+
+  /** 写入 / 更新忽略状态（ignored 抑制，resolved 解除但保留记录） */
+  async putIgnore(
+    workId: string,
+    authorId: string,
+    input: ConsistencyIgnorePutRequest
+  ): Promise<ConsistencyIgnore> {
+    await this.assertOwnedWork(workId, authorId);
+    const entity = await this.upsertIgnoreState(
+      workId,
+      authorId,
+      input.rule_code,
+      input.fingerprint,
+      input.reason,
+      input.status
+    );
+    await this.audit?.record(
+      authorId,
+      input.status === 'ignored' ? 'consistency_ignore_upserted' : 'consistency_ignore_resolved',
+      'consistency_ignore',
+      // 忽略状态是复合主键（无单列 uuid），target_id 置空，指纹写进 detail
+      null,
+      { work_id: workId, rule_code: input.rule_code, fingerprint: input.fingerprint, reason: input.reason, status: input.status },
+      workId
+    );
+    return this.toIgnore(entity);
+  }
+
+  /** 解除忽略（删除状态记录；计数保留） */
+  async deleteIgnore(workId: string, authorId: string, fingerprint: string): Promise<boolean> {
+    await this.assertOwnedWork(workId, authorId);
+    // 复合主键不能用 repository.delete(部分主键对象)：TypeORM 会拼成实体主键串，
+    // 这里显式走 QueryBuilder 只按 work_id + fingerprint 删除（指纹已含规则码）。
+    const result = await this.dataSource
+      .createQueryBuilder()
+      .delete()
+      .from(ConsistencyIgnoreEntity)
+      .where('work_id = :workId AND fingerprint = :fingerprint', { workId, fingerprint })
+      .execute();
+    const removed = result.affected ?? 0;
+    if (removed > 0) {
+      await this.audit?.record(
+        authorId,
+        'consistency_ignore_removed',
+        'consistency_ignore',
+        null,
+        { work_id: workId, fingerprint },
+        workId
+      );
+    }
+    return removed > 0;
   }
 }

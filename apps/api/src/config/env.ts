@@ -357,6 +357,21 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // W1–W4 遗留缺口 #1/#3（契约口径方案 v1.0 §二–§四）。
+  // PLOT_CONSISTENCY_CHARACTER_RULES：角色称呼四条规则参与 check；默认关。
+  //   关闭态缺省执行集合仍为 W25a 六条；请求显式传角色规则返回 400 CONSISTENCY_CHARACTER_RULES_DISABLED。
+  // PLOT_CONSISTENCY_IGNORES：忽略状态持久化（GET/PUT/DELETE .../ignores）与跨 run 抑制；默认关。
+  //   关闭态三端点 404、check/list 不计算 suppressed、PATCH 只累计计数（回到 v1 行为）。
+  PLOT_CONSISTENCY_CHARACTER_RULES: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  PLOT_CONSISTENCY_IGNORES: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   // W25b F4 §2.11 锚点后半程（剧情强化设计-2.8至2.13 §五）。
   // 默认关：关闭态失效列表/重挂/解除/批量四端点 404，既有锚点 CRUD 与惰性判定行为不变。
   PLOT_ANCHOR_LIFECYCLE: z
