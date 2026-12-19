@@ -20,6 +20,7 @@ import { KnowledgeJobEventEntity } from '../database/knowledge-job-event.entity'
 import { AuthModule } from '../auth/auth.module';
 // M-Ed-6 T04：正文引用写入复用 M2 的审计服务（写 knowledge_citation_* 审计）
 import { RevisionModule } from '../revision/revision.module';
+import { FeatureSettingsModule } from '../feature-settings/feature-settings.module';
 
 // ── 新知识库模块（T21-T26） ──
 // Controller
@@ -130,7 +131,9 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     ]),
     AuthModule,
     // M-Ed-6 T04：AuditService（knowledge_citation_created / knowledge_citation_rebound）
-    RevisionModule
+    RevisionModule,
+    // W28 P1：单文件上传上限读作者生效值
+    FeatureSettingsModule
   ],
   controllers: [
     // 新知识库控制器（T21-T26）

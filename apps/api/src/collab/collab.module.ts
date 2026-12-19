@@ -12,6 +12,7 @@ import { WorkflowEntity } from '../database/workflow.entity';
 import { AuthModule } from '../auth/auth.module';
 import { AiTaskModule } from '../ai/ai-task.module';
 import { SiteConfigModule } from '../site-config/site-config.module';
+import { FeatureSettingsModule } from '../feature-settings/feature-settings.module';
 import { AgentModule } from '../agent/agent.module';
 import { CollabService } from './collab.service';
 import { CollabReadinessService } from './collab-readiness.service';
@@ -74,6 +75,8 @@ export class CollabChannelBootstrap implements OnModuleInit {
     AuthModule,
     forwardRef(() => AiTaskModule),
     SiteConfigModule,
+    // W28 P1：协同引用上限读任务作者生效值
+    FeatureSettingsModule,
     AgentModule
   ],
   providers: [

@@ -8,7 +8,7 @@
 // 边界（L3 接口层只消费）：
 //  - 建条目绕过 createEntry（createEntry 硬编码 origin='manual'），直接 DataSource repo 插入设置 origin='upload'。
 //  - 结构化作业由 worker 消费（knowledge-job.worker.ts）；本 service 只建作业入队，不执行管线。
-import { Inject, Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, ConflictException, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import type {
@@ -23,6 +23,11 @@ import { KnowledgeJobEntity } from '../database/knowledge-job.entity';
 import { KnowledgeJobService, computeRequestFingerprint } from './jobs.processor';
 import { hashContent } from './entries.service';
 import { extractUploadText, cleanUploadFileName } from './upload.parser';
+import { FeatureSettingsService } from '../feature-settings/feature-settings.service';
+import {
+  DEFAULT_KNOWLEDGE_UPLOAD_MAX_BYTES,
+  resolveKnowledgeUploadMaxBytes
+} from '../feature-settings/feature-limits';
 
 // 归一化标题 key（对齐 entries.service 内部 normalizeTitleKey）
 function normalizeTitleKey(raw: string): string {
@@ -50,10 +55,29 @@ export interface UploadOptions {
 
 @Injectable()
 export class KnowledgeIngestService {
+  private readonly logger = new Logger(KnowledgeIngestService.name);
+
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
-    @Inject(KnowledgeJobService) private readonly jobService: KnowledgeJobService
+    @Inject(KnowledgeJobService) private readonly jobService: KnowledgeJobService,
+    /** W28 P1：单文件上传上限按作者生效值；缺省注入时回落到注册表默认（20MB） */
+    @Optional() @Inject(FeatureSettingsService) private readonly featureSettings: FeatureSettingsService | null = null
   ) {}
+
+  /**
+   * 读取作者级单文件上传上限（W28 P1）。
+   * 未注入 FeatureSettingsService（单测）或读取失败（DB 异常）→ 注册表默认，不阻断上传。
+   */
+  private async readUploadMaxBytes(authorId: string): Promise<number> {
+    if (!this.featureSettings) return DEFAULT_KNOWLEDGE_UPLOAD_MAX_BYTES;
+    try {
+      const value = await this.featureSettings.getEffectiveValue(authorId, 'knowledge.upload_max_mb');
+      return resolveKnowledgeUploadMaxBytes(value === undefined ? {} : { 'knowledge.upload_max_mb': value });
+    } catch (error) {
+      this.logger.warn(`读取上传上限失败，回落默认值：${String((error as Error)?.message ?? error)}`);
+      return DEFAULT_KNOWLEDGE_UPLOAD_MAX_BYTES;
+    }
+  }
 
   // ═══════════════════════════════════════════════════════════════════
   // 上传编排（T24：POST /knowledge/uploads multipart）
@@ -76,12 +100,14 @@ export class KnowledgeIngestService {
 
     const jobs: KnowledgeUploadResponse['jobs'] = [];
     const rejected: KnowledgeUploadResponse['rejected'] = [];
+    // 逐作者单文件体积上限（读取失败 → 注册表默认，不阻断上传）
+    const maxBytes = await this.readUploadMaxBytes(authorId);
 
     for (const file of files) {
       try {
         const fileName = cleanUploadFileName(file.originalname);
         const ext = fileName.slice(fileName.lastIndexOf('.')).toLowerCase();
-        const parsed = await extractUploadText(ext, file.buffer, fileName, file.mimetype);
+        const parsed = await extractUploadText(ext, file.buffer, fileName, file.mimetype, { maxBytes });
 
         // 建条目（origin='upload'）
         const entry = await this.createUploadedEntry(

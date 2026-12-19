@@ -244,7 +244,7 @@ export const FEATURE_SETTINGS = [
     level: 'advanced',
     source_kind: 'service',
     hard_max: 200,
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/api/src/knowledge/upload.parser.ts'
   },
   {
@@ -571,7 +571,7 @@ export const FEATURE_SETTINGS = [
     unit: '条',
     level: 'advanced',
     source_kind: 'service',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/api/src/character/character.controller.ts'
   },
   {
@@ -588,7 +588,7 @@ export const FEATURE_SETTINGS = [
     level: 'advanced',
     source_kind: 'service',
     hard_max: 2000,
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/api/src/character/character.controller.ts'
   },
   {
@@ -623,7 +623,7 @@ export const FEATURE_SETTINGS = [
     level: 'advanced',
     source_kind: 'service',
     hard_max: 10,
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/api/src/character/character-avatar.service.ts'
   },
   {
@@ -692,9 +692,9 @@ export const FEATURE_SETTINGS = [
     max: 50,
     unit: '条',
     level: 'advanced',
-    source_kind: 'env',
-    runtime_state: 'pending_wire',
-    source: 'apps/api/src/config/env.ts'
+    source_kind: 'service',
+    runtime_state: 'active',
+    source: 'apps/api/src/collab/collab-task.handler.ts'
   },
   {
     key: 'plot.collab_archive_max_attempts',
@@ -811,7 +811,7 @@ export const FEATURE_SETTINGS = [
     level: 'advanced',
     source_kind: 'service',
     hard_max: 500,
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/api/src/agent/agent-version.service.ts'
   },
   {

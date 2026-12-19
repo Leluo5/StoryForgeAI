@@ -50,6 +50,15 @@ function makeHandler(): CollabTaskHandler {
   return new CollabTaskHandler(fixture.dataSource, fastGpt, registry, writeback, archiveQueue);
 }
 
+/** W28 P1 #16：带作者级引用上限替身（模拟 FeatureSettingsService 生效值） */
+function makeHandlerWithMaxCitations(maxCitations: number): CollabTaskHandler {
+  const { fastGpt, registry, writeback, archiveQueue } = makeStubs();
+  return new CollabTaskHandler(fixture.dataSource, fastGpt, registry, writeback, archiveQueue, {
+    getEffectiveValue: async (_authorId: string, key: string) =>
+      key === 'plot.collab_max_citations' ? maxCitations : undefined
+  } as never);
+}
+
 beforeEach(async () => {
   vi.clearAllMocks();
   archiveEnqueue.mockResolvedValue(undefined);
@@ -308,5 +317,52 @@ describe('CollabTaskHandler (T13 role_profile 编排)', () => {
     });
     expect(summary.citation_count).toBe(2);
     expect(writebackApply).toHaveBeenCalledTimes(1);
+  });
+
+  // W28 P1 #16：引用条数按任务作者生效值（缺省仍为注册表默认 8）
+  it('作者覆盖 plot.collab_max_citations → 检索按生效值取引用', async () => {
+    const charId = await seedCharacter(fixture.workId);
+    const agentId = await seedAgent(fixture.authorId, 'flowise', 'cf-123');
+    await seedSettings(fixture.workId, charId, agentId);
+    const handler = makeHandlerWithMaxCitations(12);
+
+    fastGptSearch.mockResolvedValue({ datasetId: 'ds-1', hits });
+    channelInvoke.mockResolvedValue({
+      rawText: JSON.stringify({ fields: { identity: '边城少年·新', personality: '坚韧·新' } }),
+      model: 'flowise',
+      latencyMs: 10
+    } as AgentChannelResult);
+    writebackApply.mockResolvedValue({ writebackId: randomUUID(), appliedVersion: 2 });
+
+    await handler.handle({
+      ...baseTask,
+      authorId: fixture.authorId,
+      workId: fixture.workId,
+      inputSummary: { character_id: charId, fields: ['identity', 'personality'], instruction: '补充角色' }
+    });
+    expect(fastGptSearch).toHaveBeenCalledWith('补充角色', 12, fixture.authorId);
+  });
+
+  it('未装配功能设置 → 检索沿用默认 8 条', async () => {
+    const charId = await seedCharacter(fixture.workId);
+    const agentId = await seedAgent(fixture.authorId, 'flowise', 'cf-123');
+    await seedSettings(fixture.workId, charId, agentId);
+    const handler = makeHandler();
+
+    fastGptSearch.mockResolvedValue({ datasetId: 'ds-1', hits });
+    channelInvoke.mockResolvedValue({
+      rawText: JSON.stringify({ fields: { identity: '边城少年·新', personality: '坚韧·新' } }),
+      model: 'flowise',
+      latencyMs: 10
+    } as AgentChannelResult);
+    writebackApply.mockResolvedValue({ writebackId: randomUUID(), appliedVersion: 2 });
+
+    await handler.handle({
+      ...baseTask,
+      authorId: fixture.authorId,
+      workId: fixture.workId,
+      inputSummary: { character_id: charId, fields: ['identity', 'personality'], instruction: '补充角色' }
+    });
+    expect(fastGptSearch).toHaveBeenCalledWith('补充角色', 8, fixture.authorId);
   });
 });

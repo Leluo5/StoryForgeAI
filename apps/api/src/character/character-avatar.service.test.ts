@@ -103,4 +103,34 @@ describe('CharacterAvatarService', () => {
     expect(actions).toContain('avatar_adopt');
     expect(actions).toContain('avatar_fail');
   });
+
+  // W28 P1 #14：头像体积上限按作者生效值（缺省仍为注册表默认 1MB）
+  it('作者覆盖 character.avatar_max_mb → 体积校验按生效值放宽', async () => {
+    const charId = await createCharacter('江离');
+    // 1.5MB SVG：默认 1MB 拒绝，覆盖到 2MB 通过
+    const bigSvg = `<svg>${'a'.repeat(1536 * 1024)}</svg>`;
+    const providerStub = {
+      generate: async () => ({ data: bigSvg, mime: 'image/svg+xml' as const, width: 64, height: 64 })
+    };
+
+    const strict = new CharacterAvatarService(
+      fixture.dataSource,
+      auditMock as never,
+      providerStub as never
+    );
+    await expect(strict.generate(fixture.authorId, fixture.workId, charId)).rejects.toThrow(/超 1MB/);
+
+    const lenient = new CharacterAvatarService(
+      fixture.dataSource,
+      auditMock as never,
+      providerStub as never,
+      {
+        getEffectiveValue: async (_authorId: string, key: string) =>
+          key === 'character.avatar_max_mb' ? 2 : undefined
+      } as never
+    );
+    const asset = await lenient.generate(fixture.authorId, fixture.workId, charId);
+    expect(asset.byte_size).toBeGreaterThan(1024 * 1024);
+    expect(asset.status).toBe('pending');
+  });
 });

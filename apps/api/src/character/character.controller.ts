@@ -5,6 +5,8 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  Logger,
+  Optional,
   Param,
   Patch,
   Post,
@@ -28,8 +30,16 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { CharacterGrowthEventEntity } from '../database/character-growth-event.entity';
 import { CharacterRelationEntity } from '../database/character-relation.entity';
+import type { FeatureSettingValue } from '@storyforge/contracts';
 import { CharacterService, type CreateCharacterInput, type UpdateCharacterInput } from './character.service';
 import { SelectionIndexService } from '../selection/selection-index.service';
+import { FeatureSettingsService } from '../feature-settings/feature-settings.service';
+import {
+  DEFAULT_CHARACTER_LIST_LIMITS,
+  resolveCharacterListLimits,
+  type CharacterListLimitKey,
+  type CharacterListLimits
+} from '../feature-settings/feature-limits';
 
 type CreateCharacterRequest = z.infer<typeof createCharacterRequestSchema>;
 type UpdateCharacterRequest = z.infer<typeof updateCharacterRequestSchema>;
@@ -46,9 +56,6 @@ const SIX_DIMS = [
   'age_band'
 ] as const;
 
-const DEFAULT_LIMIT = 200;
-const MAX_LIMIT = 500;
-
 /**
  * M3c-2 角色接口（T21，9 个端点）。
  * 注意：`duplicates` / `random` / `index` 静态段必须声明在 `:characterId` 之前。
@@ -56,10 +63,14 @@ const MAX_LIMIT = 500;
 @Controller()
 @UseGuards(SessionGuard)
 export class CharacterController {
+  private readonly logger = new Logger(CharacterController.name);
+
   constructor(
     @Inject(CharacterService) private readonly characters: CharacterService,
     @Inject(SelectionIndexService) private readonly selectionIndex: SelectionIndexService,
-    @Inject(DataSource) private readonly dataSource: DataSource
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    /** W28 P1：角色列表默认条数 / 单次上限按请求作者生效值；缺省注入时回落到注册表默认（200 / 500） */
+    @Optional() @Inject(FeatureSettingsService) private readonly featureSettings: FeatureSettingsService | null = null
   ) {}
 
   // ── 静态段优先 ──
@@ -99,7 +110,8 @@ export class CharacterController {
     @Param('workId') workId: string,
     @Query() query: Record<string, string | undefined>
   ) {
-    const limit = this.parseLimit(query.limit);
+    const limits = await this.readListLimits(request.author.id);
+    const limit = this.parseLimit(query.limit, limits);
     const offset = this.parseCursor(query.cursor);
     const status = this.parseStatus(query.status);
     const keyword = (query.keyword ?? '').trim().toLowerCase();
@@ -262,11 +274,32 @@ export class CharacterController {
 
   // ── 查询参数解析 ──
 
-  private parseLimit(raw: string | undefined): number {
-    if (raw === undefined || raw === '') return DEFAULT_LIMIT;
+  /**
+   * 读取作者级角色列表额度（W28 P1）。
+   * 未注入 FeatureSettingsService（单测）或读取失败（DB 异常）→ 注册表默认，不阻断列表。
+   */
+  private async readListLimits(authorId: string): Promise<CharacterListLimits> {
+    if (!this.featureSettings) return DEFAULT_CHARACTER_LIST_LIMITS;
+    try {
+      const [defaultLimit, maxLimit] = await Promise.all([
+        this.featureSettings.getEffectiveValue(authorId, 'character.list_default_limit'),
+        this.featureSettings.getEffectiveValue(authorId, 'character.list_max_limit')
+      ]);
+      const values: Partial<Record<CharacterListLimitKey, FeatureSettingValue>> = {};
+      if (defaultLimit !== undefined) values['character.list_default_limit'] = defaultLimit;
+      if (maxLimit !== undefined) values['character.list_max_limit'] = maxLimit;
+      return resolveCharacterListLimits(values);
+    } catch (error) {
+      this.logger.warn(`读取角色列表额度失败，回落默认值：${String((error as Error)?.message ?? error)}`);
+      return DEFAULT_CHARACTER_LIST_LIMITS;
+    }
+  }
+
+  private parseLimit(raw: string | undefined, limits: CharacterListLimits): number {
+    if (raw === undefined || raw === '') return limits.defaultLimit;
     const value = Number(raw);
-    if (!Number.isInteger(value) || value < 1 || value > MAX_LIMIT) {
-      throw new UnprocessableEntityException({ message: 'limit 必须为 1~500 的整数' });
+    if (!Number.isInteger(value) || value < 1 || value > limits.maxLimit) {
+      throw new UnprocessableEntityException({ message: `limit 必须为 1~${limits.maxLimit} 的整数` });
     }
     return value;
   }

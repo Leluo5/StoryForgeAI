@@ -69,6 +69,26 @@ describe('KnowledgeIngestService', () => {
     });
   });
 
+  // W28 P1 #5：单文件上限按作者生效值（缺省仍为注册表默认 20MB）
+  it('uploadFiles：作者覆盖 knowledge.upload_max_mb → 体积超限进 rejected', async () => {
+    const jobService = new KnowledgeJobService(dataSource, fakeQueue);
+    const strict = new KnowledgeIngestService(dataSource, jobService, {
+      getEffectiveValue: async (_authorId: string, key: string) =>
+        key === 'knowledge.upload_max_mb' ? 1 : undefined
+    } as never);
+    const big = { originalname: 'big.txt', buffer: Buffer.alloc(2 * 1024 * 1024, 0x61), mimetype: 'text/plain' };
+
+    // 默认上限 20MB：同一文件正常入队
+    const lenientResp = await service.uploadFiles(fixture.authorId, [big], { scope: 'global' });
+    expect(lenientResp.jobs).toHaveLength(1);
+    expect(lenientResp.rejected).toHaveLength(0);
+
+    // 作者上限 1MB：同一文件被拒
+    const strictResp = await strict.uploadFiles(fixture.authorId, [big], { scope: 'global' });
+    expect(strictResp.jobs).toHaveLength(0);
+    expect(strictResp.rejected[0]!.code).toBe('KNOWLEDGE_FILE_TOO_LARGE');
+  });
+
   it('uploadFiles：无文件抛 404', async () => {
     await expect(service.uploadFiles(fixture.authorId, [], { scope: 'global' })).rejects.toMatchObject({
       response: { code: 'KNOWLEDGE_FILE_MISSING' }
