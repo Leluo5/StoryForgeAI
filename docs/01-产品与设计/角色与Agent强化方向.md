@@ -1,6 +1,7 @@
 # 角色与 Agent 强化方向
 
-> 版本：v1.1 · 状态：已确认（2026-12-02）
+> 版本：v1.2 · 状态：已确认（2026-12-02）；2026-12-20 §一 现状基线回写
+> 变更：v1.2（2026-12-20，基线 main `de5a1de`，纯文档）§一「子图注入」「多角色协同」两行由「未交付/无同场编排」改为删除线 + 已交付实测（子图 `apps/api/src/character/subgraph/` + `AI_SUBGRAPH_INJECTION`；同场 `character-duet.service.ts` + `CHARACTER_DUET`），并注明设计命名 `SubgraphInjectFacade` / `RelationTypeNormalizer` 未照搬、等价能力落在 `subgraph.service.ts` / `relation-classification.ts`；六个方向与优先级结论未改。
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 类型：产品方向 / 交互策略
 > 适用范围：产品、设计、研发（方向评审与切片依据）
@@ -33,9 +34,9 @@
 | 关系与图谱 | 5 组 23 类、方向与反向称谓、同一对角色多关系并存、画布/列表/归档 | [M3c-2 README](../04-功能交付档案/M3c-2-角色版图/README.md) §四 |
 | 角色-Agent 配置 | `role_agent_bindings`、`role_agent`、11 步 `flow_progress` 已存在；无运行时角色 Agent 调用；`memory_state` 未落地 | [F10 技术方案](../04-功能交付档案/F10-智能体管理/技术方案.md) §1.3；[ADR-0002](../02-技术与架构/架构决策记录/0002-角色Agent机制决策.md) |
 | 角色资料生成 | F11 已读取 `characters` 字段生成并写回角色资料（测试角色 + 白名单字段）；不覆盖正文与推衍 | [F11 README](../04-功能交付档案/F11-多平台Agent协同/README.md) §一 |
-| 子图注入 | 未交付；`RelationTypeNormalizer` 与 `SubgraphInjectFacade` 仍为待实现 | [知识库与角色图谱文档索引](./知识库与角色图谱文档索引.md) §六 |
+| 子图注入 | ~~未交付；`RelationTypeNormalizer` 与 `SubgraphInjectFacade` 仍为待实现~~ → **2026-12-20 复核：已交付**（M3c-7，PR #16）：`apps/api/src/character/subgraph/`（`source-loader` / `expander` / `renderer` / `seed-selector` / `tag-filter` / `graph-view`）+ `subgraph.controller.ts`，注入开关 `AI_SUBGRAPH_INJECTION` 默认关；设计命名 `SubgraphInjectFacade` / `RelationTypeNormalizer` 未照搬，等价能力在 `subgraph.service.ts` 与 `relation-classification.ts` | [知识库与角色图谱文档索引](./知识库与角色图谱文档索引.md) §六 |
 | 出场与正文 | 归档段落锚点，按姓名与别名精确匹配；M-Ed-4 规划 `roleMarks` 手动标记出场 | [M3c-2 需求](../04-功能交付档案/M3c-2-角色版图/01-需求澄清.md) §3.5；[M-Ed-4](./写作工作台M-Ed-4-联动与快捷键.md) |
-| 多角色协同 | 无同场编排；推衍角色带入上限 6 在 M3c-4 规划中 | [M3c-4 需求](../04-功能交付档案/M3c-4-剧情增强/01-需求澄清.md) §2 |
+| 多角色协同 | ~~无同场编排~~ → **2026-12-20 复核：已交付**（RA-5）：`character-duet.service.ts` 同场并行编排 + 开关 `CHARACTER_DUET` 默认关；推衍角色带入上限 6 已在 M3c-4 交付 | [M3c-4 需求](../04-功能交付档案/M3c-4-剧情增强/01-需求澄清.md) §2 |
 | 档案来源 | 知识库 `character` 是作者级全局档案；版图 `characters` 是作品级实例；字段不同、无映射、无外键 | [知识库字段定义](./知识库结构化字段详细定义.md) §七；[M3c-2 技术方案](../04-功能交付档案/M3c-2-角色版图/02-技术方案.md) §12.2 |
 
 > 【注意】本文的「角色 Agent」指按作品与角色隔离上下文、可绑定工具与记忆的生成单元，不是独立对话机器人。现有 `role_id` 属于 legacy Agent 域；新方向统一使用 `work_id + character_id`，详见 §九。
