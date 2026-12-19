@@ -7,9 +7,11 @@ import { CharacterMapTaskHandler } from './character-map.handler';
 import {
   CHARACTER_MAP_MODEL_PROVIDER,
   MockCharacterMapModelProvider,
+  type CharacterMapModelContext,
   type CharacterMapModelProvider,
   type CharacterMapOutput
 } from './character-map.model';
+import { computePairKey } from './character-candidate.normalize';
 
 let fixture: WritingFixture;
 let auditMock: { record: ReturnType<typeof vi.fn> };
@@ -179,5 +181,50 @@ describe('CharacterMapTaskHandler', () => {
   it('failDraft 为 best-effort 空实现（建图直接落库，无草稿可标）', async () => {
     const h = makeHandler(new MockCharacterMapModelProvider());
     await expect(h.failDraft(ctx as never, {})).resolves.toBeUndefined();
+  });
+
+  it('模型上下文带上关系类型与已有版图摘要（已有边按角色名 + 类型 label 摘要）', async () => {
+    const a = await quickChar('甲');
+    const b = await quickChar('乙');
+    await quickChar('丙');
+    const spouse = await findTypeByCode('kinship_spouse');
+    const relRepo = fixture.dataSource.getRepository(CharacterRelationEntity);
+    await relRepo.save(
+      relRepo.create({
+        id: require('node:crypto').randomUUID(),
+        work_id: fixture.workId,
+        source_id: a,
+        target_id: b,
+        type_id: spouse.id,
+        directed: spouse.directed,
+        pair_key: computePairKey(a, b),
+        label: spouse.label,
+        reverse_label: spouse.reverse_label,
+        color: '#FF6B6B',
+        line_style: 'solid',
+        tag: spouse.label,
+        origin: 'manual'
+      })
+    );
+
+    const contexts: CharacterMapModelContext[] = [];
+    const h = makeHandler({
+      generateCharacterMap: async (context) => {
+        contexts.push(context);
+        return { relations: [] };
+      }
+    });
+    await h.handle({ ...ctx, authorId: fixture.authorId, workId: fixture.workId });
+
+    expect(contexts).toHaveLength(1);
+    const captured = contexts[0]!;
+    expect(captured.characters).toHaveLength(3);
+    expect(captured.characters.map((c) => c.name)).toEqual(
+      expect.arrayContaining(['甲', '乙', '丙'])
+    );
+    expect(captured.relationTypes?.map((t) => t.code)).toContain('kinship_spouse');
+    expect(captured.existingRelations).toEqual([
+      { source_name: '甲', target_name: '乙', relation_type: '夫妻' }
+    ]);
   });
 });

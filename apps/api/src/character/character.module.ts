@@ -74,12 +74,12 @@ import { CharacterDuetController } from './character-duet.controller';
 import { SubgraphSourceLoader } from './subgraph/source-loader.service';
 import { SubgraphService } from './subgraph/subgraph.service';
 import { SubgraphController } from './subgraph/subgraph.controller';
+import { CHARACTER_MAP_MODEL_PROVIDER } from './character-map.model';
 import {
-  CHARACTER_MAP_MODEL_PROVIDER,
-  MockCharacterMapModelProvider
-} from './character-map.model';
+  buildCharacterMapModelProvider,
+  resolveCharacterMapModelFromEnv
+} from './character-map.real.provider';
 import { AiTaskModule } from '../ai/ai-task.module';
-import { env } from '../config/env';
 
 // M3c-2 角色版图模块：角色 / 关系 / 视图 / 成长线 / 归档锚点
 @Module({
@@ -157,9 +157,9 @@ import { env } from '../config/env';
     SubgraphSourceLoader,
     // M3c-7 T07：子图预览编排（来源 → 种子 → 扩展 → 标签 → 截断 → 渲染）
     SubgraphService,
-    // M4-T8 AI 建图模型 Provider：Mock 占位（与 PlotModelProvider/AiModelProvider 同模式）
-    // E2E（NODE_ENV=test）加延迟制造「发起→消费」窗口；生产/开发 0 延迟
-    { provide: CHARACTER_MAP_MODEL_PROVIDER, useFactory: () => new MockCharacterMapModelProvider({ latencyMs: env.NODE_ENV === 'test' ? 200 : 0 }) },
+    // M4-T8 AI 建图模型 Provider：装配口径同章节 / 剧情（测试环境或开关 mock / 凭据缺失回退 Mock）
+    // 运行期「未配置 / 超时 / 限流 / 上游错误」由 FallbackCharacterMapModelProvider 回退 Mock 并记录原因
+    { provide: CHARACTER_MAP_MODEL_PROVIDER, useFactory: () => buildCharacterMapModelProvider(resolveCharacterMapModelFromEnv()) },
     AuditService
   ],
   controllers: [

@@ -8,8 +8,10 @@ import { seedCharacterRelationTypes } from '../database/character-relation-type.
 import { AuditService } from '../revision/audit.service';
 import { computePairKey } from './character-candidate.normalize';
 import {
+  CHARACTER_MAP_EXISTING_RELATION_LIMIT,
   CHARACTER_MAP_MODEL_PROVIDER,
   type CharacterMapCharacterInput,
+  type CharacterMapExistingRelation,
   type CharacterMapModelProvider,
   type CharacterMapRelationOutput
 } from './character-map.model';
@@ -76,7 +78,6 @@ export class CharacterMapTaskHandler {
       age_band: c.age_band,
       faction: c.faction
     }));
-    const output = await this.model.generateCharacterMap({ workId, characters: input });
 
     // 角色引用查找表：name（含 name_key）与 id 均可作为 from/to
     const byId = new Map<string, CharacterEntity>();
@@ -87,10 +88,21 @@ export class CharacterMapTaskHandler {
       if (c.name_key) byName.set(c.name_key.toLowerCase(), c);
     }
 
+    // 关系类型与已有边摘要一并交给模型：类型 code 归一口径 + 避免重复输出既有关系
+    const types = await this.dataSource
+      .getRepository(CharacterRelationTypeEntity)
+      .find({ where: { work_id: workId }, order: { sort_order: 'ASC' } });
+    const existingRelations = await this.loadExistingRelations(workId, byId);
+
+    const output = await this.model.generateCharacterMap({
+      workId,
+      characters: input,
+      relationTypes: types.map((t) => ({ code: t.code, label: t.label, directed: t.directed })),
+      existingRelations
+    });
+
     return this.dataSource.transaction(async (manager) => {
-      const typeRepo = manager.getRepository(CharacterRelationTypeEntity);
       const relRepo = manager.getRepository(CharacterRelationEntity);
-      const types = await typeRepo.find({ where: { work_id: workId }, order: { sort_order: 'ASC' } });
       const fallbackType = types[0] ?? null;
 
       let created = 0;
@@ -167,6 +179,29 @@ export class CharacterMapTaskHandler {
   /** 任务失败时无草稿可标（建图直接落库），best-effort 空实现 */
   async failDraft(_context: CharacterMapTaskContext, _error: Record<string, unknown>): Promise<void> {
     // 建图为单步落库，无草稿状态机可回滚
+  }
+
+  /**
+   * 已有版图摘要：按创建顺序取前 N 条边（上限见 CHARACTER_MAP_EXISTING_RELATION_LIMIT）；
+   * 对端角色已归档 / 合并（不在 active 列表）的边跳过，避免把不存在于输入的角色带进提示词。
+   */
+  private async loadExistingRelations(
+    workId: string,
+    byId: Map<string, CharacterEntity>
+  ): Promise<CharacterMapExistingRelation[]> {
+    const rows = await this.dataSource.getRepository(CharacterRelationEntity).find({
+      where: { work_id: workId },
+      order: { created_at: 'ASC' },
+      take: CHARACTER_MAP_EXISTING_RELATION_LIMIT
+    });
+    const summary: CharacterMapExistingRelation[] = [];
+    for (const row of rows) {
+      const source = byId.get(row.source_id);
+      const target = byId.get(row.target_id);
+      if (!source || !target) continue;
+      summary.push({ source_name: source.name, target_name: target.name, relation_type: row.label });
+    }
+    return summary;
   }
 
   private resolveChar(

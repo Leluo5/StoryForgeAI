@@ -24,10 +24,31 @@ export interface CharacterMapOutput {
   relations: CharacterMapRelationOutput[];
 }
 
-/** 建图模型 Provider 输入：作品上下文 + 已入库角色 */
+/** 建图可用关系类型（归一类型，来自 character_relation_types 表） */
+export interface CharacterMapRelationTypeInput {
+  code: string;
+  label: string;
+  directed?: boolean;
+}
+
+/** 建图已有边摘要（同一作品已落库的无向边，用于避免模型重复输出） */
+export interface CharacterMapExistingRelation {
+  source_name: string;
+  target_name: string;
+  relation_type: string;
+}
+
+/** 已有边摘要条数上限（handler 取数与提示词截断共用同一口径） */
+export const CHARACTER_MAP_EXISTING_RELATION_LIMIT = 120;
+
+/** 建图模型 Provider 输入：作品上下文 + 已入库角色 + 关系类型 + 已有版图摘要 */
 export interface CharacterMapModelContext {
   workId: string;
   characters: CharacterMapCharacterInput[];
+  /** 允许输出的关系类型（可选：未提供时提示词省略该段） */
+  relationTypes?: CharacterMapRelationTypeInput[];
+  /** 已有关系边摘要（可选：未提供时提示词省略该段） */
+  existingRelations?: CharacterMapExistingRelation[];
 }
 
 /** 可插拔建图模型 Provider 接口（character 域，不复用章节域 AiModelProvider 的 ProseMirror 结构） */
@@ -39,11 +60,12 @@ export interface CharacterMapModelProvider {
 /** DI 注入令牌（接口无运行时元数据，用 Symbol 注入） */
 export const CHARACTER_MAP_MODEL_PROVIDER = Symbol('CHARACTER_MAP_MODEL_PROVIDER');
 
-/** 建图模型错误：携带可重试标记 */
+/** 建图模型错误：携带可重试标记与错误码（供降级判定与任务状态机） */
 export class CharacterMapModelError extends Error {
   constructor(
     message: string,
-    public readonly retryable = true
+    public readonly retryable = true,
+    public readonly code = 'CHARACTER_MAP_MODEL_ERROR'
   ) {
     super(message);
     this.name = 'CharacterMapModelError';
