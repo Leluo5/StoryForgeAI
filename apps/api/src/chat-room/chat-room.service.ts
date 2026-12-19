@@ -22,8 +22,8 @@ type ContinueDto = ChatRoomContinueInput;
 
 /**
  * 房间推衍模型 Provider（M4-T2）。
- * 旧 story_thread.py 走内存态推衍；新架构经 Provider 抽象，Mock 保证确定性（同种子同输入 → 同输出），
- * 真实 LLM 接入不阻塞本里程碑（对齐 ai-model.provider.ts 的 Mock 优先模式）。
+ * 旧 story_thread.py 走内存态推衍；新架构经 Provider 抽象，Mock 保证确定性（同种子同输入 → 同输出）。
+ * 真实 LLM 由 real-chat-room-llm.provider.ts 按 env 装配，未配置或调用失败时回退本 Mock。
  */
 export interface ChatRoomModelContext {
   workId: string;
