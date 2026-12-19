@@ -1,15 +1,19 @@
 import type { CharacterConsistencyRule, CharacterFinding } from './character-consistency';
+import { characterIgnoreKey } from './character-consistency';
 
-// W2 · 5c 忽略记录（前端本地兜底）。
-// 后端一致性中心目前只持久化 W25a 六条规则；角色称呼规则尚未进入服务端 finding 表。
-// 为不阻断作者闭环，这里按作品在 localStorage 记录「规则 + 指纹 + 原因 + 次数」，
-// 语义与现有一致性中心一致（必须填原因、按作品累计），但不宣称服务端已持久化。
-// 后端补齐后（契约新增规则码与位置字段），应迁移到现有 ignore_stats。
+// W2 · 5c 忽略记录（本地兜底）。
+// 主路径已是服务端 consistency_ignores（PUT/DELETE .../ignores，跨设备 + 跨 run 抑制）；
+// 这里只在服务端角色称呼规则未开启/不可用时使用，语义与现有一致性中心一致
+// （必须填原因、按作品累计），但明确标注「仅本机」，不上报、不宣称已同步。
+//
+// 键口径（契约口径方案 §四 4.1）：rule + chapter + paragraph_pid + match，**不含 offset**。
+// 历史记录按旧 `finding.id`（含 offset）保存，读取时保留并兼容匹配，新写入一律用稳定键。
 
 const KEY_PREFIX = 'editor.consistency.characterIgnore.';
 
 export interface CharacterIgnoreRecord {
-  fingerprint: string;
+  /** 稳定键（`characterIgnoreKey`）；历史记录为旧 finding.id */
+  key: string;
   rule_code: CharacterConsistencyRule;
   reason: string;
   ignored_at: string;
@@ -25,13 +29,20 @@ export function readCharacterIgnores(workId: string): CharacterIgnoreRecord[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is CharacterIgnoreRecord => (
-      typeof item === 'object'
-      && item !== null
-      && typeof (item as CharacterIgnoreRecord).fingerprint === 'string'
-      && typeof (item as CharacterIgnoreRecord).reason === 'string'
-      && typeof (item as CharacterIgnoreRecord).rule_code === 'string'
-    ));
+    return parsed.flatMap((item): CharacterIgnoreRecord[] => {
+      if (typeof item !== 'object' || item === null) return [];
+      // 兼容旧结构：{ fingerprint, rule_code, reason, ignored_at }，其中 fingerprint 是含 offset 的 finding.id
+      const record = item as Partial<CharacterIgnoreRecord> & { fingerprint?: string };
+      const key = typeof record.key === 'string' ? record.key : record.fingerprint;
+      if (typeof key !== 'string' || !key) return [];
+      if (typeof record.reason !== 'string' || typeof record.rule_code !== 'string') return [];
+      return [{
+        key,
+        rule_code: record.rule_code as CharacterConsistencyRule,
+        reason: record.reason,
+        ignored_at: typeof record.ignored_at === 'string' ? record.ignored_at : new Date(0).toISOString()
+      }];
+    });
   } catch {
     return [];
   }
@@ -49,22 +60,36 @@ function write(workId: string, records: CharacterIgnoreRecord[]): void {
 export function addCharacterIgnore(workId: string, finding: CharacterFinding, reason: string): CharacterIgnoreRecord | null {
   const trimmed = reason.trim();
   if (!trimmed) return null;
+  const stable = characterIgnoreKey(finding);
   const records = readCharacterIgnores(workId);
-  const existing = records.find((record) => record.fingerprint === finding.id);
   const next: CharacterIgnoreRecord = {
-    fingerprint: finding.id,
+    key: stable,
     rule_code: finding.rule_code,
     reason: trimmed,
     ignored_at: new Date().toISOString()
   };
-  write(workId, existing
-    ? records.map((record) => (record.fingerprint === finding.id ? next : record))
+  write(workId, records.some((record) => record.key === stable)
+    ? records.map((record) => (record.key === stable ? next : record))
     : [...records, next]);
   return next;
 }
 
+/** 解除忽略（按稳定键；历史记录按旧 finding.id 也能解除） */
+export function removeCharacterIgnore(workId: string, finding: CharacterFinding): void {
+  const stable = characterIgnoreKey(finding);
+  const legacy = finding.id;
+  write(workId, readCharacterIgnores(workId).filter(
+    (record) => record.key !== stable && record.key !== legacy
+  ));
+}
+
+/**
+ * 是否已忽略：稳定键优先，同时兼容历史 finding.id（含 offset）。
+ * 历史记录只在本地兜底模式生效，且改字后可能失配——这是旧数据的已知限制。
+ */
 export function isIgnored(records: readonly CharacterIgnoreRecord[], finding: CharacterFinding): boolean {
-  return records.some((record) => record.fingerprint === finding.id);
+  const stable = characterIgnoreKey(finding);
+  return records.some((record) => record.key === stable || record.key === finding.id);
 }
 
 export function ignoreCountByRule(records: readonly CharacterIgnoreRecord[]): Record<string, number> {

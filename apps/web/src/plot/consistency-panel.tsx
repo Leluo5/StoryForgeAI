@@ -256,6 +256,7 @@ export function ConsistencyPanel({
           workId={workId}
           chapterId={(characterChapterId ?? chapterId)!}
           characterClient={characterClient}
+          consistencyClient={client}
           onOpenChapter={onOpenChapter}
           onOpenCharacter={onOpenCharacter}
           {...(loadTree ? { loadTree } : {})}
