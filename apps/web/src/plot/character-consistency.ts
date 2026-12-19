@@ -1,5 +1,6 @@
 import type { Node } from 'prosemirror-model';
 import type { Character, CharacterStatus } from '@storyforge/contracts';
+import { buildCharacterNameIndex } from '../character/character-name-index';
 
 // ───────────────────────────── W2 · 5c 角色称呼一致性规则 ─────────────────────────────
 // 真源：产品方案 §六。
@@ -456,13 +457,4 @@ export function runCharacterConsistency(
 }
 
 /** 按角色名/别名构建索引（5c 与 6c 共用，不引入额外接口） */
-export function buildCharacterNameIndex(characters: readonly Character[]): Map<string, Character> {
-  const index = new Map<string, Character>();
-  for (const character of characters) {
-    index.set(character.name.toLocaleLowerCase(), character);
-    for (const alias of character.aliases) {
-      if (!index.has(alias.toLocaleLowerCase())) index.set(alias.toLocaleLowerCase(), character);
-    }
-  }
-  return index;
-}
+export const buildCharacterNameIndexForHover = buildCharacterNameIndex;

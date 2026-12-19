@@ -466,3 +466,30 @@
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
   cursor: pointer;
 }
+
+/* W3 6f 纸感主题：只改正文编辑区，不改全局主题 */
+.workbench.theme-paper .workbench-center {
+  background: #efe6d5;
+}
+
+.workbench.theme-paper .ProseMirror {
+  background: #f7f1e5;
+  color: #3d3327;
+  font-family: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, serif;
+  line-height: 1.95;
+  padding: 32px 48px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(120, 98, 66, 0.12);
+}
+
+.workbench.theme-night .workbench-center {
+  background: #1c2430;
+}
+
+.workbench.theme-night .ProseMirror {
+  background: #232d3b;
+  color: #e8e2d6;
+  line-height: 1.9;
+  padding: 32px 48px;
+  border-radius: 4px;
+}
