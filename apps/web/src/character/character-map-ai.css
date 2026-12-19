@@ -1,0 +1,103 @@
+/* M4-T8 AI 建图面板：与归档 / 新建弹层同层级的绝对定位弹层 */
+.character-map-ai {
+  position: absolute;
+  inset: 16px;
+  z-index: 26;
+  overflow: auto;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border-secondary, #e5e7eb);
+  background: var(--bg-primary, #ffffff);
+  box-shadow: 0 12px 32px rgb(15 23 42 / 24%);
+}
+
+.character-map-ai__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.character-map-ai__head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.character-map-ai__hint {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary, #6b7280);
+}
+
+.character-map-ai__empty,
+.character-map-ai__status,
+.character-map-ai__progress,
+.character-map-ai__error {
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+
+.character-map-ai__empty,
+.character-map-ai__status {
+  color: var(--text-secondary, #6b7280);
+}
+
+.character-map-ai__error {
+  color: var(--danger-600, #b91c1c);
+}
+
+.character-map-ai__progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.character-map-ai__spinner {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 2px solid var(--brand-200, #c7d2fe);
+  border-top-color: var(--brand-600, #4338ca);
+  animation: character-map-ai-spin 0.9s linear infinite;
+}
+
+.character-map-ai__check {
+  font-size: 12px;
+  color: var(--text-tertiary, #9ca3af);
+}
+
+.character-map-ai__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.character-map-ai__actions button {
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-secondary, #e5e7eb);
+  background: var(--bg-primary, #ffffff);
+  cursor: pointer;
+}
+
+.character-map-ai__actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@keyframes character-map-ai-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .character-map-ai__spinner {
+    animation: none;
+  }
+}

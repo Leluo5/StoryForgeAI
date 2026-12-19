@@ -148,6 +148,19 @@ describe('character-client · 成长线 / 头像 / AI', () => {
     await characterClient.listGrowthEvents(workId, characterId);
     expect(calls[3]).toMatchObject({ url: `/api/v1/works/${workId}/characters/${characterId}/growth-events`, method: 'GET' });
   });
+  it('AI 建图：发起走 generate（POST），查询走作品级任务路径（GET）', async () => {
+    const aiTaskId = '55555555-5555-4555-8555-555555555555';
+    await characterClient.generateCharacterMap(workId);
+    expect(calls[0]).toMatchObject({
+      method: 'POST',
+      url: `/api/v1/works/${workId}/character-map/generate`
+    });
+    await characterClient.getCharacterMapTask(workId, aiTaskId);
+    expect(calls[1]).toMatchObject({
+      method: 'GET',
+      url: `/api/v1/works/${workId}/character-map/tasks/${aiTaskId}`
+    });
+  });
 });
 
 describe('character-client · 锚点 / 导入导出 / 剧情归属', () => {

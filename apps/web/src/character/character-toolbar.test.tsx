@@ -69,6 +69,7 @@ function renderToolbar(client: CharacterClient, onImported = vi.fn()) {
       onDimensionChange={() => {}}
       resultCount={0}
       busy={false}
+      onOpenMapAi={() => {}}
     />
   );
   return onImported;
