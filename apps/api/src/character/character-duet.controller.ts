@@ -17,7 +17,7 @@ import { createDuetTaskSchema, duetMergeSchema } from '@storyforge/contracts';
 import { CsrfGuard } from '../auth/csrf.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { ok, type AuthenticatedRequest, type SuccessEnvelope } from '../common/http';
-import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import {
   CharacterDuetService,
   type DuetGroupView,
@@ -68,10 +68,17 @@ function parseDuetMerge(body: unknown): DuetMerge {
 @Controller()
 @UseGuards(SessionGuard)
 export class CharacterDuetController {
-  constructor(@Inject(CharacterDuetService) private readonly duet: CharacterDuetService) {}
+  constructor(
+    @Inject(CharacterDuetService) private readonly duet: CharacterDuetService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
+  ) {}
 
-  private assertEnabled(): void {
-    if (!env.CHARACTER_DUET) {
+  private async assertEnabled(request: AuthenticatedRequest, workId: string): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('CHARACTER_DUET', {
+      authorId: request.author.id,
+      workId
+    });
+    if (!enabled) {
       throw new NotFoundException({
         code: CHARACTER_DUET_DISABLED,
         message: '同场编排未启用'
@@ -87,7 +94,7 @@ export class CharacterDuetController {
     @Param('workId') workId: string,
     @Body() body: unknown
   ): Promise<SuccessEnvelope<DuetGroupView>> {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     const input = parseCreateDuetTask(body, workId);
     return ok(request, await this.duet.createGroup(request.author.id, workId, input));
   }
@@ -99,7 +106,7 @@ export class CharacterDuetController {
     @Param('workId') workId: string,
     @Param('id') id: string
   ): Promise<SuccessEnvelope<DuetGroupView>> {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.duet.getGroup(request.author.id, workId, id));
   }
 
@@ -113,7 +120,7 @@ export class CharacterDuetController {
     @Param('id') id: string,
     @Body() body: unknown
   ): Promise<SuccessEnvelope<DuetMergeResult>> {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     const input = parseDuetMerge(body);
     return ok(request, await this.duet.mergeGroup(request.author.id, workId, id, input));
   }

@@ -13,6 +13,7 @@ import {
   HttpStatus,
   Inject,
   NotFoundException,
+  Optional,
   Param,
   Post,
   Req,
@@ -35,6 +36,7 @@ import { CsrfGuard } from '../../auth/csrf.guard';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../../common/http';
 import { env } from '../../config/env';
+import { RuntimeFlagsService } from '../../runtime-flags/runtime-flags.service';
 import { RecommendationService } from './recommendation.service';
 import { RecommendationEventsService } from './recommendation-events.service';
 import { RecommendationFeedbackService } from './recommendation-feedback.service';
@@ -67,11 +69,22 @@ export class RecommendationController {
     @Inject(RecommendationService) private readonly recommendation: RecommendationService,
     @Inject(RecommendationEventsService) private readonly events: RecommendationEventsService,
     @Inject(DataSource) private readonly dataSource: DataSource,
-    @Inject(RecommendationFeedbackService) private readonly feedback: RecommendationFeedbackService
+    @Inject(RecommendationFeedbackService) private readonly feedback: RecommendationFeedbackService,
+    /** 批次 4：RECOMMENDATION_V1 运行态开关；缺省注入（单测直接 new）时回落 env 直读 */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
   ) {}
 
-  private assertEnabled(): void {
-    if (!env.RECOMMENDATION_V1) {
+  /** 批次 4（灰度计划 §三）：改走运行态判定；关闭态仍 404 + RECOMMENDATION_DISABLED */
+  private async assertEnabled(request: AuthenticatedRequest, workId: string): Promise<void> {
+    const enabled = this.runtimeFlags
+      ? await this.runtimeFlags.isEnabled('RECOMMENDATION_V1', {
+          authorId: request.author.id,
+          workId
+        })
+      : env.RECOMMENDATION_V1;
+    if (!enabled) {
       throw new NotFoundException({
         code: RECOMMENDATION_DISABLED,
         message: '智能推荐未启用'
@@ -91,7 +104,7 @@ export class RecommendationController {
     @Param('workId') workId: string,
     @Body(new ZodValidationPipe(recommendContextSchema)) body: RecommendContext
   ): Promise<RecommendResponse> {
-    this.assertEnabled();
+    await this.assertEnabled(req, workId);
     const authorId = req.author.id;
 
     // 验证作品归属（跨作品 404）
@@ -134,7 +147,7 @@ export class RecommendationController {
     @Param('workId') workId: string,
     @Body(new ZodValidationPipe(recommendEventsRequestSchema)) body: RecommendEventsRequest
   ): Promise<RecommendEventsResponse> {
-    this.assertEnabled();
+    await this.assertEnabled(req, workId);
     const authorId = req.author.id;
 
     // 验证作品归属
@@ -169,7 +182,7 @@ export class RecommendationController {
     @Param('entryId') entryId: string,
     @Body(new ZodValidationPipe(recommendFeedbackRequestSchema)) body: RecommendFeedbackRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(req, workId);
     const result = await this.feedback.submit(req.author.id, workId, entryId, body.reason);
     return ok(req, result);
   }
@@ -187,7 +200,7 @@ export class RecommendationController {
     @Param('workId') workId: string,
     @Param('entryId') entryId: string
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(req, workId);
     const result = await this.feedback.revoke(req.author.id, workId, entryId);
     return ok(req, result);
   }
@@ -200,7 +213,7 @@ export class RecommendationController {
   @UseGuards(SessionGuard, CsrfGuard)
   @HttpCode(HttpStatus.OK)
   async resetFeedback(@Req() req: AuthenticatedRequest, @Param('workId') workId: string) {
-    this.assertEnabled();
+    await this.assertEnabled(req, workId);
     const result = await this.feedback.reset(req.author.id, workId);
     return ok(req, result);
   }

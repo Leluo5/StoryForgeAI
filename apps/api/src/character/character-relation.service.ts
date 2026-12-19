@@ -4,7 +4,8 @@ import {
   ConflictException,
   Inject,
   Injectable,
-  NotFoundException
+  NotFoundException,
+  Optional
 } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { DataSource, In } from 'typeorm';
@@ -16,6 +17,7 @@ import type { RelationLineStyle, RelationOrigin } from '../database/character-en
 import { WorkEntity } from '../database/work.entity';
 import { AuditService } from '../revision/audit.service';
 import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { computePairKey } from './character-candidate.normalize';
 
 // F2 §5.3：关系颜色按类型顺序轮转；调色板 8 色
@@ -216,8 +218,18 @@ export class CharacterRelationService {
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(AuditService) private readonly audit: AuditService,
-    @Inject(CharacterRelationTypeService) private readonly types: CharacterRelationTypeService
+    @Inject(CharacterRelationTypeService) private readonly types: CharacterRelationTypeService,
+    /** 批次 4（敏感）：CHARACTER_TEMPORAL_RELATIONS 运行态判定；缺省注入（单测直接 new）时回落 env 直读 */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
   ) {}
+
+  /** 批次 4：开关只决定区间写入与按章过滤，不改关系本身的读写语义 */
+  private async temporalEnabled(authorId: string, workId: string): Promise<boolean> {
+    if (!this.runtimeFlags) return env.CHARACTER_TEMPORAL_RELATIONS;
+    return this.runtimeFlags.isEnabled('CHARACTER_TEMPORAL_RELATIONS', { authorId, workId });
+  }
 
   private async assertOwnedWork(manager: EntityManager, authorId: string, workId: string): Promise<void> {
     const work = await manager.getRepository(WorkEntity).findOneBy({ id: workId, author_id: authorId });
@@ -437,7 +449,7 @@ export class CharacterRelationService {
         .findOneBy({ id: input.type_id, work_id: workId });
       if (!type) throw new NotFoundException('关系类型不存在');
 
-      const enabled = env.CHARACTER_TEMPORAL_RELATIONS;
+      const enabled = await this.temporalEnabled(authorId, workId);
       const pairKey = computePairKey(characterId, input.target_id);
       const { from, to } = CharacterRelationService.normalizePositions(
         input.valid_from_position,
@@ -535,7 +547,7 @@ export class CharacterRelationService {
       order: { created_at: 'ASC' }
     });
 
-    if (!env.CHARACTER_TEMPORAL_RELATIONS || !chapterId) return rows;
+    if (!chapterId || !(await this.temporalEnabled(authorId, workId))) return rows;
 
     const chapter = await manager
       .getRepository(ChapterEntity)
@@ -583,7 +595,7 @@ export class CharacterRelationService {
         rel.valid_from_position = from;
         rel.valid_to_position = to;
         range = CharacterRelationService.rangeLiteral(from, to);
-        if (env.CHARACTER_TEMPORAL_RELATIONS) {
+        if (await this.temporalEnabled(authorId, workId)) {
           await this.assertNoOverlap(manager, workId, rel.pair_key, rel.type_id, range, rel.id);
         }
       }

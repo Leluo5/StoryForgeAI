@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import type { Character, CharacterProfileSource } from '@storyforge/contracts';
@@ -8,6 +8,7 @@ import { env } from '../config/env';
 import { CharacterEntity } from '../database/character.entity';
 import { WorkCharacterBindingEntity } from '../database/work-character-binding.entity';
 import { AuditService } from '../revision/audit.service';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 
 // RA-3 T02 合并视图服务（技术方案 §2.2~§2.4、任务规划 T02、门禁 G1）。
 // 双层来源：全局档案（knowledge_entries entry_type='character'）+ 作品覆盖（work_character_bindings.overrides）。
@@ -68,8 +69,18 @@ export interface MergedProfileResult {
 export class CharacterProfileBindingService {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
-    @Inject(AuditService) private readonly audit: AuditService
+    @Inject(AuditService) private readonly audit: AuditService,
+    /** 批次 4（敏感）：CHARACTER_BINDING_V2 运行态判定；缺省注入（单测直接 new）时回落 env 直读 */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
   ) {}
+
+  /** 批次 4：开关只决定读取口径与写入口，不改变合并/回滚语义 */
+  private async bindingV2Enabled(authorId: string, workId: string): Promise<boolean> {
+    if (!this.runtimeFlags) return env.CHARACTER_BINDING_V2;
+    return this.runtimeFlags.isEnabled('CHARACTER_BINDING_V2', { authorId, workId });
+  }
 
   /**
    * 合并视图：返回「全局档案 + 作品覆盖」合并结果。
@@ -91,11 +102,12 @@ export class CharacterProfileBindingService {
 
     // 开关关闭：忽略绑定覆盖，退化为只读全局档案（读取口径按 global 处理）
     // 无绑定行：纯作品角色，仅实例列 + 全局无来源 → 无全局来源时不读取覆盖
-    const effectiveMode: 'global' | 'instance' | 'merged' = !env.CHARACTER_BINDING_V2
-      ? 'global'
-      : binding
-        ? (binding.binding_mode as 'global' | 'instance' | 'merged')
-        : 'merged';
+    const effectiveMode: 'global' | 'instance' | 'merged' =
+      !(await this.bindingV2Enabled(authorId, workId))
+        ? 'global'
+        : binding
+          ? (binding.binding_mode as 'global' | 'instance' | 'merged')
+          : 'merged';
 
     const sourceId = binding?.source_character_id ?? null;
 
@@ -139,11 +151,12 @@ export class CharacterProfileBindingService {
       .where('b.work_id = :workId AND b.character_id = :characterId', { workId, characterId })
       .getOne();
 
-    const effectiveMode: 'global' | 'instance' | 'merged' = !env.CHARACTER_BINDING_V2
-      ? 'global'
-      : binding
-        ? (binding.binding_mode as 'global' | 'instance' | 'merged')
-        : 'merged';
+    const effectiveMode: 'global' | 'instance' | 'merged' =
+      !(await this.bindingV2Enabled(authorId, workId))
+        ? 'global'
+        : binding
+          ? (binding.binding_mode as 'global' | 'instance' | 'merged')
+          : 'merged';
 
     const sourceId = binding?.source_character_id ?? null;
     const base = sourceId ? await this.loadGlobalBase(authorId, workId, sourceId) : null;
@@ -222,7 +235,7 @@ export class CharacterProfileBindingService {
     characterId: string,
     input: SetProfileBinding
   ): Promise<WorkCharacterBindingEntity> {
-    if (!env.CHARACTER_BINDING_V2) {
+    if (!(await this.bindingV2Enabled(authorId, workId))) {
       throw new NotFoundException('角色档案绑定功能未启用');
     }
     await this.assertOwnedWork(authorId, workId);
@@ -311,7 +324,7 @@ export class CharacterProfileBindingService {
     workId: string,
     characterId: string
   ): Promise<WorkCharacterBindingEntity> {
-    if (!env.CHARACTER_BINDING_V2) {
+    if (!(await this.bindingV2Enabled(authorId, workId))) {
       throw new NotFoundException('角色档案绑定功能未启用');
     }
     await this.assertOwnedWork(authorId, workId);

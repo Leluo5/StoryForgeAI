@@ -689,28 +689,17 @@ describe('runtime-flags batch 3 write-path switches (real PostgreSQL)', () => {
 
   // ── 边界与回归 ──
 
-  it('范围边界：批次 4 敏感开关写入运行态行也不生效（仍按 env 判定）', async () => {
-    // 先按批次 2 的方式打开外层一致性只读开关，才能走到 ignores 子开关的门禁
-    await putFlag(owner, {
-      flag_key: 'PLOT_CONSISTENCY',
+  it('范围边界：纯前端（web-only）开关没有后端 env 键，写运行态行被拒（422 RUNTIME_FLAG_UNKNOWN）', async () => {
+    // 批次 4 已接线 PLOT_CONSISTENCY_IGNORES 等敏感开关（见 runtime-flags-batch4.e2e-spec.ts），
+    // 本用例收窄为「本阶段之后仍无后端调用点的开关」——7 个纯前端 flag 无 env 键，运行时不可写。
+    const webOnly = await putFlag(owner, {
+      flag_key: 'PLOT_CHAT_ROOM',
       scope_type: 'work',
       scope_id: workId,
       enabled: true,
-      reason: '范围边界：只开批次 2 只读开关'
-    }).expect(200);
-
-    await putFlag(owner, {
-      flag_key: 'PLOT_CONSISTENCY_IGNORES',
-      scope_type: 'work',
-      scope_id: workId,
-      enabled: true,
-      reason: '范围边界：批次 4 未接线',
-      // 敏感开关写入必须带 ≤24h 到期，本用例只借它证明运行态行不生效
-      expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString()
-    }).expect(200);
-
-    const ignores = await get(owner, `/api/v1/works/${workId}/consistency/ignores`).expect(404);
-    expect(ignores.body.error.details.code).toBe('PLOT_CONSISTENCY_IGNORES_DISABLED');
+      reason: '纯前端开关不应有后端运行态行'
+    }).expect(422);
+    expect(webOnly.body.error.details.code).toBe('RUNTIME_FLAG_UNKNOWN');
   });
 
   it('RUNTIME_FLAGS_ENABLED=false：运行态行不参与判定，env 仍是唯一来源', async () => {

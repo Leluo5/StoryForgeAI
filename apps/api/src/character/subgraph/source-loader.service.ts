@@ -1,8 +1,9 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { CharacterAliasEntity } from '../../database/character-alias.entity';
 import type { CharacterEntity } from '../../database/character.entity';
 import type { PlotNodeEntity } from '../../database/plot-node.entity';
+import { RuntimeFlagsService } from '../../runtime-flags/runtime-flags.service';
 import {
   CharacterProfileResolver,
   type CharacterProfileResolution
@@ -87,8 +88,14 @@ const MAX_TAGS_PER_CHARACTER = 20;
 export class SubgraphSourceLoader {
   private readonly profileResolver: CharacterProfileResolver;
 
-  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {
-    this.profileResolver = new CharacterProfileResolver(dataSource);
+  constructor(
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    /** 批次 4：CHARACTER_PROFILE_LINKING 运行态判定（透传给合并读取层）；缺省注入时回落 env */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
+  ) {
+    this.profileResolver = new CharacterProfileResolver(dataSource, this.runtimeFlags);
   }
 
   /**

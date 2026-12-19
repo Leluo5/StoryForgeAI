@@ -3,7 +3,8 @@ import {
   ConflictException,
   Inject,
   Injectable,
-  NotFoundException
+  NotFoundException,
+  Optional
 } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { DataSource, In } from 'typeorm';
@@ -17,6 +18,7 @@ import { WorkEntity } from '../database/work.entity';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { AuditService } from '../revision/audit.service';
 import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { normalizeAliasKey } from './character-candidate.normalize';
 import { extractPlainText, normalizePlainText } from '../writing/chapter-text';
 
@@ -63,7 +65,11 @@ export function collectText(node: ProseMirrorNode | null | undefined): string {
 export class CharacterArchiveScanService {
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
-    @Inject(AuditService) private readonly audit: AuditService
+    @Inject(AuditService) private readonly audit: AuditService,
+    /** 批次 4：CHARACTER_PROFILE_LINKING 运行态判定；缺省注入（单测直接 new）时回落 env 直读 */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
   ) {}
 
   private async assertOwnedWork(manager: EntityManager, authorId: string, workId: string): Promise<void> {
@@ -260,7 +266,13 @@ export class CharacterArchiveScanService {
       if (row.alias_key) candidates.add(row.alias_key);
     }
     // §5.3/§八：开关开启且角色 linked 时，候选名并集补全局知识库条目 structured.aliases
-    if (env.CHARACTER_PROFILE_LINKING && character.profile_mode === 'linked' && character.source_character_id) {
+    const linkingOn = this.runtimeFlags
+      ? await this.runtimeFlags.isEnabled('CHARACTER_PROFILE_LINKING', {
+          authorId,
+          workId: character.work_id
+        })
+      : env.CHARACTER_PROFILE_LINKING;
+    if (linkingOn && character.profile_mode === 'linked' && character.source_character_id) {
       const entry = await manager.getRepository(KnowledgeEntryEntity).findOneBy({
         id: character.source_character_id,
         owner_id: authorId,

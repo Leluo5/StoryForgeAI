@@ -43,6 +43,7 @@ import type { z } from 'zod';
 import { collectTextBlocks, parseDocument, runCharacterRules } from '@storyforge/editor-schema';
 import type { CharacterConsistencyRuleCode } from '@storyforge/editor-schema';
 import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { WorkEntity } from '../database/work.entity';
 import { VolumeEntity } from '../database/volume.entity';
 import { ChapterEntity } from '../database/chapter.entity';
@@ -80,8 +81,26 @@ const CHARACTER_RULE_CODE = 'CONSISTENCY_CHARACTER_RULES_DISABLED';
 export class ConsistencyService {
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
-    @Optional() @Inject(AuditService) private readonly audit?: AuditService
+    @Optional() @Inject(AuditService) private readonly audit?: AuditService,
+    /** 批次 4：敏感开关运行态判定；缺省注入（单测直接 new）时回落 env 直读 */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags?: RuntimeFlagsService
   ) {}
+
+  /**
+   * 批次 4 敏感开关（PLOT_CONSISTENCY_IGNORES / PLOT_CONSISTENCY_CHARACTER_RULES）：
+   * 有 RuntimeFlagsService 时走 `isEnabled(key, { authorId, workId })`（按作品灰度）；
+   * `RUNTIME_FLAGS_ENABLED=false` 或未注入时等价 env 直读。
+   */
+  private async sensitiveFlagEnabled(
+    flagKey: 'PLOT_CONSISTENCY_IGNORES' | 'PLOT_CONSISTENCY_CHARACTER_RULES',
+    authorId: string | undefined,
+    workId: string
+  ): Promise<boolean> {
+    if (!this.runtimeFlags) return env[flagKey] === true;
+    return this.runtimeFlags.isEnabled(flagKey, { authorId, workId });
+  }
 
   private async assertOwnedWork(workId: string, authorId: string): Promise<void> {
     const work = await this.dataSource.getRepository(WorkEntity).findOneBy({ id: workId, author_id: authorId });
@@ -151,8 +170,8 @@ export class ConsistencyService {
    * 读取时计算（不写 findings.status），历史 run 也能按当前忽略状态折叠，旧客户端语义不变。
    * env 关闭时返回空集，行为回到 v1「只有计数」。
    */
-  private async loadSuppressedFingerprints(workId: string): Promise<Set<string>> {
-    if (!env.PLOT_CONSISTENCY_IGNORES) return new Set();
+  private async loadSuppressedFingerprints(workId: string, authorId?: string): Promise<Set<string>> {
+    if (!(await this.sensitiveFlagEnabled('PLOT_CONSISTENCY_IGNORES', authorId, workId))) return new Set();
     const rows = await this.dataSource.getRepository(ConsistencyIgnoreEntity).find({
       where: { work_id: workId, status: 'ignored' }
     });
@@ -169,7 +188,8 @@ export class ConsistencyService {
     const scope = input.scope ?? 'work';
     // 缺省只跑 W25a 六条；角色称呼四条必须请求显式传 rules（旧客户端 z.enum 收不到新码）
     const rules = [...new Set(input.rules ?? [...CONSISTENCY_DEFAULT_RULE_CODES])];
-    if (rules.some((rule) => CHARACTER_RULE_CODES.has(rule)) && !env.PLOT_CONSISTENCY_CHARACTER_RULES) {
+    if (rules.some((rule) => CHARACTER_RULE_CODES.has(rule))
+      && !(await this.sensitiveFlagEnabled('PLOT_CONSISTENCY_CHARACTER_RULES', authorId, workId))) {
       throw new BadRequestException({ code: CHARACTER_RULE_CODE, message: CHARACTER_RULE_MESSAGE });
     }
     const runRepository = this.dataSource.getRepository(ConsistencyRunEntity);
@@ -257,7 +277,7 @@ export class ConsistencyService {
         order: { created_at: 'ASC' }
       });
       const counts = await this.loadIgnoreCounts(workId);
-      const suppressed = await this.loadSuppressedFingerprints(workId);
+      const suppressed = await this.loadSuppressedFingerprints(workId, authorId);
       return {
         run: this.toRun(savedRun),
         findings: findings.map((finding) =>
@@ -503,7 +523,7 @@ export class ConsistencyService {
       order: { created_at: 'ASC' }
     });
     const counts = await this.loadIgnoreCounts(workId);
-    const suppressed = await this.loadSuppressedFingerprints(workId);
+    const suppressed = await this.loadSuppressedFingerprints(workId, authorId);
     return rows.map((row) =>
       this.toFinding(
         row,
@@ -525,6 +545,8 @@ export class ConsistencyService {
     if (!finding) throw new NotFoundException('检查结果不存在');
     finding.status = input.status;
     await repository.save(finding);
+    // 批次 4：开关只在写忽略状态与 suppressed 标记处生效，判定一次复用
+    const ignoresEnabled = await this.sensitiveFlagEnabled('PLOT_CONSISTENCY_IGNORES', authorId, workId);
 
     let ignoreCount: number;
     if (input.status === 'ignored') {
@@ -536,7 +558,7 @@ export class ConsistencyService {
         [workId, finding.rule_code, finding.fingerprint]
       );
       // #3：本次忽略同时落到跨 run 忽略状态，下一次检查同一指纹即被抑制
-      if (env.PLOT_CONSISTENCY_IGNORES) {
+      if (ignoresEnabled) {
         await this.upsertIgnoreState(
           workId,
           authorId,
@@ -552,7 +574,7 @@ export class ConsistencyService {
       ignoreCount = stat?.ignore_count ?? 1;
     } else {
       // 「已修复」等同解除抑制：保留记录但置 resolved（不删计数）
-      if (env.PLOT_CONSISTENCY_IGNORES) {
+      if (ignoresEnabled) {
         await this.dataSource.query(
           `UPDATE consistency_ignores SET status = 'resolved', updated_by = $4, updated_at = now()
             WHERE work_id = $1 AND rule_code = $2 AND fingerprint = $3`,
@@ -573,7 +595,7 @@ export class ConsistencyService {
       { work_id: workId, rule_code: finding.rule_code, reason: input.ignore_reason ?? '' },
       workId
     );
-    const suppressed = env.PLOT_CONSISTENCY_IGNORES && input.status === 'ignored';
+    const suppressed = ignoresEnabled && input.status === 'ignored';
     return this.toFinding(finding, ignoreCount, suppressed);
   }
 

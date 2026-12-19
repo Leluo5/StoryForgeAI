@@ -19,11 +19,11 @@ import {
   replaceCharacterArcStagesRequestSchema,
   updateCharacterArcRequestSchema
 } from '@storyforge/contracts';
-import { env } from '../config/env';
 import { SessionGuard } from '../auth/session.guard';
 import { CsrfGuard } from '../auth/csrf.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { CharacterArcService, CHARACTER_ARC_DISABLED } from './character-arc.service';
 
 // M3c-6 T16 角色弧光接口层（角色弧光绑定设计 §5.2）：
@@ -45,10 +45,17 @@ type ArcCheckupQuery = z.infer<typeof characterArcCheckupQuerySchema>;
 @Controller()
 @UseGuards(SessionGuard)
 export class CharacterArcController {
-  constructor(@Inject(CharacterArcService) private readonly arcs: CharacterArcService) {}
+  constructor(
+    @Inject(CharacterArcService) private readonly arcs: CharacterArcService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
+  ) {}
 
-  private assertEnabled(): void {
-    if (!env.CHARACTER_ARC) {
+  private async assertEnabled(request: AuthenticatedRequest, workId: string): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('CHARACTER_ARC', {
+      authorId: request.author.id,
+      workId
+    });
+    if (!enabled) {
       throw new NotFoundException({ code: CHARACTER_ARC_DISABLED, message: '角色弧光功能未开启' });
     }
   }
@@ -59,7 +66,7 @@ export class CharacterArcController {
     @Param('workId') workId: string,
     @Param('characterId') characterId: string
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.arcs.list(request.author.id, workId, characterId));
   }
 
@@ -71,7 +78,7 @@ export class CharacterArcController {
     @Param('characterId') characterId: string,
     @Body(new ZodValidationPipe(createCharacterArcRequestSchema)) input: CreateArcRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.arcs.create(request.author.id, workId, characterId, input));
   }
 
@@ -82,7 +89,7 @@ export class CharacterArcController {
     @Param('workId') workId: string,
     @Query(new ZodValidationPipe(characterArcCheckupQuerySchema)) query: ArcCheckupQuery
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.arcs.checkup(request.author.id, workId, query.character_id));
   }
 
@@ -92,7 +99,7 @@ export class CharacterArcController {
     @Param('workId') workId: string,
     @Param('arcId') arcId: string
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.arcs.detail(request.author.id, workId, arcId));
   }
 
@@ -104,7 +111,7 @@ export class CharacterArcController {
     @Param('arcId') arcId: string,
     @Body(new ZodValidationPipe(updateCharacterArcRequestSchema)) input: UpdateArcRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.arcs.update(request.author.id, workId, arcId, input));
   }
 
@@ -116,7 +123,7 @@ export class CharacterArcController {
     @Param('arcId') arcId: string,
     @Body(new ZodValidationPipe(replaceCharacterArcStagesRequestSchema)) input: ReplaceStagesRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.arcs.replaceStages(request.author.id, workId, arcId, input));
   }
 
@@ -126,7 +133,7 @@ export class CharacterArcController {
     @Param('workId') workId: string,
     @Param('nodeId') nodeId: string
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, { items: await this.arcs.nodeProgress(request.author.id, workId, nodeId) });
   }
 }

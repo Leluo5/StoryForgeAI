@@ -19,7 +19,7 @@ import { CsrfGuard } from '../auth/csrf.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { ok, type AuthenticatedRequest, type SuccessEnvelope } from '../common/http';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { CharacterMemoryService, type AppendMemoryInput } from './character-memory.service';
 import { CharacterMemoryQueryService } from './character-memory-query.service';
 import { CharacterMemorySummaryService } from './character-memory-summary.service';
@@ -39,12 +39,17 @@ export class CharacterMemoryController {
   constructor(
     @Inject(CharacterMemoryService) private readonly memories: CharacterMemoryService,
     @Inject(CharacterMemoryQueryService) private readonly query: CharacterMemoryQueryService,
-    @Inject(CharacterMemorySummaryService) private readonly summary: CharacterMemorySummaryService
+    @Inject(CharacterMemorySummaryService) private readonly summary: CharacterMemorySummaryService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
   ) {}
 
-  /** 写接口开关：关闭 → 404（技术方案 §七「关闭时写接口 404」） */
-  private assertWriteEnabled(): void {
-    if (!env.CHARACTER_MEMORY) {
+  /** 写接口开关：关闭 → 404（技术方案 §七「关闭时写接口 404」）；批次 4 改走运行态判定 */
+  private async assertWriteEnabled(request: AuthenticatedRequest, workId: string): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('CHARACTER_MEMORY', {
+      authorId: request.author.id,
+      workId
+    });
+    if (!enabled) {
       throw new NotFoundException({
         code: CHARACTER_MEMORY_DISABLED,
         message: '角色记忆载体未启用'
@@ -62,7 +67,7 @@ export class CharacterMemoryController {
     @Param('characterId') characterId: string,
     @Body() body: AppendMemoryInput
   ): Promise<SuccessEnvelope<MemoryEvent>> {
-    this.assertWriteEnabled();
+    await this.assertWriteEnabled(request, workId);
     const event = await this.memories.append(request.author.id, workId, characterId, body);
     return ok(request, event);
   }
@@ -90,7 +95,7 @@ export class CharacterMemoryController {
     @Param('characterId') characterId: string,
     @Param('eventId') eventId: string
   ): Promise<SuccessEnvelope<MemoryEvent>> {
-    this.assertWriteEnabled();
+    await this.assertWriteEnabled(request, workId);
     const event = await this.memories.softDelete(request.author.id, workId, characterId, eventId);
     return ok(request, event);
   }
@@ -104,7 +109,7 @@ export class CharacterMemoryController {
     @Param('workId') workId: string,
     @Param('characterId') characterId: string
   ): Promise<SuccessEnvelope<CharacterMemorySummary>> {
-    this.assertWriteEnabled();
+    await this.assertWriteEnabled(request, workId);
     const result = await this.summary.rebuild(request.author.id, workId, characterId);
     return ok(request, result);
   }

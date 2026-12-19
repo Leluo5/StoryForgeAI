@@ -4,7 +4,8 @@ import {
   ConflictException,
   Inject,
   Injectable,
-  NotFoundException
+  NotFoundException,
+  Optional
 } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { DataSource, In } from 'typeorm';
@@ -38,6 +39,7 @@ import { KnowledgeWorkRefEntity } from '../database/knowledge-work-ref.entity';
 import { WorkEntity } from '../database/work.entity';
 import { AuditService } from '../revision/audit.service';
 import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { computePairKey } from './character-candidate.normalize';
 import { CharacterProfileResolver } from './character-profile.resolver';
 import { RELATION_COLOR_PALETTE } from './character-relation.service';
@@ -106,9 +108,19 @@ export class CharacterPortabilityService {
 
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
-    @Inject(AuditService) private readonly audit: AuditService
+    @Inject(AuditService) private readonly audit: AuditService,
+    /** 批次 4：CHARACTER_PROFILE_LINKING 运行态判定（透传给合并读取/快照层）；缺省注入时回落 env */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
   ) {
-    this.profileResolver = new CharacterProfileResolver(this.dataSource);
+    this.profileResolver = new CharacterProfileResolver(this.dataSource, this.runtimeFlags);
+  }
+
+  /** 批次 4：开关只决定合并读取与导入快照是否发生，不改导入导出本身 */
+  private async profileLinkingEnabled(authorId: string, workId: string): Promise<boolean> {
+    if (!this.runtimeFlags) return env.CHARACTER_PROFILE_LINKING;
+    return this.runtimeFlags.isEnabled('CHARACTER_PROFILE_LINKING', { authorId, workId });
   }
 
   private async assertOwnedWork(manager: EntityManager, authorId: string, workId: string): Promise<void> {
@@ -1173,7 +1185,7 @@ export class CharacterPortabilityService {
     workId: string,
     entity: CharacterEntity
   ): Promise<void> {
-    if (!env.CHARACTER_PROFILE_LINKING) return;
+    if (!(await this.profileLinkingEnabled(authorId, workId))) return;
     const aliases = await manager
       .getRepository(CharacterAliasEntity)
       .findBy({ character_id: entity.id });
