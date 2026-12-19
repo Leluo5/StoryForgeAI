@@ -115,6 +115,7 @@ describe('CharacterMapService', () => {
     const events = fixture.dataSource.getRepository(AiTaskEventEntity);
     await events.save(
       events.create({
+        id: randomUUID(),
         task_id: aiTaskId,
         event_seq: 1,
         type: 'succeeded',
