@@ -6,6 +6,7 @@ import type { ProseMirrorNode } from '@storyforge/contracts';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
 import { AiTaskProcessor, type AiResultMapperPort, type AiRevisionSetResult } from './ai-task.processor';
 import { MockAiModelProvider, AiModelError } from './ai-model.provider';
+import { MockSelectionRewriteProvider } from './selection-rewrite.provider';
 import { AiTaskService } from './ai-task.service';
 import { AgentService } from '../agent/agent.service';
 import { AiTaskEventBus } from './ai-task.sse';
@@ -364,5 +365,64 @@ describe('AiTaskProcessor', () => {
     const done = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: stored.id });
     expect(done.status).toBe('succeeded');
     expect(mapperCalls).toBe(0); // 建图不产生 revision_set
+  });
+
+  it('W28 P1：候选上限按作者生效值收敛，请求 5 条时按作者上限生成', async () => {
+    const task = await createQueuedTask('continue', {
+      mode: 'continue', from: 0, to: 0, length: 0, candidates: 5
+    });
+    // 通用 createTask 未按 tool 推导 scope，这里显式置为 editor 以进入选区分支
+    await fixture.dataSource.getRepository(AiTaskEntity).update(task.id, { scope: 'editor' });
+    processor = new AiTaskProcessor(
+      fixture.dataSource,
+      { record: vi.fn(async () => ({ id: randomUUID() })) } as never,
+      new MockAiModelProvider(),
+      makeMapper(),
+      new AiTaskEventBus(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      new MockSelectionRewriteProvider(),
+      // 逐作者生效值：该作者把候选上限调到 5
+      {
+        getEffectiveValue: async (_authorId: string, key: string) =>
+          key === 'writing.selection_max_candidates' ? 5 : undefined
+      } as never
+    );
+
+    await processor.process(makeJob(task.id, 0));
+
+    const events = await fixture.dataSource.getRepository(AiTaskEventEntity).findBy({ task_id: task.id });
+    expect(events.filter((event) => event.type === 'candidate')).toHaveLength(5);
+    expect(events.find((event) => event.type === 'succeeded')?.payload.candidates_count).toBe(5);
+  });
+
+  it('W28 P1：未接线作者沿用默认候选上限 3（请求 5 收敛为 3）', async () => {
+    const task = await createQueuedTask('continue', {
+      mode: 'continue', from: 0, to: 0, length: 0, candidates: 5
+    });
+    await fixture.dataSource.getRepository(AiTaskEntity).update(task.id, { scope: 'editor' });
+    processor = new AiTaskProcessor(
+      fixture.dataSource,
+      { record: vi.fn(async () => ({ id: randomUUID() })) } as never,
+      new MockAiModelProvider(),
+      makeMapper(),
+      new AiTaskEventBus(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      new MockSelectionRewriteProvider()
+    );
+
+    await processor.process(makeJob(task.id, 0));
+
+    const events = await fixture.dataSource.getRepository(AiTaskEventEntity).findBy({ task_id: task.id });
+    expect(events.filter((event) => event.type === 'candidate')).toHaveLength(3);
   });
 });

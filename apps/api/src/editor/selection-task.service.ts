@@ -7,7 +7,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import type Redis from 'ioredis';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import type { Candidate } from '@storyforge/contracts';
+import type { Candidate, FeatureSettingValue } from '@storyforge/contracts';
 import { selectionRewriteRequestSchema } from '@storyforge/contracts';
 import { AiTaskEntity } from '../database/ai-task.entity';
 import { AiTaskEventEntity } from '../database/ai-task-event.entity';
@@ -19,6 +19,14 @@ import { RevisionService } from '../revision/revision.service';
 import { AI_TASK_QUEUE, AiTaskQueuePort } from '../ai/ai-task.service';
 import { AiTaskSseService } from '../ai/ai-task.sse';
 import { readSelectionFromDocument } from './selection-document';
+import { FeatureSettingsService } from '../feature-settings/feature-settings.service';
+import {
+  DEFAULT_SELECTION_LIMITS,
+  clampSelectionCandidates,
+  resolveSelectionLimits,
+  type SelectionLimitKey,
+  type SelectionLimits
+} from '../ai/selection-prompt-budget';
 
 /** 限流 Redis 客户端注入 token：由 SelectionTaskModule 提供（不可达时降级放行） */
 export const SELECTION_RATE_LIMITER = 'SELECTION_RATE_LIMITER';
@@ -45,10 +53,10 @@ export const SELECTION_ERROR = {
   RATE_LIMITED: 'RATE_LIMITED',
 } as const;
 
-/** 选区字符上限（设计文档 §一：selection_text ≤ 4000 字，超限直接 422） */
-export const SELECTION_MAX_CHARS = 4000;
-/** 单任务候选上限（设计文档 §九：单任务最多 3 条） */
-export const SELECTION_MAX_CANDIDATES = 3;
+/** 选区字符上限（注册表默认；逐作者生效值由 resolveSelectionLimits 收敛） */
+export const SELECTION_MAX_CHARS = DEFAULT_SELECTION_LIMITS.maxChars;
+/** 单任务候选上限（注册表默认；逐作者生效值由 resolveSelectionLimits 收敛） */
+export const SELECTION_MAX_CANDIDATES = DEFAULT_SELECTION_LIMITS.maxCandidates;
 /** 每作者发起速率上限：60 秒窗口内 ≤ 10 次（设计文档 §九，可配） */
 export const SELECTION_RATE_LIMIT_WINDOW_SECONDS = 60;
 export const SELECTION_RATE_LIMIT_MAX = 10;
@@ -148,7 +156,8 @@ function documentCharRange(document: unknown): { chars: number } {
  */
 export function validateSelection(
   input: SelectionRewriteRequest,
-  document: unknown
+  document: unknown,
+  limits: SelectionLimits = DEFAULT_SELECTION_LIMITS
 ): { selectionHash: string; length: number } {
   const needsSelection = input.mode !== 'continue';
   const hasSelection = input.selection_text.trim().length > 0;
@@ -176,9 +185,9 @@ export function validateSelection(
   // T18：选区长度以权威正文的 [from, to) 文本为准（PM 位置差含块边界，不能直接当字符数）
   const { selectionText } = readSelectionFromDocument(document, input.from, input.to);
   const length = selectionText.length;
-  if (length > SELECTION_MAX_CHARS || input.selection_text.length > SELECTION_MAX_CHARS) {
+  if (length > limits.maxChars || input.selection_text.length > limits.maxChars) {
     throw businessError(422, SELECTION_ERROR.SELECTION_TOO_LONG, {
-      length, max: SELECTION_MAX_CHARS
+      length, max: limits.maxChars
     });
   }
   // selection_text 只作请求副本，必须与权威正文逐字一致
@@ -351,12 +360,35 @@ export class SelectionTaskService {
     @Inject(RevisionService) private readonly revisionService: RevisionService,
     @Inject(AiTaskSseService) private readonly sseService: AiTaskSseService,
     @Inject(AI_TASK_QUEUE) private readonly queue: AiTaskQueuePort,
-    @Optional() @Inject(SELECTION_RATE_LIMITER) private readonly redis: Redis | null = null
+    @Optional() @Inject(SELECTION_RATE_LIMITER) private readonly redis: Redis | null = null,
+    /** W28 P1：选区上限/候选数按作者生效值收敛；缺省注入时回落到注册表默认 */
+    @Optional() @Inject(FeatureSettingsService) private readonly featureSettings: FeatureSettingsService | null = null
   ) {}
 
   /** 关闭限流客户端（lazyConnect 且短超时，进程退出时释放连接，避免句柄泄漏） */
   async onModuleDestroy(): Promise<void> {
     await this.redis?.quit().catch(() => undefined);
+  }
+
+  /**
+   * 读取作者级选区额度（W28 P1）：字符上限、候选上限。
+   * 未注入 FeatureSettingsService（单测）或读取失败（DB 异常）→ 注册表默认，不阻断发起。
+   */
+  private async readSelectionLimits(authorId: string): Promise<SelectionLimits> {
+    if (!this.featureSettings) return DEFAULT_SELECTION_LIMITS;
+    try {
+      const [maxChars, maxCandidates] = await Promise.all([
+        this.featureSettings.getEffectiveValue(authorId, 'writing.selection_max_chars'),
+        this.featureSettings.getEffectiveValue(authorId, 'writing.selection_max_candidates')
+      ]);
+      const values: Partial<Record<SelectionLimitKey, FeatureSettingValue>> = {};
+      if (maxChars !== undefined) values['writing.selection_max_chars'] = maxChars;
+      if (maxCandidates !== undefined) values['writing.selection_max_candidates'] = maxCandidates;
+      return resolveSelectionLimits(values);
+    } catch (error) {
+      this.logger.warn(`读取选区额度失败，回落默认值：${String((error as Error)?.message ?? error)}`);
+      return DEFAULT_SELECTION_LIMITS;
+    }
   }
 
   // ══════════════════════════ T18 发起与并发守卫 ══════════════════════════
@@ -381,13 +413,18 @@ export class SelectionTaskService {
       });
     }
 
+    // 逐作者生效值：选区字符上限、候选上限（读取失败 → 注册表默认，不阻断发起）
+    const limits = await this.readSelectionLimits(authorId);
+
     const created = await this.dataSource.transaction(async (manager) => {
       // 2. 归属校验 + 悲观锁章节行（读权威正文做范围校验；selection_text 不作生成输入）
       const chapter = await assertOwnedChapter(manager, input.work_id, input.chapter_id, authorId, true);
       await assertWorkWritable(manager, input.work_id);
 
-      // 3. 服务端重算选区校验（422 分支）
-      const { selectionHash, length } = validateSelection(input, chapter.document);
+      // 3. 服务端重算选区校验（422 分支；上限取作者生效值）
+      const { selectionHash, length } = validateSelection(input, chapter.document, limits);
+      // 候选数按作者上限收敛：多要时不报错，取可用上限（实际产出由 Provider 决定）
+      const candidates = clampSelectionCandidates(input.candidates, limits);
       const idempotencyKey = computeIdempotencyKey({
         chapterId: input.chapter_id,
         baseVersion: input.base_version,
@@ -396,7 +433,7 @@ export class SelectionTaskService {
         mode: input.mode,
         tone: input.tone,
         ratio: input.ratio,
-        candidates: input.candidates,
+        candidates,
         selectionHash
       });
 
@@ -439,7 +476,7 @@ export class SelectionTaskService {
         length,
         tone: input.tone ?? null,
         ratio: input.ratio ?? null,
-        candidates: input.candidates
+        candidates
       };
       task.base_version = input.base_version;
       task.status = 'queued';

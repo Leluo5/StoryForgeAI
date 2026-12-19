@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { env } from '../config/env';
 import { KnowledgeCozeClient } from '../knowledge/knowledge-coze.client';
 import { KnowledgeOpenAiClient } from '../knowledge/knowledge-openai.client';
-import { DEFAULT_SELECTION_PROMPT_BUDGET, type SelectionPromptBudget } from './selection-prompt-budget';
+import {
+  DEFAULT_SELECTION_PROMPT_BUDGET,
+  SELECTION_LIMIT_CEILINGS,
+  type SelectionPromptBudget
+} from './selection-prompt-budget';
 
 // ───────────────────────────── 端口与入参 ─────────────────────────────
 
@@ -180,7 +184,8 @@ export class MockSelectionRewriteProvider implements SelectionRewriteProvider {
     if (input.mode !== 'continue' && input.selectionText.trim() === '' && input.selectionLength <= 0) {
       throw new SelectionRewriteError('选区为空，无法生成候选', false, 'MODE_SELECTION_MISMATCH');
     }
-    const count = Math.max(1, Math.min(3, Math.floor(input.candidates) || 1));
+    // 候选数上限取注册表硬上限（= 请求受理上限的极值）；逐作者上限已由调用方收敛
+    const count = Math.max(1, Math.min(SELECTION_LIMIT_CEILINGS.maxCandidates, Math.floor(input.candidates) || 1));
     const result: SelectionRewriteCandidate[] = [];
     for (let index = 0; index < count; index += 1) {
       const target = targetLength(input, index);
@@ -260,6 +265,8 @@ export class RealSelectionRewriteProvider implements SelectionRewriteProvider {
       .trim();
     if (!output) throw new SelectionRewriteError('模型返回空内容', true, 'PROVIDER_ERROR');
     const target = targetLength(input, 0);
+    // 真实通道只发起一次生成、只产 1 条候选：input.candidates > 1 时按「可用多少返多少」降级，
+    // 不补空候选、不抛错（多候选由预览「再生成/换一批」扩展，W28 口径）
     return [
       {
         index: 0,

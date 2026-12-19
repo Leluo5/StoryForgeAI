@@ -105,7 +105,9 @@ describe('selection-rewrite provider', () => {
       const provider = new MockSelectionRewriteProvider();
       expect((await provider.generate(makeInput({ candidates: 1 }))).length).toBe(1);
       expect((await provider.generate(makeInput({ candidates: 3 }))).length).toBe(3);
-      expect((await provider.generate(makeInput({ candidates: 7 }))).length).toBe(3);
+      // W28 P1：候选上限放宽到注册表硬上限 5
+      expect((await provider.generate(makeInput({ candidates: 5 }))).length).toBe(5);
+      expect((await provider.generate(makeInput({ candidates: 7 }))).length).toBe(5);
     });
 
     it('输出确定性：同一输入两次结果完全一致（无随机、无网络）', async () => {
@@ -135,6 +137,14 @@ describe('selection-rewrite provider', () => {
       const candidate = candidates[0]!;
       expect(candidate.text).toHaveLength(150);
       expect(candidate.finish_reason).toBe('length');
+    });
+
+    it('W28 P1 降级：请求 5 条候选时真实通道只返 1 条，不报错、不硬凑', async () => {
+      const chat = { chat: async () => '改写后的正文' };
+      const provider = new RealSelectionRewriteProvider(chat);
+      const candidates = await provider.generate(makeInput({ mode: 'rewrite', candidates: 5 }));
+      expect(candidates).toHaveLength(1);
+      expect(candidates[0]!.index).toBe(0);
     });
 
     it('空输出抛可重试 PROVIDER_ERROR；空选区非续写抛 MODE_SELECTION_MISMATCH', async () => {

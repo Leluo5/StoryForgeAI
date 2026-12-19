@@ -32,9 +32,13 @@ describe('editor-ai contracts', () => {
     const parsed = selectionRewriteRequestSchema.parse(baseReq);
     expect(parsed.candidates).toBe(1); // 默认 1
     expect(selectionRewriteRequestSchema.safeParse({ ...baseReq, mode: 'bogus' }).success).toBe(false);
-    expect(selectionRewriteRequestSchema.safeParse({ ...baseReq, candidates: 4 }).success).toBe(false);
+    // W28 P1：候选上限放宽到注册表 max=5，越界仍拒绝
+    expect(selectionRewriteRequestSchema.safeParse({ ...baseReq, candidates: 5 }).success).toBe(true);
+    expect(selectionRewriteRequestSchema.safeParse({ ...baseReq, candidates: 6 }).success).toBe(false);
     expect(selectionRewriteRequestSchema.safeParse({ ...baseReq, ratio: 0.2 }).success).toBe(false);
-    expect(selectionRewriteRequestSchema.safeParse({ ...baseReq, selection_text: 'x'.repeat(4001) }).success).toBe(false);
+    // W28 P1：选区原文上限放宽到注册表 max=20000（逐作者生效值由服务端收敛），越界仍拒绝
+    expect(selectionRewriteRequestSchema.safeParse({ ...baseReq, selection_text: 'x'.repeat(20000) }).success).toBe(true);
+    expect(selectionRewriteRequestSchema.safeParse({ ...baseReq, selection_text: 'x'.repeat(20001) }).success).toBe(false);
   });
 
   it('discriminates events by type and rejects unknown type', () => {

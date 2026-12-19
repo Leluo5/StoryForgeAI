@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { parseDocument, schema } from '@storyforge/editor-schema';
+import { resetRuntimeFeatureSettings, setRuntimeFeatureSettings } from '../../settings/runtime';
 import type { CommandParams, EditorCommandContext, EditorCommandHost } from '../types';
 import {
   aiContinueAvailability,
@@ -193,6 +194,21 @@ describe('runAiCommand（T23 发起链路）', () => {
     expect(startAiTask).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledWith('请缩小选区，AI 单次最多 4000 字', { durationMs: 0 });
     view.destroy();
+  });
+
+  it('选区上限取运行时设置：调到 6000 后 5000 字不再本地拦截', async () => {
+    setRuntimeFeatureSettings({ 'writing.selection_max_chars': 6000 });
+    const { view, range } = createView();
+    const { ctx, startAiTask } = makeContext(view, range, {
+      overrides: { snapshot: { from: range.from, to: range.to, text: '字'.repeat(5000), baseVersion: 1 } },
+    });
+    try {
+      await runAiCommand(ctx, 'polish');
+      expect(startAiTask).toHaveBeenCalledTimes(1);
+    } finally {
+      resetRuntimeFeatureSettings();
+      view.destroy();
+    }
   });
 });
 

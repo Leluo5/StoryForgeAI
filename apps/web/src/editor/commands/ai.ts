@@ -1,5 +1,6 @@
 import type { Node } from 'prosemirror-model';
 import type { EditorView } from 'prosemirror-view';
+import { DEFAULT_FEATURE_SETTING_VALUES, getRuntimeFeatureNumber } from '../../settings/runtime';
 import {
   selectionPresence,
   type AiCommandMode,
@@ -34,8 +35,16 @@ export const AI_MODE_LABELS: Record<AiCommandMode, string> = {
 /** 扩写/缩写共用父项的中性标签（§4.1「AI 扩写 / 缩写…」） */
 export const EXPAND_NEUTRAL_LABEL = '扩写 / 缩写…';
 
-/** 单次选区上限（接口与时序 §一：selection_text ≤ 4000 字） */
-export const MAX_SELECTION_CHARS = 4000;
+/**
+ * 单次选区上限：取功能设置 writing.selection_max_chars 的运行时生效值
+ * （W28 P1 已接线，逐作者可调；未加载时回落注册表默认 4000）。
+ */
+export const MAX_SELECTION_CHARS = DEFAULT_FEATURE_SETTING_VALUES['writing.selection_max_chars'] as number;
+
+/** 当前生效的选区上限（面板保存后即时生效，不需要刷新） */
+export function getMaxSelectionChars(): number {
+  return getRuntimeFeatureNumber('writing.selection_max_chars', MAX_SELECTION_CHARS);
+}
 
 /** 上下文窗口上限（接口与时序 §一：前后各 ≤ 2000 字） */
 const MAX_WINDOW_CHARS = 2000;
@@ -197,8 +206,9 @@ export async function runAiCommand(
   }
 
   const selectionText = mode === 'continue' ? '' : snapshot.text;
-  if (selectionText.length > MAX_SELECTION_CHARS) {
-    host.showToast(`请缩小选区，AI 单次最多 ${MAX_SELECTION_CHARS} 字`, { durationMs: 0 });
+  const maxSelectionChars = getMaxSelectionChars();
+  if (selectionText.length > maxSelectionChars) {
+    host.showToast(`请缩小选区，AI 单次最多 ${maxSelectionChars} 字`, { durationMs: 0 });
     return true;
   }
 
