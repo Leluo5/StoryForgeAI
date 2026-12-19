@@ -130,6 +130,12 @@ describe('ChapterBatchService (W21, real PostgreSQL)', () => {
        VALUES ($1, $2, '{}', '评论', $3, 'open', 'attached')`,
       [commentId, second.id, fixture.authorId]
     );
+    const todoId = randomUUID();
+    await fixture.dataSource.query(
+      `INSERT INTO todos (id, work_id, chapter_id, title, status)
+       VALUES ($1, $2, $3, '来源章待办', 'open')`,
+      [todoId, fixture.workId, second.id]
+    );
     // 两章都有 version 0 快照：合并后必须顺延，不能违反 (chapter_id, version_no) 唯一约束
     await fixture.dataSource.query(
       `INSERT INTO version_snapshots (id, chapter_id, version_no, document, content_hash, change_type)
@@ -162,6 +168,8 @@ describe('ChapterBatchService (W21, real PostgreSQL)', () => {
     );
     expect(comment.chapter_id).toBe(fixture.chapterId);
     expect(comment.anchor_status).toBe('orphaned');
+    const [todo] = await fixture.dataSource.query('SELECT chapter_id FROM todos WHERE id = $1', [todoId]);
+    expect(todo.chapter_id).toBe(fixture.chapterId);
     const [anchor] = await fixture.dataSource.query(
       'SELECT chapter_id, status FROM plot_node_text_anchors WHERE id = $1',
       [anchorId]
