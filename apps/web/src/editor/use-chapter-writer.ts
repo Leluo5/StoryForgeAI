@@ -92,6 +92,13 @@ export function useChapterWriter(options: Options) {
   // StrictMode 会先执行一次挂载清理再重新挂载，用代际号防止旧清理释放新租约
   const generation = useRef(0);
   const stopTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // 异步 flush 可能在组件卸载（含测试环境销毁）后才结算：只拦 React 状态写入，
+  // WAL acknowledge 与租约判定照旧执行，避免「卸载后 setState」抛出未捕获拒绝
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
 
   // 单飞刷新：同一时刻只允许一个同步循环，避免重复 acknowledge 与重复请求
   const flush = useCallback((): Promise<void> => {
@@ -99,7 +106,7 @@ export function useChapterWriter(options: Options) {
     observation.current = { outcome: 'success', lastConfirmedSeq: 0 };
     const operation = (async () => {
       if (!ready.current || !lease.current.canWrite()) {
-        if (ready.current) setStatus('read_only');
+        if (ready.current && alive.current) setStatus('read_only');
         // 没有资格写入时不算成功落盘，让 flushAndWait 能判定 superseded
         observation.current = { outcome: 'failed', lastConfirmedSeq: 0 };
         return;
@@ -110,11 +117,11 @@ export function useChapterWriter(options: Options) {
           const pending = await store.current.nextPending(workId, chapterId);
           if (!pending) break;
           if (!lease.current.canWrite()) {
-            setStatus('read_only');
+            if (alive.current) setStatus('read_only');
             observation.current = { outcome: 'failed', lastConfirmedSeq: observation.current.lastConfirmedSeq };
             return;
           }
-          setStatus('syncing');
+          if (alive.current) setStatus('syncing');
           const response = await save.current(workId, chapterId, {
             change_id: pending.change_id,
             client_id: pending.client_id,
@@ -125,10 +132,12 @@ export function useChapterWriter(options: Options) {
           // 只有服务端确认后才推进本地快照，禁止提前假装保存成功
           await store.current.acknowledge(pending.change_id, response.server_version, response.content_hash);
           observation.current.lastConfirmedSeq = pending.sequence;
-          setChapter((current) => current ? { ...current, version: response.server_version, content_hash: response.content_hash } : current);
+          if (alive.current) {
+            setChapter((current) => current ? { ...current, version: response.server_version, content_hash: response.content_hash } : current);
+          }
           acknowledged = true;
         }
-        if (acknowledged) setStatus('synced');
+        if (acknowledged && alive.current) setStatus('synced');
       } catch (error) {
         observation.current = {
           outcome: 'failed',
@@ -138,19 +147,21 @@ export function useChapterWriter(options: Options) {
         if (error instanceof ApiError && error.status === 409) {
           const details = versionConflictDetailsSchema.parse(error.details) as VersionConflictDetails;
           const recovered = await store.current.recover(workId, chapterId);
-          setConflict({
-            baseDocument: recovered.baseDocument,
-            baseVersion: recovered.baseVersion,
-            localDocument: recovered.document,
-            serverDocument: details.server_document,
-            serverVersion: details.server_version,
-            serverContentHash: details.server_content_hash,
-            requestId: error.requestId
-          });
-          setStatus('conflict');
+          if (alive.current) {
+            setConflict({
+              baseDocument: recovered.baseDocument,
+              baseVersion: recovered.baseVersion,
+              localDocument: recovered.document,
+              serverDocument: details.server_document,
+              serverVersion: details.server_version,
+              serverContentHash: details.server_content_hash,
+              requestId: error.requestId
+            });
+            setStatus('conflict');
+          }
         } else if (error instanceof ApiError && error.status < 500) {
-          setStatus('save_failed');
-        } else {
+          if (alive.current) setStatus('save_failed');
+        } else if (alive.current) {
           setStatus('offline_pending');
         }
       }
