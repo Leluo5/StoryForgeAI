@@ -11,7 +11,7 @@ import {
   normalizeRelationItem,
   parseCharacterMapOutput,
   parseJsonObject,
-  resolveCharacterMapModelFromEnv,
+  resolveCharacterMapAssembly,
   type CharacterMapChatPort
 } from './character-map.real.provider';
 import {
@@ -443,7 +443,7 @@ describe('FallbackCharacterMapModelProvider（运行期回退与原因记录）'
   });
 });
 
-describe('buildCharacterMapModelProvider / resolveCharacterMapModelFromEnv（装配与未配置回退）', () => {
+describe('buildCharacterMapModelProvider / resolveCharacterMapAssembly（装配与未配置回退）', () => {
   it('模式 mock → Mock（输出与既有行为一致：空关系边）', async () => {
     const logger = makeLogger();
     const provider = buildCharacterMapModelProvider({ mode: 'mock', logger });
@@ -503,9 +503,48 @@ describe('buildCharacterMapModelProvider / resolveCharacterMapModelFromEnv（装
   });
 
   it('测试环境（NODE_ENV=test）解析为 Mock + 200ms 延迟，不调用真实模型', () => {
-    const input = resolveCharacterMapModelFromEnv();
-    expect(input.mode).toBe('mock');
-    expect(input.mock).toEqual({ latencyMs: 200 });
+    // isolate:false 全量串行时，env.ts 单例按首个 import 时的 NODE_ENV 固化，
+    // 因此这里显式传参调用纯函数，不再依赖 `resolveCharacterMapModelFromEnv()` 的模块单例。
+    const input = resolveCharacterMapAssembly({
+      nodeEnv: 'test',
+      provider: 'openai',
+      openai: { baseUrl: 'https://gw.example.com', apiKey: 'test-key', model: 'gpt-test' }
+    });
+    expect(input).toMatchObject({ mode: 'mock', mock: { latencyMs: 200 } });
+    // 测试环境不夹带凭据，保证任何用例都不会调用真实模型
+    expect(input.openai).toBeUndefined();
     expect(buildCharacterMapModelProvider(input)).toBeInstanceOf(MockCharacterMapModelProvider);
+  });
+
+  it('非测试环境按 provider 与凭据装配、延迟为 0（同一纯函数，显式传参）', () => {
+    const credentials = {
+      baseUrl: 'https://gw.example.com',
+      apiKey: 'test-key',
+      model: 'gpt-test'
+    };
+    const withCredentials = resolveCharacterMapAssembly({
+      nodeEnv: 'development',
+      provider: 'openai',
+      openai: credentials
+    });
+    expect(withCredentials).toMatchObject({
+      mode: 'openai',
+      openai: credentials,
+      mock: { latencyMs: 0 }
+    });
+    expect(buildCharacterMapModelProvider(withCredentials)).toBeInstanceOf(
+      FallbackCharacterMapModelProvider
+    );
+
+    // 缺凭据时仍交给 build 回退 Mock（与未改动的运行时行为一致）
+    const withoutCredentials = resolveCharacterMapAssembly({
+      nodeEnv: 'development',
+      provider: 'auto'
+    });
+    expect(withoutCredentials).toMatchObject({ mode: 'auto', mock: { latencyMs: 0 } });
+    expect(withoutCredentials.openai).toBeUndefined();
+    expect(buildCharacterMapModelProvider(withoutCredentials)).toBeInstanceOf(
+      MockCharacterMapModelProvider
+    );
   });
 });

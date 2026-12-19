@@ -426,19 +426,39 @@ export function buildCharacterMapModelProvider(
 
 const characterMapLogger = new Logger('CharacterMapModelProvider');
 
+/** 解析装配模式所需的显式入参（纯函数入参，便于单测摆脱 env 单例的 import 时序依赖） */
+export interface CharacterMapEnvSnapshot {
+  nodeEnv: string;
+  provider: CharacterMapAssemblyInput['mode'];
+  openai?: OpenAiChatCredentials | undefined;
+}
+
 /**
- * 从全局 env 解析装配输入：复用既有模型配置（AI_LLM_PROVIDER 之外的 CHARACTER_MAP_LLM_PROVIDER /
- * AI_OPENAI_*），模型名可由 CHARACTER_MAP_OPENAI_MODEL 覆盖。
- * 测试环境（NODE_ENV=test）固定 Mock + 200ms 延迟，保留「发起 → 消费」可观测窗口，不调用真实模型。
+ * 纯函数：按显式入参解析装配输入，不读 `env` 单例。
+ * 测试环境（NODE_ENV=test）固定 Mock + 200ms 延迟，保留「发起 → 消费」可观测窗口，不调用真实模型；
+ * 其余环境按 provider 与凭据装配（缺凭据时由 buildCharacterMapModelProvider 回退 Mock）。
  */
-export function resolveCharacterMapModelFromEnv(): CharacterMapAssemblyInput {
-  const latencyMs = env.NODE_ENV === 'test' ? 200 : 0;
-  if (env.NODE_ENV === 'test') return { mode: 'mock', mock: { latencyMs } };
-  const openai = resolveOpenAiChatCredentials(env, env.CHARACTER_MAP_OPENAI_MODEL);
+export function resolveCharacterMapAssembly(
+  snapshot: CharacterMapEnvSnapshot
+): CharacterMapAssemblyInput {
+  const latencyMs = snapshot.nodeEnv === 'test' ? 200 : 0;
+  if (snapshot.nodeEnv === 'test') return { mode: 'mock', mock: { latencyMs } };
   return {
-    mode: env.CHARACTER_MAP_LLM_PROVIDER,
-    ...(openai ? { openai } : {}),
+    mode: snapshot.provider,
+    ...(snapshot.openai ? { openai: snapshot.openai } : {}),
     mock: { latencyMs },
     logger: characterMapLogger
   };
+}
+
+/**
+ * 从全局 env 解析装配输入：复用既有模型配置（AI_LLM_PROVIDER 之外的 CHARACTER_MAP_LLM_PROVIDER /
+ * AI_OPENAI_*），模型名可由 CHARACTER_MAP_OPENAI_MODEL 覆盖。
+ */
+export function resolveCharacterMapModelFromEnv(): CharacterMapAssemblyInput {
+  return resolveCharacterMapAssembly({
+    nodeEnv: env.NODE_ENV,
+    provider: env.CHARACTER_MAP_LLM_PROVIDER,
+    openai: resolveOpenAiChatCredentials(env, env.CHARACTER_MAP_OPENAI_MODEL)
+  });
 }
