@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   type FeatureSettingItem,
@@ -7,6 +7,12 @@ import {
   type FeatureSettingsSnapshot
 } from '@storyforge/contracts';
 import { ApiError } from '../api/client';
+import {
+  fetchRuntimeFlags,
+  getRuntimeFlagsState,
+  selectHalfOpenWarnings,
+  subscribeRuntimeFlags
+} from '../editor/runtime-flags-client';
 import {
   FEATURE_SETTINGS_PANEL_DISABLED,
   useFeatureSettings
@@ -219,6 +225,12 @@ function SettingCard({
 
 export function SettingsPage(): JSX.Element {
   const { status, snapshot, error, reload, save, reset } = useFeatureSettings();
+  // 运行态开关：这里只做「半边开启」的只读提示与失败重试，不提供写入/管理入口（方案 §八不做管理端 UI）
+  const runtimeFlags = useSyncExternalStore(subscribeRuntimeFlags, getRuntimeFlagsState, getRuntimeFlagsState);
+  const halfOpenWarnings = useMemo(
+    () => selectHalfOpenWarnings(runtimeFlags.warnings),
+    [runtimeFlags.warnings]
+  );
   const [searchParams, setSearchParams] = useSearchParams();
   const keyParam = searchParams.get('key');
 
@@ -461,6 +473,37 @@ export function SettingsPage(): JSX.Element {
         </div>
         <Link className="settings-page__admin-link" to="/admin">站点设置（后台）</Link>
       </header>
+
+      {/* 运行态开关半边开启提示：只在设置页就地展示，不做全局横幅 */}
+      {runtimeFlags.status === 'ready' && halfOpenWarnings.length > 0 && (
+        <section className="settings-runtime-flags" aria-labelledby="settings-runtime-flags-title">
+          <h2 id="settings-runtime-flags-title">运行态开关提示（{halfOpenWarnings.length}）</h2>
+          <p className="settings-runtime-flags__hint">
+            以下开关只有一侧生效（服务端开而前端无入口，或环境默认与运行态覆盖不一致），请确认入口是否符合预期。
+          </p>
+          <ul className="settings-runtime-flags__list">
+            {halfOpenWarnings.map((warning) => (
+              <li key={`${warning.code}:${warning.flag_key ?? 'global'}`} className="settings-runtime-flags__item">
+                <code className="settings-runtime-flags__key">{warning.flag_key ?? '全局'}</code>
+                <span className="settings-runtime-flags__message">{warning.message}</span>
+                <span className="settings-runtime-flags__code">{warning.code}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {runtimeFlags.status === 'error' && (
+        <section className="settings-runtime-flags settings-runtime-flags--offline" role="status">
+          <h2>运行态开关未取到</h2>
+          <p className="settings-runtime-flags__hint">
+            服务端未返回运行态开关快照（{runtimeFlags.error ?? '未知原因'}）；已按本机开关与默认值运行，不影响写作。
+          </p>
+          <button type="button" className="settings-button" onClick={() => { void fetchRuntimeFlags(); }}>
+            重新拉取
+          </button>
+        </section>
+      )}
 
       {status === 'loading' && <p className="settings-page__status" role="status">正在加载设置</p>}
 

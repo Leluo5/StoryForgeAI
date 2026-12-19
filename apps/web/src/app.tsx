@@ -8,6 +8,7 @@ import { ModuleLayout } from './layout/module-layout';
 import { NotificationCenter } from './revision/notification-center';
 import { unreadCount } from './revision/collab-client';
 import { FeatureSettingsProvider } from './settings/feature-settings-context';
+import { fetchRuntimeFlags, logHalfOpenWarnings } from './editor/runtime-flags-client';
 import './app.css';
 
 // 路由级懒加载：作品库与工作台（含 ProseMirror 编辑器、剧情画布）按需加载，
@@ -39,6 +40,11 @@ export function App() {
   useEffect(() => {
     getSession().then(setSession).catch(() => setSession(undefined)).finally(() => setLoading(false));
   }, []);
+  // 运行态开关：登录后拉一次服务端生效快照（不 await、不阻塞首屏；失败自动回落本机值与默认值）
+  useEffect(() => {
+    if (!session) return;
+    void fetchRuntimeFlags().then(logHalfOpenWarnings);
+  }, [session]);
   // 用户栏铃铛角标：登录后拉取未读数；通知中心打开时由 NotificationCenter 自身刷新
   useEffect(() => {
     if (!session) return;
