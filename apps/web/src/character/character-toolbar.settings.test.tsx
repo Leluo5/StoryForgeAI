@@ -78,6 +78,7 @@ function renderToolbar(client: CharacterClient): void {
         onDimensionChange={() => {}}
         resultCount={0}
         busy={false}
+        onOpenMapAi={() => {}}
       />
     </FeatureSettingsProvider>
   );

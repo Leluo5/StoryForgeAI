@@ -23,6 +23,7 @@ import { CharacterCanvas } from './character-canvas';
 import { CharacterList } from './character-list';
 import { CharacterArchiveView } from './character-archive-view';
 import { CharacterAnchorPanel } from './character-anchor-panel';
+import { CharacterMapAi } from './character-map-ai';
 import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 
 const ZOOM_MIN = 0.25;
@@ -235,6 +236,7 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
   const [pan, setPan] = useState(DEFAULT_PAN);
   const [viewMode, setViewMode] = useState<CharacterViewMode>('canvas');
   const [archiveFlow, setArchiveFlow] = useState<ArchiveFlow | null>(null);
+  const [mapAiOpen, setMapAiOpen] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
 
   const filtered = useMemo<CharacterBoardResponse['characters']>(
@@ -335,6 +337,18 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
         characters={store.board?.characters ?? []}
         viewId={store.viewId}
         onCreated={() => void store.reload()}
+        onOpenMapAi={() => setMapAiOpen(true)}
+      />
+      <CharacterMapAi
+        workId={store.workId}
+        open={mapAiOpen}
+        characters={store.board?.characters ?? []}
+        client={store.client}
+        onClose={() => setMapAiOpen(false)}
+        onCompleted={() => {
+          store.setNotice('AI 建图完成，版图已刷新');
+          return store.reload();
+        }}
       />
       {store.loading ? <p className="character-status" role="status">正在加载角色版图…</p> : null}
       {store.error ? <p className="character-error" role="alert">{store.error}</p> : null}

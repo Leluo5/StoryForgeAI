@@ -63,6 +63,7 @@ import {
   type CharacterAiDraft,
   type CharacterAiCandidateItem,
   type ChapterRoleMarks,
+  type AiTask,
   type ArchiveScan,
   type CharacterPortabilityJob,
   type CharacterView
@@ -142,6 +143,9 @@ const characterAiConfirmBatchResultSchema = z.object({
 
 const portabilityCommitResultSchema = z.record(z.unknown());
 
+// M4-T8 AI 建图：POST 返回任务 id，GET 返回 ai-task（scope='character_map'）
+const characterMapGenerateResultSchema = z.object({ aiTaskId: z.string().uuid() });
+
 // ── 前端查询参数类型 ──
 
 export interface CharacterListQuery {
@@ -219,6 +223,12 @@ export interface CharacterClient {
   rejectAiItem(workId: string, draftId: string, itemId: string, reason?: string): Promise<z.infer<typeof characterAiConfirmResultSchema>>;
   confirmAiBatch(workId: string, draftId: string, input: z.input<typeof confirmCharacterAiItemsRequestSchema>): Promise<z.infer<typeof characterAiConfirmBatchResultSchema>>;
   discardAiDraft(workId: string, draftId: string, reason?: string): Promise<CharacterAiDraft>;
+
+  // M4-T8 AI 建图 2 端点
+  /** 发起建图（后端幂等：同作品重复发起返回既有任务） */
+  generateCharacterMap(workId: string): Promise<{ aiTaskId: string }>;
+  /** 查询建图任务状态（含失败原因，供轮询与重试） */
+  getCharacterMapTask(workId: string, taskId: string): Promise<AiTask>;
 
   // T27 锚点与扫描 4 端点
   getChapterRoleMarks(workId: string, chapterId: string): Promise<ChapterRoleMarks>;
@@ -385,6 +395,14 @@ export const characterClient: CharacterClient = {
   adoptAvatar(workId, characterId, assetId, expectedVersion) {
     return apiRequest(`${root}/${part(workId)}/characters/${part(characterId)}/avatar/adopt`, avatarAdoptResultSchema,
       json('POST', adoptCharacterAvatarRequestSchema.parse({ asset_id: assetId, expected_version: expectedVersion })));
+  },
+
+  // M4-T8 AI 建图
+  generateCharacterMap(workId) {
+    return apiRequest(`${root}/${part(workId)}/character-map/generate`, characterMapGenerateResultSchema, { method: 'POST' });
+  },
+  getCharacterMapTask(workId, taskId) {
+    return apiRequest(`${root}/${part(workId)}/character-map/tasks/${part(taskId)}`, aiTaskSchema);
   },
 
   // T26 AI 候选
