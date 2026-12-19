@@ -74,6 +74,8 @@ export interface ChapterGranularityHandlers {
   batchRename?: ((chapterId: string) => void) | undefined;
   /** 导出章节 Markdown（复用既有章节读取 + 前端序列化，不新增导出端点） */
   exportChapter?: ((chapterId: string) => void) | undefined;
+  /** W3 6a：从上次位置继续（仅当有本机记录时注入） */
+  resumeChapter?: ((chapterId: string) => void) | undefined;
 }
 
 /**
@@ -86,6 +88,14 @@ export function createChapterGranularityCommands(
   handlers: ChapterGranularityHandlers
 ): GranularityCommand[] {
   return [
+    {
+      id: 'chapter.resume',
+      label: '从上次位置继续',
+      granularity: 'chapter',
+      cost: 'short',
+      when: () => Boolean(handlers.resumeChapter),
+      run: () => undefined
+    },
     {
       id: 'chapter.checkConsistency',
       label: '一致性检查（本章）',
@@ -123,6 +133,9 @@ export function bindChapterGranularityMenu(
     ...item,
     run: () => {
       switch (item.id) {
+        case 'chapter.resume':
+          handlers.resumeChapter?.(chapterId);
+          break;
         case 'chapter.checkConsistency':
           handlers.checkConsistency?.(chapterId);
           break;

@@ -51,23 +51,33 @@ describe('W22 粒度注册表', () => {
     ]);
   });
 
-  it('章节组：一致性检查（中）/ 导出（短）/ 批量重命名（短），缺宿主时禁用', () => {
+  it('章节组：继续写 / 一致性检查（中）/ 导出（短）/ 批量重命名（短），缺宿主时禁用', () => {
     const checkConsistency = vi.fn();
     const registry = createGranularityRegistry(
       createChapterGranularityCommands({ checkConsistency })
     );
     const items = buildGranularityMenu(registry, 'chapter');
     expect(items.map((item) => [item.label, item.cost, item.disabled])).toEqual([
+      ['从上次位置继续', 'short', true],
       ['一致性检查（本章）', 'medium', false],
       ['导出章节 Markdown', 'short', true],
       ['批量重命名', 'short', true]
     ]);
   });
 
+  it('有本机记录时「从上次位置继续」可用并绑定章节', () => {
+    const resumeChapter = vi.fn();
+    const items = bindChapterGranularityMenu({ resumeChapter }, 'chapter-9');
+    const item = items.find((entry) => entry.id === 'chapter.resume')!;
+    expect(item).toMatchObject({ disabled: false, cost: 'short' });
+    item.run();
+    expect(resumeChapter).toHaveBeenCalledWith('chapter-9');
+  });
+
   it('bindChapterGranularityMenu 把命令绑定到具体章节（右键时才构造）', () => {
     const checkConsistency = vi.fn();
     const items = bindChapterGranularityMenu({ checkConsistency }, 'chapter-9');
-    items[0]!.run();
+    items.find((item) => item.id === 'chapter.checkConsistency')!.run();
     expect(checkConsistency).toHaveBeenCalledWith('chapter-9');
   });
 

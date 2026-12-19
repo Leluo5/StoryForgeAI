@@ -1,0 +1,110 @@
+/* W3 · 6e 章导出预览弹窗 */
+.chapter-export-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.4);
+}
+
+.chapter-export {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(760px, calc(100vw - 32px));
+  max-height: min(84vh, 720px);
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--color-surface, #fff);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.3);
+}
+
+.chapter-export__head,
+.chapter-export__meta,
+.chapter-export__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chapter-export__head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.chapter-export__head button {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.chapter-export__meta {
+  color: var(--color-text-muted, #64748b);
+  font-size: 12px;
+}
+
+.chapter-export__tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.chapter-export__tabs button[aria-selected='true'] {
+  border-color: var(--color-accent, #059669);
+  background: var(--color-accent-soft, rgba(5, 150, 105, 0.12));
+}
+
+.chapter-export__preview {
+  flex: 1 1 auto;
+  min-height: 220px;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--color-border-subtle, #e2e8f0);
+  border-radius: 6px;
+  background: var(--color-surface-sunken, #f8fafc);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.chapter-export__warning {
+  padding: 8px 10px;
+  border: 1px solid var(--color-warning, #d97706);
+  border-radius: 6px;
+  background: var(--color-warning-soft, #fffbeb);
+  font-size: 12px;
+}
+
+.chapter-export__warning p {
+  margin: 0 0 6px;
+}
+
+.chapter-export__hint {
+  margin: 0;
+  color: var(--color-text-muted, #64748b);
+  font-size: 12px;
+}
+
+.chapter-export__error {
+  margin: 0;
+  color: var(--color-danger, #dc2626);
+  font-size: 12px;
+}
+
+.chapter-export__actions {
+  justify-content: flex-end;
+}
+
+.chapter-export__filename {
+  margin-right: auto;
+  color: var(--color-text-muted, #64748b);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

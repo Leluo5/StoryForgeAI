@@ -13,6 +13,14 @@ import type { DecorationTier } from '../decorations/tier';
 /** 目标设置 localStorage 键（按作者全局，不按作品隔离，同 §3.13 记忆键惯例） */
 export const GOAL_STORAGE_KEY = 'editor.statusBar.goal';
 
+export interface EditorSessionStats {
+  startedAt: number;
+  netChars: number;
+  effectiveMinutes: number;
+  chaptersOpened: number;
+  currentChapterChars: number;
+}
+
 export interface EditorStatusBarProps {
   /** 本章字数（规范化口径） */
   chars: number;
@@ -30,6 +38,8 @@ export interface EditorStatusBarProps {
   onTogglePerformanceMode?: () => void;
   /** 打开键位设置面板（M-Ed-4 T06；缺省不渲染按钮） */
   onOpenShortcuts?: () => void;
+  /** W3 6b 会话统计（editor.sessionStats 开启时传入；缺省保留旧「今日 +N」） */
+  sessionStats?: EditorSessionStats | undefined;
 }
 
 interface GoalState {
@@ -90,9 +100,11 @@ export function EditorStatusBar(props: EditorStatusBarProps): React.ReactElement
     onRestoreDecorations,
     onTogglePerformanceMode,
     onOpenShortcuts,
+    sessionStats
   } = props;
   const [goal, setGoal] = useState<number | null>(readGoal);
   const [goalOpen, setGoalOpen] = useState(false);
+  const [sessionOpen, setSessionOpen] = useState(false);
   const [goalInput, setGoalInput] = useState('');
   // §4.4 reached：达标只提示一次，字数回落再超时才再次提示
   const reachedRef = useRef(false);
@@ -164,7 +176,19 @@ export function EditorStatusBar(props: EditorStatusBarProps): React.ReactElement
     <div className={`editor-status-bar${isFocus ? ' is-focus' : ''}`} role="group" aria-label="编辑器状态栏">
       <div className="status-counts">
         <span className="status-chars" title={`本章字数 ${chars}`}>{formatCount(chars)}</span>
-        <span className="status-today" title="今日新增（会话级）">今日 +{todayChars}</span>
+        {sessionStats ? (
+          <button
+            type="button"
+            className="status-today status-session"
+            title="本次写作统计"
+            aria-label="查看本次写作统计"
+            onClick={() => setSessionOpen((open) => !open)}
+          >
+            本次 +{sessionStats.netChars} 字 · {sessionStats.effectiveMinutes} 分钟
+          </button>
+        ) : (
+          <span className="status-today" title="今日新增（会话级）">今日 +{todayChars}</span>
+        )}
       </div>
 
       {goal !== null && goal > 0 && (
@@ -240,6 +264,27 @@ export function EditorStatusBar(props: EditorStatusBarProps): React.ReactElement
             <button type="button" onClick={clearGoal}>清除</button>
             <button type="button" onClick={() => setGoalOpen(false)}>取消</button>
             <button type="button" className="primary" onClick={applyGoal}>确定</button>
+          </div>
+        </div>
+      )}
+
+      {sessionStats && sessionOpen && (
+        <div className="status-goal-pop status-session-pop" role="dialog" aria-label="本次写作统计">
+          <p className="status-session-pop__title">本次写作</p>
+          <dl>
+            <dt>开始时间</dt>
+            <dd>{new Date(sessionStats.startedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</dd>
+            <dt>有效写作时长</dt>
+            <dd>{sessionStats.effectiveMinutes} 分钟</dd>
+            <dt>净增字</dt>
+            <dd>{sessionStats.netChars} 字</dd>
+            <dt>当前章字数</dt>
+            <dd>{sessionStats.currentChapterChars} 字</dd>
+            <dt>本次打开章节</dt>
+            <dd>{sessionStats.chaptersOpened} 章</dd>
+          </dl>
+          <div className="status-goal-actions">
+            <button type="button" onClick={() => setSessionOpen(false)}>关闭</button>
           </div>
         </div>
       )}
