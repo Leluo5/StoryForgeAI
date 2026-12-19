@@ -1,0 +1,86 @@
+/* W1 · E1 粘贴格式选择框 */
+.paste-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.paste-dialog {
+  width: min(460px, calc(100vw - 32px));
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--color-surface, #fff);
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.28);
+}
+
+.paste-dialog__title {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.paste-dialog__desc {
+  margin: 0 0 12px;
+  color: var(--color-text-muted, #64748b);
+  font-size: 13px;
+}
+
+.paste-dialog__options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 0;
+  border: none;
+}
+
+.paste-dialog__options legend {
+  margin-bottom: 4px;
+  color: var(--color-text-muted, #64748b);
+  font-size: 12px;
+}
+
+.paste-dialog__option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--color-border-subtle, #e2e8f0);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.paste-dialog__option span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.paste-dialog__option small {
+  color: var(--color-text-muted, #64748b);
+}
+
+.paste-dialog__remember {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.paste-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.paste-dialog__actions button {
+  padding: 5px 12px;
+  border: 1px solid var(--color-border-subtle, #cbd5e1);
+  border-radius: 5px;
+  background: var(--color-surface, #fff);
+  cursor: pointer;
+}

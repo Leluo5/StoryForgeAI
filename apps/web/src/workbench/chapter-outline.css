@@ -1,0 +1,136 @@
+/* W1 · 5a 章内大纲（左栏 + 焦点模式浮层） */
+.chapter-outline-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.chapter-outline {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.chapter-outline__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-muted, #64748b);
+  font-size: 12px;
+}
+
+.chapter-outline__meta button {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.chapter-outline__warn {
+  color: var(--color-warning, #b45309);
+}
+
+.chapter-outline__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+}
+
+.chapter-outline__item {
+  margin: 0;
+  padding: 0;
+}
+
+.chapter-outline__link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.chapter-outline__link:hover {
+  background: var(--color-surface-hover, #f1f5f9);
+}
+
+.chapter-outline__link.is-heading {
+  font-weight: 600;
+}
+
+.chapter-outline__link.is-current {
+  border-color: var(--color-accent, #059669);
+  background: var(--color-accent-soft, rgba(5, 150, 105, 0.12));
+}
+
+.chapter-outline__tag {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--color-surface-raised, #e2e8f0);
+  color: var(--color-text-muted, #64748b);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.chapter-outline__empty,
+.chapter-outline__state {
+  padding: 8px;
+  color: var(--color-text-muted, #64748b);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.chapter-outline__empty ul {
+  margin: 4px 0;
+  padding-left: 16px;
+}
+
+.chapter-outline__example {
+  color: var(--color-text-tertiary, #94a3b8);
+}
+
+/* 焦点模式浮层：不挤压正文宽度 */
+.chapter-outline-float {
+  position: fixed;
+  left: 12px;
+  top: 96px;
+  z-index: 30;
+  width: 240px;
+  max-height: min(70vh, 640px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--color-border-subtle, #cbd5e1);
+  border-radius: 8px;
+  background: var(--color-surface-raised, #fff);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+  overflow: auto;
+}
+
+.chapter-outline-float__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.chapter-outline-float__head button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}

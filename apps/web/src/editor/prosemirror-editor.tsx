@@ -31,6 +31,14 @@ import '../annotation/annotation.css';
 import { buildPidHighlight } from './lib/pid-highlight';
 import { buildFindDecorations, type FindRange } from './find/find-decorations';
 import {
+  getSessionPasteMode,
+  insertSanitizedPaste,
+  isRichHtml,
+  setSessionPasteMode,
+  type PastePayload,
+  type PasteSanitizeMode
+} from './paste/paste-sanitize';
+import {
   createViewportPlugin,
   getViewport,
   resolveScroller,
@@ -94,6 +102,10 @@ export interface ProseMirrorEditorProps {
   findMatches?: readonly FindRange[] | undefined;
   /** 当前命中序号 */
   findActiveIndex?: number | undefined;
+  /** W1·E1 粘贴净化开关（editor.pasteSanitize） */
+  pasteSanitizeEnabled?: boolean | undefined;
+  /** 首次粘贴富文本时请求宿主弹选择框 */
+  onPastePrompt?: ((payload: PastePayload) => void) | undefined;
   /** 评论锚点内联装饰（T05）：与右侧评论面板共用同一份数据源 */
   commentAnchors?: Comment[] | undefined;
   /** 点击评论锚点标记（T05）：由工作台打开评论面板 */
@@ -147,11 +159,15 @@ export interface ProseMirrorEditorHandle {
   restoreTier(): void;
   /** W1·5b：把指定正文位置滚动到可视区中部（不聚焦、不改选区、不产生事务） */
   scrollToPos(pos: number): void;
+  /** W1·E1：应用待定的粘贴（mode 由粘贴选择框决定） */
+  applyPendingPaste(mode: PasteSanitizeMode, remember: boolean): boolean;
+  /** W1·E1：取消待定粘贴 */
+  cancelPendingPaste(): void;
 }
 
 export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirrorEditorProps>(
   function ProseMirrorEditor(
-    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid, findMatches, findActiveIndex = 0, commentAnchors, onOpenComment, onDecorationsTierChange, onDecorationMetrics, perfDecorationsEnabled = true, linkageEnabled = false, linkageChapterId, onLinkageContext, annotationLayerEnabled = false, annotations, onOpenAnnotation, paragraphHandleEnabled = false },
+    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid, findMatches, findActiveIndex = 0, pasteSanitizeEnabled = false, onPastePrompt, commentAnchors, onOpenComment, onDecorationsTierChange, onDecorationMetrics, perfDecorationsEnabled = true, linkageEnabled = false, linkageChapterId, onLinkageContext, annotationLayerEnabled = false, annotations, onOpenAnnotation, paragraphHandleEnabled = false },
     ref: ForwardedRef<ProseMirrorEditorHandle>
   ) {
   const host = useRef<HTMLDivElement>(null);
@@ -319,6 +335,28 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
         // 布局异常时忽略
       }
     },
+    // W1·E1：应用 / 取消待定粘贴
+    applyPendingPaste: (mode: PasteSanitizeMode, remember: boolean) => {
+      const editor = view.current;
+      const pending = pendingPasteRef.current;
+      if (!editor || !pending) return false;
+      pendingPasteRef.current = null;
+      try {
+        const max = editor.state.doc.content.size;
+        editor.dispatch(editor.state.tr.setSelection(
+          TextSelection.create(editor.state.doc, Math.min(pending.from, max), Math.min(pending.to, max))
+        ));
+      } catch {
+        // 选区失效时退回到当前选区插入
+      }
+      const ok = insertSanitizedPaste(editor, pending.payload, mode);
+      if (remember) setSessionPasteMode(mode);
+      editor.focus();
+      return ok;
+    },
+    cancelPendingPaste: () => {
+      pendingPasteRef.current = null;
+    },
   }), []);
 
   // 装饰源常驻；React 重渲染不会重建 EditorState，也不会产生 transaction。
@@ -356,6 +394,12 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   findMatchesRef.current = findMatches;
   const findActiveIndexRef = useRef(findActiveIndex);
   findActiveIndexRef.current = findActiveIndex;
+  // W1·E1 粘贴净化：开关与宿主弹框回调经 ref 保持最新
+  const pasteSanitizeEnabledRef = useRef(pasteSanitizeEnabled);
+  pasteSanitizeEnabledRef.current = pasteSanitizeEnabled;
+  const onPastePromptRef = useRef(onPastePrompt);
+  onPastePromptRef.current = onPastePrompt;
+  const pendingPasteRef = useRef<{ payload: PastePayload; from: number; to: number } | null>(null);
   // T07 跳转目标：forcedRef 命中后角色归档/评论锚点即使降级也强制渲染；下一帧清除。
   const forcedRef = useRef<{ pid: string | null; commentId: string | null }>({ pid: null, commentId: null });
   const forcedFrame = useRef(0);
@@ -519,6 +563,40 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
         const id = target.closest<HTMLElement>(`[${COMMENT_ANCHOR_DATA_ATTR}]`)?.getAttribute(COMMENT_ANCHOR_DATA_ATTR);
         if (!id) return false;
         openCommentRef.current?.(id);
+        return true;
+      },
+      // W1·E1：粘贴净化。首次富文本粘贴交给宿主弹选择框，之后按会话选择直接净化。
+      handlePaste(pasteView, event) {
+        if (!pasteSanitizeEnabledRef.current) return false;
+        const clipboard = event.clipboardData;
+        if (!clipboard) return false;
+        const html = clipboard.getData('text/html');
+        const text = clipboard.getData('text/plain');
+        if (!html || !html.trim()) return false;
+        event.preventDefault();
+        const payload = { html, text };
+        const sessionMode = getSessionPasteMode();
+        if (sessionMode) {
+          insertSanitizedPaste(pasteView, payload, sessionMode);
+          return true;
+        }
+        if (!isRichHtml(html)) {
+          insertSanitizedPaste(pasteView, payload, 'basic');
+          setSessionPasteMode('basic');
+          return true;
+        }
+        pendingPasteRef.current = {
+          payload,
+          from: pasteView.state.selection.from,
+          to: pasteView.state.selection.to
+        };
+        if (onPastePromptRef.current) {
+          onPastePromptRef.current(payload);
+        } else {
+          // 无宿主弹框（嵌入场景）时按基本格式处理，避免粘贴被吞掉
+          insertSanitizedPaste(pasteView, payload, 'basic');
+          pendingPasteRef.current = null;
+        }
         return true;
       },
       dispatchTransaction(transaction) {

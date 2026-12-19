@@ -42,6 +42,8 @@ import { EditorToolbar, type ToolbarAction } from './toolbar/editor-toolbar';
 import { useToolbarCollapse } from './toolbar/use-toolbar-collapse';
 import { FindBar, replaceDisabledReason, type FindBarSnapshot } from './find/find-bar';
 import { showToast } from './lib/toast';
+import { PasteSanitizeDialog } from './paste/paste-sanitize-dialog';
+import type { PastePayload } from './paste/paste-sanitize';
 import './toolbar/editor-toolbar.css';
 import './status-bar/editor-status-bar.css';
 
@@ -108,6 +110,10 @@ export interface EditorPaneProps {  initialDocument: ProseMirrorNode;
   commandBridgeRef?: EditorBridgeRef | undefined;
   /** W22 段落把手（editor.selectionGranularity）：关闭时不渲染把手，行为与改造前一致 */
   paragraphHandleEnabled?: boolean | undefined;
+  /** W1 5a：打开本章大纲（工具栏入口） */
+  onOpenChapterOutline?: (() => void) | undefined;
+  /** W1 5c：外部请求打开查找替换并预填（统一为规范名） */
+  findRequest?: { query: string; replacement: string; expand: boolean; nonce: number } | null | undefined;
 }
 
 export function EditorPane({
@@ -115,7 +121,8 @@ export function EditorPane({
   menu, contextMenuEnabled = true, linkageEnabled = false, chapterId, isFocus = false, typewriter = false, onAiAccepted,
   documentVersion, hasPendingWrites = false, selectionBar = false, highlightPid, commentAnchors, onOpenComment,
   perfDecorationsEnabled = true, editorHandleRef, hookChapterOptions, commandBridgeRef,
-  annotationLayerEnabled = false, annotations, onOpenAnnotation, paragraphHandleEnabled = false
+  annotationLayerEnabled = false, annotations, onOpenAnnotation, paragraphHandleEnabled = false,
+  onOpenChapterOutline, findRequest
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
   const [document, setDocument] = useState(initialDocument);
@@ -124,6 +131,9 @@ export function EditorPane({
   const [error, setError] = useState('');
   // W1·5b：查找替换（默认关；关闭时不拦截 Ctrl+F，浏览器查找照常）
   const [findEnabled] = useState(() => readFeatureFlag('editor.findReplace'));
+  const [chapterOutlineEnabled] = useState(() => readFeatureFlag('editor.chapterOutline'));
+  const [pasteSanitizeEnabled] = useState(() => readFeatureFlag('editor.pasteSanitize'));
+  const [pastePrompt, setPastePrompt] = useState<PastePayload | null>(null);
   const [findOpen, setFindOpen] = useState(false);
   const [findReplaceOpen, setFindReplaceOpen] = useState(false);
   const [findFocusNonce, setFindFocusNonce] = useState(0);
@@ -200,6 +210,15 @@ export function EditorPane({
     setFindReplaceOpen(false);
     setFindSnapshot({ matches: [], activeIndex: 0, total: 0, truncated: false, error: '' });
   }, []);
+
+  // W1·5c：外部（一致性面板「统一为规范名」）请求打开查找条并预填
+  useEffect(() => {
+    if (!findRequest || !findEnabled) return;
+    setFindInit({ query: findRequest.query, replacement: findRequest.replacement });
+    setFindReplaceOpen(findRequest.expand);
+    setFindOpen(true);
+    setFindFocusNonce((nonce) => nonce + 1);
+  }, [findRequest?.nonce, findEnabled]);
 
   // W1·5b：快捷键只在编辑区内生效；关闭开关时不拦截，浏览器查找照常（§9.2）
   useEffect(() => {
@@ -477,6 +496,15 @@ export function EditorPane({
           onClick: () => openFind(false),
           disabled: false
         } satisfies ToolbarAction]
+      : []),
+    ...(chapterOutlineEnabled && onOpenChapterOutline
+      ? [{
+          key: 'outline.chapter',
+          label: '本章大纲',
+          title: '打开本章大纲（Ctrl+Alt+O）',
+          onClick: onOpenChapterOutline,
+          disabled: false
+        } satisfies ToolbarAction]
       : [])
   ];
 
@@ -532,6 +560,8 @@ export function EditorPane({
           highlightPid={highlightPid}
           findMatches={findSnapshot.matches}
           findActiveIndex={findSnapshot.activeIndex}
+          pasteSanitizeEnabled={pasteSanitizeEnabled}
+          onPastePrompt={setPastePrompt}
           commentAnchors={commentAnchors}
           onOpenComment={onOpenComment}
           annotationLayerEnabled={annotationLayerEnabled}
@@ -575,5 +605,21 @@ export function EditorPane({
       onResetOne={handleResetOneShortcut}
       onResetAll={handleResetAllShortcuts}
     />
+    {/* W1·E1：首次粘贴富文本的格式选择（仅本次会话记忆） */}
+    {pasteSanitizeEnabled && pastePrompt ? (
+      <PasteSanitizeDialog
+        onCancel={() => {
+          editorRef.current?.cancelPendingPaste();
+          setPastePrompt(null);
+        }}
+        onChoose={(mode, remember) => {
+          if (pastePrompt.html.length > 100_000) {
+            showToast('正在粘贴大段内容…', { durationMs: 4000 });
+          }
+          editorRef.current?.applyPendingPaste(mode, remember);
+          setPastePrompt(null);
+        }}
+      />
+    ) : null}
   </section>;
 }

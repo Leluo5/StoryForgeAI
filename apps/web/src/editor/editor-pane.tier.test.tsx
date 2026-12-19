@@ -29,7 +29,9 @@ vi.mock('./prosemirror-editor', async (importOriginal) => {
         focusDecoration: () => {},
         setTier: (tier) => capturedTierChange?.(tier),
         restoreTier: () => capturedTierChange?.('L0'),
-        scrollToPos: () => {}
+        scrollToPos: () => {},
+        applyPendingPaste: () => true,
+        cancelPendingPaste: () => {}
       }));
       React.useEffect(() => {
         mountCount += 1;
