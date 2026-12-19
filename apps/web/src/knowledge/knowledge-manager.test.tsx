@@ -7,7 +7,8 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import type { JSX } from 'react';
 import { KnowledgeManager } from './knowledge-manager';
 import { knowledgeClient } from './knowledge-client';
 import type { KnowledgeEntrySummary } from '@storyforge/contracts';
@@ -89,6 +90,20 @@ function renderManager(initialEntries?: string): void {
   render(
     <MemoryRouter {...(initialEntries ? { initialEntries: [initialEntries] } : {})}>
       <KnowledgeManager />
+    </MemoryRouter>
+  );
+}
+
+function LocationProbe(): JSX.Element {
+  return <output data-testid="location">{useLocation().search}</output>;
+}
+
+/** A-11：需要断言 URL 写回时带一个 location 探针 */
+function renderManagerWithLocation(initialEntries?: string): void {
+  render(
+    <MemoryRouter {...(initialEntries ? { initialEntries: [initialEntries] } : {})}>
+      <KnowledgeManager />
+      <LocationProbe />
     </MemoryRouter>
   );
 }
@@ -257,6 +272,31 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
       const calls = listEntries.mock.calls as unknown as Array<[Record<string, unknown>]>;
       expect(calls.at(-1)?.[0]?.types).toEqual(['novel']);
       expect(calls.at(-1)?.[0]?.time_from).toBeTruthy();
+    });
+  });
+
+  // ── A-11：筛选状态 URL 记忆（标签 / 排序 / 自定义时间范围） ──
+  it('直达还原：URL 携带 tag、sort 与自定义时间范围时初始筛选生效', async () => {
+    renderManager('/knowledge?tag=tag-1&sort=created_at&time_range=custom&time_from=2026-11-01&time_to=2026-11-24');
+    await screen.findByText('第一条');
+    await waitFor(() => {
+      const calls = listEntries.mock.calls as unknown as Array<[Record<string, unknown>]>;
+      const query = calls.at(-1)?.[0] as Record<string, unknown>;
+      expect(query.tag_ids).toEqual(['tag-1']);
+      expect(query.time_field).toBe('created_at');
+      expect(query.time_from).toContain('2026-11-01');
+      expect(query.time_to).toContain('2026-11-24');
+    });
+  });
+
+  it('筛选写回 URL：标签与排序变化后 location 同步', async () => {
+    renderManagerWithLocation();
+    await screen.findByText('第一条');
+    await userEvent.click(await screen.findByRole('button', { name: /世界观/ }));
+    await userEvent.selectOptions(screen.getByLabelText('排序'), 'created_at');
+    await waitFor(() => {
+      expect(screen.getByTestId('location')).toHaveTextContent('tag=tag-1');
+      expect(screen.getByTestId('location')).toHaveTextContent('sort=created_at');
     });
   });
 

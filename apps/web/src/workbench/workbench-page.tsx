@@ -124,6 +124,8 @@ import { TodoPanel } from '../revision/todo-panel';
 import { AiTaskPanel } from '../ai/ai-task-panel';
 import { createAiTask } from '../ai/ai-client';
 import { GenerationBar } from './generation-bar';
+// M3c-13 A-4：生成态条带（右栏页签条上方一行，生成面板可见时让位）
+import { GenerationStrip } from './generation-strip';
 import { generationSelectionStore } from './generation-selection';
 import type { GenerationSelectionItem } from './generation-selection';
 import { buildKnowledgePack } from './knowledge-pack';
@@ -2418,6 +2420,14 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             面板快捷键：{hotkeysEnabled ? '开' : '关'}
           </button>
         </div>
+        {!panels.rightCollapsed && (
+          <GenerationStrip
+            workId={workId}
+            chapterId={chapterId}
+            activePanel={currentPanel}
+            onOpenPanel={() => switchPanel('ai')}
+          />
+        )}
         {!panels.rightCollapsed && context('desktop')}
       </aside>
     </div>
@@ -2545,10 +2555,16 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         workId={workId}
         draft={importDraft}
         onClose={() => setImportDraft(null)}
-        onImported={() => {
+        onImported={(result) => {
           void loadTree();
           void loadNavigation();
-          showToast('导入完成', { durationMs: 2000 });
+          // A-5：导入时识别的知识引用块与未匹配标记一并回报
+          const parts = ['导入完成'];
+          if (result.citation_count > 0) parts.push(`已建立 ${result.citation_count} 条知识引用`);
+          if (result.unresolved_citations.length > 0) {
+            parts.push(`${result.unresolved_citations.length} 条引用标记未匹配`);
+          }
+          showToast(parts.join('，'), { durationMs: 3000 });
         }}
       />
     ) : null}

@@ -10,16 +10,17 @@ import {
   type TaskEvent
 } from './ai-client';
 import { useFeatureSettingNumber } from '../settings/feature-settings-context';
+import { aiToolLabel } from './ai-tool-labels';import { extractTaskProgress } from './ai-task-events';
 import './ai-task-panel.css';
 
 /** AI 任务面板每页条数：注册表 interface.ai_task_page_size 的默认值，作者覆盖优先 */
 const TASK_PAGE_SIZE = 50;
 
 const TOOL_OPTIONS: Array<{ value: AiTool; label: string; hint: string }> = [
-  { value: 'continue', label: '续写', hint: '基于当前章节继续推进剧情' },
-  { value: 'rewrite', label: '改写', hint: '在不改变核心情节的前提下优化文笔' },
-  { value: 'expand', label: '扩写', hint: '为现有段落补充细节与描写' },
-  { value: 'polish', label: '润色', hint: '精修措辞与句式，提升可读性' }
+  { value: 'continue', label: aiToolLabel('continue'), hint: '基于当前章节继续推进剧情' },
+  { value: 'rewrite', label: aiToolLabel('rewrite'), hint: '在不改变核心情节的前提下优化文笔' },
+  { value: 'expand', label: aiToolLabel('expand'), hint: '为现有段落补充细节与描写' },
+  { value: 'polish', label: aiToolLabel('polish'), hint: '精修措辞与句式，提升可读性' }
 ];
 
 const STATUS_LABEL: Record<AiTaskStatus, string> = {
@@ -41,19 +42,6 @@ const EVENT_LABEL: Record<AiTaskEventType, string> = {
   cancelled: '任务已取消',
   snapshot: '状态快照'
 };
-
-/** 从进度事件 payload 提取 0-100 的百分比，缺省用未知 */
-function extractProgress(payload: Record<string, unknown>): number | null {
-  const value = payload.progress ?? payload.percent ?? payload.progress_pct;
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return Math.min(100, Math.max(0, value));
-  }
-  if (typeof value === 'string') {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return Math.min(100, Math.max(0, parsed));
-  }
-  return null;
-}
 
 /** 从事件 payload 提取可读阶段描述（如 "改写中·第 3/8 段"） */
 function describePayload(payload: Record<string, unknown>): string {
@@ -128,7 +116,7 @@ export function AiTaskPanel({ workId, chapterId }: AiTaskPanelProps): JSX.Elemen
             ...current,
             [task.id]: [...(current[task.id] ?? []), event]
           }));
-          const progress = extractProgress(event.payload);
+          const progress = extractTaskProgress(event.payload);
           if (progress !== null) {
             setProgressByTask((current) => ({ ...current, [task.id]: progress }));
           }
@@ -221,7 +209,7 @@ export function AiTaskPanel({ workId, chapterId }: AiTaskPanelProps): JSX.Elemen
     return <section key={task.id} className="ai-task" aria-label={`AI 任务 ${task.tool}`}>
       <header className="ai-task-head">
         <span className={`ai-task-status ai-task-status-${task.status}`}>{STATUS_LABEL[task.status]}</span>
-        <span className="ai-task-tool">{TOOL_OPTIONS.find((opt) => opt.value === task.tool)?.label ?? task.tool}</span>
+        <span className="ai-task-tool">{aiToolLabel(task.tool)}</span>
         <time dateTime={task.created_at}>{new Date(task.created_at).toLocaleString()}</time>
       </header>
       {task.input_summary && Object.keys(task.input_summary).length > 0 && (

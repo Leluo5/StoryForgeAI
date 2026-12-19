@@ -103,6 +103,10 @@ const FLAG_LABELS: Record<KnowledgeEntryFlag, string> = {
 
 type SortField = 'updated_at' | 'created_at' | 'title';
 
+function isSortField(value: string | undefined): value is SortField {
+  return value === 'updated_at' || value === 'created_at' || value === 'title';
+}
+
 // R14：时间范围筛选（服务端参数 time_from/time_to；'today'|'7d'|'30d'|'custom'）
 type TimeRange = 'today' | '7d' | '30d' | 'custom';
 
@@ -467,6 +471,11 @@ export function KnowledgeManager(): JSX.Element {
   const urlType = searchParams.get('type') ?? '';
   const urlEntry = searchParams.get('entry') ?? '';
   const urlTimeRange = searchParams.get('time_range') ?? '';
+  // A-11：筛选状态 URL 记忆——标签、排序、自定义时间范围同样支持直达还原
+  const urlTag = searchParams.get('tag') ?? '';
+  const urlSort = searchParams.get('sort') ?? '';
+  const urlTimeFrom = searchParams.get('time_from') ?? '';
+  const urlTimeTo = searchParams.get('time_to') ?? '';
   const [state, dispatch] = useReducer(knowledgeReducer, knowledgeInitialState, (init) => {
     if (!urlWorkId) return init;
     const next: KnowledgeState = { ...init, scope: 'work', workId: urlWorkId };
@@ -482,12 +491,12 @@ export function KnowledgeManager(): JSX.Element {
   });
   const [tags, setTags] = useState<KnowledgeTag[]>([]);
   const [keyword, setKeyword] = useState(() => urlKeyword);
-  const [sortField, setSortField] = useState<SortField>('updated_at');
+  const [sortField, setSortField] = useState<SortField>(() => (isSortField(urlSort) ? urlSort : 'updated_at'));
   // R14：时间范围（服务端 time_from/time_to；'today'|'7d'|'30d'|'custom'|undefined）与标签云点击筛选
   const [timeRange, setTimeRange] = useState<TimeRange | undefined>(() => (isTimeRange(urlTimeRange) ? urlTimeRange : undefined));
-  const [activeTag, setActiveTag] = useState<string | undefined>(undefined);
-  const [customFrom, setCustomFrom] = useState('');
-  const [customTo, setCustomTo] = useState('');
+  const [activeTag, setActiveTag] = useState<string | undefined>(() => (urlTag ? urlTag : undefined));
+  const [customFrom, setCustomFrom] = useState(() => (urlTimeRange === 'custom' ? urlTimeFrom : ''));
+  const [customTo, setCustomTo] = useState(() => (urlTimeRange === 'custom' ? urlTimeTo : ''));
   // R14：批量收藏进度与逐条结果提示
   const [batchBusy, setBatchBusy] = useState<false | 'favorite' | 'delete' | 'export'>(false);
   // M3c-5 T08：标签管理面板开关与标签云强制重取计数
@@ -570,7 +579,8 @@ export function KnowledgeManager(): JSX.Element {
     return () => { cancelled = true; };
   }, [effectiveScope, workId, activeType, deferredKeyword, sortField, activeTag, timeRange, customFrom, customTo]);
 
-  // R14：筛选状态写入 URL（q/type/time_range），支持直达还原与分享；不残留脏参数
+  // R14：筛选状态写入 URL（q/type/time_range/tag），支持直达还原与分享；不残留脏参数
+  // A-11：补排序与自定义时间范围（time_from/time_to），刷新/回退后与当前筛选一致
   useEffect(() => {
     const params = new URLSearchParams(searchParams);
     const nextKeyword = keyword.trim();
@@ -582,10 +592,16 @@ export function KnowledgeManager(): JSX.Element {
     else params.delete('time_range');
     if (activeTag) params.set('tag', activeTag);
     else params.delete('tag');
+    if (sortField !== 'updated_at') params.set('sort', sortField);
+    else params.delete('sort');
+    if (timeRange === 'custom' && customFrom) params.set('time_from', customFrom);
+    else params.delete('time_from');
+    if (timeRange === 'custom' && customTo) params.set('time_to', customTo);
+    else params.delete('time_to');
     if (params.toString() !== searchParams.toString()) {
       setSearchParams(params, { replace: true });
     }
-  }, [keyword, activeType, timeRange, activeTag, searchParams, setSearchParams]);
+  }, [keyword, activeType, timeRange, activeTag, sortField, customFrom, customTo, searchParams, setSearchParams]);
 
   // 选中条目加载详情
   useEffect(() => {
