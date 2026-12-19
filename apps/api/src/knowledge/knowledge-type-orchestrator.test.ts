@@ -142,3 +142,45 @@ describe('R08 判定编排 · 防御性', () => {
     expect(r.type).toBe('article');
   });
 });
+
+describe('R08 判定编排 · 作者级两段阈值（W28）', () => {
+  it('未传 thresholds → 沿用接线前默认 0.75 / 0.5', () => {
+    const r = resolveDetection({
+      detection: detection({ type: 'paper', confidence: 0.7 }),
+      fallbackInput: fallback('内容')
+    });
+    // 0.5 ≤ 0.7 < 0.75 → 中置信，无决策默认接受 auto
+    expect(r.type_source).toBe('auto');
+  });
+
+  it('作者提高自动采纳阈值 → 原本 auto 的判定降为待确认区间（仍按无决策接受）', () => {
+    const r = resolveDetection({
+      detection: detection({ type: 'paper', confidence: 0.8 }),
+      thresholds: { auto: 0.85, confirm: 0.6 },
+      fallbackInput: fallback('内容')
+    });
+    expect(r.type_source).toBe('auto');
+    expect(r.type_confidence).toBe(0.8);
+  });
+
+  it('作者提高待确认阈值 → 低于该值的判定强制手选', () => {
+    const r = resolveDetection({
+      detection: detection({ type: 'novel', confidence: 0.55 }),
+      thresholds: { auto: 0.9, confirm: 0.7 },
+      fallbackInput: fallback('内容')
+    });
+    expect(r.type_source).toBe('manual');
+    expect(r.type_confidence).toBeNull();
+  });
+
+  it('作者阈值同样作用于规则兜底路径', () => {
+    // 规则兜底论文置信度 0.9；把自动阈值抬到 0.95、待确认 0.85 → 进入待确认，无决策接受 auto
+    const r = resolveDetection({
+      thresholds: { auto: 0.95, confirm: 0.85 },
+      fallbackInput: fallback('本文包含摘要、关键词和参考文献，属于学术论文结构。', 'my-paper')
+    });
+    expect(r.type).toBe('paper');
+    expect(r.type_source).toBe('auto');
+    expect(r.type_confidence).toBe(0.9);
+  });
+});

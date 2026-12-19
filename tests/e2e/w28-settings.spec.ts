@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { login } from './m1-helpers';
 
-// W28 T05/T07 验收：设置页基础 7 项可编辑并保存、高级二次确认后只读、深链定位、
+// W28 T05/T07 验收：设置页基础 7 项可编辑并保存、高级二次确认后 26 项均可编辑、深链定位、
 // 四档视口无横向溢出、键盘可达。开关 FEATURE_SETTINGS_PANEL 在 playwright.config 的 API env 中开启。
 
 test.describe('W28 功能设置页', () => {
@@ -47,7 +47,7 @@ test.describe('W28 功能设置页', () => {
     }
   });
 
-  test('未接线高级参数二次确认后只读，深链定位与未知键回落', async ({ page }) => {
+  test('高级参数二次确认后全部可编辑，深链定位与未知键回落', async ({ page }) => {
     await login(page);
 
     await page.goto('/settings?key=interface.toast_duration_ms');
@@ -57,11 +57,11 @@ test.describe('W28 功能设置页', () => {
     await page.getByRole('button', { name: '开启高级参数' }).click();
     await expect(page.getByRole('alertdialog', { name: '开启高级参数确认' })).toBeVisible();
     await page.getByRole('button', { name: '确认开启' }).click();
-    // 写作批次 4 项与后端批次 6 项已接线（active）可编辑，这里取知识库未接线项验证只读口径
+    // W28 P1 全部接线后高级 26 项均为 active（可编辑），知识库相似度项不再是只读样例
     const advancedCard = page.getByRole('article', { name: '自动关联相似度' });
     await expect(advancedCard).toBeVisible();
-    await expect(advancedCard.getByText(/现在只展示/)).toBeVisible();
-    await expect(advancedCard.getByRole('spinbutton')).toHaveCount(0);
+    await expect(advancedCard.getByRole('spinbutton')).toHaveCount(1);
+    await expect(advancedCard.getByText(/现在只展示/)).toHaveCount(0);
 
     await page.goto('/settings?key=missing.key');
     await expect(page).toHaveURL(/\/settings$/);

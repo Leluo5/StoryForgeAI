@@ -11,6 +11,7 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional
 } from '@nestjs/common';
@@ -25,7 +26,8 @@ import type {
   KnowledgeEntryVisibilityRequest,
   KnowledgeEntryVisibilityResponse,
   KnowledgeSearchQuery,
-  KnowledgeSearchResponse
+  KnowledgeSearchResponse,
+  FeatureSettingValue
 } from '@storyforge/contracts';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { AuditLogEntity } from '../database/audit-log.entity';
@@ -46,6 +48,12 @@ import {
   type TypeDetectionResult
 } from './knowledge-type-detection.port';
 import { resolveDetection } from './knowledge-type-orchestrator';
+import { FeatureSettingsService } from '../feature-settings/feature-settings.service';
+import {
+  DEFAULT_KNOWLEDGE_CONFIDENCE_THRESHOLDS,
+  resolveKnowledgeConfidenceThresholds,
+  type KnowledgeConfidenceThresholds
+} from '../feature-settings/feature-limits';
 
 // ───────────────────────────── 内容哈希归一化（§2.2.1） ─────────────────────────────
 // content_hash = sha256( NFKC(原文) → 统一换行(CRLF/CR→LF) → 去首尾空白 )
@@ -312,11 +320,40 @@ async function replaceEntryTags(
 
 @Injectable()
 export class KnowledgeEntriesService {
+  private readonly logger = new Logger(KnowledgeEntriesService.name);
+
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     /** R06 类型判定端口（可选注入：无凭据/测试缺省时走规则兜底 R07） */
-    @Optional() @Inject(KNOWLEDGE_TYPE_DETECTION) private readonly typeDetection?: KnowledgeTypeDetectionPort
+    @Optional() @Inject(KNOWLEDGE_TYPE_DETECTION) private readonly typeDetection?: KnowledgeTypeDetectionPort,
+    /** W28：类型识别两段阈值按作者生效值；缺省注入时回落到注册表默认（0.75 / 0.5） */
+    @Optional()
+    @Inject(FeatureSettingsService)
+    private readonly featureSettings: FeatureSettingsService | null = null
   ) {}
+
+  /**
+   * 读取作者级类型识别两段阈值（W28）。
+   * 未注入 FeatureSettingsService（单测）或读取失败（DB 异常）→ 注册表默认，不阻断创建。
+   */
+  private async readConfidenceThresholds(authorId: string): Promise<KnowledgeConfidenceThresholds> {
+    if (!this.featureSettings) return DEFAULT_KNOWLEDGE_CONFIDENCE_THRESHOLDS;
+    try {
+      const [auto, confirm] = await Promise.all([
+        this.featureSettings.getEffectiveValue(authorId, 'knowledge.confidence_auto_threshold'),
+        this.featureSettings.getEffectiveValue(authorId, 'knowledge.confidence_confirm_threshold')
+      ]);
+      const values: Partial<
+        Record<'knowledge.confidence_auto_threshold' | 'knowledge.confidence_confirm_threshold', FeatureSettingValue>
+      > = {};
+      if (auto !== undefined) values['knowledge.confidence_auto_threshold'] = auto;
+      if (confirm !== undefined) values['knowledge.confidence_confirm_threshold'] = confirm;
+      return resolveKnowledgeConfidenceThresholds(values);
+    } catch (error) {
+      this.logger.warn(`读取类型识别阈值失败，回落默认值：${String((error as Error)?.message ?? error)}`);
+      return DEFAULT_KNOWLEDGE_CONFIDENCE_THRESHOLDS;
+    }
+  }
 
   /**
    * 批量引用计数（M3c-5 T11）：给定一批 entry_id，返回每个条目被多少个不同作品引用。
@@ -334,6 +371,8 @@ export class KnowledgeEntriesService {
   // ═══════════════════════════════════════════════════════════════════
 
   async createEntry(authorId: string, input: KnowledgeEntryCreateRequest): Promise<KnowledgeEntryDetail> {
+    // W28：类型识别两段阈值按作者生效值（未注入/读取失败 → 注册表默认，行为不变）
+    const confidenceThresholds = await this.readConfidenceThresholds(authorId);
     return this.dataSource.transaction(async (manager) => {
       // W18 T06 可见性：开关开启时显式 visibility='work' + home_work_id 可建作品私有条目；
       // 关闭时沿用旧口径（scope='work' 即作品库条目），入参 visibility/home_work_id 被忽略。
@@ -382,6 +421,7 @@ export class KnowledgeEntriesService {
       const resolution = resolveDetection({
         ...(input.entry_type !== undefined ? { manualType: input.entry_type } : {}),
         ...(detection !== undefined ? { detection } : {}),
+        thresholds: confidenceThresholds,
         fallbackInput: {
           ...(input.title !== undefined ? { title: input.title } : {}),
           rawContent: input.text

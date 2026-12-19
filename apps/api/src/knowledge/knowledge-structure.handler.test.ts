@@ -1,5 +1,5 @@
 // TDD · D knowledge-structure.handler 结构化管线
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { DataSource } from 'typeorm';
 import {
   createWritingFixture,
@@ -13,10 +13,14 @@ import { MockKnowledgeStructureProvider } from './structure.provider';
 import { MockEmbeddingProvider } from './embedding.mock';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { KnowledgeEntryEmbeddingEntity } from '../database/knowledge-entry-embedding.entity';
+import { KnowledgeEntryLinkEntity } from '../database/knowledge-entry-link.entity';
+import type { FeatureSettingsService } from '../feature-settings/feature-settings.service';
 
 describe('KnowledgeStructureHandler', () => {
   let fixture: WritingFixture;
   let dataSource: DataSource;
+  let jobService: KnowledgeJobService;
+  let entriesService: KnowledgeEntriesService;
   let handler: KnowledgeStructureHandler;
 
   const fakeQueue = { add: async () => undefined, close: async () => undefined };
@@ -24,8 +28,8 @@ describe('KnowledgeStructureHandler', () => {
   beforeAll(async () => {
     fixture = await createWritingFixture();
     dataSource = fixture.dataSource;
-    const jobService = new KnowledgeJobService(dataSource, fakeQueue);
-    const entriesService = new KnowledgeEntriesService(dataSource);
+    jobService = new KnowledgeJobService(dataSource, fakeQueue);
+    entriesService = new KnowledgeEntriesService(dataSource);
     handler = new KnowledgeStructureHandler(
       dataSource,
       jobService,
@@ -154,5 +158,92 @@ describe('KnowledgeStructureHandler', () => {
     expect(result.ok).toBe(false);
     const saved = await dataSource.getRepository(KnowledgeEntryEntity).findOneBy({ id: entry.id });
     expect(saved!.structure_status).toBe('failed');
+  });
+
+  // ── W28 知识库作者上下文：结构去重相似度按作者生效值 ──
+
+  it('无作者设置注入 → 结构化不受影响（读取设置缺省回落，不报错）', async () => {
+    const body = '一个独特的创作灵感火花，关于雨夜相遇的完整叙述。'.repeat(4);
+    const inspiration = await createRawEntry({ entry_type: 'inspiration', original_text: body });
+    const result = await handler.handle(null, {
+      entryId: inspiration.id,
+      rawContent: body,
+      entryType: 'inspiration',
+      title: inspiration.title,
+      scope: 'global',
+      ownerId: fixture.authorId
+    });
+    expect(result.ok).toBe(true);
+    const saved = await dataSource.getRepository(KnowledgeEntryEntity).findOneBy({ id: inspiration.id });
+    expect(saved!.structure_status).toBe('ready');
+    const emb = await dataSource.getRepository(KnowledgeEntryEmbeddingEntity).findOneBy({ entry_id: inspiration.id });
+    expect(emb).not.toBeNull();
+  });
+
+  it('作者相似度阈值生效 → 按 ownerId 读取设置并过滤弱相关条目', async () => {
+    const body = '一个独特的创作灵感火花，关于雨夜相遇的完整叙述。'.repeat(4);
+    const other = await createRawEntry({ entry_type: 'inspiration', original_text: body });
+    await handler.handle(null, {
+      entryId: other.id,
+      rawContent: body,
+      entryType: 'inspiration',
+      title: other.title,
+      scope: 'global',
+      ownerId: fixture.authorId
+    });
+    const inspiration = await createRawEntry({ entry_type: 'inspiration', original_text: body });
+
+    const getEffectiveValue = vi.fn(async () => 1);
+    const strictHandler = new KnowledgeStructureHandler(
+      dataSource,
+      jobService,
+      new MockKnowledgeStructureProvider(),
+      new MockEmbeddingProvider(),
+      entriesService,
+      undefined,
+      { getEffectiveValue } as unknown as FeatureSettingsService
+    );
+    const result = await strictHandler.handle(null, {
+      entryId: inspiration.id,
+      rawContent: body,
+      entryType: 'inspiration',
+      title: inspiration.title,
+      scope: 'global',
+      ownerId: fixture.authorId
+    });
+    expect(result.ok).toBe(true);
+    expect(getEffectiveValue).toHaveBeenCalledWith(
+      fixture.authorId,
+      'knowledge.structure_similarity_threshold'
+    );
+    const links = await dataSource.getRepository(KnowledgeEntryLinkEntity).find({
+      where: { source_entry_id: inspiration.id, kind: 'inspiration_auto' }
+    });
+    expect(links).toHaveLength(0);
+  });
+
+  it('队列载荷带 authorId → 优先按该作者读设置（缺省回落 ownerId）', async () => {
+    const entry = await createRawEntry({ entry_type: 'article', original_text: '普通文章内容。' });
+    const getEffectiveValue = vi.fn(async () => 0.35);
+    const settingsHandler = new KnowledgeStructureHandler(
+      dataSource,
+      jobService,
+      new MockKnowledgeStructureProvider(),
+      new MockEmbeddingProvider(),
+      entriesService,
+      undefined,
+      { getEffectiveValue } as unknown as FeatureSettingsService
+    );
+    const result = await settingsHandler.handle(null, {
+      entryId: entry.id,
+      rawContent: entry.original_text,
+      entryType: 'article',
+      title: entry.title,
+      scope: 'global',
+      ownerId: fixture.authorId,
+      authorId: 'author-from-payload'
+    });
+    expect(result.ok).toBe(true);
+    expect(getEffectiveValue).toHaveBeenCalledWith('author-from-payload', 'knowledge.structure_similarity_threshold');
   });
 });

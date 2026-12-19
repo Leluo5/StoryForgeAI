@@ -32,10 +32,14 @@ import {
   KNOWLEDGE_EMBEDDING_PROVIDER,
   type KnowledgeEmbeddingProvider
 } from './embedding.provider';
+import { FeatureSettingsService } from '../feature-settings/feature-settings.service';
+import {
+  DEFAULT_KNOWLEDGE_STRUCTURE_SIMILARITY_THRESHOLD,
+  resolveKnowledgeStructureSimilarityThreshold
+} from '../feature-settings/feature-limits';
 
 // 灵感自动关联参数（F2 §5.5，服务常量便于后续调参）
 const SIMILAR_TOP_K = 10;
-const SIMILAR_THRESHOLD = 0.35;
 const SIMILAR_MAX_RESULTS = 3;
 const EMBEDDING_DIM = 1024;
 const EMBEDDING_MODEL = 'mock-bge-m3-1024';
@@ -48,6 +52,11 @@ export interface StructureHandlerInput {
   scope: 'global' | 'work';
   workId?: string | null;
   ownerId: string;
+  /**
+   * 作者上下文快照（W28）：来自队列载荷；缺省时回落到 ownerId（作业表快照），
+   * 均缺失则设置读取回落注册表默认，不报错。用于读 knowledge.structure_similarity_threshold。
+   */
+  authorId?: string;
 }
 
 @Injectable()
@@ -59,10 +68,34 @@ export class KnowledgeStructureHandler {
     private readonly structureProvider: KnowledgeStructureProvider,
     @Inject(KNOWLEDGE_EMBEDDING_PROVIDER)
     private readonly embeddingProvider: KnowledgeEmbeddingProvider,
+    @Inject(KnowledgeEntriesService)
     private readonly entriesService: KnowledgeEntriesService,
     /** T07 入库钩子：结构化成功后投递 tag_suggest 作业（可选注入，缺省跳过） */
-    @Optional() private readonly suggestionService?: KnowledgeTagSuggestionService
+    @Optional() private readonly suggestionService?: KnowledgeTagSuggestionService,
+    /** W28：结构去重相似度按作者生效值；缺省注入时回落到注册表默认（0.35） */
+    @Optional()
+    @Inject(FeatureSettingsService)
+    private readonly featureSettings?: FeatureSettingsService | null
   ) {}
+
+  /**
+   * 读取作者级结构去重相似度阈值（W28）。
+   * 无作者上下文 / 未注入 / 读取失败 → 注册表默认，不阻断结构化。
+   */
+  private async readStructureSimilarityThreshold(authorId: string | undefined): Promise<number> {
+    if (!authorId || !this.featureSettings) return DEFAULT_KNOWLEDGE_STRUCTURE_SIMILARITY_THRESHOLD;
+    try {
+      const value = await this.featureSettings.getEffectiveValue(
+        authorId,
+        'knowledge.structure_similarity_threshold'
+      );
+      return resolveKnowledgeStructureSimilarityThreshold(
+        value === undefined ? {} : { 'knowledge.structure_similarity_threshold': value }
+      );
+    } catch {
+      return DEFAULT_KNOWLEDGE_STRUCTURE_SIMILARITY_THRESHOLD;
+    }
+  }
 
   /**
    * 结构化管线入口。jobId 为空表示同步路径（restructure 直接调用，不报进度）。
@@ -77,6 +110,10 @@ export class KnowledgeStructureHandler {
     try {
       // 1. 读条目校验未删
       const entry = await this.assertActiveEntry(input.entryId, input.ownerId);
+      // 1.5 作者级结构去重相似度（缺作者上下文 → 注册表默认，不报错）
+      const structureSimilarityThreshold = await this.readStructureSimilarityThreshold(
+        input.authorId ?? input.ownerId
+      );
 
       // 2. 分块（确定性纯函数）
       const blocks = chunkText(input.rawContent, {
@@ -166,7 +203,7 @@ export class KnowledgeStructureHandler {
       // 6. 向量 + 灵感自动关联
       let inspirationMeta: { completion: string; independent: boolean; matched: string[] } | null = null;
       try {
-        inspirationMeta = await this.embedAndAutoLink(jobId, input, entry, structured);
+        inspirationMeta = await this.embedAndAutoLink(jobId, input, entry, structured, structureSimilarityThreshold);
       } catch {
         // 向量失败不回滚结构化（F2 §5.3 步骤6）
         inspirationMeta = null;
@@ -229,7 +266,8 @@ export class KnowledgeStructureHandler {
     jobId: string | null,
     input: StructureHandlerInput,
     entry: KnowledgeEntryEntity,
-    structured: KnowledgeEntryStructured
+    structured: KnowledgeEntryStructured,
+    similarityThreshold: number
   ): Promise<{ completion: string; independent: boolean; matched: string[] }> {
     // 嵌入文本：结构化摘要 + 原文前 2000 字
     const embedText = this.buildEmbedText(entry, structured);
@@ -246,7 +284,7 @@ export class KnowledgeStructureHandler {
     const candidates = await this.loadCandidates(input);
     const matches = findSimilar(vector, candidates, {
       topK: SIMILAR_TOP_K,
-      threshold: SIMILAR_THRESHOLD,
+      threshold: similarityThreshold,
       maxResults: SIMILAR_MAX_RESULTS
     });
     const matched = matches.map((m) => m.entry_id);

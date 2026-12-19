@@ -69,7 +69,7 @@ export class KnowledgeJobWorker {
   }
 
   /** BullMQ processor 回调 */
-  async process(job: Job<{ jobId: string }>): Promise<void> {
+  async process(job: Job<{ jobId: string; authorId?: string }>): Promise<void> {
     const jobId = job.data.jobId;
     try {
       const entity = await this.jobService.getJob(jobId);
@@ -78,10 +78,18 @@ export class KnowledgeJobWorker {
 
       await this.jobService.startRunning(jobId);
 
+      // 作者上下文（W28）：新载荷带 authorId 快照；旧载荷缺字段 → 回落作业表 owner_id；
+      // 两者都缺 → undefined，消费方按注册表默认解析，不报错。
+      const payloadAuthorId =
+        typeof job.data.authorId === 'string' && job.data.authorId.length > 0
+          ? job.data.authorId
+          : undefined;
+      const authorId = payloadAuthorId ?? entity.owner_id ?? undefined;
+
       switch (entity.kind) {
         case 'structure':
         case 'outline':
-          await this.handleStructure(jobId, { ...entity, library_scope: entity.library_scope as KnowledgeScope });
+          await this.handleStructure(jobId, { ...entity, library_scope: entity.library_scope as KnowledgeScope }, authorId);
           break;
         case 'ingest':
           await this.handleIngest(jobId, entity);
@@ -117,7 +125,8 @@ export class KnowledgeJobWorker {
 
   private async handleStructure(
     jobId: string,
-    entity: { id: string; entry_id: string | null; input: Record<string, unknown>; owner_id: string; library_scope: KnowledgeScope; work_id: string | null }
+    entity: { id: string; entry_id: string | null; input: Record<string, unknown>; owner_id: string; library_scope: KnowledgeScope; work_id: string | null },
+    authorId?: string
   ): Promise<void> {
     const input = entity.input as StructureJobInput;
     const entryId = input.entry_id ?? entity.entry_id;
@@ -138,7 +147,8 @@ export class KnowledgeJobWorker {
       title: entry.title,
       scope: entry.library_scope as KnowledgeScope,
       workId: entry.work_id,
-      ownerId: entry.owner_id
+      ownerId: entry.owner_id,
+      ...(authorId ? { authorId } : {})
     });
   }
 

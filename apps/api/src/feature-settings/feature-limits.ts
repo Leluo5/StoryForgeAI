@@ -1,7 +1,8 @@
 // W28 P1 后端批次：角色列表 / 角色头像 / 协同引用 / 智能体版本保留 / 知识库上传
 // 五组高级参数的解析与钳制（#5 #12 #13 #14 #16 #20）。
+// 知识库作者上下文专项（W28 收尾 6 项）：分块阈值/大小、自动关联与结构去重相似度、类型识别两段阈值。
 // 口径来源：功能常量与设置面板技术方案 v0.2 §6.1（默认 + 覆盖、按范围钳制）、
-// §6.3 第 2–5 条（知识库上传、角色列表/头像、协同引用、智能体版本保留）。
+// §6.3（知识库解析/链接/置信度按作者生效值）。
 //
 // 与 ai/selection-prompt-budget.ts 同风格：本模块只做「配置解析」，不读 DB。
 // 消费方用 FeatureSettingsService.getEffectiveValue(authorId, key) 取到作者生效值后传入；
@@ -26,7 +27,13 @@ export type NumericSettingKey =
   | typeof CHARACTER_AVATAR_MAX_MB_KEY
   | typeof KNOWLEDGE_UPLOAD_MAX_MB_KEY
   | 'plot.collab_max_citations'
-  | 'ai.agent_version_max';
+  | 'ai.agent_version_max'
+  | 'knowledge.chunk_threshold'
+  | 'knowledge.chunk_size'
+  | 'knowledge.link_similarity_threshold'
+  | 'knowledge.structure_similarity_threshold'
+  | 'knowledge.confidence_auto_threshold'
+  | 'knowledge.confidence_confirm_threshold';
 
 function registryNumber(key: NumericSettingKey, field: 'default' | 'max'): number {
   const definition = getFeatureSettingDefinition(key);
@@ -50,6 +57,20 @@ function resolveInt(key: NumericSettingKey, raw: FeatureSettingValue | undefined
 
 function mbToBytes(mb: number): number {
   return Math.round(mb * BYTES_PER_MB);
+}
+
+/**
+ * 解析比例类（0–1 阈值）：保留小数，只做注册表 min–max 钳制。
+ * 脏值口径与 resolveInt 一致：非数字 / 非有限数 / 缺失 → 注册表默认，不抛错。
+ */
+function resolveFloat(key: NumericSettingKey, raw: FeatureSettingValue | undefined): number {
+  const definition = getFeatureSettingDefinition(key);
+  const fallback = typeof definition?.default === 'number' ? definition.default : 0;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return fallback;
+  let value = raw;
+  if (definition?.min !== undefined) value = Math.max(definition.min, value);
+  if (definition?.max !== undefined) value = Math.min(definition.max, value);
+  return value;
 }
 
 // ───────────────────────────── 角色列表 ─────────────────────────────
@@ -131,4 +152,106 @@ export function resolveKnowledgeUploadMaxBytes(
   values: Partial<Record<typeof KNOWLEDGE_UPLOAD_MAX_MB_KEY, FeatureSettingValue>> = {}
 ): number {
   return mbToBytes(resolveInt(KNOWLEDGE_UPLOAD_MAX_MB_KEY, values[KNOWLEDGE_UPLOAD_MAX_MB_KEY]));
+}
+
+// ───────────────────────── 知识库作者上下文批次（分块 / 相似度 / 置信度） ─────────────────────────
+
+/** 解析分块阈值（超过该字数触发分块），默认 6000 */
+export const DEFAULT_KNOWLEDGE_CHUNK_THRESHOLD = registryNumber('knowledge.chunk_threshold', 'default');
+/** 分块后单块目标字数，默认 3000（hard_max 16000） */
+export const DEFAULT_KNOWLEDGE_CHUNK_SIZE = registryNumber('knowledge.chunk_size', 'default');
+/** 自动关联相似度阈值，默认 0.15 */
+export const DEFAULT_KNOWLEDGE_LINK_SIMILARITY_THRESHOLD = registryNumber(
+  'knowledge.link_similarity_threshold',
+  'default'
+);
+/** 结构化去重相似度阈值，默认 0.35 */
+export const DEFAULT_KNOWLEDGE_STRUCTURE_SIMILARITY_THRESHOLD = registryNumber(
+  'knowledge.structure_similarity_threshold',
+  'default'
+);
+
+export interface KnowledgeChunking {
+  /** 超过该字数才分块 */
+  threshold: number;
+  /** 分块后单块目标字数 */
+  chunkSize: number;
+}
+
+/** 无作者上下文时的分块口径（与接线前常量 6000 / 3000 一致） */
+export const DEFAULT_KNOWLEDGE_CHUNKING: KnowledgeChunking = {
+  threshold: DEFAULT_KNOWLEDGE_CHUNK_THRESHOLD,
+  chunkSize: DEFAULT_KNOWLEDGE_CHUNK_SIZE
+};
+
+/**
+ * 作者生效值（可缺省）→ 分块口径。
+ * 成对约束：单块大小不得超过分块阈值（否则按阈值收敛，不报错），避免「一块就超过阈值」。
+ */
+export function resolveKnowledgeChunking(
+  values: Partial<
+    Record<'knowledge.chunk_threshold' | 'knowledge.chunk_size', FeatureSettingValue>
+  > = {}
+): KnowledgeChunking {
+  const threshold = resolveInt('knowledge.chunk_threshold', values['knowledge.chunk_threshold']);
+  const requested = resolveInt('knowledge.chunk_size', values['knowledge.chunk_size']);
+  return { threshold, chunkSize: Math.min(requested, threshold) };
+}
+
+/** 作者生效值（可缺省）→ 自动关联相似度阈值 */
+export function resolveKnowledgeLinkSimilarityThreshold(
+  values: Partial<Record<'knowledge.link_similarity_threshold', FeatureSettingValue>> = {}
+): number {
+  return resolveFloat(
+    'knowledge.link_similarity_threshold',
+    values['knowledge.link_similarity_threshold']
+  );
+}
+
+/** 作者生效值（可缺省）→ 结构化去重相似度阈值 */
+export function resolveKnowledgeStructureSimilarityThreshold(
+  values: Partial<Record<'knowledge.structure_similarity_threshold', FeatureSettingValue>> = {}
+): number {
+  return resolveFloat(
+    'knowledge.structure_similarity_threshold',
+    values['knowledge.structure_similarity_threshold']
+  );
+}
+
+/** 类型识别两段阈值（auto ≥ confirm，三段分流用） */
+export interface KnowledgeConfidenceThresholds {
+  /** 直接采纳（auto）的下限 */
+  auto: number;
+  /** 进入待确认（confirm）的下限 */
+  confirm: number;
+}
+
+/** 无作者上下文时的默认两段阈值（与接线前常量 0.75 / 0.5 一致） */
+export const DEFAULT_KNOWLEDGE_CONFIDENCE_THRESHOLDS: KnowledgeConfidenceThresholds = {
+  auto: registryNumber('knowledge.confidence_auto_threshold', 'default'),
+  confirm: registryNumber('knowledge.confidence_confirm_threshold', 'default')
+};
+
+/**
+ * 作者生效值（可缺省）→ 类型识别两段阈值。
+ * 成对约束：待确认阈值不得超过自动采纳阈值（越过时按自动阈值收敛，不报错）；
+ * 相等时中置信区间为空，仍可正常分流（不会出现负区间）。
+ */
+export function resolveKnowledgeConfidenceThresholds(
+  values: Partial<
+    Record<
+      'knowledge.confidence_auto_threshold' | 'knowledge.confidence_confirm_threshold',
+      FeatureSettingValue
+    >
+  > = {}
+): KnowledgeConfidenceThresholds {
+  const auto = resolveFloat(
+    'knowledge.confidence_auto_threshold',
+    values['knowledge.confidence_auto_threshold']
+  );
+  const requestedConfirm = resolveFloat(
+    'knowledge.confidence_confirm_threshold',
+    values['knowledge.confidence_confirm_threshold']
+  );
+  return { auto, confirm: Math.min(requestedConfirm, auto) };
 }

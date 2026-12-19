@@ -6,6 +6,8 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  Logger,
+  Optional,
   Param,
   Post,
   Put,
@@ -45,6 +47,14 @@ import { KnowledgeOutlineService } from './knowledge-outline.service';
 import { KnowledgeLinkerService } from './knowledge-linker.service';
 import { KnowledgeMarkdownService } from './knowledge-markdown.service';
 import type { KnowledgeLlmContext } from './knowledge-llm.provider';
+import { FeatureSettingsService } from '../feature-settings/feature-settings.service';
+import {
+  DEFAULT_KNOWLEDGE_CHUNKING,
+  DEFAULT_KNOWLEDGE_LINK_SIMILARITY_THRESHOLD,
+  resolveKnowledgeChunking,
+  resolveKnowledgeLinkSimilarityThreshold,
+  type KnowledgeChunking
+} from '../feature-settings/feature-limits';
 
 // 构建 LLM 上下文：title 可选（exactOptionalPropertyTypes 下不可传 undefined）
 function llmContext(rawContent: string, title: string | undefined, source: string): KnowledgeLlmContext {
@@ -70,13 +80,57 @@ function llmContext(rawContent: string, title: string | undefined, source: strin
 @Controller('knowledge')
 @UseGuards(SessionGuard)
 export class KnowledgeController {
+  private readonly logger = new Logger(KnowledgeController.name);
+
   constructor(
     @Inject(KnowledgeService) private readonly knowledge: KnowledgeService,
     @Inject(KnowledgeParserService) private readonly parser: KnowledgeParserService,
     @Inject(KnowledgeOutlineService) private readonly outline: KnowledgeOutlineService,
     @Inject(KnowledgeLinkerService) private readonly linker: KnowledgeLinkerService,
-    @Inject(KnowledgeMarkdownService) private readonly markdown: KnowledgeMarkdownService
+    @Inject(KnowledgeMarkdownService) private readonly markdown: KnowledgeMarkdownService,
+    /** W28：分块阈值/大小与自动关联相似度按作者生效值；缺省注入时回落注册表默认 */
+    @Optional()
+    @Inject(FeatureSettingsService)
+    private readonly featureSettings: FeatureSettingsService | null = null
   ) {}
+
+  /**
+   * 读取作者级解析分块口径（W28）。
+   * 未注入 FeatureSettingsService（单测）或读取失败（DB 异常）→ 注册表默认（6000 / 3000）。
+   */
+  private async readChunking(authorId: string): Promise<KnowledgeChunking> {
+    if (!this.featureSettings) return DEFAULT_KNOWLEDGE_CHUNKING;
+    try {
+      const [threshold, chunkSize] = await Promise.all([
+        this.featureSettings.getEffectiveValue(authorId, 'knowledge.chunk_threshold'),
+        this.featureSettings.getEffectiveValue(authorId, 'knowledge.chunk_size')
+      ]);
+      const values: Partial<Record<'knowledge.chunk_threshold' | 'knowledge.chunk_size', number>> = {};
+      if (typeof threshold === 'number') values['knowledge.chunk_threshold'] = threshold;
+      if (typeof chunkSize === 'number') values['knowledge.chunk_size'] = chunkSize;
+      return resolveKnowledgeChunking(values);
+    } catch (error) {
+      this.logger.warn(`读取解析分块口径失败，回落默认值：${String((error as Error)?.message ?? error)}`);
+      return DEFAULT_KNOWLEDGE_CHUNKING;
+    }
+  }
+
+  /**
+   * 读取作者级自动关联相似度阈值（W28）。
+   * 未注入 / 读取失败 → 注册表默认（0.15），不阻断录入。
+   */
+  private async readLinkSimilarityThreshold(authorId: string): Promise<number> {
+    if (!this.featureSettings) return DEFAULT_KNOWLEDGE_LINK_SIMILARITY_THRESHOLD;
+    try {
+      const value = await this.featureSettings.getEffectiveValue(authorId, 'knowledge.link_similarity_threshold');
+      return resolveKnowledgeLinkSimilarityThreshold(
+        typeof value === 'number' ? { 'knowledge.link_similarity_threshold': value } : {}
+      );
+    } catch (error) {
+      this.logger.warn(`读取自动关联相似度失败，回落默认值：${String((error as Error)?.message ?? error)}`);
+      return DEFAULT_KNOWLEDGE_LINK_SIMILARITY_THRESHOLD;
+    }
+  }
 
   // ── 3.1 统一录入（生成预览，不落库） ──
 
@@ -87,6 +141,8 @@ export class KnowledgeController {
     @Body(new ZodValidationPipe(createKnowledgeEntryRequestSchema)) input: CreateKnowledgeEntryRequest
   ) {
     try {
+      // W28：分块口径与关联相似度按作者生效值（读取失败回落默认，不阻断录入）
+      const chunking = await this.readChunking(request.author.id);
       // 类型识别：manual 优先，否则 LLM；不确定抛 TypeUncertainError
       const type = await this.parser.detectType(
         llmContext(input.raw_content, input.title, input.source),
@@ -95,13 +151,19 @@ export class KnowledgeController {
       // 拆分引擎：按类型分派；失败降级原文
       const parsed = await this.parser.parseEntry(
         llmContext(input.raw_content, input.title, input.source),
-        type
+        type,
+        chunking
       );
       // 灵感：自动关联（前 3 名）并补充上下文
       let structured = parsed.structured;
       if (type === 'inspiration') {
         const existing = await this.knowledge.searchEntries(request.author.id, { page: 1, page_size: 50 });
-        const linked = await this.linker.linkInspiration(input.raw_content, existing.items);
+        const similarityThreshold = await this.readLinkSimilarityThreshold(request.author.id);
+        const linked = await this.linker.linkInspiration(
+          input.raw_content,
+          existing.items,
+          similarityThreshold
+        );
         structured = { ...structured, related_ids: linked.related_ids, enriched_text: linked.enriched_text };
       }
       // 生成预览（去重：同内容已存在 → status: saved）

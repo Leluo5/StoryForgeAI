@@ -17,12 +17,17 @@
 import type { KnowledgeEntryType } from '@storyforge/contracts';
 import type { TypeDetectionResult } from './knowledge-type-detection.port';
 import { classifyEntryType, mapRuleConfidenceToScore } from './classify';
+import {
+  DEFAULT_KNOWLEDGE_CONFIDENCE_THRESHOLDS,
+  type KnowledgeConfidenceThresholds
+} from '../feature-settings/feature-limits';
 
 // ───────────────────────────── 阈值常量（06 §5.3） ─────────────────────────────
+// 默认值仍导出供既有消费方引用；W28 起调用方可按作者生效值传入 thresholds。
 /** 高置信：直接采用（auto） */
-export const CONFIDENCE_AUTO_THRESHOLD = 0.75;
+export const CONFIDENCE_AUTO_THRESHOLD = DEFAULT_KNOWLEDGE_CONFIDENCE_THRESHOLDS.auto;
 /** 中置信：弹确认框（0.5 ≤ c < 0.75） */
-export const CONFIDENCE_CONFIRM_THRESHOLD = 0.5;
+export const CONFIDENCE_CONFIRM_THRESHOLD = DEFAULT_KNOWLEDGE_CONFIDENCE_THRESHOLDS.confirm;
 
 /** 判定来源三值（与契约/实体一致） */
 export type TypeSource = 'auto' | 'manual' | 'user_override';
@@ -48,6 +53,11 @@ export interface ResolveDetectionInput {
   userDecision?: UserDecision;
   /** 规则兜底输入（title/fileName/rawContent），无 detection 或 detection.type=null 时用于 classify */
   fallbackInput?: { title?: string; fileName?: string; rawContent: string };
+  /**
+   * 作者级两段阈值（knowledge.confidence_auto_threshold / confidence_confirm_threshold）。
+   * 缺省时用注册表默认 0.75 / 0.5，与接线前行为一致。
+   */
+  thresholds?: KnowledgeConfidenceThresholds;
 }
 
 /**
@@ -60,6 +70,8 @@ export interface ResolveDetectionInput {
  *   3. R06 无判定 / 调用失败 → 规则兜底 classify → 映射数值 → 同一阈值分流
  */
 export function resolveDetection(input: ResolveDetectionInput): DetectionResolution {
+  const thresholds = input.thresholds ?? DEFAULT_KNOWLEDGE_CONFIDENCE_THRESHOLDS;
+
   // ① 用户手动指定：最高优先级，直接采用（manual）
   if (input.manualType) {
     return { type: input.manualType, type_source: 'manual', type_confidence: null };
@@ -67,7 +79,7 @@ export function resolveDetection(input: ResolveDetectionInput): DetectionResolut
 
   // ② R06 LLM 判定可用 → 按阈值分流
   if (input.detection?.type) {
-    return resolveByConfidence(input.detection, input.userDecision);
+    return resolveByConfidence(input.detection, thresholds, input.userDecision);
   }
 
   // ③ 无凭据 / LLM 失败 → 规则兜底（classify），映射数值，同一阈值分流
@@ -81,7 +93,7 @@ export function resolveDetection(input: ResolveDetectionInput): DetectionResolut
     confidence: mapRuleConfidenceToScore(rule.confidence),
     reason: rule.reasons.join('；') || rule.warnings.join('；')
   };
-  return resolveByConfidence(ruleDetection, input.userDecision);
+  return resolveByConfidence(ruleDetection, thresholds, input.userDecision);
 }
 
 /**
@@ -93,7 +105,11 @@ export function resolveDetection(input: ResolveDetectionInput): DetectionResolut
  * 注意（§5.5）：规则兜底路径下 setting 不会被自动识别——classify 的规则表无 setting 分支，
  * 因此 rule.type 永不等于 setting；此处不额外拦截（保证纯函数、可单测）。
  */
-function resolveByConfidence(detection: TypeDetectionResult, userDecision?: UserDecision): DetectionResolution {
+function resolveByConfidence(
+  detection: TypeDetectionResult,
+  thresholds: KnowledgeConfidenceThresholds,
+  userDecision?: UserDecision
+): DetectionResolution {
   const { type, confidence } = detection;
 
   // 无判定结果（type=null 不应到达此处，防御性回退手选）
@@ -102,12 +118,12 @@ function resolveByConfidence(detection: TypeDetectionResult, userDecision?: User
   }
 
   // 高置信：直接采用（auto）
-  if (confidence >= CONFIDENCE_AUTO_THRESHOLD) {
+  if (confidence >= thresholds.auto) {
     return { type, type_source: 'auto', type_confidence: confidence };
   }
 
-  // 中置信：弹确认框（0.5 ≤ c < 0.75）
-  if (confidence >= CONFIDENCE_CONFIRM_THRESHOLD) {
+  // 中置信：弹确认框（confirm ≤ c < auto）
+  if (confidence >= thresholds.confirm) {
     // 用户接受 → auto；改判 → user_override；无决策（如创建时未弹框）默认接受
     const source: TypeSource = userDecision === 'override' ? 'user_override' : 'auto';
     return { type, type_source: source, type_confidence: confidence };

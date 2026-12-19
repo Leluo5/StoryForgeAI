@@ -11,7 +11,7 @@ process.env.DATABASE_URL = databaseUrl;
 
 // W28 T04 功能设置接口集成测试（真实 PostgreSQL）：
 // 开关关闭 404、未登录 401 / 缺 CSRF 403、GET 65 项快照、PUT 基础键生效、
-// 未知/锁定/未接线/高级未确认/范围错误码、DELETE 幂等、跨作者隔离、站点设置响应不暴露覆盖列。
+// 未知/锁定/高级未确认/范围错误码、已接线高级项写入、DELETE 幂等、跨作者隔离、站点设置响应不暴露覆盖列。
 
 interface Client {
   cookie: string;
@@ -157,7 +157,7 @@ describe('feature-settings endpoints (W28 T03/T04, real PostgreSQL)', () => {
     expect(again.body.data.overrides).toEqual({ 'interface.reduce_motion': true });
   });
 
-  it('错误码：未知 422、锁定 409、高级未确认 409、未接线 409、范围 422', async () => {
+  it('错误码：未知 422、锁定 409、高级未确认 409、范围 422；已接线高级项可写入', async () => {
     const unknown = await putSettings(clientA, { values: { 'writing.not_exist': 1 } }).expect(422);
     expect(unknown.body.error.details.code).toBe('FEATURE_SETTING_UNKNOWN');
 
@@ -167,11 +167,12 @@ describe('feature-settings endpoints (W28 T03/T04, real PostgreSQL)', () => {
     const advanced = await putSettings(clientA, { values: { 'knowledge.chunk_size': 4000 } }).expect(409);
     expect(advanced.body.error.details.code).toBe('FEATURE_SETTING_ADVANCED_REQUIRED');
 
-    const notWired = await putSettings(clientA, {
+    // W28 知识库作者上下文批次接线后：分块大小已 active，确认后可写入
+    const wired = await putSettings(clientA, {
       values: { 'knowledge.chunk_size': 4000 },
       advanced: true
-    }).expect(409);
-    expect(notWired.body.error.details.code).toBe('FEATURE_SETTING_NOT_WIRED');
+    }).expect(200);
+    expect(wired.body.data.values['knowledge.chunk_size']).toBe(4000);
 
     const invalid = await putSettings(clientA, { values: { 'writing.autosave_delay_ms': 50 } }).expect(422);
     expect(invalid.body.error.details.code).toBe('FEATURE_SETTING_INVALID');

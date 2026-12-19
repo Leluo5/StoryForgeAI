@@ -8,7 +8,11 @@ export const KNOWLEDGE_JOBS_QUEUE_NAME = 'knowledge-jobs';
 
 // 队列投递抽象：processor/service 依赖此接口而非具体 BullMQ Queue，便于单测注入内存实现
 export interface KnowledgeJobQueue {
-  add(jobId: string): Promise<void>;
+  /**
+   * 投递作业。authorId 为作者上下文快照（W28），可选：
+   * 旧版本载荷不带该字段时 worker 回落到作业表 owner_id，再缺省则设置读取回落默认值。
+   */
+  add(jobId: string, authorId?: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -19,9 +23,14 @@ export interface KnowledgeJobQueue {
 export function createKnowledgeJobsQueue(connection: ConnectionOptions): KnowledgeJobQueue {
   const queue = new Queue(KNOWLEDGE_JOBS_QUEUE_NAME, { connection });
   return {
-    async add(jobId: string): Promise<void> {
-      // 每个作业一条消息；jobId 作为 messageId 保证去重
-      await queue.add('knowledge-job', { jobId }, { jobId, removeOnComplete: 1000, removeOnFail: 1000 });
+    async add(jobId: string, authorId?: string): Promise<void> {
+      // 每个作业一条消息；jobId 作为 messageId 保证去重。
+      // authorId 随载荷下发（老队列里没有该字段的消息仍可消费）。
+      await queue.add(
+        'knowledge-job',
+        authorId ? { jobId, authorId } : { jobId },
+        { jobId, removeOnComplete: 1000, removeOnFail: 1000 }
+      );
     },
     async close(): Promise<void> {
       await queue.close();
