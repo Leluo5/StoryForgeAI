@@ -38,6 +38,8 @@ import {
   type PastePayload,
   type PasteSanitizeMode
 } from './paste/paste-sanitize';
+import { findCharacterAtPosition, type CharacterHoverHit } from '../character/character-hover';
+import type { CharacterTermIndex } from '../character/character-name-index';
 import {
   createViewportPlugin,
   getViewport,
@@ -106,6 +108,10 @@ export interface ProseMirrorEditorProps {
   pasteSanitizeEnabled?: boolean | undefined;
   /** 首次粘贴富文本时请求宿主弹选择框 */
   onPastePrompt?: ((payload: PastePayload) => void) | undefined;
+  /** W3·6c 角色名索引；缺省不启用悬停识别 */
+  characterHoverIndex?: CharacterTermIndex | undefined;
+  /** W3·6c 悬停命中回调（null 表示离开） */
+  onCharacterHover?: ((hit: (CharacterHoverHit & { rect: { left: number; top: number; bottom: number } }) | null) => void) | undefined;
   /** 评论锚点内联装饰（T05）：与右侧评论面板共用同一份数据源 */
   commentAnchors?: Comment[] | undefined;
   /** 点击评论锚点标记（T05）：由工作台打开评论面板 */
@@ -167,7 +173,7 @@ export interface ProseMirrorEditorHandle {
 
 export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirrorEditorProps>(
   function ProseMirrorEditor(
-    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid, findMatches, findActiveIndex = 0, pasteSanitizeEnabled = false, onPastePrompt, commentAnchors, onOpenComment, onDecorationsTierChange, onDecorationMetrics, perfDecorationsEnabled = true, linkageEnabled = false, linkageChapterId, onLinkageContext, annotationLayerEnabled = false, annotations, onOpenAnnotation, paragraphHandleEnabled = false },
+    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid, findMatches, findActiveIndex = 0, pasteSanitizeEnabled = false, onPastePrompt, characterHoverIndex, onCharacterHover, commentAnchors, onOpenComment, onDecorationsTierChange, onDecorationMetrics, perfDecorationsEnabled = true, linkageEnabled = false, linkageChapterId, onLinkageContext, annotationLayerEnabled = false, annotations, onOpenAnnotation, paragraphHandleEnabled = false },
     ref: ForwardedRef<ProseMirrorEditorHandle>
   ) {
   const host = useRef<HTMLDivElement>(null);
@@ -400,6 +406,11 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   const onPastePromptRef = useRef(onPastePrompt);
   onPastePromptRef.current = onPastePrompt;
   const pendingPasteRef = useRef<{ payload: PastePayload; from: number; to: number } | null>(null);
+  // W3·6c 悬停角色：索引与回调经 ref 保持最新，鼠标监听只注册一次
+  const characterHoverIndexRef = useRef(characterHoverIndex);
+  characterHoverIndexRef.current = characterHoverIndex;
+  const onCharacterHoverRef = useRef(onCharacterHover);
+  onCharacterHoverRef.current = onCharacterHover;
   // T07 跳转目标：forcedRef 命中后角色归档/评论锚点即使降级也强制渲染；下一帧清除。
   const forcedRef = useRef<{ pid: string | null; commentId: string | null }>({ pid: null, commentId: null });
   const forcedFrame = useRef(0);
@@ -635,7 +646,47 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
     };
   }, []);
 
-  // roleMarks 变化时只刷新装饰（setProps），不触发 dispatch、不重建文档。
+  // W3·6c：悬停角色识别（250ms 延迟；离开编辑器 300ms 后清除，给悬停卡留出移入时间）
+  useEffect(() => {
+    const dom = view.current?.dom;
+    if (!dom) return;
+    let moveTimer: ReturnType<typeof setTimeout> | undefined;
+    let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+    const onMouseMove = (event: MouseEvent): void => {
+      if (leaveTimer) { clearTimeout(leaveTimer); leaveTimer = undefined; }
+      if (moveTimer) clearTimeout(moveTimer);
+      moveTimer = setTimeout(() => {
+        const editor = view.current;
+        const index = characterHoverIndexRef.current;
+        if (!editor || !index) return;
+        const coords = editor.posAtCoords({ left: event.clientX, top: event.clientY });
+        if (!coords) { onCharacterHoverRef.current?.(null); return; }
+        const hit = findCharacterAtPosition(editor.state.doc, coords.pos, index);
+        if (!hit) { onCharacterHoverRef.current?.(null); return; }
+        let rect = { left: event.clientX, top: event.clientY, bottom: event.clientY };
+        try {
+          const start = editor.coordsAtPos(hit.from);
+          const end = editor.coordsAtPos(hit.to);
+          rect = { left: start.left, top: start.top, bottom: end.bottom };
+        } catch {
+          // 布局异常时退回鼠标位置
+        }
+        onCharacterHoverRef.current?.({ ...hit, rect });
+      }, 250);
+    };
+    const onMouseLeave = (): void => {
+      if (moveTimer) { clearTimeout(moveTimer); moveTimer = undefined; }
+      leaveTimer = setTimeout(() => onCharacterHoverRef.current?.(null), 300);
+    };
+    dom.addEventListener('mousemove', onMouseMove);
+    dom.addEventListener('mouseleave', onMouseLeave);
+    return () => {
+      if (moveTimer) clearTimeout(moveTimer);
+      if (leaveTimer) clearTimeout(leaveTimer);
+      dom.removeEventListener('mousemove', onMouseMove);
+      dom.removeEventListener('mouseleave', onMouseLeave);
+    };
+  }, []);
   useEffect(() => {
     const source = decorationSource.current;
     if (!source) return;

@@ -44,6 +44,10 @@ import { FindBar, replaceDisabledReason, type FindBarSnapshot } from './find/fin
 import { showToast } from './lib/toast';
 import { PasteSanitizeDialog } from './paste/paste-sanitize-dialog';
 import type { PastePayload } from './paste/paste-sanitize';
+import { useCharacterDirectory } from '../character/use-character-directory';
+import { buildCharacterTermIndex } from '../character/character-name-index';
+import { CharacterHoverCard } from '../character/character-hover-card';
+import type { CharacterHoverHit } from '../character/character-hover';
 import './toolbar/editor-toolbar.css';
 import './status-bar/editor-status-bar.css';
 
@@ -120,6 +124,8 @@ export interface EditorPaneProps {  initialDocument: ProseMirrorNode;
   onSessionCount?: ((input: { chapterId: string; chapterNet: number; chars: number; reset?: boolean }) => void) | undefined;
   /** W3 6d：阅读模式（只读、隐藏工具栏/状态栏/装饰，Esc 由工作台退出） */
   readingMode?: boolean | undefined;
+  /** W3 6c：点击悬停卡「打开档案」 */
+  onOpenCharacter?: ((characterId: string) => void) | undefined;
 }
 
 export function EditorPane({
@@ -128,7 +134,7 @@ export function EditorPane({
   documentVersion, hasPendingWrites = false, selectionBar = false, highlightPid, commentAnchors, onOpenComment,
   perfDecorationsEnabled = true, editorHandleRef, hookChapterOptions, commandBridgeRef,
   annotationLayerEnabled = false, annotations, onOpenAnnotation, paragraphHandleEnabled = false,
-  onOpenChapterOutline, findRequest, sessionStats, onSessionCount, readingMode = false
+  onOpenChapterOutline, findRequest, sessionStats, onSessionCount, readingMode = false, onOpenCharacter
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
   const [document, setDocument] = useState(initialDocument);
@@ -140,6 +146,15 @@ export function EditorPane({
   const [chapterOutlineEnabled] = useState(() => readFeatureFlag('editor.chapterOutline'));
   const [pasteSanitizeEnabled] = useState(() => readFeatureFlag('editor.pasteSanitize'));
   const [pastePrompt, setPastePrompt] = useState<PastePayload | null>(null);
+  // W3 6c：悬停角色卡（名称索引按作品缓存；开关关闭不发请求）
+  const [characterHoverEnabled] = useState(() => readFeatureFlag('editor.characterHover'));
+  const hoverCharacters = useCharacterDirectory(menu?.workId ?? '', characterHoverEnabled && Boolean(menu?.workId));
+  const hoverIndex = useMemo(() => buildCharacterTermIndex(hoverCharacters), [hoverCharacters]);
+  const [hoverHit, setHoverHit] = useState<(CharacterHoverHit & { rect: { left: number; top: number; bottom: number } }) | null>(null);
+  const [hoverPinned, setHoverPinned] = useState(false);
+  const hoverHoldRef = useRef(false);
+  const hoverPinnedRef = useRef(false);
+  hoverPinnedRef.current = hoverPinned;
   const [findOpen, setFindOpen] = useState(false);
   const [findReplaceOpen, setFindReplaceOpen] = useState(false);
   const [findFocusNonce, setFindFocusNonce] = useState(0);
@@ -215,6 +230,17 @@ export function EditorPane({
     setFindOpen(false);
     setFindReplaceOpen(false);
     setFindSnapshot({ matches: [], activeIndex: 0, total: 0, truncated: false, error: '' });
+  }, []);
+
+  // W3·6c：悬停卡移入时保留，移出后关闭；固定后不再受鼠标位置影响。
+  const handleCharacterHover = useCallback((hit: (CharacterHoverHit & { rect: { left: number; top: number; bottom: number } }) | null): void => {
+    if (!hit) {
+      if (hoverHoldRef.current || hoverPinnedRef.current) return;
+      setHoverHit(null);
+      return;
+    }
+    if (hoverPinnedRef.current) return;
+    setHoverHit(hit);
   }, []);
 
   // W1·5c：外部（一致性面板「统一为规范名」）请求打开查找条并预填
@@ -578,6 +604,8 @@ export function EditorPane({
           findActiveIndex={findSnapshot.activeIndex}
           pasteSanitizeEnabled={pasteSanitizeEnabled}
           onPastePrompt={setPastePrompt}
+          characterHoverIndex={characterHoverEnabled ? hoverIndex : undefined}
+          onCharacterHover={handleCharacterHover}
           commentAnchors={readingMode ? [] : commentAnchors}
           onOpenComment={onOpenComment}
           annotationLayerEnabled={annotationLayerEnabled && !readingMode}
@@ -624,6 +652,24 @@ export function EditorPane({
       onResetOne={handleResetOneShortcut}
       onResetAll={handleResetAllShortcuts}
     />
+    {/* W3·6c：悬停角色卡（只读；点击打开档案） */}
+    {characterHoverEnabled && hoverHit && menu ? (
+      <CharacterHoverCard
+        workId={menu.workId}
+        character={hoverHit.character}
+        rect={hoverHit.rect}
+        pinned={hoverPinned}
+        onPin={() => setHoverPinned((pinned) => !pinned)}
+        onClose={() => { setHoverHit(null); setHoverPinned(false); }}
+        onOpen={() => {
+          onOpenCharacter?.(hoverHit.character.id);
+          setHoverHit(null);
+          setHoverPinned(false);
+        }}
+        onHoverEnter={() => { hoverHoldRef.current = true; }}
+        onHoverLeave={() => { hoverHoldRef.current = false; }}
+      />
+    ) : null}
     {/* W1·E1：首次粘贴富文本的格式选择（仅本次会话记忆） */}
     {pasteSanitizeEnabled && pastePrompt ? (
       <PasteSanitizeDialog

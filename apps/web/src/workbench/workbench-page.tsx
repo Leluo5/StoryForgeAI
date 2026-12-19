@@ -76,6 +76,8 @@ import {
   saveResumePoint
 } from './resume-position';
 import { useSessionStats, type SessionCountReport, type SessionStats } from './use-session-stats';
+import { useEditorTheme } from './appearance-setting';
+import { AppearanceDialog } from './appearance-dialog';
 import {
   DEFAULT_PANEL,
   PANEL_LABELS,
@@ -744,6 +746,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
         sessionStats={sessionStats}
         onSessionCount={onSessionCount}
         readingMode={readingMode}
+        onOpenCharacter={onOpenCharacter}
         onDocument={(operations, next) => {
           void writer.append(operations, next);
           if (resumeEnabled && Date.now() - lastResumeSaveRef.current >= RESUME_SAVE_INTERVAL_MS) {
@@ -821,6 +824,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const readingModeEnabled = readFeatureFlag('editor.readingMode');
   const [reading, setReading] = useState(false);
   const readingPrevRef = useRef<{ focus: boolean; typewriter: boolean; scrollTop: number } | null>(null);
+  // W3 6f：纸感主题（仅正文；偏好本机保存）
+  const paperThemeEnabled = readFeatureFlag('editor.paperTheme');
+  const [editorTheme, setEditorTheme] = useEditorTheme(paperThemeEnabled);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   useEffect(() => {
     if (sessionStatsEnabled) sessionTracker.reset();
     // 只在作品切换/开关变化时清零
@@ -2152,7 +2159,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     enabled={currentTab === 'plot' || currentPanel === 'plot-version'
       || anchorComposer !== null || nodeRefs !== null}
     client={client.plot ?? plotClient}>
-    <div className={`workbench${mode.isFocus ? ' is-focus' : ''}${mode.isTypewriter ? ' is-typewriter' : ''}${reading ? ' is-reading' : ''}`}>
+    <div className={`workbench${mode.isFocus ? ' is-focus' : ''}${mode.isTypewriter ? ' is-typewriter' : ''}${reading ? ' is-reading' : ''}${paperThemeEnabled && editorTheme !== 'default' ? ` theme-${editorTheme}` : ''}`}>
       {reading ? (
         <button type="button" className="reading-exit" onClick={exitReading}>退出阅读（Esc）</button>
       ) : null}
@@ -2194,6 +2201,9 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             <Button variant="ghost" size="sm" aria-pressed={mode.isTypewriter} onClick={mode.toggleTypewriter}>打字机</Button>
             {readingModeEnabled ? (
               <Button variant="ghost" size="sm" aria-pressed={reading} onClick={reading ? exitReading : enterReading}>阅读</Button>
+            ) : null}
+            {paperThemeEnabled ? (
+              <Button variant="ghost" size="sm" aria-pressed={editorTheme !== 'default'} onClick={() => setAppearanceOpen(true)}>外观</Button>
             ) : null}
           </div>
           <Button variant="ghost" size="sm" className="btn-accent" onClick={() => navigate('/works')}>返回作品库</Button>
@@ -2471,6 +2481,14 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         onFlush={flushActive}
         onClose={() => setExportTarget(null)}
         onNotify={(message) => showToast(message, { durationMs: 2000 })}
+      />
+    ) : null}
+    {/* W3 6f：外观设置（仅纸感主题；开关关闭时不渲染入口） */}
+    {paperThemeEnabled && appearanceOpen ? (
+      <AppearanceDialog
+        theme={editorTheme}
+        onChange={setEditorTheme}
+        onClose={() => setAppearanceOpen(false)}
       />
     ) : null}
     {/* W19 T07：底栏写作节奏（本地统计，不进右栏） */}

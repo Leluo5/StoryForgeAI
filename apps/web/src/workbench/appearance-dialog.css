@@ -1,0 +1,81 @@
+/* W3 · 6f 外观设置弹窗 */
+.appearance-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.appearance-dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--color-surface, #fff);
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.28);
+}
+
+.appearance-dialog__head {
+  display: flex;
+  align-items: center;
+}
+
+.appearance-dialog__head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.appearance-dialog__head button {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.appearance-dialog__options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+  padding: 0;
+  border: none;
+}
+
+.appearance-dialog__options legend {
+  margin-bottom: 4px;
+  color: var(--color-text-muted, #64748b);
+  font-size: 12px;
+}
+
+.appearance-dialog__options label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--color-border-subtle, #e2e8f0);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.appearance-dialog__options span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.appearance-dialog__options small,
+.appearance-dialog__hint {
+  color: var(--color-text-muted, #64748b);
+  font-size: 12px;
+}
+
+.appearance-dialog__hint {
+  margin: 0 0 10px;
+}
+
+.appearance-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+}

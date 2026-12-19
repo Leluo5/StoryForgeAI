@@ -1,0 +1,84 @@
+/* W3 · 6c 悬停角色卡 */
+.character-hover-card {
+  position: fixed;
+  z-index: 65;
+  width: 284px;
+  padding: 10px;
+  border: 1px solid var(--color-border-subtle, #cbd5e1);
+  border-radius: 8px;
+  background: var(--color-surface, #fff);
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22);
+  font-size: 13px;
+}
+
+.character-hover-card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.character-hover-card__avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+}
+
+.character-hover-card__avatar--fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-surface-raised, #e2e8f0);
+  color: var(--color-text-muted, #64748b);
+  font-weight: 600;
+}
+
+.character-hover-card__aliases {
+  margin: 2px 0 0;
+  color: var(--color-text-muted, #64748b);
+  font-size: 11px;
+}
+
+.character-hover-card__status {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--color-surface-raised, #e2e8f0);
+  font-size: 11px;
+}
+
+.character-hover-card__status.is-archived,
+.character-hover-card__status.is-merged {
+  color: var(--color-danger, #b91c1c);
+}
+
+.character-hover-card__rows {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  margin: 8px 0;
+  font-size: 12px;
+}
+
+.character-hover-card__rows dt {
+  color: var(--color-text-muted, #64748b);
+}
+
+.character-hover-card__rows dd {
+  margin: 0;
+}
+
+.character-hover-card__actions {
+  display: flex;
+  gap: 6px;
+}
+
+.character-hover-card__actions button {
+  padding: 3px 8px;
+  border: 1px solid var(--color-border-subtle, #cbd5e1);
+  border-radius: 4px;
+  background: var(--color-surface, #fff);
+  cursor: pointer;
+  font-size: 12px;
+}
