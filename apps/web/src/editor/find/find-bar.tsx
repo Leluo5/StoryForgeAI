@@ -54,6 +54,8 @@ export interface FindBarProps {
   onSnapshot(snapshot: FindBarSnapshot): void;
   onQueryChange?(query: string, replacement: string): void;
   onNotify?(message: string): void;
+  /** W4 6g：全书替换入口（仅开关开启时传入；W1–W3 不显示） */
+  onOpenWorkReplace?: (() => void) | undefined;
 }
 
 function scrollMatchIntoView(view: EditorView, match: FindMatch): void {
@@ -75,7 +77,7 @@ function scrollMatchIntoView(view: EditorView, match: FindMatch): void {
 export function FindBar(props: FindBarProps) {
   const {
     open, replaceOpen, view, docVersion, initialQuery = '', initialReplacement = '',
-    focusNonce = 0, replaceDisabledReason, onClose, onReplaceOpenChange, onSnapshot, onQueryChange, onNotify
+    focusNonce = 0, replaceDisabledReason, onClose, onReplaceOpenChange, onSnapshot, onQueryChange, onNotify, onOpenWorkReplace
   } = props;
   const [query, setQuery] = useState(initialQuery);
   const [replacement, setReplacement] = useState(initialReplacement);
@@ -286,6 +288,11 @@ export function FindBar(props: FindBarProps) {
             title={replaceDisabledReason ?? (truncated ? '命中超过 1000 处，请缩小关键词' : '替换全部命中')}>
             全部替换
           </button>
+          {onOpenWorkReplace ? (
+            <button type="button" onClick={onOpenWorkReplace} title="作品级替换（先预览，再分章执行）">
+              全书替换
+            </button>
+          ) : null}
         </div>
       ) : null}
 

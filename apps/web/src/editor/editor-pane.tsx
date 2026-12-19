@@ -126,6 +126,8 @@ export interface EditorPaneProps {  initialDocument: ProseMirrorNode;
   readingMode?: boolean | undefined;
   /** W3 6c：点击悬停卡「打开档案」 */
   onOpenCharacter?: ((characterId: string) => void) | undefined;
+  /** W4 6g：全书替换入口（仅开关开启时显示） */
+  onOpenWorkReplace?: (() => void) | undefined;
 }
 
 export function EditorPane({
@@ -134,7 +136,7 @@ export function EditorPane({
   documentVersion, hasPendingWrites = false, selectionBar = false, highlightPid, commentAnchors, onOpenComment,
   perfDecorationsEnabled = true, editorHandleRef, hookChapterOptions, commandBridgeRef,
   annotationLayerEnabled = false, annotations, onOpenAnnotation, paragraphHandleEnabled = false,
-  onOpenChapterOutline, findRequest, sessionStats, onSessionCount, readingMode = false, onOpenCharacter
+  onOpenChapterOutline, findRequest, sessionStats, onSessionCount, readingMode = false, onOpenCharacter, onOpenWorkReplace
 }: EditorPaneProps) {
   const modeSlot = useEditorModeSlot();
   const [document, setDocument] = useState(initialDocument);
@@ -148,6 +150,7 @@ export function EditorPane({
   const [pastePrompt, setPastePrompt] = useState<PastePayload | null>(null);
   // W3 6c：悬停角色卡（名称索引按作品缓存；开关关闭不发请求）
   const [characterHoverEnabled] = useState(() => readFeatureFlag('editor.characterHover'));
+  const [workReplaceEnabled] = useState(() => readFeatureFlag('editor.workReplace'));
   const hoverCharacters = useCharacterDirectory(menu?.workId ?? '', characterHoverEnabled && Boolean(menu?.workId));
   const hoverIndex = useMemo(() => buildCharacterTermIndex(hoverCharacters), [hoverCharacters]);
   const [hoverHit, setHoverHit] = useState<(CharacterHoverHit & { rect: { left: number; top: number; bottom: number } }) | null>(null);
@@ -579,6 +582,7 @@ export function EditorPane({
           if (chapterId) findMemory.set(chapterId, { query, replacement });
         }}
         onNotify={(message) => { showToast(message, { durationMs: 3000 }); }}
+        {...(workReplaceEnabled && onOpenWorkReplace ? { onOpenWorkReplace } : {})}
       />
     ) : null}
     {mode === 'rich' && !readingMode && (

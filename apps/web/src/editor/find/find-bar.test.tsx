@@ -117,4 +117,13 @@ describe('FindBar (W1 5b)', () => {
     await userEvent.type(input, '{Escape}');
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('shows the work-level replace entry only when the host provides it (W4 6g)', async () => {
+    const onOpenWorkReplace = vi.fn();
+    const { rerender, element } = renderBar({ onOpenWorkReplace });
+    await userEvent.click(screen.getByRole('button', { name: '全书替换' }));
+    expect(onOpenWorkReplace).toHaveBeenCalled();
+    rerender(element(1));
+    expect(screen.queryByRole('button', { name: '全书替换' })).toBeInTheDocument();
+  });
 });
