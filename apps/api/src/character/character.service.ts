@@ -46,6 +46,7 @@ import { generateRandomDossier } from './character-random';
 import { CharacterAnchorService } from './character-anchor.service';
 import { CharacterArchiveScanService } from './character-scan.service';
 import { CharacterProfileResolver } from './character-profile.resolver';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 
 const ALIAS_MAX = 10;
 
@@ -193,9 +194,19 @@ export class CharacterService {
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(AuditService) private readonly audit: AuditService,
     @Optional() @Inject(CharacterArchiveScanService) private readonly scans?: CharacterArchiveScanService,
-    @Optional() @Inject(CharacterAnchorService) private readonly anchors?: CharacterAnchorService
+    @Optional() @Inject(CharacterAnchorService) private readonly anchors?: CharacterAnchorService,
+    /** 批次 4：CHARACTER_PROFILE_LINKING 运行态判定；缺省注入（单测直接 new）时回落 env 直读 */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
   ) {
-    this.profileResolver = new CharacterProfileResolver(this.dataSource);
+    this.profileResolver = new CharacterProfileResolver(this.dataSource, this.runtimeFlags);
+  }
+
+  /** 批次 4：开关只决定合并读取与快照列写入是否发生，不改角色本身的读写语义 */
+  private async profileLinkingEnabled(authorId: string, workId: string): Promise<boolean> {
+    if (!this.runtimeFlags) return env.CHARACTER_PROFILE_LINKING;
+    return this.runtimeFlags.isEnabled('CHARACTER_PROFILE_LINKING', { authorId, workId });
   }
 
   // ─────────────────── 私有守卫 ───────────────────
@@ -379,7 +390,7 @@ export class CharacterService {
     workId: string,
     entity: CharacterEntity
   ): Promise<void> {
-    if (!env.CHARACTER_PROFILE_LINKING) return;
+    if (!(await this.profileLinkingEnabled(authorId, workId))) return;
     const aliases = await manager
       .getRepository(CharacterAliasEntity)
       .findBy({ character_id: entity.id });
@@ -651,7 +662,7 @@ export class CharacterService {
       where: { work_id: workId, status: 'active' },
       select: ['id', 'name', 'name_key', 'status', 'profile_mode', 'source_character_id']
     });
-    const linkingOn = env.CHARACTER_PROFILE_LINKING;
+    const linkingOn = await this.profileLinkingEnabled(authorId, workId);
     // 收集 name key 命中：key 非空 && 命中 ≥ 2
     // §4.4：linked 角色用合并后 name（characters.name）现算 key，不读快照列 name_key
     const byNameKey = new Map<string, string[]>();

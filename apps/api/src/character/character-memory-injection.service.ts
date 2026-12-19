@@ -6,7 +6,7 @@
 // - 生成链路使用 resolveForGeneration（fail-open）：开关关闭、跨作品、无事件、DB 异常
 //   均返回空注入，不抛错导致生成失败；渲染为纯函数，永不抛错。
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import type {
   CharacterMemoryEventType,
@@ -24,6 +24,7 @@ import { CharacterMemorySummaryEntity } from '../database/character-memory-summa
 import { ChapterEntity } from '../database/chapter.entity';
 import { WorkEntity } from '../database/work.entity';
 import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 
 /** 默认预算上限：生成上下文总预算 32000 字 × 20%（§五「预算」15%–20%，取上限 20%） */
 const DEFAULT_MAX_CHARS = 6400;
@@ -179,7 +180,13 @@ export function renderCharacterMemoryPromptBlock(injection: CharacterMemoryInjec
  */
 @Injectable()
 export class CharacterMemoryInjectionService {
-  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
+  constructor(
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    /** 批次 4（敏感）：CHARACTER_MEMORY 运行态判定；缺省注入（单测直接 new）时回落 env 直读 */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
+  ) {}
 
   /** 生成链路解析（fail-open）：关闭、跨作品、无事件、DB 异常均返回空注入。 */
   async resolveForGeneration(
@@ -187,7 +194,10 @@ export class CharacterMemoryInjectionService {
     workId: string,
     characterIds: string[]
   ): Promise<CharacterMemoryInjection> {
-    if (!env.CHARACTER_MEMORY) return emptyCharacterMemoryInjection();
+    const enabled = this.runtimeFlags
+      ? await this.runtimeFlags.isEnabled('CHARACTER_MEMORY', { authorId, workId })
+      : env.CHARACTER_MEMORY;
+    if (!enabled) return emptyCharacterMemoryInjection();
     void authorId; // 归属校验在事务内做（fail-open），签名保留 authorId 便于后续接入确认条
     try {
       return await this.resolveInternal(authorId, workId, characterIds);

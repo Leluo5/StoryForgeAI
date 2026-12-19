@@ -24,16 +24,17 @@ import {
   plotFactPatchRequestSchema,
   plotFactCheckupQuerySchema
 } from '@storyforge/contracts';
-import { env } from '../config/env';
 import { SessionGuard } from '../auth/session.guard';
 import { CsrfGuard } from '../auth/csrf.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { PlotFactsService } from './plot-facts.service';
 
 // M3c-6 T07 读者信息差地图接口层（设计 §5.2 接口表，11 端点）。
 // 读取仅 SessionGuard；写操作额外 CsrfGuard（设计 §八 写审计）。
 // 开关：PLOT_INFO_GAP 关闭时全部端点返回 404，旧路径不变。
+// 批次 4（灰度计划 §三 v1.1 增补）：改走 runtimeFlags.isEnabled；ENABLED=false 时等价 env 直读。
 // 路由注册顺序约束（设计 §5.2 末段，验收 I-13）：overview / matrix / checkup 等
 // 静态段必须声明在 :factId 之前，否则会被当作 fact id 吞掉。
 
@@ -50,10 +51,17 @@ type PlotFactCheckupQuery = z.infer<typeof plotFactCheckupQuerySchema>;
 @Controller()
 @UseGuards(SessionGuard)
 export class PlotFactsController {
-  constructor(@Inject(PlotFactsService) private readonly facts: PlotFactsService) {}
+  constructor(
+    @Inject(PlotFactsService) private readonly facts: PlotFactsService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
+  ) {}
 
-  private assertEnabled(): void {
-    if (!env.PLOT_INFO_GAP) {
+  private async assertEnabled(request: AuthenticatedRequest, workId: string): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('PLOT_INFO_GAP', {
+      authorId: request.author.id,
+      workId
+    });
+    if (!enabled) {
       throw new NotFoundException({
         code: PLOT_INFO_GAP_DISABLED,
         message: '读者信息差地图功能未开启'
@@ -66,7 +74,7 @@ export class PlotFactsController {
   /** 地图数据：每条事实一行（读者获知章 / 知情角色 / 问题标记） */
   @Get('works/:workId/plot-facts/overview')
   async overview(@Req() request: AuthenticatedRequest, @Param('workId') workId: string) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, { overview: await this.facts.overview(workId, request.author.id) });
   }
 
@@ -77,7 +85,7 @@ export class PlotFactsController {
     @Param('workId') workId: string,
     @Query(new ZodValidationPipe(plotFactMatrixQuerySchema)) query: PlotFactMatrixQuery
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, {
       matrix: await this.facts.getMatrix(workId, request.author.id, query.chapter_id)
     });
@@ -90,7 +98,7 @@ export class PlotFactsController {
     @Param('workId') workId: string,
     @Query(new ZodValidationPipe(plotFactCheckupQuerySchema)) query: PlotFactCheckupQuery
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.facts.checkup(workId, request.author.id, query.fact_id));
   }
 
@@ -105,7 +113,7 @@ export class PlotFactsController {
     @Query(new ZodValidationPipe(plotFactEventChapterQuerySchema))
     query: PlotFactEventChapterQuery
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, {
       events: await this.facts.listChapterEvents(workId, request.author.id, query.chapter_id)
     });
@@ -119,7 +127,7 @@ export class PlotFactsController {
     @Param('workId') workId: string,
     @Query(new ZodValidationPipe(plotFactListQuerySchema)) query: PlotFactListQuery
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, { facts: await this.facts.list(workId, request.author.id, query) });
   }
 
@@ -130,7 +138,7 @@ export class PlotFactsController {
     @Param('workId') workId: string,
     @Param('factId') factId: string
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, { fact: await this.facts.getById(workId, request.author.id, factId) });
   }
 
@@ -143,7 +151,7 @@ export class PlotFactsController {
     @Param('workId') workId: string,
     @Body(new ZodValidationPipe(plotFactCreateRequestSchema)) input: PlotFactCreateRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, { fact: await this.facts.create(workId, request.author.id, input) });
   }
 
@@ -156,7 +164,7 @@ export class PlotFactsController {
     @Param('factId') factId: string,
     @Body(new ZodValidationPipe(plotFactPatchRequestSchema)) input: PlotFactPatchRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, { fact: await this.facts.patch(workId, request.author.id, factId, input) });
   }
 
@@ -169,7 +177,7 @@ export class PlotFactsController {
     @Param('workId') workId: string,
     @Param('factId') factId: string
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.facts.archive(workId, request.author.id, factId));
   }
 
@@ -182,7 +190,7 @@ export class PlotFactsController {
     @Param('workId') workId: string,
     @Param('factId') factId: string
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, { events: await this.facts.listEvents(workId, request.author.id, factId) });
   }
 
@@ -196,7 +204,7 @@ export class PlotFactsController {
     @Param('factId') factId: string,
     @Body(new ZodValidationPipe(plotFactEventCreateRequestSchema)) input: PlotFactEventCreateRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, { event: await this.facts.addEvent(workId, request.author.id, factId, input) });
   }
 
@@ -210,7 +218,7 @@ export class PlotFactsController {
     @Param('factId') factId: string,
     @Param('eventId') eventId: string
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.facts.removeEvent(workId, request.author.id, factId, eventId));
   }
 }

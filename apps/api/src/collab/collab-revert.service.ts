@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { CollabFieldConflict, CollabRoleField } from '@storyforge/contracts';
 import { CharacterEntity } from '../database/character.entity';
@@ -6,6 +6,7 @@ import { RoleProfileWritebackEntity } from '../database/role-profile-writeback.e
 import { RoleProfileWritebackFieldEntity } from '../database/role-profile-writeback-field.entity';
 import { WorkEntity } from '../database/work.entity';
 import { CharacterProfileResolver } from '../character/character-profile.resolver';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { CollabUpstreamError } from './channel/collab-upstream.error';
 
 // F11 撤销服务：按字段撤销一次写回，恢复 before_value + 角色 version+1（F2 §1.1 第4条）
@@ -39,7 +40,13 @@ export interface RevertFieldResult {
 export class CollabRevertService {
   private readonly logger = new Logger(CollabRevertService.name);
 
-  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
+  constructor(
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    /** 批次 4：CHARACTER_PROFILE_LINKING 运行态判定（撤销比对取合并视图时使用）；缺省注入时回落 env */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
+  ) {}
 
   async revertField(
     authorId: string,
@@ -95,7 +102,7 @@ export class CollabRevertService {
       // 5. 值比对：先取合并有效值（覆盖 > 全局 > 现有列；开关关闭/detached 回退列值），
       //    冲突判定：当前有效值 ≠ after_value（其他字段变更不会推高本字段，仅比版本会误伤）。
       //    不能直接读 character[fieldKey]——linked 场景当前值在覆盖层，读列会误判冲突。
-      const resolutions = await new CharacterProfileResolver(this.dataSource)
+      const resolutions = await new CharacterProfileResolver(this.dataSource, this.runtimeFlags)
         .resolve(authorId, workId, [character], undefined, manager);
       const mergedValue = resolutions.get(character.id)?.merged[fieldKey];
       const currentValue = mergedValue !== undefined ? mergedValue : character[fieldKey];

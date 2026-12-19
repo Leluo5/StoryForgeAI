@@ -6,6 +6,7 @@ import { OneHopRecallService } from './one-hop-recall.service';
 import { ScoringService } from './scoring.service';
 import { RecommendationService } from './recommendation.service';
 import { RecommendationController } from './recommendation.controller';
+import { RuntimeFlagsModule } from '../../runtime-flags/runtime-flags.module';
 
 // M-Rec-1 推荐模块装配
 // T01：行为事件存储；T02：一跳硬召回；T03：打分排序截断缓存；T04：编排层 + API。
@@ -14,8 +15,9 @@ import { RecommendationController } from './recommendation.controller';
 // OneHopRecallService 内部构造 SubgraphSourceLoader（仅依赖 DataSource），不 import CharacterModule，避免模块环。
 // ScoringService 为纯计算服务，不依赖 DataSource。
 // 控制器用 SessionGuard / CsrfGuard（T04），必须 imports AuthModule，否则 DI 无法解析（全量 e2e 连锁失败）。
+// 批次 4：RECOMMENDATION_V1 改走运行态开关，控制器注入 RuntimeFlagsService，故 imports RuntimeFlagsModule。
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, RuntimeFlagsModule],
   controllers: [RecommendationController],
   providers: [
     RecommendationEventsService,

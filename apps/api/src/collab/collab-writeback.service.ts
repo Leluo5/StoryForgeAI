@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import type { CollabRoleField } from '@storyforge/contracts';
@@ -10,6 +10,7 @@ import { AgentArchiveOutboxEntity } from '../database/agent-archive-outbox.entit
 import { CollabUpstreamError } from './channel/collab-upstream.error';
 import { COLLAB_WRITEBACK_PORT, type CollabWritebackPort, type WritebackRecord, type WritebackRecordInput } from './collab-writeback.port';
 import { CharacterProfileResolver } from '../character/character-profile.resolver';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { WorkEntity } from '../database/work.entity';
 
 // F11 写回服务：实现写回端口，单事务完成「锁角色 → 复查 → 幂等 → 前后值 → 更新+版本 → 写单+字段行 → 写 outbox」（F2 §5.4）
@@ -27,6 +28,13 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 @Injectable()
 export class CollabWritebackService implements CollabWritebackPort {
   private readonly logger = new Logger(CollabWritebackService.name);
+
+  constructor(
+    /** 批次 4：CHARACTER_PROFILE_LINKING 运行态判定（写回取合并有效值时使用）；缺省注入时回落 env */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
+  ) {}
 
   async applyWriteback(manager: EntityManager, input: WritebackRecordInput): Promise<WritebackRecord> {
     // 幂等：同 task_id 已写回 → 直接返回既有结果（唯一约束兜底，见 §3.2.2）
@@ -72,7 +80,7 @@ export class CollabWritebackService implements CollabWritebackPort {
       if (!work) {
         throw new CollabUpstreamError('写回作品不存在', false, 'COLLAB_TEST_ROLE_MISMATCH');
       }
-      const resolutions = await new CharacterProfileResolver(manager.connection)
+      const resolutions = await new CharacterProfileResolver(manager.connection, this.runtimeFlags)
         .resolve(work.author_id, input.workId, [character], undefined, manager);
       const merged = resolutions.get(character.id)?.merged;
       for (const field of Object.keys(input.fields) as CollabRoleField[]) {

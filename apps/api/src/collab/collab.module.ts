@@ -14,6 +14,7 @@ import { AiTaskModule } from '../ai/ai-task.module';
 import { SiteConfigModule } from '../site-config/site-config.module';
 import { FeatureSettingsModule } from '../feature-settings/feature-settings.module';
 import { AgentModule } from '../agent/agent.module';
+import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
 import { CollabService } from './collab.service';
 import { CollabReadinessService } from './collab-readiness.service';
 import { CollabController } from './collab.controller';
@@ -77,7 +78,9 @@ export class CollabChannelBootstrap implements OnModuleInit {
     SiteConfigModule,
     // W28 P1：协同引用上限读任务作者生效值
     FeatureSettingsModule,
-    AgentModule
+    AgentModule,
+    // 批次 4：CHARACTER_PROFILE_LINKING 等运行态判定（写回/撤销取合并视图时使用）
+    RuntimeFlagsModule
   ],
   providers: [
     CollabService,

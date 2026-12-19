@@ -23,7 +23,7 @@ import { CsrfGuard } from '../auth/csrf.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { ok, type AuthenticatedRequest, type SuccessEnvelope } from '../common/http';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import {
   CharacterProfileCardService,
   type ProfileCardRecord
@@ -32,6 +32,7 @@ import {
 // RA-1 T04：人设压缩卡 API（技术方案 §4.1/§4.4；任务规划 T04，门禁 G3）
 // - 4 端点：单卡 / 批量 / 强制重建 / 预览；批量 ids 上限 50（契约校验）
 // - CHARACTER_PROFILE_CARD 开关（技术方案 §5）：关闭 → 503，读路径沿用旧四项字段
+// - 批次 4（灰度计划 §三）改走运行态判定：关闭态仍 503 + 既有错误码，响应形状不变
 // - 跨作品 / 角色不存在 → 404；重建幂等由服务 ON CONFLICT 保证
 // - 卡片失败不得阻断任务（服务层兜底 fallback=true）
 
@@ -61,10 +62,17 @@ function toCharacterCard(record: ProfileCardRecord): CharacterCard {
 @Controller()
 @UseGuards(SessionGuard)
 export class CharacterProfileCardController {
-  constructor(@Inject(CharacterProfileCardService) private readonly cards: CharacterProfileCardService) {}
+  constructor(
+    @Inject(CharacterProfileCardService) private readonly cards: CharacterProfileCardService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
+  ) {}
 
-  private assertEnabled(): void {
-    if (!env.CHARACTER_PROFILE_CARD) {
+  private async assertEnabled(request: AuthenticatedRequest, workId: string): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('CHARACTER_PROFILE_CARD', {
+      authorId: request.author.id,
+      workId
+    });
+    if (!enabled) {
       throw new ServiceUnavailableException({
         code: PROFILE_CARD_DISABLED,
         message: '人设压缩卡未启用'
@@ -80,7 +88,7 @@ export class CharacterProfileCardController {
     @Param('workId') workId: string,
     @Query(new ZodValidationPipe(characterCardsQuerySchema)) query: CharacterCardsQuery
   ): Promise<SuccessEnvelope<{ cards: Record<string, CharacterCard>; missing: string[] }>> {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     const map = await this.cards.getCards(request.author.id, workId, query.ids, query.variant);
     const cards: Record<string, CharacterCard> = {};
     for (const [characterId, record] of map) cards[characterId] = toCharacterCard(record);
@@ -97,7 +105,7 @@ export class CharacterProfileCardController {
     @Param('characterId') characterId: string,
     @Query(new ZodValidationPipe(characterCardQuerySchema)) query: CharacterCardQuery
   ): Promise<SuccessEnvelope<CharacterCard>> {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     const record = await this.cards.getCard(request.author.id, workId, characterId, query.variant);
     if (!record) throw new NotFoundException('角色卡片不存在');
     return ok(request, toCharacterCard(record));
@@ -112,7 +120,7 @@ export class CharacterProfileCardController {
     @Param('characterId') characterId: string,
     @Query(new ZodValidationPipe(characterCardQuerySchema)) query: CharacterCardQuery
   ): Promise<SuccessEnvelope<CharacterCardPreviewResponse>> {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     const record = await this.cards.getCard(request.author.id, workId, characterId, query.variant);
     if (!record) throw new NotFoundException('角色卡片不存在');
     return ok(request, { preview: true, card: toCharacterCard(record) });
@@ -128,7 +136,7 @@ export class CharacterProfileCardController {
     @Param('characterId') characterId: string,
     @Query(new ZodValidationPipe(characterCardQuerySchema)) query: CharacterCardQuery
   ): Promise<SuccessEnvelope<CharacterCard>> {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     const record = await this.cards.rebuildCard(request.author.id, workId, characterId, query.variant);
     if (!record) throw new NotFoundException('角色卡片不存在');
     return ok(request, toCharacterCard(record));

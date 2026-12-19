@@ -4,7 +4,8 @@ import {
   ConflictException,
   Inject,
   Injectable,
-  NotFoundException
+  NotFoundException,
+  Optional
 } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { DataSource, In } from 'typeorm';
@@ -24,6 +25,7 @@ import { CharacterRelationTypeEntity } from '../database/character-relation-type
 import { CharacterGrowthEventEntity } from '../database/character-growth-event.entity';
 import { WorkEntity } from '../database/work.entity';
 import { AuditService } from '../revision/audit.service';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { computePairKey, normalizeName } from './character-candidate.normalize';
 import { RELATION_COLOR_PALETTE } from './character-relation.service';
 
@@ -94,9 +96,13 @@ export class CharacterAiService {
 
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
-    @Inject(AuditService) private readonly audit: AuditService
+    @Inject(AuditService) private readonly audit: AuditService,
+    /** 批次 4：CHARACTER_PROFILE_LINKING 运行态判定（透传给合并读取层）；缺省注入时回落 env */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
   ) {
-    this.profileResolver = new CharacterProfileResolver(this.dataSource);
+    this.profileResolver = new CharacterProfileResolver(this.dataSource, this.runtimeFlags);
   }
 
   private async assertOwnedWork(manager: EntityManager, authorId: string, workId: string): Promise<void> {

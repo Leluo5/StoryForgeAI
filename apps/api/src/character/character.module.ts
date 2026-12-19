@@ -33,6 +33,7 @@ import { AuthModule } from '../auth/auth.module';
 import { SelectionModule } from '../selection/selection.module';
 import { FeatureSettingsModule } from '../feature-settings/feature-settings.module';
 import { PlotOwnerService } from '../plot/plot-owner.service';
+import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
 import { CharacterController } from './character.controller';
 import { CharacterRelationController } from './character-relation.controller';
 import { CharacterViewController } from './character-view.controller';
@@ -119,6 +120,8 @@ import { AiTaskModule } from '../ai/ai-task.module';
     SelectionModule,
     // W28 P1：角色列表额度 / 头像上限读作者生效值
     FeatureSettingsModule,
+    // 批次 4：CHARACTER_* / AI_SUBGRAPH_INJECTION 敏感开关的运行态判定
+    RuntimeFlagsModule,
     forwardRef(() => AiTaskModule)
   ],
   providers: [

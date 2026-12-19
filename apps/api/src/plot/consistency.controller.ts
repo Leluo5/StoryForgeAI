@@ -26,7 +26,6 @@ import {
 } from '@storyforge/contracts';
 import { SessionGuard } from '../auth/session.guard';
 import { CsrfGuard } from '../auth/csrf.guard';
-import { env } from '../config/env';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
@@ -35,8 +34,8 @@ import { ConsistencyService } from './consistency.service';
 // W25a F3 §2.10 一致性检查接口层（设计 §4.4，4 端点 + 忽略统计）。
 // 开关：PLOT_CONSISTENCY 关闭时全部端点返回 404（剧情强化设计 §〇 / M3c-11 补口），数据保留。
 // W1–W4 缺口 #3：忽略状态三端点另受 PLOT_CONSISTENCY_IGNORES 门禁（默认关，关闭即回到 v1）。
-// 批次 2（灰度计划 §三）：PLOT_CONSISTENCY 改走 runtimeFlags.isEnabled；PLOT_CONSISTENCY_IGNORES
-// 属敏感名单（批次 4），本阶段仍为 env 直读，不随 PLOT_CONSISTENCY 一起放开。
+// 批次 2（灰度计划 §三）：PLOT_CONSISTENCY 改走 runtimeFlags.isEnabled；
+// 批次 4：PLOT_CONSISTENCY_IGNORES（敏感）同口径改走运行态判定，仍与 PLOT_CONSISTENCY 串联。
 export const PLOT_CONSISTENCY_DISABLED = 'PLOT_CONSISTENCY_DISABLED';
 export const PLOT_CONSISTENCY_IGNORES_DISABLED = 'PLOT_CONSISTENCY_IGNORES_DISABLED';
 const FINGERPRINT_PATTERN = /^[0-9a-f]{64}$/;
@@ -69,7 +68,11 @@ export class ConsistencyController {
 
   private async assertIgnoresEnabled(request: AuthenticatedRequest, workId: string): Promise<void> {
     await this.assertEnabled(request, workId);
-    if (!env.PLOT_CONSISTENCY_IGNORES) {
+    const ignoresEnabled = await this.runtimeFlags.isEnabled('PLOT_CONSISTENCY_IGNORES', {
+      authorId: request.author.id,
+      workId
+    });
+    if (!ignoresEnabled) {
       throw new NotFoundException({
         code: PLOT_CONSISTENCY_IGNORES_DISABLED,
         message: '忽略状态持久化未开启'

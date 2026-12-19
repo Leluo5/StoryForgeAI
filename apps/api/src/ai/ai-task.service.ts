@@ -28,6 +28,7 @@ import { ChapterEntity } from '../database/chapter.entity';
 import { AuditService } from '../revision/audit.service';
 import { AgentService } from '../agent/agent.service';
 import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { SubgraphService } from '../character/subgraph/subgraph.service';
 import { AiTaskEventBus, AI_TASK_EVENT_BUS } from './ai-task.sse';
 
@@ -169,7 +170,11 @@ export class AiTaskService {
     // M3c-7 T08：子图注入（CharacterModule 导出；两模块已 forwardRef，单测可省略）
     @Optional()
     @Inject(forwardRef(() => SubgraphService))
-    private readonly subgraph?: SubgraphService
+    private readonly subgraph?: SubgraphService,
+    /** 批次 4（敏感）：AI_SUBGRAPH_INJECTION 运行态判定；缺省注入（单测直接 new）时回落 env 直读 */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags?: RuntimeFlagsService
   ) {}
 
   /**
@@ -268,7 +273,12 @@ export class AiTaskService {
     summary: Record<string, unknown> | null | undefined
   ): Promise<SubgraphInjection | null> {
     const service = this.subgraph;
-    if (!service || !env.AI_SUBGRAPH_INJECTION) return null;
+    if (!service) return null;
+    // 批次 4（敏感）：开关只决定「是否注入子图上下文」，Provider 选择与 Mock 回落路径不受影响
+    const injectionEnabled = this.runtimeFlags
+      ? await this.runtimeFlags.isEnabled('AI_SUBGRAPH_INJECTION', { authorId, workId })
+      : env.AI_SUBGRAPH_INJECTION;
+    if (!injectionEnabled) return null;
     try {
       const result = await service.build(authorId, workId, parseSubgraphRequest(summary), { chapterId });
       const context = subgraphContextSchema.parse({

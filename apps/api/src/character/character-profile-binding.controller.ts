@@ -19,7 +19,7 @@ import { CsrfGuard } from '../auth/csrf.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { ok, type AuthenticatedRequest, type SuccessEnvelope } from '../common/http';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import {
   CharacterProfileBindingService,
   type MergedProfileResult
@@ -30,6 +30,7 @@ import {
 //   PUT profile-binding（来源切换与覆盖设置）/ POST profile-binding/rollback（回滚）
 // - 全部 @UseGuards(SessionGuard)；写端点（PUT/POST）加 @UseGuards(CsrfGuard)
 // - CHARACTER_BINDING_V2 开关（技术方案 §七）：写端点关闭 → 404；读端点不受开关影响
+// - 批次 4（灰度计划 §三）改走运行态判定：关闭态仍 404 + 既有错误码
 // - 跨作品 / 角色不存在 → 404（服务层校验）；契约校验失败 → 400；未登录 → 401
 // - F11 写回保持既有行为（PATCH characters 写 profile_overrides），本控制器只读/绑定管理，不重复写全局
 
@@ -39,12 +40,17 @@ export const CHARACTER_BINDING_DISABLED = 'CHARACTER_BINDING_DISABLED';
 @UseGuards(SessionGuard)
 export class CharacterProfileBindingController {
   constructor(
-    @Inject(CharacterProfileBindingService) private readonly binding: CharacterProfileBindingService
+    @Inject(CharacterProfileBindingService) private readonly binding: CharacterProfileBindingService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
   ) {}
 
   /** 写接口开关：关闭 → 404（技术方案 §七「关闭时写接口 404」） */
-  private assertWriteEnabled(): void {
-    if (!env.CHARACTER_BINDING_V2) {
+  private async assertWriteEnabled(request: AuthenticatedRequest, workId: string): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('CHARACTER_BINDING_V2', {
+      authorId: request.author.id,
+      workId
+    });
+    if (!enabled) {
       throw new NotFoundException({
         code: CHARACTER_BINDING_DISABLED,
         message: '角色档案绑定未启用'
@@ -90,7 +96,7 @@ export class CharacterProfileBindingController {
     @Param('characterId') characterId: string,
     @Body(new ZodValidationPipe(setProfileBindingSchema)) body: SetProfileBinding
   ): Promise<SuccessEnvelope<WorkCharacterBindingEntity>> {
-    this.assertWriteEnabled();
+    await this.assertWriteEnabled(request, workId);
     const saved = await this.binding.setBinding(
       request.author.id,
       workId,
@@ -109,7 +115,7 @@ export class CharacterProfileBindingController {
     @Param('workId') workId: string,
     @Param('characterId') characterId: string
   ): Promise<SuccessEnvelope<WorkCharacterBindingEntity>> {
-    this.assertWriteEnabled();
+    await this.assertWriteEnabled(request, workId);
     const saved = await this.binding.rollbackBinding(
       request.author.id,
       workId,

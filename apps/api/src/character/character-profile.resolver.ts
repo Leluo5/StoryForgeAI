@@ -6,6 +6,7 @@ import type { CharacterAliasEntity } from '../database/character-alias.entity';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { KnowledgeWorkRefEntity } from '../database/knowledge-work-ref.entity';
 import { env } from '../config/env';
+import type { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 
 // RA-0 T03 读取层（技术方案 §4.4/§5.3、ADR-0004 决策 7/8）
 // - 开关关闭：resolve 直接返回空 Map（0 额外查询，R0-1）
@@ -60,7 +61,14 @@ function hasOwn(object: Structured, key: string): boolean {
 }
 
 export class CharacterProfileResolver {
-  constructor(private readonly dataSource: DataSource) {}
+  /**
+   * @param runtimeFlags 批次 4：CHARACTER_PROFILE_LINKING 运行态判定；缺省（单测直接 new、
+   *   或调用方未注入）时回落 env 直读，行为与改造前一致。
+   */
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly runtimeFlags?: RuntimeFlagsService | null
+  ) {}
 
   /**
    * 批量解析角色档案合并结果。
@@ -76,7 +84,10 @@ export class CharacterProfileResolver {
   ): Promise<Map<string, CharacterProfileResolution>> {
     const em: EntityManager = manager ?? this.dataSource.manager;
     const resolutions = new Map<string, CharacterProfileResolution>();
-    if (!env.CHARACTER_PROFILE_LINKING || characters.length === 0) return resolutions;
+    const linkingEnabled = this.runtimeFlags
+      ? await this.runtimeFlags.isEnabled('CHARACTER_PROFILE_LINKING', { authorId, workId })
+      : env.CHARACTER_PROFILE_LINKING;
+    if (!linkingEnabled || characters.length === 0) return resolutions;
 
     const linked = characters.filter((character) => character.profile_mode === 'linked');
     const sourceIds = Array.from(

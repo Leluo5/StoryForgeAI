@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   resolveSubgraphBudget,
@@ -11,6 +11,7 @@ import {
 } from '@storyforge/contracts';
 import { env } from '../../config/env';
 import { WorkEntity } from '../../database/work.entity';
+import { RuntimeFlagsService } from '../../runtime-flags/runtime-flags.service';
 import { applyTagFilter } from './tag-filter';
 import { expandSubgraph } from './expander';
 import { buildNodes, truncateDraft } from './graph-view';
@@ -29,7 +30,11 @@ import { SubgraphSourceLoader } from './source-loader.service';
 export class SubgraphService {
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
-    @Inject(SubgraphSourceLoader) private readonly loader: SubgraphSourceLoader
+    @Inject(SubgraphSourceLoader) private readonly loader: SubgraphSourceLoader,
+    /** 批次 4（敏感）：AI_SUBGRAPH_INJECTION 运行态判定；缺省注入（单测直接 new）时回落 env 直读 */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
   ) {}
 
   /**
@@ -45,7 +50,10 @@ export class SubgraphService {
     const budget = resolveSubgraphBudget(request.task_type, request.budget);
     const strategy = STRATEGY_BY_TASK_TYPE[request.task_type];
 
-    if (!env.AI_SUBGRAPH_INJECTION) {
+    const injectionEnabled = this.runtimeFlags
+      ? await this.runtimeFlags.isEnabled('AI_SUBGRAPH_INJECTION', { authorId, workId })
+      : env.AI_SUBGRAPH_INJECTION;
+    if (!injectionEnabled) {
       return emptyResult(request, strategy, budget);
     }
 

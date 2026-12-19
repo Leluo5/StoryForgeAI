@@ -1,8 +1,9 @@
-import { Inject } from '@nestjs/common';
+import { Inject, Optional } from '@nestjs/common';
 import { DataSource, In } from 'typeorm';
 import type { Character, CharacterProfileSource } from '@storyforge/contracts';
 import { CharacterEntity } from '../database/character.entity';
 import { CharacterProfileResolver } from './character-profile.resolver';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import {
   buildProfileCard,
   type ProfileCardInput,
@@ -109,8 +110,14 @@ export class CharacterProfileCardService {
   private readonly profileResolver: CharacterProfileResolver;
 
   // DataSource 由 TypeOrmModule 以字符串 token 注册，需显式 @Inject
-  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {
-    this.profileResolver = new CharacterProfileResolver(dataSource);
+  constructor(
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    /** 批次 4：CHARACTER_PROFILE_LINKING 运行态判定（透传给合并读取层）；缺省注入时回落 env */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
+  ) {
+    this.profileResolver = new CharacterProfileResolver(dataSource, this.runtimeFlags);
   }
 
   /** 单卡读取：不存在 / 跨作品角色返回 null（T04 映射 404） */
