@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -17,6 +17,8 @@ import { buildRoleContext } from './collab-context.builder';
 import { validateGeneratedResult } from './collab-result.validator';
 import { COLLAB_WRITEBACK_PORT, type CollabWritebackPort } from './collab-writeback.port';
 import { CollabArchiveQueue } from './collab-archive.queue';
+import { FeatureSettingsService } from '../feature-settings/feature-settings.service';
+import { DEFAULT_COLLAB_MAX_CITATIONS, resolveCollabMaxCitations } from '../feature-settings/feature-limits';
 
 // F11 角色资料任务处理器：编排 检索 → 引用落库 → 通道生成 → 结果校验 → 写回（F2 §5.2-5.4）
 // 处理器只依赖通道端口与写回端口，不出现厂商分支（F2 §5.1）
@@ -55,8 +57,25 @@ export class CollabTaskHandler {
     @Inject(FastGptClient) private readonly fastGpt: FastGptClient,
     @Inject(AgentChannelRegistry) private readonly channelRegistry: AgentChannelRegistry,
     @Inject(COLLAB_WRITEBACK_PORT) private readonly writeback: CollabWritebackPort,
-    @Inject(CollabArchiveQueue) private readonly archiveQueue: CollabArchiveQueue
+    @Inject(CollabArchiveQueue) private readonly archiveQueue: CollabArchiveQueue,
+    /** W28 P1：协同引用上限按任务作者生效值；缺省注入时回落到注册表默认（8） */
+    @Optional() @Inject(FeatureSettingsService) private readonly featureSettings: FeatureSettingsService | null = null
   ) {}
+
+  /**
+   * 读取作者级协同引用上限（W28 P1）。
+   * 未注入 FeatureSettingsService（单测）或读取失败（DB 异常）→ 注册表默认，不阻断任务。
+   */
+  private async readMaxCitations(authorId: string): Promise<number> {
+    if (!this.featureSettings) return DEFAULT_COLLAB_MAX_CITATIONS;
+    try {
+      const value = await this.featureSettings.getEffectiveValue(authorId, 'plot.collab_max_citations');
+      return resolveCollabMaxCitations(value === undefined ? {} : { 'plot.collab_max_citations': value });
+    } catch (error) {
+      this.logger.warn(`读取协同引用上限失败，回落默认值：${String((error as Error)?.message ?? error)}`);
+      return DEFAULT_COLLAB_MAX_CITATIONS;
+    }
+  }
 
   /** 完整编排：返回写回摘要（处理器写入 succeeded 事件与审计） */
   async handle(ctx: RoleProfileTaskContext): Promise<Record<string, unknown>> {
@@ -73,8 +92,9 @@ export class CollabTaskHandler {
       citations: [] // 检索后填充
     });
 
-    // 2) FastGPT 检索（演示库）→ 引用映射（按作者查 site_config 凭据）
-    const search = await this.fastGpt.search(roleContext.instruction, 8, ctx.authorId);
+    // 2) FastGPT 检索（演示库）→ 引用映射（按作者查 site_config 凭据）；引用条数按作者生效值
+    const maxCitations = await this.readMaxCitations(ctx.authorId);
+    const search = await this.fastGpt.search(roleContext.instruction, maxCitations, ctx.authorId);
     const citations = mapCitations(search.hits, search.datasetId);
 
     // 3) 引用先落库（独立提交；生成失败也保留引用）

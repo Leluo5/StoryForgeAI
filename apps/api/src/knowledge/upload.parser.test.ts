@@ -81,6 +81,17 @@ describe('KnowledgeUploadParser · 文本提取', () => {
     });
   });
 
+  // W28 P1 #5：作者覆盖 knowledge.upload_max_mb 后的上限由调用方按字节传入
+  it('maxBytes 覆盖生效：默认上限内、覆盖上限外抛 413', async () => {
+    const content = Buffer.alloc(2 * 1024 * 1024, 0x61);
+    // 默认 20MB 内 → 正常解析
+    await expect(extractUploadText('.txt', content, 'a.txt', 'text/plain')).resolves.toBeTruthy();
+    // 作者把上限调到 1MB → 同一文件被拒
+    await expect(
+      extractUploadText('.txt', content, 'a.txt', 'text/plain', { maxBytes: 1 * 1024 * 1024 })
+    ).rejects.toMatchObject({ response: { code: KNOWLEDGE_FILE_TOO_LARGE } });
+  });
+
   it('非法扩展名抛 415', async () => {
     await expect(extractUploadText('.exe', Buffer.from('x'), 'a.exe', 'application/octet-stream')).rejects.toMatchObject({
       response: { code: KNOWLEDGE_FILE_TYPE_UNSUPPORTED }
