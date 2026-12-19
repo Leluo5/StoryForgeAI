@@ -1,7 +1,7 @@
 # 章节、剧情与角色版图真实模型接入
 
 > 版本：v1.3 · 状态：生效（2026-12-19）
-> 变更：v1.3（2026-12-19）新增 §四 4.3 角色版图建图 Provider（M4-T8）：`CHARACTER_MAP_MODEL_PROVIDER` 由 Mock 占位改为真实通道装配，结构化请求（角色 / 关系类型 / 已有版图摘要 + 超长截断）、关系边 schema 校验与非法结果策略、未配置 / 超时 / 限流 / 上游错误回退 Mock 并记录原因，`character-map` 端点与 `ai_tasks` 形状不变。v1.2（2026-12-19）新增 §四 4.2 聊天室推衍 Provider（F6）：复用 `AI_LLM_PROVIDER` / `AI_OPENAI_*` 与既有 OpenAI 兼容客户端，未配置或调用失败回退 Mock 并记录原因，chat-room 端点响应形状不变。v1.1（2026-12-16）新增 §七 FreeCN LLM Router 接入示例（环境变量、同机 / 容器网络、连通与最小对话验证、失败取证）。v1.0（2026-12-16）首版。
+> 变更：v1.3（2026-12-19）新增 §四 4.3 角色版图建图 Provider（M4-T8）：`CHARACTER_MAP_MODEL_PROVIDER` 由 Mock 占位改为真实通道装配，结构化请求（角色 / 关系类型 / 已有版图摘要 + 超长截断）、关系边 schema 校验与非法结果策略、未配置 / 超时 / 限流 / 上游错误回退 Mock 并记录原因；同时修正建图幂等键（在途去重 + 收尾后可重新建图）并在任务查询响应补 `summary` 统计，`generate` 请求 / 响应形状不变。v1.2（2026-12-19）新增 §四 4.2 聊天室推衍 Provider（F6）：复用 `AI_LLM_PROVIDER` / `AI_OPENAI_*` 与既有 OpenAI 兼容客户端，未配置或调用失败回退 Mock 并记录原因，chat-room 端点响应形状不变。v1.1（2026-12-16）新增 §七 FreeCN LLM Router 接入示例（环境变量、同机 / 容器网络、连通与最小对话验证、失败取证）。v1.0（2026-12-16）首版。
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 类型：技术文档（AI 模型接入）
 > 适用范围：章节 AI 创作（`AI_MODEL_PROVIDER`）、剧情推衍 / 自动建树（`PLOT_MODEL_PROVIDER`）、剧情推衍聊天室（`CHAT_ROOM_LLM_PROVIDER`）与角色版图建图（`CHARACTER_MAP_MODEL_PROVIDER`）的真实模型装配、提示词、超时重试与错误映射
@@ -103,6 +103,12 @@ JSON 解析容错：剥离 ```json 围栏、取首个 `{` 到最后一个 `}`；
 
 降级：`FallbackCharacterMapModelProvider` 包装真实通道，`NOT_CONFIGURED` / `TIMEOUT` / `RATE_LIMITED` / `UPSTREAM` / `EMPTY_RESPONSE` / `PARSE`（上游响应体非 JSON）/ `PROVIDER_ERROR` 时写一条 `warn` 日志（含 `work_id`、角色数、错误码与原因）后调用既有 `MockCharacterMapModelProvider`（空关系边），任务按成功收尾、`character-map` 两个端点与 `character_relation` 落库形状不变。
 > 【注意】`AUTH` / `BAD_REQUEST`（配置类错误）与 `MODEL_OUTPUT_PARSE`（坏输出）**不回退**：前者需运维修配置，后者需重试，静默变成「空版图」会掩盖问题。
+
+建图任务口径（`CharacterMapService`，与模型通道配合的入队 / 查询语义）：
+
+- **幂等**：同一作品同一时刻只允许一个在途建图任务（`status` 为 `queued` / `running`），重复发起返回既有 `aiTaskId` 且不重复入队；任务收尾（`succeeded` / `failed` / `cancelled`）后再次发起属于**新建任务**，幂等键为 `character_map:generate:{workId}:{attempt}`（`attempt` = 该作品历史建图任务数），因此前端可提供「重新建图」，失败也能重新投递。
+- **查询**：`GET /works/:workId/character-map/tasks/:taskId` 在 `ai_tasks` 字段之外返回 `summary`（`relations_considered` / `relations_created` / `relations_skipped_missing_char` / `relations_skipped_self` / `relations_skipped_dup` / `relations_skipped_unknown_type`），取自最近一次 `succeeded` 事件，轮询端无需依赖 SSE；进行中 / 失败 / 取消为 `null`。契约见 `packages/contracts` 的 `characterMapTaskSchema`（`aiTaskSchema` 的增量扩展，旧客户端忽略未知字段不受影响）。
+- **进度事件**：建图为单步调用（一次模型对话 + 一次落库事务），耗时量级为秒，暂不新增 `progress` 阶段事件；状态仍由 `queued` / `running` / `succeeded` / `failed` 事件与 `summary` 表达。
 
 ## 五、超时、重试与错误映射
 
