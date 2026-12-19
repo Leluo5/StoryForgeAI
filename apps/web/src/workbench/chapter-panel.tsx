@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type {
   ChapterBatchRequest,
   ChapterBatchResponse,
@@ -9,7 +9,7 @@ import type {
 import { Tabs } from '@storyforge/ui';
 import { ChapterTree, type GranularityMenuEntry, type TreeAction } from './chapter-tree';
 import { ChapterSearchBox } from './chapter-search';
-import { OutlinePanel } from './outline-panel';
+import { ChapterOutlinePanel } from './chapter-outline-panel';
 import { KnowledgeDrawer } from '../knowledge/knowledge-drawer';
 import './chapter-navigation.css';
 
@@ -37,7 +37,9 @@ interface Props {
   onEditMeta?: ((chapterId: string) => void) | undefined;
   onBadgeClick?: ((chapterId: string, badge: 'revisions' | 'todos' | 'comments' | 'words') => void) | undefined;
   /** 测试注入：大纲只读数据源 */
-  outlineClient?: Parameters<typeof OutlinePanel>[0]['client'];
+  outlineClient?: Parameters<typeof ChapterOutlinePanel>[0]['outlineClient'];
+  /** W1 5a：递增时强制切到「本章」大纲 */
+  outlineChapterNonce?: number | undefined;
   /** W19 T01：受控页签（布局预设切换用）；缺省时组件自管 */
   panel?: PanelKey | undefined;
   onPanelChange?: ((panel: PanelKey) => void) | undefined;
@@ -65,6 +67,7 @@ export function ChapterPanel({
   onEditMeta,
   onBadgeClick,
   outlineClient,
+  outlineChapterNonce,
   panel: controlledPanel,
   onPanelChange,
   granularityItems
@@ -76,6 +79,14 @@ export function ChapterPanel({
     onPanelChange?.(key);
   };
   const [filter, setFilter] = useState('');
+
+  // W1 5a：Ctrl+Alt+O / 工具栏「本章大纲」→ 强制切到「大纲」页签（本章视图由 nonce 触发）
+  useEffect(() => {
+    if (!outlineChapterNonce) return;
+    setPanel('outline');
+    // setPanel 为渲染内函数，仅依赖 nonce 即可
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outlineChapterNonce]);
 
   return <div className="chapter-panel" data-chapter-panel>
     <div className="chapter-panel__tabs">
@@ -125,7 +136,12 @@ export function ChapterPanel({
       <KnowledgeDrawer embedded workId={tree.work.id} />
     </div>
     <div className="chapter-panel__body" hidden={panel !== 'outline'}>
-      <OutlinePanel workId={tree.work.id} {...(outlineClient ? { client: outlineClient } : {})} />
+      <ChapterOutlinePanel
+        workId={tree.work.id}
+        chapterId={currentChapterId}
+        {...(outlineChapterNonce !== undefined ? { chapterNonce: outlineChapterNonce } : {})}
+        {...(outlineClient ? { outlineClient } : {})}
+      />
     </div>
   </div>;
 }

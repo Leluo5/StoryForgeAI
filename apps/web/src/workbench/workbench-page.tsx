@@ -60,6 +60,13 @@ import {
 import { parseMarkdownImport, type ImportDraftVolume } from './markdown-import';
 import { findJumpTarget, pushRecentChapter } from './chapter-navigation-model';
 import {
+  clearChapterEditor,
+  clearChapterEditorActions,
+  publishChapterEditor,
+  registerChapterEditorActions
+} from './chapter-editor-bridge';
+import { FloatingChapterOutline } from './chapter-outline-panel';
+import {
   DEFAULT_PANEL,
   PANEL_LABELS,
   WORKBENCH_PANELS,
@@ -276,6 +283,8 @@ interface WorkbenchChapterViewProps {
   hookChapterOptions: ReadonlyArray<{ id: string; title: string }>;
   /** W19 T09：语音输入开关（关闭时不渲染入口） */
   voiceEnabled: boolean;
+  /** W1 5a：打开本章大纲（工具栏入口） */
+  onOpenChapterOutline: () => void;
 }
 
 /** 生成选择条目（与 GenerationBar 输入一致） */
@@ -302,7 +311,8 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     injectionEnabled, generationSelection, startGeneration, handleRemoveSelection,
     knowledgeDrawer, currentChapter, renameCurrentChapter, isFocus, isTypewriter, loaded,
     voiceEnabled,
-    hookChapterOptions
+    hookChapterOptions,
+    onOpenChapterOutline
   } = props;
 
   // writer：key={chapterId} 保证每次激活章节都重建（lease 绑定首次 chapterId，硬约束）
@@ -345,6 +355,60 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
 
   // 编辑器句柄：切换前读 selection/scrollTop/docJSON 写回页签快照
   const editorHandleRef = useRef<ProseMirrorEditorHandle>(null);
+  // W1：一致性面板「统一为规范名」→ 查找条预填
+  const [findRequest, setFindRequest] = useState<{ query: string; replacement: string; expand: boolean; nonce: number } | null>(null);
+
+  // W1 5a/5c：向工作台外层发布活动章正文与光标位置（左栏大纲/一致性读取）
+  useEffect(() => {
+    const publish = (): void => {
+      const view = editorHandleRef.current?.getView();
+      publishChapterEditor({
+        chapterId,
+        document: writer.document,
+        cursorPos: view?.state.selection.from ?? 0,
+        readOnly: writer.readOnly
+      });
+    };
+    publish();
+    window.document.addEventListener('selectionchange', publish);
+    return () => {
+      window.document.removeEventListener('selectionchange', publish);
+      clearChapterEditor(chapterId);
+    };
+  }, [chapterId, writer.document, writer.readOnly, loaded]);
+
+  // W1 5a/5c：注册跳转、聚焦与预填查找动作；卸载时清空，避免外层持用失效视图
+  useEffect(() => {
+    registerChapterEditorActions({
+      jumpToBlock: (pos: number) => {
+        const handle = editorHandleRef.current;
+        const view = handle?.getView();
+        if (!handle || !view) return;
+        const clamped = Math.max(0, Math.min(pos, view.state.doc.content.size));
+        handle.focusAt(clamped);
+        try {
+          const $pos = view.state.doc.resolve(clamped);
+          const blockPos = $pos.depth > 0 ? $pos.before($pos.depth) : 0;
+          const dom = view.nodeDOM(blockPos);
+          if (dom instanceof HTMLElement) {
+            let scroller: HTMLElement | null = view.dom as HTMLElement;
+            while (scroller && scroller.scrollHeight <= scroller.clientHeight) {
+              scroller = scroller.parentElement;
+            }
+            if (scroller) scroller.scrollTop = dom.offsetTop - scroller.clientHeight / 2;
+            else dom.scrollIntoView({ block: 'center' });
+          }
+        } catch {
+          // 布局异常时只保留 focusAt 的光标落点
+        }
+      },
+      focus: () => editorHandleRef.current?.getView()?.focus(),
+      openFind: (query: string, replacement: string) => {
+        setFindRequest({ query, replacement, expand: true, nonce: Date.now() });
+      }
+    });
+    return () => clearChapterEditorActions();
+  }, [chapterId]);
 
   // 切回恢复的 initialDocument：优先页签快照 docJSON，回退 writer.document（首载）
   const initialDocument = useMemo(() => {
@@ -535,6 +599,8 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
         annotations={annotations}
         onOpenAnnotation={onOpenAnnotation}
         commandBridgeRef={commandBridgeRef}
+        onOpenChapterOutline={onOpenChapterOutline}
+        findRequest={findRequest}
         onDocument={(operations, next) => { void writer.append(operations, next); }}
         onMarkdownDraft={writer.saveMarkdownDraft}
         editorHandleRef={editorHandleRef}
@@ -642,6 +708,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const wbRhythmEnabled = readFeatureFlag('workbench.rhythm');
   const wbImportEnabled = readFeatureFlag('workbench.import');
   const wbVoiceEnabled = readFeatureFlag('workbench.voice');
+  // W1 5a：章内大纲（默认关）；Ctrl+Alt+O 或编辑器工具栏打开
+  const chapterOutlineEnabled = readFeatureFlag('editor.chapterOutline');
+  const [outlineNonce, setOutlineNonce] = useState(0);
+  const [floatingOutlineOpen, setFloatingOutlineOpen] = useState(false);
   const [leftTab, setLeftTab] = useState<LayoutLeftPanel>('chapters');
   const [layoutState, setLayoutState] = useState<LayoutState>(() => readLayoutState());
   const [importDraft, setImportDraft] = useState<ImportDraftVolume[] | null>(null);
@@ -827,6 +897,33 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mode.toggleFocus, mode.toggleTypewriter]);
+
+  // W1 5a：打开本章大纲。普通模式展开左栏「大纲」；焦点模式用 240px 浮层不挤压正文。
+  const openChapterOutline = useCallback((): void => {
+    if (!chapterOutlineEnabled) return;
+    if (mode.isFocus) {
+      setFloatingOutlineOpen(true);
+      return;
+    }
+    setFloatingOutlineOpen(false);
+    setOutlineNonce((nonce) => nonce + 1);
+    if (wbLayoutEnabled) {
+      setLeftTab('outline');
+      updatePanels({ leftCollapsed: false });
+    }
+  }, [chapterOutlineEnabled, mode.isFocus, wbLayoutEnabled]);
+
+  // W1 5a：Ctrl+Alt+O（与既有 Ctrl+\ 等快捷键不冲突）
+  useEffect(() => {
+    if (!chapterOutlineEnabled) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || !event.altKey || event.key.toLowerCase() !== 'o') return;
+      event.preventDefault();
+      openChapterOutline();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [chapterOutlineEnabled, openChapterOutline]);
 
   // 评论输入浮层（T09 §3.7）：菜单「添加评论」锚定快照后弹出
   const [composer, setComposer] = useState<CommentComposerPayload | null>(null);
@@ -1342,6 +1439,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       onBadgeClick={navHealthEnabled ? openChapterBadge : undefined}
       panel={wbLayoutEnabled ? leftTab : undefined}
       onPanelChange={wbLayoutEnabled ? setLeftTab : undefined}
+      outlineChapterNonce={outlineNonce}
       granularityItems={selectionGranularityEnabled ? chapterGranularityItems : undefined}
     /> : <ChapterTree tree={tree} currentChapterId={activeChapterId}
       hooksByChapter={readFeatureFlag('plot.hooks') ? chapterHooks : undefined}
@@ -1881,6 +1979,9 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       <main className="workbench-center" aria-label="正文工作区"
         onDragOver={wbImportEnabled ? (event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); } : undefined}
         onDrop={wbImportEnabled ? (event) => void handleDropMarkdown(event) : undefined}>
+        {chapterOutlineEnabled && mode.isFocus && floatingOutlineOpen ? (
+          <FloatingChapterOutline chapterId={activeChapterId} onClose={() => setFloatingOutlineOpen(false)} />
+        ) : null}
         {/* M-Ed-5 T02/T03：多页签编辑页签栏 —— 仅在开启时渲染；关时行为与单页签完全一致（D08） */}
         {multiTab && (
           <EditorTabsBar
@@ -1971,6 +2072,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             loaded={Boolean(writerView.chapterTitle)}
             hookChapterOptions={characterChapters ?? []}
             voiceEnabled={wbVoiceEnabled}
+            onOpenChapterOutline={openChapterOutline}
           />
         </div>
         <div hidden={currentTab !== 'plot'} className="plot-tab-layout">
