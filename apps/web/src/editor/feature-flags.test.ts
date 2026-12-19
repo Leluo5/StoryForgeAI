@@ -106,6 +106,8 @@ describe('readAllFeatureFlags', () => {
       'palette.enabled': false,
       // M3c-6 T03：章末钩子开关默认关（plot.hooks 灰度）
       'plot.hooks': false,
+      // F6：剧情推衍聊天室开关默认关（plot.chatRoom 灰度）
+      'plot.chatRoom': false,
       // M3c-6 T08：读者信息差开关默认关（plot.infoGap 灰度）
       'plot.infoGap': false,
       // M3c-6 T12：因果链体检开关默认关（plot.causal 灰度）

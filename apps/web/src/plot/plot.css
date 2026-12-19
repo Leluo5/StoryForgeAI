@@ -751,3 +751,50 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 .plot-node-menu .plot-node-menu-cost {
   float: right; margin-left: var(--sp-2); color: var(--text-tertiary); font-size: var(--fs-small);
 }
+
+/* ── F6 剧情推衍聊天室（默认关闭；剧情工作区入口 → 右栏辅助视图） ─────────── */
+.chat-room { display: flex; flex-direction: column; gap: var(--sp-2); }
+.chat-room h4 { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.chat-room-status { font-size: var(--fs-caption); color: var(--text-secondary); font-weight: normal; }
+.chat-room button {
+  min-height: 32px; padding: var(--sp-1) var(--sp-2); color: var(--text-primary);
+  background: var(--bg-tertiary); border: 1px solid var(--border-color);
+  border-radius: var(--radius-md); cursor: pointer;
+}
+.chat-room button:hover:not(:disabled) { background: var(--bg-hover); }
+.chat-room button:disabled { opacity: 0.5; cursor: not-allowed; }
+.chat-room input,
+.chat-room textarea {
+  padding: var(--sp-1) var(--sp-2); color: var(--text-primary);
+  background: var(--bg-primary); border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm); font: inherit;
+}
+.chat-room button:focus-visible,
+.chat-room input:focus-visible,
+.chat-room textarea:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 1px; }
+.chat-room-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.chat-room-list li {
+  display: flex; gap: var(--sp-1); align-items: center;
+  padding: var(--sp-1); background: var(--bg-secondary); border-radius: var(--radius-sm, 4px);
+}
+.chat-room-list li.is-active { border: 1px solid var(--brand-500); }
+.chat-room button.chat-room-open {
+  flex: 1 1 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  text-align: left; background: transparent; border: none;
+}
+.chat-room-name { font-size: var(--fs-body); }
+.chat-room-meta { font-size: var(--fs-caption); color: var(--text-secondary); }
+.chat-room-session { display: flex; flex-direction: column; gap: var(--sp-2); }
+.chat-room-messages {
+  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1);
+  max-height: 360px; overflow-y: auto;
+}
+.chat-room-message {
+  display: flex; flex-direction: column; gap: 2px; padding: var(--sp-2);
+  background: var(--bg-secondary); border-radius: var(--radius-sm, 4px);
+}
+.chat-room-message.is-pending { color: var(--text-secondary); font-style: italic; }
+.chat-room-message-meta { margin: 0; font-size: var(--fs-caption); color: var(--text-secondary); }
+.chat-room-message-prompt { margin: 0; font-size: var(--fs-caption); color: var(--text-secondary); }
+.chat-room-message-content { margin: 0; white-space: pre-wrap; }
+.chat-room .plot-error { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }

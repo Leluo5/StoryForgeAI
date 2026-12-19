@@ -43,6 +43,9 @@ describe('W20 面板身份', () => {
     });
     expect(normalizePanelRequest('foreshadow', 'plot').panel).toBe('foreshadow');
     expect(isPanelKey('timeline')).toBe(true);
+    // F6 聊天室作为辅助视图接入，标签与剧情工作区入口一致
+    expect(isPanelKey('chatroom')).toBe(true);
+    expect(PANEL_LABELS.chatroom).toBe('聊天室');
     expect(isPanelKey('agent')).toBe(false);
   });
 

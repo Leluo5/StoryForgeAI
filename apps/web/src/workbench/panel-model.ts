@@ -11,7 +11,9 @@
 export type WorkbenchPanel = 'recommend' | 'role' | 'ai' | 'pending' | 'knowledge';
 export type AuxPanel =
   | 'foreshadow' | 'timeline' | 'consistency' | 'hooks' | 'facts'
-  | 'causal' | 'health' | 'template' | 'feedback' | 'plot-version' | 'annotation';
+  | 'causal' | 'health' | 'template' | 'feedback' | 'plot-version' | 'annotation'
+  // F6：剧情推衍聊天室（默认关闭，入口在剧情工作区）
+  | 'chatroom';
 export type PanelKey = WorkbenchPanel | AuxPanel;
 export type CenterTab = 'manuscript' | 'plot' | 'roles' | 'tools';
 export type PendingGroup = 'revisions' | 'todos' | 'comments' | 'versions';
@@ -21,7 +23,7 @@ export const DEFAULT_PANEL: WorkbenchPanel = 'recommend';
 
 export const AUX_PANELS: readonly AuxPanel[] = [
   'foreshadow', 'timeline', 'consistency', 'hooks', 'facts',
-  'causal', 'health', 'template', 'feedback', 'plot-version', 'annotation'
+  'causal', 'health', 'template', 'feedback', 'plot-version', 'annotation', 'chatroom'
 ];
 
 export const PENDING_GROUPS: readonly PendingGroup[] = ['revisions', 'todos', 'comments', 'versions'];
@@ -42,7 +44,8 @@ export const PANEL_LABELS: Record<PanelKey, string> = {
   template: '模板',
   feedback: '反馈',
   'plot-version': '剧情版本',
-  annotation: '批注'
+  annotation: '批注',
+  chatroom: '聊天室'
 };
 
 export const PENDING_GROUP_LABELS: Record<PendingGroup, string> = {
