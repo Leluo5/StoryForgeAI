@@ -247,7 +247,7 @@ describe('runtime-flags batch 2 read-only switches (real PostgreSQL)', () => {
     expect(closedAgain.body.data.items[0].flags).toBeUndefined();
   });
 
-  it('范围边界：批次 3 的 CHAPTER_NAV_BATCH 与批次 4 的 PLOT_CONSISTENCY_IGNORES 仍按 env 判定', async () => {
+  it('范围边界：批次 4 的 PLOT_CONSISTENCY_IGNORES 仍按 env 判定', async () => {
     const { env } = await import('../src/config/env');
     // 打开 PLOT_CONSISTENCY 的运行态覆盖，但不能连带放开同模块的敏感开关
     await putFlag(owner, {
@@ -261,36 +261,14 @@ describe('runtime-flags batch 2 read-only switches (real PostgreSQL)', () => {
     const ignores = await get(owner, `/api/v1/works/${workId}/consistency/ignores`).expect(404);
     expect(ignores.body.error.details.code).toBe('PLOT_CONSISTENCY_IGNORES_DISABLED');
 
-    // 批次 3 写路径：即便运行态开关表里写了行，也不影响 env 直读的批量端点
-    await putFlag(owner, {
-      flag_key: 'CHAPTER_NAV_BATCH',
-      scope_type: 'work',
-      scope_id: workId,
-      enabled: true,
-      reason: '范围边界：批次 3 未接线'
-    }).expect(200);
-    const batch = await patch(owner, `/api/v1/works/${workId}/chapters/batch`, {
-      action: 'rename_sequential',
-      ids: [chapterId],
-      dry_run: true,
-      payload: { start: 1 }
-    }).expect(404);
-    expect(batch.body.error.details.code).toBe('CHAPTER_NAV_BATCH_DISABLED');
-
-    // 反过来：env 打开即生效（证明这两个调用点仍是 env 唯一来源）
+    // 反过来：env 打开即生效（证明该调用点仍是 env 唯一来源）。
+    // 批次 3 写路径（CHAPTER_NAV_BATCH）已在第三阶段接线，边界证明移到
+    // runtime-flags-batch3.e2e-spec.ts 的「范围边界」用例。
     env.PLOT_CONSISTENCY_IGNORES = true;
-    env.CHAPTER_NAV_BATCH = true;
     try {
       await get(owner, `/api/v1/works/${workId}/consistency/ignores`).expect(200);
-      await patch(owner, `/api/v1/works/${workId}/chapters/batch`, {
-        action: 'rename_sequential',
-        ids: [chapterId],
-        dry_run: true,
-        payload: { start: 1 }
-      }).expect(200);
     } finally {
       env.PLOT_CONSISTENCY_IGNORES = false;
-      env.CHAPTER_NAV_BATCH = false;
     }
   });
 

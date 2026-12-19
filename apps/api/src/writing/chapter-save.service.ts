@@ -125,6 +125,7 @@ export class ChapterSaveService {
       try {
         await manager.transaction(async (originManager) =>
           this.draftOrigins?.recordDocumentChange(originManager, {
+            authorId,
             workId,
             chapterId,
             sourceType: 'manual',

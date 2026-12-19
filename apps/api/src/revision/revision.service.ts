@@ -205,6 +205,7 @@ export class RevisionService {
                 .findOneBy({ result_revision_set_id: revisionSet.id });
               await manager.transaction(async (originManager) =>
                 this.draftOrigins?.recordDocumentChange(originManager, {
+                  authorId,
                   workId,
                   chapterId: chapter.id,
                   sourceType: 'ai_task',

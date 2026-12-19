@@ -4,6 +4,7 @@
 //   POST /knowledge/merge-suggestions/:id/accept  接受建议 → 合并（来源标签/引用/关联迁移，可撤销）
 //   POST /knowledge/merge-suggestions/:id/ignore  忽略建议
 // 开关 KNOWLEDGE_MERGE_SUGGESTIONS 默认关：关闭时全部端点 404，既有知识库路径不受影响。
+// 批次 3（灰度计划 §三）：改走运行态开关（作者维度，合并建议属作者知识库、不绑定作品），错误码不变。
 import {
   Body,
   Controller,
@@ -27,7 +28,7 @@ import { CsrfGuard } from '../auth/csrf.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import {
   KNOWLEDGE_MERGE_DISABLED,
   KnowledgeMergeSuggestionsService
@@ -44,11 +45,16 @@ export class KnowledgeMergeSuggestionsController {
     @Inject(KnowledgeMergeSuggestionsService)
     private readonly service: KnowledgeMergeSuggestionsService,
     @Inject(KnowledgeMergeActionsService)
-    private readonly actions: KnowledgeMergeActionsService
+    private readonly actions: KnowledgeMergeActionsService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
   ) {}
 
-  private assertEnabled(): void {
-    if (!env.KNOWLEDGE_MERGE_SUGGESTIONS) {
+  /** 运行态开关判断（RUNTIME_FLAGS_ENABLED=false 时等价 env 直读） */
+  private async assertEnabled(request: AuthenticatedRequest): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('KNOWLEDGE_MERGE_SUGGESTIONS', {
+      authorId: request.author.id
+    });
+    if (!enabled) {
       throw new NotFoundException({
         code: KNOWLEDGE_MERGE_DISABLED,
         message: '知识库合并建议功能未开启'
@@ -62,7 +68,7 @@ export class KnowledgeMergeSuggestionsController {
     @Query(new ZodValidationPipe(knowledgeMergeSuggestionListQuerySchema))
     query: MergeSuggestionListQuery
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request);
     return ok(request, await this.service.list(request.author.id, query));
   }
 
@@ -74,7 +80,7 @@ export class KnowledgeMergeSuggestionsController {
     @Body(new ZodValidationPipe(knowledgeMergeSuggestionScanRequestSchema))
     body: MergeSuggestionScanRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request);
     const jobId = await this.service.enqueueScan(request.author.id, body.dry_run ?? false);
     return ok(request, { job_id: jobId });
   }
@@ -85,7 +91,7 @@ export class KnowledgeMergeSuggestionsController {
   @UseGuards(CsrfGuard)
   @HttpCode(HttpStatus.OK)
   async accept(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
-    this.assertEnabled();
+    await this.assertEnabled(request);
     return ok(request, await this.actions.accept(request.author.id, id));
   }
 
@@ -93,7 +99,7 @@ export class KnowledgeMergeSuggestionsController {
   @UseGuards(CsrfGuard)
   @HttpCode(HttpStatus.OK)
   async ignore(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
-    this.assertEnabled();
+    await this.assertEnabled(request);
     return ok(request, await this.actions.ignore(request.author.id, id));
   }
 }

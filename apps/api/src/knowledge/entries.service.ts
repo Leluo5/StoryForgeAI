@@ -69,6 +69,9 @@ export function hashContent(rawContent: string): string {
 // search_text 构成：标题 + 标签名 + 结构化摘要 + 原文前 2000 字（§2.2.1）
 const SEARCH_TEXT_ORIGINAL_MAX = 2000;
 
+/** 作品私有条目关闭态错误码（批次 3：门禁下沉到 service 以带上作品维度，码与响应形状不变） */
+export const KNOWLEDGE_WORK_PRIVATE_DISABLED = 'KNOWLEDGE_WORK_PRIVATE_DISABLED';
+
 // 从结构化结果提取摘要文本（各类型通用：取 sections 拼接 / 五要素 / 情节摘要 / completion）
 function extractStructuredSummary(structured: Record<string, unknown> | null): string {
   if (!structured) return '';
@@ -349,6 +352,16 @@ export class KnowledgeEntriesService {
   }
 
   /**
+   * KNOWLEDGE_WORK_PRIVATE（批次 3 写路径开关）：
+   * 有 RuntimeFlagsService 时走 `isEnabled('KNOWLEDGE_WORK_PRIVATE', { authorId, workId })`（按作品灰度）；
+   * `RUNTIME_FLAGS_ENABLED=false` 或未注入（单测 `new KnowledgeEntriesService(dataSource)`）时等价 env 直读。
+   */
+  private async resolveWorkPrivateEnabled(authorId: string, workId?: string | null): Promise<boolean> {
+    if (!this.runtimeFlags) return env.KNOWLEDGE_WORK_PRIVATE;
+    return this.runtimeFlags.isEnabled('KNOWLEDGE_WORK_PRIVATE', { authorId, workId: workId ?? undefined });
+  }
+
+  /**
    * 读取作者级类型识别两段阈值（W28）。
    * 未注入 FeatureSettingsService（单测）或读取失败（DB 异常）→ 注册表默认，不阻断创建。
    */
@@ -389,11 +402,16 @@ export class KnowledgeEntriesService {
   async createEntry(authorId: string, input: KnowledgeEntryCreateRequest): Promise<KnowledgeEntryDetail> {
     // W28：类型识别两段阈值按作者生效值（未注入/读取失败 → 注册表默认，行为不变）
     const confidenceThresholds = await this.readConfidenceThresholds(authorId);
+    // 批次 3：作品私有开关按「作者 + 作品」双约束解析（作品维度取入参 home_work_id/work_id）
+    const workPrivateEnabled = await this.resolveWorkPrivateEnabled(
+      authorId,
+      input.home_work_id ?? input.work_id
+    );
     return this.dataSource.transaction(async (manager) => {
       // W18 T06 可见性：开关开启时显式 visibility='work' + home_work_id 可建作品私有条目；
       // 关闭时沿用旧口径（scope='work' 即作品库条目），入参 visibility/home_work_id 被忽略。
       const privateRequested =
-        env.KNOWLEDGE_WORK_PRIVATE &&
+        workPrivateEnabled &&
         (input.visibility === 'work' || input.home_work_id !== undefined);
       const effectiveScope: 'global' | 'work' = privateRequested
         ? 'work'
@@ -891,6 +909,18 @@ export class KnowledgeEntriesService {
       const currentVisibility =
         entity.visibility ?? (entity.library_scope === 'work' ? 'work' : 'global');
       const currentWorkId = entity.library_scope === 'work' ? entity.work_id : null;
+      // 批次 3：运行态开关按「作者 + 作品」双约束解析（作品维度取目标 home_work_id 或条目当前所属作品）；
+      // 关闭态沿用既有 404 错误码与响应形状（需载入条目后才能拿到作品维度，故门禁下沉到 service）。
+      const workPrivateEnabled = await this.resolveWorkPrivateEnabled(
+        authorId,
+        input.home_work_id ?? currentWorkId
+      );
+      if (!workPrivateEnabled) {
+        throw new NotFoundException({
+          code: KNOWLEDGE_WORK_PRIVATE_DISABLED,
+          message: '作品私有条目功能未开启'
+        });
+      }
 
       let targetWorkId: string | null = null;
       if (input.visibility === 'work') {

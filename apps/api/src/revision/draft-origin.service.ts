@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { DataSource } from 'typeorm';
 import type { ChapterDraftOrigin } from '@storyforge/contracts';
@@ -7,11 +7,14 @@ import { ChapterDraftOriginEntity } from '../database/chapter-draft-origin.entit
 import { ChapterEntity } from '../database/chapter.entity';
 import { WorkEntity } from '../database/work.entity';
 import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { changedParagraphPids, paragraphTextMap } from './draft-origin.diff';
 
 export const DRAFT_TRACE_DISABLED = 'PLOT_DRAFT_TRACE_DISABLED';
 
 export interface DraftOriginRecordInput {
+  /** 批次 3：运行态开关解析上下文（作者维度）；缺省时按作品维度解析 */
+  authorId?: string;
   workId: string;
   chapterId: string;
   sourceType: ChapterDraftOrigin['source_type'];
@@ -49,14 +52,33 @@ function mapOrigin(entity: ChapterDraftOriginEntity): ChapterDraftOrigin {
  */
 @Injectable()
 export class DraftOriginService {
-  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
+  constructor(
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    /** 批次 3：PLOT_DRAFT_TRACE 运行态开关；缺省注入（单测直接 new）时回落 env 直读 */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
+  ) {}
+
+  /**
+   * PLOT_DRAFT_TRACE（批次 3 写路径开关）：
+   * 有 RuntimeFlagsService 时走 `isEnabled('PLOT_DRAFT_TRACE', { authorId, workId })`（按作品灰度）；
+   * `RUNTIME_FLAGS_ENABLED=false` 或未注入时等价 env 直读。
+   */
+  private async traceEnabled(input: { authorId?: string; workId: string }): Promise<boolean> {
+    if (!this.runtimeFlags) return env.PLOT_DRAFT_TRACE;
+    return this.runtimeFlags.isEnabled('PLOT_DRAFT_TRACE', {
+      authorId: input.authorId,
+      workId: input.workId
+    });
+  }
 
   /** 按文档对比写入手工/AI 变更来源：只给新增或文本变化的段落建记录 */
   async recordDocumentChange(
     manager: EntityManager,
     input: DraftOriginRecordInput
   ): Promise<number> {
-    if (!env.PLOT_DRAFT_TRACE) return 0;
+    if (!(await this.traceEnabled(input))) return 0;
     const pids = changedParagraphPids(input.before, input.after);
     if (!pids || pids.length === 0) return 0;
     return this.recordParagraphs(manager, input, pids);
@@ -70,7 +92,7 @@ export class DraftOriginService {
       summary?: string;
     }
   ): Promise<number> {
-    if (!env.PLOT_DRAFT_TRACE) return 0;
+    if (!(await this.traceEnabled(input))) return 0;
     const map = paragraphTextMap(input.after);
     if (!map) return 0;
     return this.recordParagraphs(
@@ -90,7 +112,7 @@ export class DraftOriginService {
     input: DraftOriginRecordInput,
     pids: string[]
   ): Promise<number> {
-    if (!env.PLOT_DRAFT_TRACE) return 0;
+    if (!(await this.traceEnabled(input))) return 0;
     if (pids.length === 0) return 0;
     const repository = manager.getRepository(ChapterDraftOriginEntity);
     const now = new Date();
