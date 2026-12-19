@@ -418,7 +418,23 @@ const envSchema = z.object({
   N8N_ARCHIVE_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
   COLLAB_MAX_CITATIONS: z.coerce.number().int().positive().default(8),
-  COLLAB_ARCHIVE_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5)
+  COLLAB_ARCHIVE_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
+  // ── 运行态开关治理（技术方案 v1.0 §六，2026-12-20 拍板） ──
+  // RUNTIME_FLAGS_ENABLED：能力开关是否走「运行态覆盖」。
+  //   false（默认）：isEnabled 直接返回 env 值，**不查库、不建快照**，行为与改造前逐字节一致；
+  //   true：读 runtime_flags 覆盖（进程内 5s 快照 + 显式 reload），env 仍是兜底默认值。
+  RUNTIME_FLAGS_ENABLED: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // 进程内快照 TTL（毫秒）：过期后下一次读取自动重建；reload 会立即失效。
+  RUNTIME_FLAGS_TTL_MS: z.coerce.number().int().min(100).max(600_000).default(5000),
+  // 敏感开关的最大授权时窗（小时）：写入时 expires_at 必须落在 now + 该值之内（默认 24h）。
+  RUNTIME_FLAGS_SENSITIVE_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+  // 运行态开关的 owner 名单（逗号分隔作者 uuid）：仓库当前没有角色表，写权限用白名单表达；
+  // 留空 = 任何人都不能写（默认安全）。读端点不受此名单限制。
+  RUNTIME_FLAGS_OWNER_IDS: z.preprocess(csvList, z.array(z.string().uuid()).default([]))
 });
 
 // M6 T04 启动必填校验：生产环境不允许落回本地默认值（数据库/Redis 连接串必须显式注入）。

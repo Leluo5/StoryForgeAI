@@ -25,11 +25,13 @@ import { ChatRoomModule } from './chat-room/chat-room.module';
 import { SelectionTaskModule } from './editor/selection-task.module';
 import { FeatureSettingsModule } from './feature-settings/feature-settings.module';
 import { WorkBackupModule } from './backup/work-backup.module';
+// 运行态开关治理：runtime_flags 覆盖 + 进程内快照 + reload（RUNTIME_FLAGS_ENABLED 默认关）
+import { RuntimeFlagsModule } from './runtime-flags/runtime-flags.module';
 // M6 上线发布：就绪探针与四类观测指标数据来源（不改业务链路）
 import { OpsModule } from './ops/ops.module';
 
 @Module({
-  imports: [TypeOrmModule.forRoot({ ...AppDataSource.options }), AuthModule, WritingModule, RevisionModule, AiTaskModule, AgentModule, PlotModule, SelectionModule, CharacterModule, AnnotationModule, ArkClawModule, CollabModule, KnowledgeModule, RecommendationModule, WorkflowModule, ModelModule, SiteConfigModule, ChatRoomModule, SelectionTaskModule, FeatureSettingsModule, WorkBackupModule, OpsModule],
+  imports: [TypeOrmModule.forRoot({ ...AppDataSource.options }), AuthModule, WritingModule, RevisionModule, AiTaskModule, AgentModule, PlotModule, SelectionModule, CharacterModule, AnnotationModule, ArkClawModule, CollabModule, KnowledgeModule, RecommendationModule, WorkflowModule, ModelModule, SiteConfigModule, ChatRoomModule, SelectionTaskModule, FeatureSettingsModule, WorkBackupModule, RuntimeFlagsModule, OpsModule],
   controllers: [HealthController]
 })
 export class AppModule implements NestModule {

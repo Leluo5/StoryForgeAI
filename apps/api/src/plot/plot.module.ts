@@ -76,6 +76,7 @@ import { PlotHealthService } from './plot-health.service';
 import { PlotNodeDraftController } from './plot-node-draft.controller';
 import { PlotNodeDraftService } from './plot-node-draft.service';
 import { RevisionModule } from '../revision/revision.module';
+import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
 
 // M3c-1/M3c-2 剧情模块：剧情树 + 归属 + 推衍 + 自动建树草稿
 @Module({
@@ -116,7 +117,9 @@ import { RevisionModule } from '../revision/revision.module';
     AgentModule,
     AiTaskModule,
     ChatRoomModule,
-    RevisionModule
+    RevisionModule,
+    // 运行态开关：伏笔台账（PLOT_FORESHADOW）试点接线，其余调用点本阶段保持 env 直读
+    RuntimeFlagsModule
   ],
   providers: [
     PlotTreeService,

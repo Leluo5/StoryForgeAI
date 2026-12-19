@@ -23,9 +23,9 @@ import {
 } from '@storyforge/contracts';
 import { SessionGuard } from '../auth/session.guard';
 import { CsrfGuard } from '../auth/csrf.guard';
-import { env } from '../config/env';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { ForeshadowService } from './foreshadow.service';
 
 // W25a F1 §2.8 伏笔台账接口层（设计 §2.3，5 端点）。
@@ -41,10 +41,19 @@ type ForeshadowEventCreateRequest = z.infer<typeof foreshadowEventCreateRequestS
 @Controller()
 @UseGuards(SessionGuard)
 export class ForeshadowController {
-  constructor(@Inject(ForeshadowService) private readonly foreshadows: ForeshadowService) {}
+  constructor(
+    @Inject(ForeshadowService) private readonly foreshadows: ForeshadowService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
+  ) {}
 
-  private assertEnabled(): void {
-    if (!env.PLOT_FORESHADOW) {
+  // 运行态开关试点（技术方案 v1.0 §9.1 B6）：PLOT_FORESHADOW 改走 runtimeFlags.isEnabled。
+  // RUNTIME_FLAGS_ENABLED=false（默认）时该方法内部直接返回 env.PLOT_FORESHADOW，行为与改造前一致。
+  private async assertEnabled(request: AuthenticatedRequest, workId?: string): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('PLOT_FORESHADOW', {
+      authorId: request.author.id,
+      workId
+    });
+    if (!enabled) {
       throw new NotFoundException({
         code: PLOT_FORESHADOW_DISABLED,
         message: '伏笔台账功能未开启'
@@ -59,7 +68,7 @@ export class ForeshadowController {
     @Param('workId') workId: string,
     @Query(new ZodValidationPipe(foreshadowListQuerySchema)) query: ForeshadowListQuery
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.foreshadows.list(workId, request.author.id, query));
   }
 
@@ -72,7 +81,7 @@ export class ForeshadowController {
     @Param('workId') workId: string,
     @Body(new ZodValidationPipe(foreshadowCreateRequestSchema)) input: ForeshadowCreateRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.foreshadows.create(workId, request.author.id, input));
   }
 
@@ -83,7 +92,7 @@ export class ForeshadowController {
     @Param('workId') workId: string,
     @Param('foreshadowId') foreshadowId: string
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, { events: await this.foreshadows.listEvents(workId, request.author.id, foreshadowId) });
   }
 
@@ -97,7 +106,7 @@ export class ForeshadowController {
     @Param('foreshadowId') foreshadowId: string,
     @Body(new ZodValidationPipe(foreshadowEventCreateRequestSchema)) input: ForeshadowEventCreateRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.foreshadows.addEvent(workId, request.author.id, foreshadowId, input));
   }
 
@@ -110,7 +119,7 @@ export class ForeshadowController {
     @Param('foreshadowId') foreshadowId: string,
     @Body(new ZodValidationPipe(foreshadowPatchRequestSchema)) input: ForeshadowPatchRequest
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, { foreshadow: await this.foreshadows.patch(workId, request.author.id, foreshadowId, input) });
   }
 
@@ -123,7 +132,7 @@ export class ForeshadowController {
     @Param('workId') workId: string,
     @Param('foreshadowId') foreshadowId: string
   ) {
-    this.assertEnabled();
+    await this.assertEnabled(request, workId);
     return ok(request, await this.foreshadows.remove(workId, request.author.id, foreshadowId));
   }
 }

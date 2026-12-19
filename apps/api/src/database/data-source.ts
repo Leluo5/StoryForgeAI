@@ -169,6 +169,7 @@ import { RecommendationFeedbackEntity } from './recommendation-feedback.entity';
 import { RecommendationFeedback1762800002300 } from './migrations/1762800002300-recommendation-feedback';
 import { KnowledgeTextCitations1762800002400 } from './migrations/1762800002400-knowledge-text-citations';
 import { CharacterAvatarBytes1762800002500 } from './migrations/1762800002500-character-avatar-bytes';
+import { RuntimeFlags1762800002700 } from './migrations/1762800002700-runtime-flags';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -344,7 +345,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       RecommendationFeedback1762800002300,
       KnowledgeTextCitations1762800002400,
       CharacterAvatarBytes1762800002500,
-      ConsistencyCharacterRules1762800002600
+      ConsistencyCharacterRules1762800002600,
+      RuntimeFlags1762800002700
     ],
     migrationsTableName: 'migrations',
     synchronize: false,
