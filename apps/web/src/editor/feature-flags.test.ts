@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_FEATURE_FLAGS,
   parseFlag,
   readAllFeatureFlags,
   readFeatureFlag,
+  setServerFeatureFlagSnapshot,
+  type FeatureFlagKey,
   type FlagStorage,
 } from './feature-flags';
 
@@ -12,6 +14,11 @@ function storage(entries: Record<string, string>): FlagStorage {
     getItem: (key: string): string | null => (key in entries ? entries[key] ?? null : null),
   };
 }
+
+afterEach(() => {
+  // 服务端快照是模块级状态：每个用例结束后清空，避免污染既有默认值断言
+  setServerFeatureFlagSnapshot(null);
+});
 
 describe('parseFlag', () => {
   it('treats on-values as true and off-values as false', () => {
@@ -279,5 +286,58 @@ describe('readAllFeatureFlags', () => {
       expect(enabled[key]).toBe(true);
       expect(Object.values(enabled).filter(Boolean)).toHaveLength(4);
     }
+  });
+});
+
+// 运行态开关治理（技术方案 v1.1 §3.3 / §九 F2）：优先级 服务端 > 本机 > 默认。
+describe('服务端生效快照优先级', () => {
+  it('服务端 > 本机 localStorage > 默认值', () => {
+    // 默认关、本机开、服务端关 → 服务端关
+    setServerFeatureFlagSnapshot({ 'plot.foreshadow': false });
+    expect(readFeatureFlag('plot.foreshadow', storage({ 'plot.foreshadow': '1' }))).toBe(false);
+
+    // 默认关、本机未设置、服务端开 → 开
+    setServerFeatureFlagSnapshot({ 'plot.foreshadow': true });
+    expect(readFeatureFlag('plot.foreshadow', storage({}))).toBe(true);
+
+    // 默认开、本机关、服务端开 → 开（服务端压过本机）
+    setServerFeatureFlagSnapshot({ 'editor.contextMenu': true });
+    expect(readFeatureFlag('editor.contextMenu', storage({ 'editor.contextMenu': '0' }))).toBe(true);
+  });
+
+  it('清空快照后逐字节回到改造前行为（本机 > 默认）', () => {
+    setServerFeatureFlagSnapshot({ 'plot.foreshadow': true });
+    expect(readFeatureFlag('plot.foreshadow', storage({}))).toBe(true);
+
+    setServerFeatureFlagSnapshot(null);
+    expect(readFeatureFlag('plot.foreshadow', storage({}))).toBe(false);
+    expect(readFeatureFlag('plot.foreshadow', storage({ 'plot.foreshadow': '1' }))).toBe(true);
+    expect(readFeatureFlag('editor.aiMenu', storage({ 'editor.aiMenu': '1' }))).toBe(true);
+  });
+
+  it('快照只覆盖下发的键，其余开关默认值不变', () => {
+    setServerFeatureFlagSnapshot({ 'plot.foreshadow': true });
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['plot.foreshadow']).toBe(true);
+    for (const [key, value] of Object.entries(DEFAULT_FEATURE_FLAGS) as [FeatureFlagKey, boolean][]) {
+      if (key === 'plot.foreshadow') continue;
+      expect(all[key], key).toBe(value);
+    }
+    // 默认值常量本身不被运行时快照改写
+    expect(DEFAULT_FEATURE_FLAGS['plot.foreshadow']).toBe(false);
+  });
+
+  it('readAllFeatureFlags 一次快照内同时应用多个服务端键', () => {
+    setServerFeatureFlagSnapshot({
+      'plot.foreshadow': true,
+      'nav.search': true,
+      'editor.contextMenu': false,
+    });
+    const all = readAllFeatureFlags(storage({ 'plot.foreshadow': '0', 'nav.search': '0' }));
+    expect(all['plot.foreshadow']).toBe(true);
+    expect(all['nav.search']).toBe(true);
+    expect(all['editor.contextMenu']).toBe(false);
+    // 未下发的键仍回落到默认关
+    expect(all['plot.timeline']).toBe(false);
   });
 });

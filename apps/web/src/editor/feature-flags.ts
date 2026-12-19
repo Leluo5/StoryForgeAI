@@ -169,8 +169,22 @@ export interface FlagStorage {
   getItem(key: string): string | null;
 }
 
+// ─────────────────── 服务端生效快照注入点（技术方案 v1.1 §3.3 / §9.3 F2） ───────────────────
+// 读取优先级：服务端生效值 > 本机 localStorage > DEFAULT_FEATURE_FLAGS。
+// 快照由 runtime-flags-client 在应用启动时拉取后写入；未拉取 / 拉取失败 / 未登录时快照为空，
+// 读取行为与改造前完全一致（本机值 > 默认值），因此不阻塞渲染也不改变既有默认。
+let serverFlags: Readonly<Record<string, boolean>> = {};
+
+/** 注入服务端生效快照（webFlag → effective_value）；传 null 清空，回落本机值与默认值 */
+export function setServerFeatureFlagSnapshot(next: Readonly<Record<string, boolean>> | null): void {
+  serverFlags = next ? { ...next } : {};
+}
+
 /** 读取单个开关；storage 缺省用 localStorage（jsdom 有，Node 用 setup 兜底） */
 export function readFeatureFlag(key: FeatureFlagKey, storage?: FlagStorage): boolean {
+  // 服务端已下发的键以服务端为准（纯前端 flag 不在快照内，自然回落到本机值与默认值）
+  const serverValue = serverFlags[key];
+  if (serverValue !== undefined) return serverValue;
   const fallback = DEFAULT_FEATURE_FLAGS[key];
   const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
   if (!store) return fallback;

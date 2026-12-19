@@ -1,8 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { runtimeFlagsEffectiveSchema, type RuntimeFlagWarning } from '@storyforge/contracts';
 import { ApiError } from '../api/client';
+import {
+  applyRuntimeFlagsEffective,
+  fetchRuntimeFlags,
+  resetRuntimeFlagsState
+} from '../editor/runtime-flags-client';
 import {
   getFeatureSettings,
   resetFeatureSetting,
@@ -220,5 +226,89 @@ describe('SettingsPage', () => {
 
     expect(await screen.findByRole('heading', { name: '功能设置面板未开启' })).toBeVisible();
     expect(screen.getByRole('link', { name: '前往后台站点设置' })).toHaveAttribute('href', '/admin');
+  });
+});
+
+// 运行态开关半边开启提示（技术方案 v1.1 §5.1）：只在设置页就地展示，不做全局横幅。
+describe('SettingsPage 运行态开关提示', () => {
+  function seedEffective(warnings: RuntimeFlagWarning[]): void {
+    applyRuntimeFlagsEffective(
+      runtimeFlagsEffectiveSchema.parse({
+        enabled: true,
+        version: 2,
+        generated_at: '2026-12-20T04:00:00.000Z',
+        forced_env: false,
+        flags: [
+          {
+            flag_key: 'PLOT_FORESHADOW',
+            web_flag: 'plot.foreshadow',
+            kind: 'dual',
+            sensitive: false,
+            env_value: false,
+            effective_value: true,
+            scope: 'author',
+            expires_at: null,
+            overridden: true
+          }
+        ],
+        warnings
+      })
+    );
+  }
+
+  beforeEach(() => {
+    // 在挂载前清空运行态开关状态，避免用例之间互相污染
+    resetRuntimeFlagsState();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('列出半边开启项，敏感告警不铺成提示', async () => {
+    seedEffective([
+      {
+        code: 'RUNTIME_ON_ENV_OFF',
+        flag_key: 'PLOT_FORESHADOW',
+        message: 'PLOT_FORESHADOW：运行态覆盖已开但 env 默认关'
+      },
+      {
+        code: 'NO_WEB_FLAG',
+        flag_key: 'CHAPTER_NAV_AGGREGATE',
+        message: 'CHAPTER_NAV_AGGREGATE：前端没有同名开关，开启后需确认入口可见性'
+      },
+      {
+        code: 'SENSITIVE_ACTIVE',
+        flag_key: 'ANNOTATION_LAYER',
+        message: 'ANNOTATION_LAYER（敏感开关）处于开启状态'
+      }
+    ]);
+    renderPage();
+    await waitReady();
+
+    expect(screen.getByRole('heading', { name: '运行态开关提示（2）' })).toBeVisible();
+    expect(screen.getByText('RUNTIME_ON_ENV_OFF')).toBeVisible();
+    expect(screen.getByText('NO_WEB_FLAG')).toBeVisible();
+    expect(screen.queryByText('SENSITIVE_ACTIVE')).toBeNull();
+  });
+
+  it('没有半边开启时不渲染提示区块', async () => {
+    seedEffective([]);
+    renderPage();
+    await waitReady();
+
+    expect(screen.queryByRole('heading', { name: /运行态开关提示/ })).toBeNull();
+  });
+
+  it('服务端未取到快照时提示已回落本机值与默认值', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new Error('offline');
+    }));
+    await fetchRuntimeFlags();
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: '运行态开关未取到' })).toBeVisible();
+    expect(screen.getByText(/已按本机开关与默认值运行/)).toBeVisible();
+    expect(screen.getByRole('button', { name: '重新拉取' })).toBeVisible();
   });
 });
