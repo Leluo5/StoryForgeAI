@@ -33,6 +33,8 @@ export * from './chapter-hook';
 export * from './plot-fact';
 export * from './reader-feedback-link';
 export * from './feature-settings';
+// 运行态开关治理：env ↔ 前端 flag 绑定表、effective / 台账 / 审计契约
+export * from './runtime-flags';
 export * from './arkclaw';
 export * from './collab';
 export * from './knowledge';
