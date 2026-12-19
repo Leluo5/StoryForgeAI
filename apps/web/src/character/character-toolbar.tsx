@@ -3,6 +3,7 @@ import { characterImportFileSchema, type CharacterBoardResponse } from '@storyfo
 import type { CharacterClient } from './character-client';
 import { CharacterCreateTools } from './character-create-panel';
 import { characterErrorMessage, type CharacterFilters } from './character-state';
+import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 
 export type CharacterFilterDimension = 'country_region' | 'faith' | 'faction' | 'race' | 'occupation' | 'age_band';
 
@@ -52,7 +53,8 @@ interface Props {
 type ImportFile = Awaited<ReturnType<CharacterClient['exportFile']>>;
 type ImportPreview = Awaited<ReturnType<CharacterClient['previewImport']>>;
 
-const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+/** 角色包导入单文件上限（MB）：注册表 character.import_max_mb 的默认值，作者覆盖优先 */
+const IMPORT_MAX_MB = 5;
 const DUPLICATE_ACTION_LABELS = {
   create: '新建（保留为重名角色）',
   merge: '合并到已有角色',
@@ -66,6 +68,8 @@ interface ResolutionDraft {
 
 /** 导出下载 + 导入校验 / 冲突预览 / resolution 选择 / commit 二次确认（T41） */
 function CharacterPortability({ workId, client, onImported }: { workId: string; client: CharacterClient; onImported?: (() => void) | undefined }): JSX.Element {
+  // W28 P1：导入体积上限读运行时生效值（作者覆盖优先，未覆盖用注册表默认 5 MB）
+  const importMaxMb = useFeatureSettingNumber('character.import_max_mb', IMPORT_MAX_MB);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -106,8 +110,8 @@ function CharacterPortability({ workId, client, onImported }: { workId: string; 
     setNotice('');
     setPreview(null);
     setResolutions({});
-    if (picked.size > MAX_IMPORT_BYTES) {
-      setError('导入文件超过 5 MB 上限');
+    if (picked.size > importMaxMb * 1024 * 1024) {
+      setError(`导入文件超过 ${importMaxMb} MB 上限`);
       return;
     }
     let raw: unknown;

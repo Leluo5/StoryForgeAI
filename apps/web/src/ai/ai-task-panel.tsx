@@ -9,7 +9,11 @@ import {
   type StreamState,
   type TaskEvent
 } from './ai-client';
+import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 import './ai-task-panel.css';
+
+/** AI 任务面板每页条数：注册表 interface.ai_task_page_size 的默认值，作者覆盖优先 */
+const TASK_PAGE_SIZE = 50;
 
 const TOOL_OPTIONS: Array<{ value: AiTool; label: string; hint: string }> = [
   { value: 'continue', label: '续写', hint: '基于当前章节继续推进剧情' },
@@ -66,6 +70,8 @@ interface AiTaskPanelProps {
 }
 
 export function AiTaskPanel({ workId, chapterId }: AiTaskPanelProps): JSX.Element {
+  // W28 P1：每页条数读运行时生效值（作者覆盖优先，未覆盖用注册表默认 50 条）
+  const pageSize = useFeatureSettingNumber('interface.ai_task_page_size', TASK_PAGE_SIZE);
   const [tasks, setTasks] = useState<AiTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -80,7 +86,7 @@ export function AiTaskPanel({ workId, chapterId }: AiTaskPanelProps): JSX.Elemen
 
   const load = useCallback(async () => {
     try {
-      const result = await listAiTasks(workId, chapterId, { page: 1, page_size: 50 });
+      const result = await listAiTasks(workId, chapterId, { page: 1, page_size: pageSize });
       setTasks(result.tasks);
       setError('');
     } catch (cause) {
@@ -88,7 +94,7 @@ export function AiTaskPanel({ workId, chapterId }: AiTaskPanelProps): JSX.Elemen
     } finally {
       setLoading(false);
     }
-  }, [workId, chapterId]);
+  }, [workId, chapterId, pageSize]);
   useEffect(() => { void load(); }, [load]);
 
   // 订阅活跃任务（queued/running）的 SSE，并在收到新事件时追加到事件流

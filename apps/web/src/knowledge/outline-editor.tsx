@@ -10,8 +10,10 @@
 import { useState } from 'react';
 import { Button, Input, Textarea } from '@storyforge/ui';
 import type { KnowledgeEntryOutline } from '@storyforge/contracts';
+import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 
 const TITLE_MAX = 200;
+/** 大纲摘要上限：注册表 writing.outline_summary_max 的默认值，作者覆盖优先 */
 const SUMMARY_MAX = 20_000;
 
 interface Props {
@@ -24,6 +26,8 @@ interface Props {
 
 /** 大纲编辑器（M3c-3 T33）。 */
 export function OutlineEditor({ outline, version, onSave, saving = false }: Props) {
+  // W28 P1：摘要字数上限读运行时生效值（作者覆盖优先，未覆盖用注册表默认 20000 字）
+  const summaryMax = useFeatureSettingNumber('writing.outline_summary_max', SUMMARY_MAX);
   const [chapters, setChapters] = useState(() => outline.chapters.map((c) => ({ ...c })));
 
   const updateChapter = (index: number, patch: { title?: string; summary?: string }) => {
@@ -79,7 +83,7 @@ export function OutlineEditor({ outline, version, onSave, saving = false }: Prop
                 label={`章节 ${index + 1} 摘要`}
                 placeholder="章节摘要 / 要点"
                 value={chapter.summary}
-                maxLength={SUMMARY_MAX}
+                maxLength={summaryMax}
                 rows={3}
                 onChange={(e) => updateChapter(index, { summary: e.target.value })}
               />

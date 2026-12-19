@@ -86,15 +86,25 @@ describe('功能设置注册表：等级与运行时状态', () => {
   it('高级 26 项按分类计数正确，且已接线项与待接线项可区分', () => {
     const advanced = registry.filter((item) => item.level === 'advanced');
     expect(advanced).toHaveLength(26);
-    // P1 写作批次已接线并改 active：选区上限、候选数、续写前文上限、改写提示词预算
+    // P1 已接线并改 active：写作批次 4 项（服务端）+ 前端界面批次 10 项（W28 P1）
     const wired = advanced.filter((item) => item.runtime_state === 'active').map((item) => item.key).sort();
     expect(wired).toEqual([
+      'character.import_max_mb',
+      'interface.agent_page_size',
+      'interface.ai_task_page_size',
+      'interface.character_zoom_max',
+      'interface.knowledge_list_limit',
+      'plot.derivation_preview_poll_limit',
+      'plot.generation_preview_poll_limit',
+      'plot.zoom_max',
       'writing.continue_before_limit',
+      'writing.entry_text_max',
+      'writing.outline_summary_max',
       'writing.prompt_budget_chars',
       'writing.selection_max_candidates',
       'writing.selection_max_chars'
     ]);
-    expect(advanced.filter((item) => item.runtime_state === 'pending_wire')).toHaveLength(22);
+    expect(advanced.filter((item) => item.runtime_state === 'pending_wire')).toHaveLength(12);
     const byCategory = Object.fromEntries(
       FEATURE_SETTING_CATEGORIES.map((category) => [
         category,
@@ -116,6 +126,28 @@ describe('功能设置注册表：等级与运行时状态', () => {
 
   it('当前没有废弃项', () => {
     expect(registry.filter((item) => item.deprecated === true)).toHaveLength(0);
+  });
+
+  it('前端界面批次 10 项已接线，默认值与原硬编码常量一致', () => {
+    // W28 P1 前端批次：默认值即接线前的界面常量，保证无覆盖时行为不变
+    const expectedDefaults: Record<string, number> = {
+      'character.import_max_mb': 5,
+      'interface.agent_page_size': 10,
+      'interface.ai_task_page_size': 50,
+      'interface.character_zoom_max': 2,
+      'interface.knowledge_list_limit': 50,
+      'plot.derivation_preview_poll_limit': 40,
+      'plot.generation_preview_poll_limit': 30,
+      'plot.zoom_max': 2,
+      'writing.entry_text_max': 20000,
+      'writing.outline_summary_max': 20000
+    };
+    for (const [key, value] of Object.entries(expectedDefaults)) {
+      const definition = find(key);
+      expect(definition.runtime_state, key).toBe('active');
+      expect(definition.source_kind, key).toBe('ui');
+      expect(definition.default, key).toBe(value);
+    }
   });
 });
 

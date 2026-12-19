@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type JSX } from 'react';
 import type { PlotGenerationDraft, PlotTreeDraftPayload } from '@storyforge/contracts';
 import { subscribeTaskEvents, type TaskEventStream } from '../ai/ai-client';
+import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 import { getTree } from '../works/writing-client';
 import { plotClient, type CommitGenerationInput, type PlotClient } from './plot-client';
 import { plotErrorMessage, usePlotStore } from './plot-state';
@@ -29,6 +30,7 @@ interface EditableNode {
   parentIndex: number | null;
 }
 
+/** 自动建树预览轮询上限：注册表 plot.generation_preview_poll_limit 的默认值，作者覆盖优先 */
 const MAX_POLLS = 30;
 
 function sleep(ms: number): Promise<void> {
@@ -71,6 +73,8 @@ export function PlotGenerationPreview({
   loadChapters = loadWorkChapters
 }: Props): JSX.Element {
   const store = usePlotStore();
+  // W28 P1：轮询上限读运行时生效值（作者覆盖优先，未覆盖用注册表默认 30 次）
+  const maxPolls = useFeatureSettingNumber('plot.generation_preview_poll_limit', MAX_POLLS);
   const [source, setSource] = useState<'outline' | 'novel_text'>('outline');
   const [text, setText] = useState('');
   const [chapterId, setChapterId] = useState('');
@@ -121,7 +125,7 @@ export function PlotGenerationPreview({
     if (pollingRef.current) return;
     pollingRef.current = true;
     try {
-      for (let attempt = 0; attempt < MAX_POLLS; attempt += 1) {
+      for (let attempt = 0; attempt < maxPolls; attempt += 1) {
         await sleep(pollIntervalMs);
         if (stoppedRef.current) return;
         const { draft: next } = await client.getGeneration(workId, draftId);

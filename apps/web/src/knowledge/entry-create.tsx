@@ -24,8 +24,10 @@ import { knowledgeTypeLabel } from '@storyforge/contracts';
 import { knowledgeErrorMessage } from './knowledge-state';
 import { knowledgeClient } from './knowledge-client';
 import { TypeSelector, type KnowledgeTypeValue } from './type-selector';
+import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 
 const TITLE_MAX = 200;
+/** 知识录入正文上限：注册表 writing.entry_text_max 的默认值，作者覆盖优先 */
 const TEXT_MAX = 20_000;
 const TAG_MAX = 20;
 const TAG_NAME_MAX = 40;
@@ -62,6 +64,8 @@ export function parseTags(raw: string): string[] {
 
 /** 粘贴录入表单（M3c-3 T32，R13 判定确认框）。 */
 export function EntryCreate({ scope, workId, onCreated, onError }: Props) {
+  // W28 P1：正文字数上限读运行时生效值（作者覆盖优先，未覆盖用注册表默认 20000 字）
+  const textMax = useFeatureSettingNumber('writing.entry_text_max', TEXT_MAX);
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
   const [tagsRaw, setTagsRaw] = useState('');
@@ -79,7 +83,7 @@ export function EntryCreate({ scope, workId, onCreated, onError }: Props) {
   const [lowConfidenceHint, setLowConfidenceHint] = useState<string | null>(null);
 
   const titleError = title.length > TITLE_MAX ? `标题不能超过 ${TITLE_MAX} 字` : undefined;
-  const textError = text.length > TEXT_MAX ? `正文不能超过 ${TEXT_MAX} 字` : undefined;
+  const textError = text.length > textMax ? `正文不能超过 ${textMax} 字` : undefined;
   const tags = parseTags(tagsRaw);
   const tagsError = tags.length > TAG_MAX ? `标签不能超过 ${TAG_MAX} 个` : undefined;
   const tagTooLong = tags.some((t) => t.length > TAG_NAME_MAX) ? `单个标签不能超过 ${TAG_NAME_MAX} 字` : undefined;
@@ -202,13 +206,13 @@ export function EntryCreate({ scope, workId, onCreated, onError }: Props) {
           label="正文"
           placeholder="粘贴或输入素材正文…"
           value={text}
-          maxLength={TEXT_MAX}
+          maxLength={textMax}
           rows={8}
           onChange={(e) => setText(e.target.value)}
           {...(textError ? { error: textError } : {})}
         />
         <div className="entry-create__counter" aria-live="polite">
-          {text.length.toLocaleString()} / {TEXT_MAX.toLocaleString()} 字
+          {text.length.toLocaleString()} / {textMax.toLocaleString()} 字
         </div>
         <TypeSelector value={typeValue} onChange={setTypeValue} disabled={submitting} />
         {lowConfidenceHint && (

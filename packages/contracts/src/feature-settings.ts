@@ -726,7 +726,7 @@ export const FEATURE_SETTINGS = [
     unit: '次',
     level: 'advanced',
     source_kind: 'ui',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/web/src/plot/plot-derivation-panel.tsx'
   },
   {
@@ -742,7 +742,7 @@ export const FEATURE_SETTINGS = [
     unit: '次',
     level: 'advanced',
     source_kind: 'ui',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/web/src/plot/plot-generation-preview.tsx'
   },
   {
@@ -758,8 +758,8 @@ export const FEATURE_SETTINGS = [
     unit: '倍',
     level: 'advanced',
     source_kind: 'ui',
-    runtime_state: 'pending_wire',
-    source: 'apps/web/src/character/character-workspace.tsx'
+    runtime_state: 'active',
+    source: 'apps/web/src/plot/plot-workspace.tsx'
   },
   {
     key: 'writing.work_upload_max_mb',
@@ -1058,7 +1058,7 @@ export const FEATURE_SETTINGS = [
     unit: '字',
     level: 'advanced',
     source_kind: 'ui',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/web/src/knowledge/entry-create.tsx'
   },
   {
@@ -1074,7 +1074,7 @@ export const FEATURE_SETTINGS = [
     unit: '字',
     level: 'advanced',
     source_kind: 'ui',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/web/src/knowledge/outline-editor.tsx'
   },
   {
@@ -1107,7 +1107,7 @@ export const FEATURE_SETTINGS = [
     unit: 'MB',
     level: 'advanced',
     source_kind: 'ui',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/web/src/character/character-toolbar.tsx'
   },
   {
@@ -1139,7 +1139,7 @@ export const FEATURE_SETTINGS = [
     unit: '倍',
     level: 'advanced',
     source_kind: 'ui',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/web/src/character/character-workspace.tsx'
   },
   {
@@ -1155,7 +1155,7 @@ export const FEATURE_SETTINGS = [
     unit: '条',
     level: 'advanced',
     source_kind: 'ui',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/web/src/agent/agents-page.tsx'
   },
   {
@@ -1171,7 +1171,7 @@ export const FEATURE_SETTINGS = [
     unit: '条',
     level: 'advanced',
     source_kind: 'ui',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/web/src/ai/ai-task-panel.tsx'
   },
   {
@@ -1187,7 +1187,7 @@ export const FEATURE_SETTINGS = [
     unit: '条',
     level: 'advanced',
     source_kind: 'ui',
-    runtime_state: 'pending_wire',
+    runtime_state: 'active',
     source: 'apps/web/src/knowledge/knowledge-drawer.tsx'
   }
 ] as const satisfies readonly FeatureSettingDefinition[];

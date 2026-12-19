@@ -2,7 +2,11 @@ import { useCallback, useEffect, useState, type JSX } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { AgentListItem, AgentPlatform } from '@storyforge/contracts';
 import { listAgents } from './agent-client';
+import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 import './agents-page.css';
+
+/** 智能体列表每页条数：注册表 interface.agent_page_size 的默认值，作者覆盖优先 */
+const AGENT_PAGE_SIZE = 10;
 
 const PLATFORM_LABEL: Record<AgentPlatform, string> = {
   mock: 'Mock（内置）',
@@ -21,7 +25,10 @@ function statusText(status: AgentListItem['status']): string {
  */
 export function AgentsPage(): JSX.Element {
   const navigate = useNavigate();
+  // W28 P1：每页条数读运行时生效值（作者覆盖优先，未覆盖用注册表默认 10 条）
+  const pageSize = useFeatureSettingNumber('interface.agent_page_size', AGENT_PAGE_SIZE);
   const [agents, setAgents] = useState<AgentListItem[]>([]);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -39,6 +46,13 @@ export function AgentsPage(): JSX.Element {
 
   useEffect(() => { void load(); }, [load]);
 
+  const totalPages = Math.max(1, Math.ceil(agents.length / pageSize));
+  // 覆盖值变化或列表变短时回到第一页，避免停留在不存在的页码上
+  useEffect(() => {
+    if (page > totalPages) setPage(1);
+  }, [page, totalPages]);
+  const visibleAgents = agents.slice((page - 1) * pageSize, page * pageSize);
+
   return (
     <main className="agents-page">
       <div className="agents-page__header">
@@ -55,7 +69,7 @@ export function AgentsPage(): JSX.Element {
         agents.length === 0
           ? <p className="agents-page__empty">暂无智能体，请先在智能体配置中创建</p>
           : <div className="agents-page__cards">
-              {agents.map((agent) => (
+              {visibleAgents.map((agent) => (
                 <button
                   key={agent.id}
                   type="button"
@@ -81,6 +95,14 @@ export function AgentsPage(): JSX.Element {
                 </button>
               ))}
             </div>
+      )}
+
+      {!loading && !error && totalPages > 1 && (
+        <div className="agents-page__pagination">
+          <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>上一页</button>
+          <span>第 {page} / {totalPages} 页（共 {agents.length} 条）</span>
+          <button type="button" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>下一页</button>
+        </div>
       )}
     </main>
   );
