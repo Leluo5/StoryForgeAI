@@ -78,6 +78,7 @@ import {
 import { useSessionStats, type SessionCountReport, type SessionStats } from './use-session-stats';
 import { useEditorTheme } from './appearance-setting';
 import { AppearanceDialog } from './appearance-dialog';
+import { WorkReplaceDialog } from './work-replace/work-replace-dialog';
 import {
   DEFAULT_PANEL,
   PANEL_LABELS,
@@ -309,6 +310,8 @@ interface WorkbenchChapterViewProps {
   /** W3 6e：章信息条导出入口 */
   chapterExportEnabled?: boolean | undefined;
   onExportChapter?: (() => void) | undefined;
+  /** W4 6g：全书替换入口（仅开关开启） */
+  onOpenWorkReplace?: (() => void) | undefined;
 }
 
 /** 生成选择条目（与 GenerationBar 输入一致） */
@@ -343,7 +346,8 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     onSessionCount,
     readingMode = false,
     chapterExportEnabled = false,
-    onExportChapter
+    onExportChapter,
+    onOpenWorkReplace
   } = props;
 
   // writer：key={chapterId} 保证每次激活章节都重建（lease 绑定首次 chapterId，硬约束）
@@ -747,6 +751,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
         onSessionCount={onSessionCount}
         readingMode={readingMode}
         onOpenCharacter={onOpenCharacter}
+        {...(onOpenWorkReplace ? { onOpenWorkReplace } : {})}
         onDocument={(operations, next) => {
           void writer.append(operations, next);
           if (resumeEnabled && Date.now() - lastResumeSaveRef.current >= RESUME_SAVE_INTERVAL_MS) {
@@ -817,6 +822,9 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   // W3 6e：导出预览弹窗
   const exportPreviewEnabled = readFeatureFlag('editor.chapterExport');
   const [exportTarget, setExportTarget] = useState<{ chapterId: string; title: string } | null>(null);
+  // W4 6g：全书替换（默认关；5b 稳定一个发布周期后才开）
+  const workReplaceEnabled = readFeatureFlag('editor.workReplace');
+  const [workReplaceOpen, setWorkReplaceOpen] = useState(false);
   // W3 6b：会话统计（跨章节、离开作品清零）
   const sessionStatsEnabled = readFeatureFlag('editor.sessionStats');
   const sessionTracker = useSessionStats(sessionStatsEnabled);
@@ -2323,6 +2331,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             readingMode={readingModeEnabled && reading}
             chapterExportEnabled={exportPreviewEnabled}
             onExportChapter={() => { void exportChapterMarkdown(activeChapterId); }}
+            {...(workReplaceEnabled ? { onOpenWorkReplace: () => setWorkReplaceOpen(true) } : {})}
             onOpenChapterOutline={openChapterOutline}
             chapterConsistencyEnabled={consistencyEnabled && readFeatureFlag('editor.consistencyChapter')}
             onCheckChapter={() => openChapterConsistency(activeChapterId)}
@@ -2489,6 +2498,20 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         theme={editorTheme}
         onChange={setEditorTheme}
         onClose={() => setAppearanceOpen(false)}
+      />
+    ) : null}
+    {/* W4 6g：全书替换（预览零写入、按章独立事务、失败不回滚） */}
+    {workReplaceEnabled && workReplaceOpen && tree ? (
+      <WorkReplaceDialog
+        workId={workId}
+        workTitle={tree.work.title}
+        chapters={tree.chapters.map((chapter) => ({ id: chapter.id, title: chapter.title, version: chapter.version }))}
+        activeChapterId={activeChapterId}
+        clientId={clientId}
+        client={client}
+        onClose={() => setWorkReplaceOpen(false)}
+        onApplied={() => { void loadTree(); void loadNavigation(); }}
+        onNotify={(message) => showToast(message, { durationMs: 3000 })}
       />
     ) : null}
     {/* W19 T07：底栏写作节奏（本地统计，不进右栏） */}
