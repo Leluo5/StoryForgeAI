@@ -29,6 +29,7 @@ import './decorations/comment-anchors.css';
 import { AnnotationGutterSource } from '../annotation/annotation-gutter';
 import '../annotation/annotation.css';
 import { buildPidHighlight } from './lib/pid-highlight';
+import { buildFindDecorations, type FindRange } from './find/find-decorations';
 import {
   createViewportPlugin,
   getViewport,
@@ -89,6 +90,10 @@ export interface ProseMirrorEditorProps {
   selectionBar?: boolean | undefined;
   /** 正文锚点定位高亮（T15）：按段落 pid 高亮对应块 */
   highlightPid?: string | undefined;
+  /** W1·5b 查找命中（全部浅色 + 当前强调；只做装饰，不写 doc） */
+  findMatches?: readonly FindRange[] | undefined;
+  /** 当前命中序号 */
+  findActiveIndex?: number | undefined;
   /** 评论锚点内联装饰（T05）：与右侧评论面板共用同一份数据源 */
   commentAnchors?: Comment[] | undefined;
   /** 点击评论锚点标记（T05）：由工作台打开评论面板 */
@@ -140,11 +145,13 @@ export interface ProseMirrorEditorHandle {
   setTier(tier: DecorationTier): void;
   /** 手动恢复（T08）：解除锁定并回到 L0；供状态栏「恢复装饰」转发 */
   restoreTier(): void;
+  /** W1·5b：把指定正文位置滚动到可视区中部（不聚焦、不改选区、不产生事务） */
+  scrollToPos(pos: number): void;
 }
 
 export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirrorEditorProps>(
   function ProseMirrorEditor(
-    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid, commentAnchors, onOpenComment, onDecorationsTierChange, onDecorationMetrics, perfDecorationsEnabled = true, linkageEnabled = false, linkageChapterId, onLinkageContext, annotationLayerEnabled = false, annotations, onOpenAnnotation, paragraphHandleEnabled = false },
+    { initialDocument, readOnly, onDocument, roleMarks, chapterMarks, menu, contextMenuEnabled = true, typewriter, aiPreview, selectionBar = false, highlightPid, findMatches, findActiveIndex = 0, commentAnchors, onOpenComment, onDecorationsTierChange, onDecorationMetrics, perfDecorationsEnabled = true, linkageEnabled = false, linkageChapterId, onLinkageContext, annotationLayerEnabled = false, annotations, onOpenAnnotation, paragraphHandleEnabled = false },
     ref: ForwardedRef<ProseMirrorEditorHandle>
   ) {
   const host = useRef<HTMLDivElement>(null);
@@ -282,6 +289,36 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       const next = reduceTier(tierRef.current, { type: 'restore' });
       applyTierRef.current(next);
     },
+    // W1·5b：只滚动，不聚焦、不改选区；供查找条把当前命中滚到可视区中部。
+    scrollToPos: (pos: number) => {
+      const editor = view.current;
+      if (!editor) return;
+      const clamped = Math.max(0, Math.min(pos, editor.state.doc.content.size));
+      let dom: HTMLElement | null = null;
+      try {
+        const $pos = editor.state.doc.resolve(clamped);
+        const blockPos = $pos.depth > 0 ? $pos.before($pos.depth) : 0;
+        const resolved = editor.nodeDOM(blockPos);
+        if (resolved instanceof HTMLElement) dom = resolved;
+      } catch {
+        dom = null;
+      }
+      const scroller = resolveScroller(editor.dom);
+      if (scroller && dom) {
+        scroller.scrollTop = dom.offsetTop - scroller.clientHeight / 2;
+        return;
+      }
+      if (dom) {
+        dom.scrollIntoView({ block: 'center' });
+        return;
+      }
+      try {
+        const coords = editor.coordsAtPos(clamped);
+        scroller?.scrollBy?.({ top: coords.top - (scroller.getBoundingClientRect().top + scroller.clientHeight / 2) });
+      } catch {
+        // 布局异常时忽略
+      }
+    },
   }), []);
 
   // 装饰源常驻；React 重渲染不会重建 EditorState，也不会产生 transaction。
@@ -314,6 +351,11 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   // 锚点定位高亮（T15）：经 ref 读取最新 pid，重算装饰不重建 EditorState
   const highlightPidRef = useRef(highlightPid);
   highlightPidRef.current = highlightPid;
+  // W1·5b 查找装饰：经 ref 读取最新命中，重算装饰不重建 EditorState
+  const findMatchesRef = useRef(findMatches);
+  findMatchesRef.current = findMatches;
+  const findActiveIndexRef = useRef(findActiveIndex);
+  findActiveIndexRef.current = findActiveIndex;
   // T07 跳转目标：forcedRef 命中后角色归档/评论锚点即使降级也强制渲染；下一帧清除。
   const forcedRef = useRef<{ pid: string | null; commentId: string | null }>({ pid: null, commentId: null });
   const forcedFrame = useRef(0);
@@ -323,10 +365,17 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   // 构建前后调用 buildTimer 与 FPS 采样，并用 buildSample/threshold 事件驱动降级 FSM。
   const combinedDecorations = useMemo(
     () => (state: EditorState) => {
+      // W1·5b：查找装饰先于装饰层开关计算。关闭正文装饰或处于 L3 时仍保留当前命中（§5.7）。
+      const find = buildFindDecorations(
+        state.doc,
+        findMatchesRef.current ?? [],
+        findActiveIndexRef.current,
+        !perfDecorationsEnabledRef.current || tierRef.current.tier === 'L3'
+      );
       // 装饰层开关（editor.perfDecorations，D12）：关闭时不渲染任何正文装饰，
       // 角色底纹 / 归档底纹 / 评论锚点 / AI 预览 / 段落高亮全部不出现，行为回到装饰层引入前。
       if (!perfDecorationsEnabledRef.current) {
-        return DecorationSet.empty;
+        return find;
       }
       buildTimerRef.current.start();
       const viewport = getViewport(state);
@@ -373,6 +422,7 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       if (comments !== DecorationSet.empty) merged = merged.add(state.doc, comments.find());
       if (annotations !== DecorationSet.empty) merged = merged.add(state.doc, annotations.find());
       if (highlight !== DecorationSet.empty) merged = merged.add(state.doc, highlight.find());
+      if (find !== DecorationSet.empty) merged = merged.add(state.doc, find.find());
       // T08：构建打点。widget 数 = 装饰总数（node+inline+widget 条目）；FPS 由 rAF 采样循环写入。
       const widgetCount = merged.find().length;
       const buildMs = buildTimerRef.current.end();
@@ -549,6 +599,11 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       editor.setProps({ decorations: combinedDecorations });
     }
   }, [highlightPid, combinedDecorations]);
+
+  // W1·5b 查找命中变化：只刷新装饰，不产生事务。
+  useEffect(() => {
+    view.current?.setProps({ decorations: combinedDecorations });
+  }, [findMatches, findActiveIndex, combinedDecorations]);
 
   // AI 预览变化：重建当前激活候选的装饰（候选到达 / 切换下一条 / 任务清空）
   useEffect(() => {

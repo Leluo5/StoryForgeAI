@@ -77,7 +77,19 @@ export type FeatureFlagKey =
   | 'editor.selectionGranularity'
   | 'editor.selectionDiscoverability'
   // M3c-12 T01：命令面板（默认关闭；关时不监听 Ctrl/Cmd+K 与备用键、不渲染入口）
-  | 'palette.enabled';
+  | 'palette.enabled'
+  // W1–W4 正文编辑器增强（默认关闭；逐项独立灰度，关闭时行为与当前完全一致）
+  | 'editor.chapterOutline'
+  | 'editor.findReplace'
+  | 'editor.pasteSanitize'
+  | 'editor.consistencyChapter'
+  | 'editor.resumePosition'
+  | 'editor.sessionStats'
+  | 'editor.characterHover'
+  | 'editor.readingMode'
+  | 'editor.chapterExport'
+  | 'editor.paperTheme'
+  | 'editor.workReplace';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -126,6 +138,18 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'editor.selectionEntity': false,
   'editor.selectionGranularity': false,
   'editor.selectionDiscoverability': false,
+  // W1–W4：正文编辑器增强全部默认关闭
+  'editor.chapterOutline': false,
+  'editor.findReplace': false,
+  'editor.pasteSanitize': false,
+  'editor.consistencyChapter': false,
+  'editor.resumePosition': false,
+  'editor.sessionStats': false,
+  'editor.characterHover': false,
+  'editor.readingMode': false,
+  'editor.chapterExport': false,
+  'editor.paperTheme': false,
+  'editor.workReplace': false,
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -195,5 +219,16 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'editor.selectionEntity': readFeatureFlag('editor.selectionEntity', storage),
     'editor.selectionGranularity': readFeatureFlag('editor.selectionGranularity', storage),
     'editor.selectionDiscoverability': readFeatureFlag('editor.selectionDiscoverability', storage),
+    'editor.chapterOutline': readFeatureFlag('editor.chapterOutline', storage),
+    'editor.findReplace': readFeatureFlag('editor.findReplace', storage),
+    'editor.pasteSanitize': readFeatureFlag('editor.pasteSanitize', storage),
+    'editor.consistencyChapter': readFeatureFlag('editor.consistencyChapter', storage),
+    'editor.resumePosition': readFeatureFlag('editor.resumePosition', storage),
+    'editor.sessionStats': readFeatureFlag('editor.sessionStats', storage),
+    'editor.characterHover': readFeatureFlag('editor.characterHover', storage),
+    'editor.readingMode': readFeatureFlag('editor.readingMode', storage),
+    'editor.chapterExport': readFeatureFlag('editor.chapterExport', storage),
+    'editor.paperTheme': readFeatureFlag('editor.paperTheme', storage),
+    'editor.workReplace': readFeatureFlag('editor.workReplace', storage),
   };
 }

@@ -82,6 +82,7 @@ export function buildRevertSteps(token: UndoToken): readonly Step[] {
 let state: UndoBarState = 'idle';
 let currentToken: UndoToken | null = null;
 let remainingMs = UNDO_BAR_DURATION_MS;
+let durationMs = UNDO_BAR_DURATION_MS;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let startedAt = 0;
 const listeners = new Set<Listener>();
@@ -102,11 +103,11 @@ function clearTimer(): void {
 function settleRemaining(): void {
   if (startedAt > 0) {
     const elapsed = Date.now() - startedAt;
-    remainingMs = Math.max(0, UNDO_BAR_DURATION_MS - elapsed);
+    remainingMs = Math.max(0, durationMs - elapsed);
   }
 }
 
-/** 启动到期计时（3s 后自动消失；§3.13「3 秒后自动消失」） */
+/** 启动到期计时（默认 3s；替换全部等场景可用更长时长） */
 function startTimer(): void {
   clearTimer();
   startedAt = Date.now();
@@ -131,6 +132,7 @@ export function dismissUndoBar(): void {
   state = 'idle';
   currentToken = null;
   remainingMs = UNDO_BAR_DURATION_MS;
+  durationMs = UNDO_BAR_DURATION_MS;
   emit();
 }
 
@@ -138,14 +140,16 @@ export function dismissUndoBar(): void {
  * 显示撤销条（§3.13）：
  * - 唯一性：同一时刻只显示一条，新 token 替换旧 token 并丢弃（§3.13「新动作替换旧条」）。
  * - 与 Toast 冲突：撤销条优先（由调用方在显示撤销条时跳过对应 Toast）。
+ * @param durationMs 展示时长；默认 3s，替换全部按 5b 方案使用 5s。
  */
-export function showUndoBar(token: UndoToken): void {
+export function showUndoBar(token: UndoToken, duration = UNDO_BAR_DURATION_MS): void {
   clearTimer();
   // 与 Toast 互斥：撤销条优先（§3.13），清理现有 Toast
   dismissToast();
   currentToken = token;
   state = 'visible';
-  remainingMs = UNDO_BAR_DURATION_MS;
+  durationMs = duration;
+  remainingMs = duration;
   emit();
   startTimer();
 }
@@ -173,6 +177,7 @@ export function resetUndoBarForTest(): void {
   state = 'idle';
   currentToken = null;
   remainingMs = UNDO_BAR_DURATION_MS;
+  durationMs = UNDO_BAR_DURATION_MS;
   startedAt = 0;
   listeners.clear();
 }

@@ -40,11 +40,20 @@ import { paragraphPidAt } from './draft-origin';
 import { readFeatureFlag } from './feature-flags';
 import { EditorToolbar, type ToolbarAction } from './toolbar/editor-toolbar';
 import { useToolbarCollapse } from './toolbar/use-toolbar-collapse';
+import { FindBar, replaceDisabledReason, type FindBarSnapshot } from './find/find-bar';
+import { showToast } from './lib/toast';
 import './toolbar/editor-toolbar.css';
 import './status-bar/editor-status-bar.css';
 
-export interface EditorPaneProps {
-  initialDocument: ProseMirrorNode;
+// W1·5b：本次会话内按章记住查找词（切页签/切换章节后切回可恢复，§5.6）
+const findMemory = new Map<string, { query: string; replacement: string }>();
+
+/** 仅供测试复位会话级查找记忆 */
+export function resetFindMemoryForTest(): void {
+  findMemory.clear();
+}
+
+export interface EditorPaneProps {  initialDocument: ProseMirrorNode;
   readOnly: boolean;
   onDocument(operations: Array<Record<string, unknown>>, document: ProseMirrorNode): void;
   onMarkdownDraft(source: string): Promise<void>;
@@ -113,6 +122,18 @@ export function EditorPane({
   const [mode, setMode] = useState<'rich' | 'markdown'>('rich');
   const [source, setSource] = useState('');
   const [error, setError] = useState('');
+  // W1·5b：查找替换（默认关；关闭时不拦截 Ctrl+F，浏览器查找照常）
+  const [findEnabled] = useState(() => readFeatureFlag('editor.findReplace'));
+  const [findOpen, setFindOpen] = useState(false);
+  const [findReplaceOpen, setFindReplaceOpen] = useState(false);
+  const [findFocusNonce, setFindFocusNonce] = useState(0);
+  const [findSnapshot, setFindSnapshot] = useState<FindBarSnapshot>({
+    matches: [], activeIndex: 0, total: 0, truncated: false, error: ''
+  });
+  const [findDocVersion, setFindDocVersion] = useState(0);
+  const findMemoryRef = useRef(chapterId ? findMemory.get(chapterId) ?? { query: '', replacement: '' } : { query: '', replacement: '' });
+  const [findInit, setFindInit] = useState(() => findMemoryRef.current);
+  const sectionRef = useRef<HTMLElement>(null);
 
   // ───────────────────────── 联动广播（T04，editor.linkage） ─────────────────────────
   // 编辑器选区变化 → 总线发布 selection:context / selection:clear（150ms 防抖在总线侧）。
@@ -161,11 +182,50 @@ export function EditorPane({
     syncEditorBridge(commandBridgeRef, mode, editorRef.current?.getView() ?? null, menu ?? null);
   }, [commandBridgeRef, mode, menu]);
   const toolbar = useToolbarCollapse({ isFocus });
+  // W1·5b：打开查找条（Ctrl/Cmd+F / Ctrl/Cmd+H 或工具栏「查找」）
+  const openFind = useCallback((expandReplace: boolean): void => {
+    if (!findEnabled) return;
+    if (mode !== 'rich') {
+      menu?.showToast('切回富文本可使用查找替换', { durationMs: 3000 });
+      return;
+    }
+    if (!findOpen) setFindInit(findMemoryRef.current);
+    setFindReplaceOpen(expandReplace);
+    setFindOpen(true);
+    setFindFocusNonce((nonce) => nonce + 1);
+  }, [findEnabled, mode, findOpen, menu]);
+
+  const closeFind = useCallback((): void => {
+    setFindOpen(false);
+    setFindReplaceOpen(false);
+    setFindSnapshot({ matches: [], activeIndex: 0, total: 0, truncated: false, error: '' });
+  }, []);
+
+  // W1·5b：快捷键只在编辑区内生效；关闭开关时不拦截，浏览器查找照常（§9.2）
+  useEffect(() => {
+    if (!findEnabled) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'f' && key !== 'h') return;
+      const target = event.target;
+      if (!(target instanceof Node) || !sectionRef.current?.contains(target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openFind(key === 'h');
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [findEnabled, openFind]);
   // 三入口共用注册表（D12）：工具栏只暴露编辑组的格式动作
   const toolbarRegistry = useMemo(() => createCommandRegistry(createEditCommands()), []);
   const docNode = useMemo(() => parseDocument(document), [document]);
   const count = useCharacterCount(docNode, chapterId ?? '');
-  useEffect(() => setDocument(initialDocument), [initialDocument]);
+  useEffect(() => {
+    setDocument(initialDocument);
+    // W1·5b：外部正文变化（接受 AI / 冲突恢复）后自动重查
+    setFindDocVersion((version) => version + 1);
+  }, [initialDocument]);
 
   // ───────────────────────── AI 选区任务与内联预览（T25 接线） ─────────────────────────
   // useSelectionTask 负责发起/SSE/候选；预览只走 Decoration，不改 doc（D13/D22）。
@@ -272,6 +332,19 @@ export function EditorPane({
 
   // §3.6 Esc 链：预览打开时 Esc 优先取消预览，不得连带退出焦点模式
   const previewActive = aiPreview !== undefined;
+  // W1·5b：查找条打开时 Esc 关闭（输入框内由 FindBar 自行处理；此处覆盖焦点在正文的情况）
+  useEffect(() => {
+    if (!findOpen || previewActive) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      if (window.document.querySelector('[role="menu"], [role="dialog"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeFind();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [findOpen, previewActive, closeFind]);
   useEffect(() => {
     if (!previewActive) return;
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -384,10 +457,27 @@ export function EditorPane({
     setShortcutOverrides({});
     shortcutPersistence?.resetAll();
   }, [shortcutPersistence]);
-  useShortcuts({ getView: () => editorRef.current?.getView(), deps: menu, overrides: shortcutOverrides });  const toolbarCommands: readonly ToolbarAction[] = [
+  useShortcuts({ getView: () => editorRef.current?.getView(), deps: menu, overrides: shortcutOverrides });
+  // W1·5b：替换禁用原因（只读 / 冲突 / 恢复中 / AI 预览或任务中，D6）
+  const findReplaceBlocked = replaceDisabledReason({
+    readOnly,
+    saveState: menu?.saveState ?? 'saved',
+    aiPreviewOpen: previewActive,
+    aiTaskRunning: aiTask.phase === 'loading'
+  });
+  const toolbarCommands: readonly ToolbarAction[] = [
     { key: 'edit.bold', label: 'B', title: '加粗', onClick: () => runToolbarCommand('edit.bold'), disabled: toolbarDisabled },
     { key: 'edit.italic', label: 'I', title: '斜体', onClick: () => runToolbarCommand('edit.italic'), disabled: toolbarDisabled },
-    { key: 'edit.clearFormat', label: '清除格式', title: '清除格式', onClick: () => runToolbarCommand('edit.clearFormat'), disabled: toolbarDisabled }
+    { key: 'edit.clearFormat', label: '清除格式', title: '清除格式', onClick: () => runToolbarCommand('edit.clearFormat'), disabled: toolbarDisabled },
+    ...(findEnabled
+      ? [{
+          key: 'find.open',
+          label: '查找',
+          title: '查找替换（Ctrl/Cmd+F，Ctrl/Cmd+H）',
+          onClick: () => openFind(false),
+          disabled: false
+        } satisfies ToolbarAction]
+      : [])
   ];
 
   const modeControl = <div role="group" aria-label="编辑模式" className="editor-mode-controls">
@@ -399,8 +489,29 @@ export function EditorPane({
       aria-pressed={mode === 'markdown'} onClick={showMarkdown}>Markdown</Button>
   </div>;
 
-  return <section aria-label="正文编辑器">
+  return <section ref={sectionRef} aria-label="正文编辑器">
     {modeSlot ? createPortal(modeControl, modeSlot) : modeControl}
+    {/* W1·5b：查找条位于正文上方、章信息条之下，占位不覆盖正文 */}
+    {findEnabled && mode === 'rich' && findOpen ? (
+      <FindBar
+        open={findOpen}
+        replaceOpen={findReplaceOpen}
+        view={editorRef.current?.getView()}
+        docVersion={findDocVersion}
+        initialQuery={findInit.query}
+        initialReplacement={findInit.replacement}
+        focusNonce={findFocusNonce}
+        replaceDisabledReason={findReplaceBlocked}
+        onClose={closeFind}
+        onReplaceOpenChange={setFindReplaceOpen}
+        onSnapshot={setFindSnapshot}
+        onQueryChange={(query, replacement) => {
+          findMemoryRef.current = { query, replacement };
+          if (chapterId) findMemory.set(chapterId, { query, replacement });
+        }}
+        onNotify={(message) => { showToast(message, { durationMs: 3000 }); }}
+      />
+    ) : null}
     {mode === 'rich' && (
       <EditorToolbar
         collapsed={toolbar.effectiveCollapsed}
@@ -419,6 +530,8 @@ export function EditorPane({
           linkageChapterId={chapterId}
           onLinkageContext={onLinkageContext}
           highlightPid={highlightPid}
+          findMatches={findSnapshot.matches}
+          findActiveIndex={findSnapshot.activeIndex}
           commentAnchors={commentAnchors}
           onOpenComment={onOpenComment}
           annotationLayerEnabled={annotationLayerEnabled}
@@ -427,7 +540,7 @@ export function EditorPane({
           paragraphHandleEnabled={paragraphHandleEnabled}
           onDecorationsTierChange={setDecorationTier}
           onDocument={(operations, next) => {
-          setDocument(next); onDocument(operations, next);
+          setDocument(next); setFindDocVersion((version) => version + 1); onDocument(operations, next);
         }} />
       : <MarkdownEditor source={source} readOnly={readOnly} error={error} onChange={changeSource}
           roleMarks={roleMarks} chapterMarks={chapterMarks} onDismissMark={onDismissMark} />}

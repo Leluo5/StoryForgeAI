@@ -1,0 +1,113 @@
+/* W1 · 5b 章内查找替换条：正文上方占位，不覆盖正文（方案 §5.2） */
+.editor-find-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border-subtle, #d8dee9);
+  background: var(--color-surface-raised, #f8fafc);
+  font-size: 13px;
+}
+
+.editor-find-bar__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.editor-find-bar__field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.editor-find-bar__label {
+  flex: none;
+  color: var(--color-text-muted, #64748b);
+}
+
+.editor-find-bar__field input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--color-border-subtle, #cbd5e1);
+  border-radius: 4px;
+  background: var(--color-surface, #fff);
+  color: inherit;
+}
+
+.editor-find-bar__count {
+  flex: none;
+  min-width: 48px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted, #64748b);
+}
+
+.editor-find-bar button {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid var(--color-border-subtle, #cbd5e1);
+  border-radius: 4px;
+  background: var(--color-surface, #fff);
+  color: inherit;
+  cursor: pointer;
+}
+
+.editor-find-bar button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.editor-find-bar__options {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.editor-find-bar__options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.editor-find-bar__hint {
+  margin: 0;
+  color: var(--color-text-muted, #64748b);
+  font-size: 12px;
+}
+
+.editor-find-bar__error {
+  margin: 0;
+  color: var(--color-danger, #dc2626);
+  font-size: 12px;
+}
+
+.editor-find-bar__confirm {
+  padding: 8px;
+  border: 1px solid var(--color-border-subtle, #cbd5e1);
+  border-radius: 6px;
+  background: var(--color-surface, #fff);
+}
+
+.editor-find-bar__confirm p {
+  margin: 0 0 6px;
+}
+
+.editor-find-bar__confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .editor-find-bar__row {
+    flex-wrap: wrap;
+  }
+
+  .editor-find-bar__field {
+    flex-basis: 100%;
+  }
+}
