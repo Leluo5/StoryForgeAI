@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DataSource } from 'typeorm';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { CONSISTENCY_DEFAULT_RULE_CODES } from '@storyforge/contracts';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
 import { ConsistencyService } from './consistency.service';
 import { ChapterEntity } from '../database/chapter.entity';
@@ -10,6 +11,7 @@ import { PlotNodeEntity } from '../database/plot-node.entity';
 import { PlotLinkEntity } from '../database/plot-link.entity';
 import { PlotNodeTextAnchorEntity } from '../database/plot-node-text-anchor.entity';
 import { CharacterEntity } from '../database/character.entity';
+import { CharacterAliasEntity } from '../database/character-alias.entity';
 import { CharacterRelationEntity } from '../database/character-relation.entity';
 import { ConsistencyRunEntity } from '../database/consistency-run.entity';
 import { ConsistencyIgnoreStatEntity } from '../database/consistency-ignore-stat.entity';
@@ -95,6 +97,40 @@ describe('ConsistencyService', () => {
         origin: 'manual'
       })
     );
+  }
+
+  async function addCharacter(name: string, aliases: string[] = []): Promise<string> {
+    const repo = dataSource.getRepository(CharacterEntity);
+    const character = await repo.save(
+      repo.create({
+        id: crypto.randomUUID(),
+        work_id: fixture.workId,
+        name,
+        name_key: name,
+        attributes: []
+      })
+    );
+    const aliasRepo = dataSource.getRepository(CharacterAliasEntity);
+    for (const alias of aliases) {
+      await aliasRepo.save(
+        aliasRepo.create({
+          id: crypto.randomUUID(),
+          work_id: fixture.workId,
+          character_id: character.id,
+          alias,
+          alias_key: alias
+        })
+      );
+    }
+    return character.id;
+  }
+
+  /** 带合法 pid 的正文段落（parseDocument 会拒绝非 uuid pid） */
+  async function addTextChapter(title: string, text: string, pid = crypto.randomUUID()): Promise<ChapterEntity> {
+    return addChapter(title, {
+      type: 'doc',
+      content: [{ type: 'paragraph', attrs: { pid }, content: [{ type: 'text', text }] }]
+    });
   }
 
   it('chapter_empty：图片章节不算空章，空文档才上报', async () => {
@@ -300,5 +336,139 @@ describe('ConsistencyService', () => {
         status: 'fixed'
       })
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  // ─────────── W1–W4 缺口 #1/#2/#3（角色称呼规则、定位字段、忽略持久化） ───────────
+
+  it('角色称呼规则默认不参与；开关关闭时显式请求 400', async () => {
+    const { env } = await import('../config/env');
+    const original = env.PLOT_CONSISTENCY_CHARACTER_RULES;
+    env.PLOT_CONSISTENCY_CHARACTER_RULES = false;
+    try {
+      const checked = await service.check(fixture.workId, fixture.authorId, {});
+      expect(checked.run.rule_version).toBe('v2');
+      expect([...checked.run.rules].sort()).toEqual([...CONSISTENCY_DEFAULT_RULE_CODES].sort());
+      await expect(
+        service.check(fixture.workId, fixture.authorId, { rules: ['character_alias_mixed'] })
+      ).rejects.toBeInstanceOf(BadRequestException);
+    } finally {
+      env.PLOT_CONSISTENCY_CHARACTER_RULES = original;
+    }
+  });
+
+  it('角色称呼规则：显式开启后命中并落段落定位；同名歧义 entity_id 为空', async () => {
+    const { env } = await import('../config/env');
+    const original = env.PLOT_CONSISTENCY_CHARACTER_RULES;
+    env.PLOT_CONSISTENCY_CHARACTER_RULES = true;
+    try {
+      const linId = await addCharacter('林墨', ['墨哥']);
+      const chapter = await addTextChapter('称呼章', '林墨走进客栈。墨哥笑了。林墨回头。');
+      await addCharacter('林默', ['阿墨']);
+      await addCharacter('苏墨', ['阿墨']);
+      const ambiguousChapter = await addTextChapter('歧义章', '阿墨推门而入。');
+
+      const result = await service.check(fixture.workId, fixture.authorId, {
+        rules: ['character_alias_mixed', 'character_alias_ambiguous']
+      });
+      const mixed = result.findings.find((item) => item.rule_code === 'character_alias_mixed');
+      expect(mixed).toBeDefined();
+      expect(mixed?.severity).toBe('P2');
+      expect(mixed?.entity_type).toBe('character');
+      expect(mixed?.entity_id).toBe(linId);
+      expect(mixed?.chapter_id).toBe(chapter.id);
+      expect(mixed?.paragraph_pid).toMatch(/^[0-9a-f-]{36}$/);
+      expect(mixed?.offset).toBe(7);
+      expect(mixed?.length).toBe(2);
+      expect(mixed?.jump.tab).toBe('write');
+      expect(mixed?.fingerprint).toHaveLength(64);
+
+      const ambiguous = result.findings.find((item) => item.rule_code === 'character_alias_ambiguous');
+      expect(ambiguous?.severity).toBe('P1');
+      expect(ambiguous?.entity_id).toBeNull();
+      expect(ambiguous?.chapter_id).toBe(ambiguousChapter.id);
+      expect(ambiguous?.paragraph_pid).toBeTruthy();
+    } finally {
+      env.PLOT_CONSISTENCY_CHARACTER_RULES = original;
+    }
+  });
+
+  it('#3 忽略状态：跨 run 抑制、键去 offset、解除保留计数', async () => {
+    const { env } = await import('../config/env');
+    const originalChar = env.PLOT_CONSISTENCY_CHARACTER_RULES;
+    const originalIgnores = env.PLOT_CONSISTENCY_IGNORES;
+    env.PLOT_CONSISTENCY_CHARACTER_RULES = true;
+    env.PLOT_CONSISTENCY_IGNORES = true;
+    try {
+      await addCharacter('林墨', ['墨哥']);
+      const pid = crypto.randomUUID();
+      const chapter = await addTextChapter('忽略章', '林墨来了。墨哥笑了。林墨走了。', pid);
+      const first = await service.check(fixture.workId, fixture.authorId, { rules: ['character_alias_mixed'] });
+      const target = at(first.findings, 0);
+      expect(target.suppressed).toBe(false);
+
+      const ignored = await service.patchFinding(fixture.workId, fixture.authorId, target.id, {
+        status: 'ignored',
+        ignore_reason: '有意混用'
+      });
+      expect(ignored.suppressed).toBe(true);
+      const listed = await service.listIgnores(fixture.workId, fixture.authorId);
+      expect(listed).toHaveLength(1);
+      expect(listed[0]).toMatchObject({
+        rule_code: 'character_alias_mixed',
+        fingerprint: target.fingerprint,
+        reason: '有意混用',
+        status: 'ignored'
+      });
+
+      const second = await service.check(fixture.workId, fixture.authorId, { rules: ['character_alias_mixed'] });
+      expect(second.findings[0]?.fingerprint).toBe(target.fingerprint);
+      expect(second.findings[0]?.suppressed).toBe(true);
+      // 抑制不改变本 run 的状态语义（旧客户端仍能看到全部）
+      expect(second.findings[0]?.status).toBe('open');
+
+      // 键去 offset：段首插入两个字，偏移变化但指纹与抑制不变
+      await dataSource.getRepository(ChapterEntity).update(
+        { id: chapter.id },
+        {
+          document: {
+            type: 'doc',
+            content: [{ type: 'paragraph', attrs: { pid }, content: [{ type: 'text', text: '开篇林墨来了。墨哥笑了。林墨走了。' }] }]
+          } as never
+        }
+      );
+      const third = await service.check(fixture.workId, fixture.authorId, { rules: ['character_alias_mixed'] });
+      expect(third.findings[0]?.offset).toBe((target.offset ?? 0) + 2);
+      expect(third.findings[0]?.fingerprint).toBe(target.fingerprint);
+      expect(third.findings[0]?.suppressed).toBe(true);
+
+      // resolved：解除抑制但保留记录
+      const resolved = await service.putIgnore(fixture.workId, fixture.authorId, {
+        rule_code: 'character_alias_mixed',
+        fingerprint: target.fingerprint,
+        reason: '重新复核',
+        status: 'resolved'
+      });
+      expect(resolved.status).toBe('resolved');
+      const fourth = await service.check(fixture.workId, fixture.authorId, { rules: ['character_alias_mixed'] });
+      expect(fourth.findings[0]?.suppressed).toBe(false);
+
+      // 再次置 ignored 不重复计数（幂等 upsert）
+      await service.putIgnore(fixture.workId, fixture.authorId, {
+        rule_code: 'character_alias_mixed',
+        fingerprint: target.fingerprint,
+        reason: '恢复忽略',
+        status: 'ignored'
+      });
+      const stats = await service.ignoreStats(fixture.workId, fixture.authorId);
+      expect(stats.find((item) => item.fingerprint === target.fingerprint)?.ignore_count).toBe(1);
+
+      expect(await service.deleteIgnore(fixture.workId, fixture.authorId, target.fingerprint)).toBe(true);
+      expect(await service.listIgnores(fixture.workId, fixture.authorId)).toHaveLength(0);
+      const fifth = await service.check(fixture.workId, fixture.authorId, { rules: ['character_alias_mixed'] });
+      expect(fifth.findings[0]?.suppressed).toBe(false);
+    } finally {
+      env.PLOT_CONSISTENCY_CHARACTER_RULES = originalChar;
+      env.PLOT_CONSISTENCY_IGNORES = originalIgnores;
+    }
   });
 });

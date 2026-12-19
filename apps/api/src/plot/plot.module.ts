@@ -29,6 +29,7 @@ import { PlotForeshadowEventEntity } from '../database/plot-foreshadow-event.ent
 import { ConsistencyRunEntity } from '../database/consistency-run.entity';
 import { ConsistencyFindingEntity } from '../database/consistency-finding.entity';
 import { ConsistencyIgnoreStatEntity } from '../database/consistency-ignore-stat.entity';
+import { ConsistencyIgnoreEntity } from '../database/consistency-ignore.entity';
 import { ForeshadowController } from './foreshadow.controller';
 import { ForeshadowService } from './foreshadow.service';
 import { TimelineController } from './timeline.controller';
@@ -108,7 +109,8 @@ import { RevisionModule } from '../revision/revision.module';
       PlotForeshadowEventEntity,
       ConsistencyRunEntity,
       ConsistencyFindingEntity,
-      ConsistencyIgnoreStatEntity
+      ConsistencyIgnoreStatEntity,
+      ConsistencyIgnoreEntity
     ]),
     AuthModule,
     AgentModule,

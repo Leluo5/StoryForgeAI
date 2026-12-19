@@ -107,6 +107,11 @@ describe('W25a foreshadow/timeline/consistency (real PostgreSQL)', () => {
       .set('Cookie', [session.cookie, session.csrf])
       .set('x-csrf-token', session.token);
   const get = (url: string) => request(app.getHttpServer()).get(url).set('Cookie', [session.cookie, session.csrf]);
+  const del = (url: string) =>
+    request(app.getHttpServer())
+      .delete(url)
+      .set('Cookie', [session.cookie, session.csrf])
+      .set('x-csrf-token', session.token);
 
   it('伏笔：创建 → 列表 → 回收事件 → 逾期字段实时计算', async () => {
     const created = await post(`/api/v1/works/${workId}/foreshadows`)
@@ -169,6 +174,123 @@ describe('W25a foreshadow/timeline/consistency (real PostgreSQL)', () => {
   it('跨作品一律 404（其他作者的检查历史）', async () => {
     const other = await get(`/api/v1/works/${randomUUID()}/consistency/runs`).expect(404);
     expect(other.body.error.code).toBe('NOT_FOUND');
+  });
+
+  // W1–W4 缺口 #1/#2/#3：角色称呼规则（显式开启）、段落定位字段、忽略状态三端点与跨 run 抑制
+  it('角色称呼规则与忽略状态：开关门禁、定位字段、跨 run 抑制与解除', async () => {
+    const { env } = await import('../src/config/env');
+    const originalCharRules = env.PLOT_CONSISTENCY_CHARACTER_RULES;
+    const originalIgnores = env.PLOT_CONSISTENCY_IGNORES;
+    env.PLOT_CONSISTENCY_CHARACTER_RULES = false;
+    env.PLOT_CONSISTENCY_IGNORES = false;
+    try {
+      // 默认关：显式请求角色规则 400（旧客户端不会传）
+      const rejected = await post(`/api/v1/works/${workId}/consistency/check`)
+        .send({ rules: ['character_alias_mixed'] })
+        .expect(400);
+      expect(rejected.body.error.details.code).toBe('CONSISTENCY_CHARACTER_RULES_DISABLED');
+      // 忽略状态端点在 PLOT_CONSISTENCY_IGNORES 关闭时 404
+      const ignoresDisabled = await get(`/api/v1/works/${workId}/consistency/ignores`).expect(404);
+      expect(ignoresDisabled.body.error.details.code).toBe('PLOT_CONSISTENCY_IGNORES_DISABLED');
+
+      env.PLOT_CONSISTENCY_CHARACTER_RULES = true;
+      env.PLOT_CONSISTENCY_IGNORES = true;
+      const [{ CharacterEntity }, { CharacterAliasEntity }, { ChapterEntity }] = await Promise.all([
+        import('../src/database/character.entity'),
+        import('../src/database/character-alias.entity'),
+        import('../src/database/chapter.entity')
+      ]);
+      const character = await dataSource.getRepository(CharacterEntity).save({
+        id: randomUUID(),
+        work_id: workId,
+        name: '林墨',
+        name_key: '林墨',
+        attributes: []
+      });
+      await dataSource.getRepository(CharacterAliasEntity).save({
+        id: randomUUID(),
+        work_id: workId,
+        character_id: character.id,
+        alias: '墨哥',
+        alias_key: '墨哥'
+      });
+      const pid = randomUUID();
+      await dataSource.getRepository(ChapterEntity).update(
+        { id: chapterId },
+        {
+          document: {
+            type: 'doc',
+            content: [{
+              type: 'paragraph',
+              attrs: { pid },
+              content: [{ type: 'text', text: '林墨走进客栈。墨哥笑了。林墨回头。' }]
+            }]
+          } as never
+        }
+      );
+
+      const checked = await post(`/api/v1/works/${workId}/consistency/check`)
+        .send({ rules: ['character_alias_mixed'] })
+        .expect(201);
+      expect(checked.body.data.run.rule_version).toBe('v2');
+      const findings = checked.body.data.findings as Array<{
+        id: string;
+        fingerprint: string;
+        paragraph_pid: string | null;
+        offset: number | null;
+        length: number | null;
+        suppressed: boolean;
+      }>;
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.paragraph_pid).toBe(pid);
+      expect(findings[0]?.offset).toBe(7);
+      expect(findings[0]?.length).toBe(2);
+      expect(findings[0]?.suppressed).toBe(false);
+
+      // 忽略后写入状态表，并跨 run 抑制（status 仍为 open，列表语义不变）
+      await patch(`/api/v1/works/${workId}/consistency/findings/${findings[0]!.id}`)
+        .send({ status: 'ignored', ignore_reason: '有意混用' })
+        .expect(200);
+      const listed = await get(`/api/v1/works/${workId}/consistency/ignores`).expect(200);
+      expect(listed.body.data.ignores).toHaveLength(1);
+      expect(listed.body.data.ignores[0].status).toBe('ignored');
+      expect(listed.body.data.ignores[0].reason).toBe('有意混用');
+
+      const rechecked = await post(`/api/v1/works/${workId}/consistency/check`)
+        .send({ rules: ['character_alias_mixed'] })
+        .expect(201);
+      expect(rechecked.body.data.findings[0].suppressed).toBe(true);
+      expect(rechecked.body.data.findings[0].status).toBe('open');
+
+      // 按指纹解除（DELETE），计数保留
+      const removed = await del(
+        `/api/v1/works/${workId}/consistency/ignores/${findings[0]!.fingerprint}`
+      ).expect(200);
+      expect(removed.body.data.removed).toBe(true);
+      const after = await post(`/api/v1/works/${workId}/consistency/check`)
+        .send({ rules: ['character_alias_mixed'] })
+        .expect(201);
+      expect(after.body.data.findings[0].suppressed).toBe(false);
+      const stats = await get(`/api/v1/works/${workId}/consistency/ignore-stats`).expect(200);
+      expect(stats.body.data.stats[0].ignore_count).toBe(1);
+
+      // 迁移结构：entity_id 放开 + 三个定位列可空（若漂移则这里先失败）
+      const columns = await dataSource.query(
+        `SELECT column_name, is_nullable FROM information_schema.columns
+          WHERE table_name = 'consistency_findings'
+            AND column_name IN ('entity_id','paragraph_pid','offset','length')
+          ORDER BY column_name`
+      ) as Array<{ column_name: string; is_nullable: string }>;
+      expect(columns).toEqual([
+        { column_name: 'entity_id', is_nullable: 'YES' },
+        { column_name: 'length', is_nullable: 'YES' },
+        { column_name: 'offset', is_nullable: 'YES' },
+        { column_name: 'paragraph_pid', is_nullable: 'YES' }
+      ]);
+    } finally {
+      env.PLOT_CONSISTENCY_CHARACTER_RULES = originalCharRules;
+      env.PLOT_CONSISTENCY_IGNORES = originalIgnores;
+    }
   });
 
   it('三开关关闭：伏笔 / 时间线 / 一致性端点全部 404，既有路径不受影响', async () => {
