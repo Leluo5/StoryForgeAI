@@ -84,3 +84,45 @@
 | --- | --- | --- |
 | 2026-12-17 | 立项 | W21 立项编号 M3c-9；建档 01/02/03：七项能力、D01–D09、3 个新端点、T01–T09（17 人日）；七切片开关默认关闭；大纲数据源记入开放问题 O1 |
 | 2026-12-17 | 交付 | T01–T09 全部落地：后端 `apps/api/src/writing`（聚合/检索/批量/元信息写入/联动）与 `packages/contracts`（`chapter-navigation.ts`、常量与阶段枚举），前端 `apps/web/src/workbench`（状态簇、三面板、搜索与 `Ctrl+G`、多选批量、卷头汇总、锚点联动、键盘拖拽）；迁移 `1762800001500-chapter-navigation-meta`、`1762800001600-chapter-navigation-volume-target`；前端全量 1541/1541、契约 412；1,000 章基准聚合 P95 ≈ 50ms、检索 ≈ 36ms；后端验收 4 条 P1 已修复待复验；数据库与 e2e 用例待 CI；七切片开关默认关闭 |
+| 2026-12-20 | P1 复验回写 | 基线 main `45a0d7b0` 本机逐条复跑 4 条 P1：迁移 4/4、服务与纯函数 12/12、HTTP e2e 9/9、合并 25/25、契约 10/10，1,000 章 bench 聚合 P95 67.44ms / 检索 13.48ms（PASS）；4 条 P1 均通过（P1-1 在 main 已改为不返回计数字段，缺陷面消失）；D09 由「部分完成」转「通过（本机）」。证据与边界见 §六 |
+
+## 六、W21 P1 复验证据（2026-12-20）
+
+> 授权：维护人明确授权本次把复验证据写入交付档案（`docs/04` 平时只读，本次只追加、不改旧记录）。
+> 基线：main `45a0d7b0`（本轮不合并、不推 main）。
+> 环境：Debian GNU/Linux 13.7｜Node v22.16.0｜pnpm 10.12.4｜PostgreSQL 17.12 + pgvector 0.8.0（`127.0.0.1:5433`）｜Redis 8.0.2（`127.0.0.1:6380`）。数据库与 Redis 由本机沙箱拉起（非 CI、非真机）；迁移 76 条已 up（含 `1762800001500` / `1762800001600`）。
+
+### 6.1 复跑命令与结果
+
+| 层 | 命令（工作目录 `apps/api`，`DATABASE_URL` 与 `TEST_DATABASE_URL` 同指 `storyforge_test`） | 结果 |
+| --- | --- | --- |
+| 迁移 up/down/up | `vitest run src/database/chapter-navigation.migration.test.ts` | **4/4 通过**（3.97s） |
+| 服务与纯函数 | `vitest run src/writing/chapter-navigation.service.test.ts src/writing/chapter-navigation.test.ts src/writing/chapter-batch.service.test.ts` | **12/12 通过**（6.11s） |
+| HTTP e2e | `vitest run test/chapter-navigation.e2e-spec.ts test/chapter-search.e2e-spec.ts test/chapter-batch.e2e-spec.ts` | **9/9 通过**（13.10s） |
+| 合并复跑 | 以上 7 文件一次执行 | **25/25 通过**（18.15s） |
+| 契约 | `pnpm --filter @storyforge/contracts exec vitest run src/chapter-navigation.test.ts` | **10/10 通过**（0.55s） |
+| 1,000 章基准 | `tsx bench/chapter-nav.bench.ts`（`DATABASE_URL=…storyforge_test`） | 聚合 P50 48.1 / **P95 67.44** / P99 67.44ms；检索 P50 11.06 / **P95 13.48** / P99 13.48ms；N=20（预热 3）→ 门禁 ≤300 / ≤500 **PASS** |
+| 本地全量门禁 | 仓库根 `pnpm run ci`（contracts build + lint + typecheck + test + build） | lint 6/6、typecheck 6/6、node `tests/node` 4/4、vitest **608 文件 / 5245 用例全绿**（1299.19s）、build 6/6，退出码 0 |
+
+### 6.2 4 条 P1 逐条复验
+
+| 编号 | 原问题 | main 现状 | 本轮证据 | 结论 |
+| --- | --- | --- | --- | --- |
+| P1-1 | 合并章节响应的 `invalidated_anchors` 恒为 4（TypeORM `manager.query()` 对 `UPDATE … RETURNING` 返回 `[rows,rowCount]`，`length` 恒为 2+2） | main 的 merge 响应已不含该计数字段（[chapter-batch.service.ts](../../../apps/api/src/writing/chapter-batch.service.ts#L238-L244)），锚点改由 `invalidateDuplicateAnchors()` 按重复 pid 标 `invalid` + `merge_pid_collision`（同文件 L247-L266） | 合并用例断言正文 4 段、`word_target` 1500、`version` 1、来源章删除、锚点 `status='invalid'`、评论 `anchor_status='orphaned'`、待办改挂、快照 `0/1`；5/5 通过 | **通过**（无计数字段，原缺陷面消失） |
+| P1-2 | `chapter-batch.service.db.test.ts` 每次插锚点都建 `plot_trees`，撞 `uq_plot_trees_work` | main 的合并用例只建一棵树（[chapter-batch.service.test.ts](../../../apps/api/src/writing/chapter-batch.service.test.ts#L106-L120)），锚点复用同一 `tree_id/node_id` | 该文件 5/5 通过，含 merge/移卷/拆卷/整体回滚 | **通过** |
+| P1-3 | 正文检索 DB 用例把不含关键词的正文期望为命中 | main 用例按真实正文与标题分别断言（[chapter-navigation.service.test.ts](../../../apps/api/src/writing/chapter-navigation.service.test.ts#L100-L121)） | `ChapterSearchService` 用例通过：正文 `线人` 命中 1 条并给 `paragraph_pid`/`snippet`/`offset=8`；标题 `雨夜` 命中 `titles`；无结果空分组；跨作品 404 | **通过** |
+| P1-4 | 非法入参断言 400，平台 `ZodValidationPipe` 实际统一 422 | main 检索 e2e 已按 422 断言（[chapter-search.e2e-spec.ts](../../../apps/api/test/chapter-search.e2e-spec.ts#L137-L145)：`limit=51`、缺 `q`） | 检索 e2e 3/3 通过；另用临时 e2e（`apps/api/test/chapter-meta-invalid.e2e-spec.ts`，**仅运行、未入库、运行后删除**）验证 `PATCH /chapters/:chapterId/meta` 的 `word_target=-1`、`stage='publishing'`、空 patch 均 422（1/1 通过） | **通过**；导航 meta 的 HTTP 层 422 尚无正式用例，列为观察项（建议后续补进 `chapter-navigation.e2e-spec.ts`） |
+
+### 6.3 结论与边界
+
+- **D09 结论**：由「部分完成（1541/1541、契约 412；4 条 P1 待复验；迁移与 e2e 待 CI）」更新为 **通过（本机）**——迁移 4/4、e2e 9/9、合并 25/25、契约 10/10、bench P95 达标；`03-任务规划` §九 同步。
+- **本次未执行**（如实标注，不替代为通过）：
+  - Playwright 浏览器 E2E（`m3c` 相关 spec）：沙箱未安装浏览器二进制、无 web 预览栈 → 未执行；需要环境：`pnpm exec playwright install` + 可启动的 web/api + 迁移库；或直接取远端 CI 浏览器作业结果。
+  - 远端 CI 复跑：沙箱无 GitHub 凭据（`gh auth status` 未登录，`api.github.com` 返回 403）→ 未执行；沿用 2026-12-18 远端 CI `50238404613` 记录，不重复声明为本次证据。
+  - 1,000 章基准未接入流水线（历史 P2-2 口径不变）：本次为本地脚本执行。
+
+### 6.4 版本记录（追加）
+
+| 版本 | 日期 | 变更 |
+| --- | --- | --- |
+| README 追加 §六 | 2026-12-20 | W21 4 条 P1 复验证据回写：命令、结果、环境、日期与逐条结论；D09 转「通过（本机）」；标注未执行的浏览器 E2E 与远端 CI |
