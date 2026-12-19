@@ -30,6 +30,7 @@ export const RUNTIME_FLAG_SENSITIVE_KEYS = [
   'CHARACTER_DUET',
   'CHARACTER_BINDING_V2',
   'CHARACTER_TEMPORAL_RELATIONS',
+  'CHARACTER_MAP',
   'AI_SUBGRAPH_INJECTION',
   'PLOT_CONSISTENCY_CHARACTER_RULES',
   'PLOT_CONSISTENCY_IGNORES'
@@ -109,6 +110,8 @@ export const RUNTIME_FLAG_BINDINGS = [
   { envKey: 'CHARACTER_BINDING_V2', webFlag: null, kind: 'service-only', sensitive: true },
   { envKey: 'CHARACTER_TEMPORAL_RELATIONS', webFlag: null, kind: 'service-only', sensitive: true },
   { envKey: 'CHARACTER_DUET', webFlag: null, kind: 'service-only', sensitive: true },
+  // 角色版图 AI 建图（独立能力开关；建图触发真实模型调用并批量写 character_relation）
+  { envKey: 'CHARACTER_MAP', webFlag: 'character.map', kind: 'dual', sensitive: true },
   { envKey: 'AI_SUBGRAPH_INJECTION', webFlag: null, kind: 'service-only', sensitive: true },
   // ── 剧情（W17 / W25a / W25b） ──
   { envKey: 'PLOT_FORESHADOW', webFlag: 'plot.foreshadow', kind: 'dual' },

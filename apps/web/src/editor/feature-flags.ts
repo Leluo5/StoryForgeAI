@@ -42,6 +42,8 @@ export type FeatureFlagKey =
   | 'plot.causal'
   // M3c-6 T16：角色弧光（默认关闭；关闭时角色面板「弧光」页签与成长事件阶段下拉不渲染）
   | 'character.arc'
+  // 角色版图 AI 建图独立开关（默认关闭；与后端 CHARACTER_MAP 组成 dual，关闭时不渲染建图入口）
+  | 'character.map'
   // M3c-6 T19：节拍模板落树（默认关闭；关闭时剧情侧栏「模板」页签不渲染）
   | 'plot.template'
   // M3c-6 T23：读者反馈闭环（默认关闭；关闭时作品级「反馈」页签、编辑器侧栏与节点反查不渲染）
@@ -113,6 +115,7 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'plot.infoGap': false,
   'plot.causal': false,
   'character.arc': false,
+  'character.map': false,
   'plot.template': false,
   'reader.feedback': false,
   'plot.health': false,
@@ -211,6 +214,7 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'plot.infoGap': readFeatureFlag('plot.infoGap', storage),
     'plot.causal': readFeatureFlag('plot.causal', storage),
     'character.arc': readFeatureFlag('character.arc', storage),
+    'character.map': readFeatureFlag('character.map', storage),
     'plot.template': readFeatureFlag('plot.template', storage),
     'reader.feedback': readFeatureFlag('reader.feedback', storage),
     'plot.health': readFeatureFlag('plot.health', storage),
