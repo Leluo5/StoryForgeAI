@@ -16,6 +16,8 @@ export interface ChapterEditorSnapshot {
 export interface ChapterEditorActions {
   /** 跳转到段落位置：滚动到中部并把光标落到块首（不产生 doc 变更） */
   jumpToBlock(pos: number): void;
+  /** 跳转到「段落 pid + 段内偏移」并选中命中词（5c 精确跳转；不改正文） */
+  jumpToParagraphOffset(pid: string | null, offset: number, length: number): void;
   /** 聚焦正文（Esc 归还焦点） */
   focus(): void;
   /** 打开本章查找条（5c「统一为规范名」预填） */

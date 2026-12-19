@@ -44,7 +44,7 @@ describe('ChapterOutlinePanel (W1 5a)', () => {
   it('defaults to the chapter outline and jumps through the editor bridge', () => {
     const jumpToBlock = vi.fn();
     const focus = vi.fn();
-    registerChapterEditorActions({ jumpToBlock, focus, openFind: vi.fn() });
+    registerChapterEditorActions({ jumpToBlock, jumpToParagraphOffset: vi.fn(), focus, openFind: vi.fn() });
     render(<ChapterOutlinePanel workId={WORK_ID} chapterId={CHAPTER_ID} />);
 
     expect(screen.getByText('雨夜')).toBeInTheDocument();
