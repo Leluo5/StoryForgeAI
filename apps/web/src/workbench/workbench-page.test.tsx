@@ -350,6 +350,42 @@ describe('WorkbenchRoute W25a 剧情 P1 前半程开关', () => {
   });
 });
 
+describe('WorkbenchRoute F6 聊天室入口', () => {
+  beforeEach(() => localStorage.clear());
+
+  const chatRoomsFixture = (): NonNullable<WorkbenchClient['chatRooms']> => ({
+    listRooms: vi.fn(async () => ({ rooms: [], total: 0 })),
+    createRoom: vi.fn(),
+    getRoom: vi.fn(),
+    deleteRoom: vi.fn(),
+    step: vi.fn(),
+    continueRoom: vi.fn()
+  }) as unknown as NonNullable<WorkbenchClient['chatRooms']>;
+
+  it('开关默认关闭：剧情页签无聊天室入口，深链只提示未开启且不请求 chat-rooms', async () => {
+    const chatRooms = chatRoomsFixture();
+    renderPage({ ...client(), chatRooms }, `/works/${workId}/write/${chapterId}?tab=plot&panel=chatroom`);
+    await screen.findByRole('heading', { name: '深链作品' });
+    expect((await screen.findAllByText('聊天室未开启；可在设置里按作者开启灰度。')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: '聊天室' })).toBeNull();
+    expect(chatRooms.listRooms).not.toHaveBeenCalled();
+  });
+
+  it('开启后剧情页签出现入口，点击在右栏打开发起会话界面', async () => {
+    localStorage.setItem('plot.chatRoom', '1');
+    const chatRooms = chatRoomsFixture();
+    renderPage({ ...client(), chatRooms }, `/works/${workId}/write/${chapterId}?tab=plot&panel=recommend`);
+    await screen.findByRole('heading', { name: '深链作品' });
+    await screen.findByRole('button', { name: '新建空树' });
+    const entries = await screen.findByLabelText('剧情强化入口');
+    await userEvent.click(within(entries).getByRole('button', { name: '聊天室' }));
+
+    expect(await screen.findByRole('heading', { name: '剧情推衍聊天室' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '新建会话' })).toBeInTheDocument();
+    await waitFor(() => expect(chatRooms.listRooms).toHaveBeenCalledWith(workId));
+  });
+});
+
 describe('WorkbenchRoute W19 工作台六项接入', () => {
   it('布局预设开启后渲染切换条，点击「改稿」切换右栏与宽度', async () => {
     localStorage.setItem('workbench.layout', '1');

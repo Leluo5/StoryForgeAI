@@ -34,6 +34,8 @@ export type FeatureFlagKey =
   | 'knowledge.recommend'
   // M3c-6 T03：章末钩子（默认关闭，按作者开启；关闭时三入口不渲染、API 404 优雅降级）
   | 'plot.hooks'
+  // F6：剧情推衍聊天室（默认关闭；关闭时剧情工作区入口与聊天室面板不渲染，不请求 chat-rooms）
+  | 'plot.chatRoom'
   // M3c-6 T08：读者信息差（默认关闭，按作者开启；关闭时作品级「信息差」视图与编辑器侧栏不渲染）
   | 'plot.infoGap'
   // M3c-6 T12：因果链体检（默认关闭；关闭时「因果」面板不渲染，API 404 优雅降级）
@@ -106,6 +108,8 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'knowledge-refs': false,
   'knowledge.recommend': false,
   'plot.hooks': false,
+  // F6：剧情推衍聊天室（默认关闭，按作者开启）
+  'plot.chatRoom': false,
   'plot.infoGap': false,
   'plot.causal': false,
   'character.arc': false,
@@ -189,6 +193,7 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'knowledge-refs': readFeatureFlag('knowledge-refs', storage),
     'knowledge.recommend': readFeatureFlag('knowledge.recommend', storage),
     'plot.hooks': readFeatureFlag('plot.hooks', storage),
+    'plot.chatRoom': readFeatureFlag('plot.chatRoom', storage),
     'plot.infoGap': readFeatureFlag('plot.infoGap', storage),
     'plot.causal': readFeatureFlag('plot.causal', storage),
     'character.arc': readFeatureFlag('character.arc', storage),
