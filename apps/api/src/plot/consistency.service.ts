@@ -689,9 +689,14 @@ export class ConsistencyService {
   /** 解除忽略（删除状态记录；计数保留） */
   async deleteIgnore(workId: string, authorId: string, fingerprint: string): Promise<boolean> {
     await this.assertOwnedWork(workId, authorId);
+    // 复合主键不能用 repository.delete(部分主键对象)：TypeORM 会拼成实体主键串，
+    // 这里显式走 QueryBuilder 只按 work_id + fingerprint 删除（指纹已含规则码）。
     const result = await this.dataSource
-      .getRepository(ConsistencyIgnoreEntity)
-      .delete({ work_id: workId, fingerprint });
+      .createQueryBuilder()
+      .delete()
+      .from(ConsistencyIgnoreEntity)
+      .where('work_id = :workId AND fingerprint = :fingerprint', { workId, fingerprint })
+      .execute();
     const removed = result.affected ?? 0;
     if (removed > 0) {
       await this.audit?.record(
