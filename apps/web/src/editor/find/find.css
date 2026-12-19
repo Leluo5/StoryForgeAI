@@ -1,0 +1,16 @@
+/* W1 · 5b 章内查找高亮：浅色命中 + 强调色当前命中 */
+.editor-find-match {
+  background: var(--color-find-match-bg, rgba(255, 214, 102, 0.35));
+  border-radius: 2px;
+}
+
+.editor-find-match--active {
+  background: var(--color-find-active-bg, #ffb648);
+  box-shadow: 0 0 0 1px var(--color-find-active-border, #d97706);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .editor-find-match--active {
+    transition: background-color 120ms ease-out;
+  }
+}

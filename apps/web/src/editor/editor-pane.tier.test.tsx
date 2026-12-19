@@ -28,7 +28,8 @@ vi.mock('./prosemirror-editor', async (importOriginal) => {
         focusAt: () => {},
         focusDecoration: () => {},
         setTier: (tier) => capturedTierChange?.(tier),
-        restoreTier: () => capturedTierChange?.('L0')
+        restoreTier: () => capturedTierChange?.('L0'),
+        scrollToPos: () => {}
       }));
       React.useEffect(() => {
         mountCount += 1;

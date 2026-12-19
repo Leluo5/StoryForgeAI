@@ -148,6 +148,18 @@ describe('readAllFeatureFlags', () => {
       'editor.selectionEntity': false,
       'editor.selectionGranularity': false,
       'editor.selectionDiscoverability': false,
+      // W1–W4：正文编辑器增强全部默认关
+      'editor.chapterOutline': false,
+      'editor.findReplace': false,
+      'editor.pasteSanitize': false,
+      'editor.consistencyChapter': false,
+      'editor.resumePosition': false,
+      'editor.sessionStats': false,
+      'editor.characterHover': false,
+      'editor.readingMode': false,
+      'editor.chapterExport': false,
+      'editor.paperTheme': false,
+      'editor.workReplace': false,
       // M3c-12 T01：命令面板开关默认关（palette.enabled，G1 前不开）
     });
   });
