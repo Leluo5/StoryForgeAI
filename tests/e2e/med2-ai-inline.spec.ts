@@ -32,8 +32,12 @@ async function prepareChapter(page: Page, title: string): Promise<{ location: Ch
   return { location, editor };
 }
 
-/** 右键打开菜单并走「润色 → 更网文」子菜单（T23 参数子菜单） */
-async function runPolishFromMenu(page: Page): Promise<void> {
+/** 右键打开菜单并走「润色 → 更网文」子菜单（T23 参数子菜单），返回本次选区任务的 task_id */
+async function runPolishFromMenu(page: Page): Promise<string> {
+  // 先挂响应等待：创建任务的响应是后续判定的确定信号（task_id 不靠猜、不靠扫列表）
+  const created = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/editor/selection-tasks')
+  );
   const editor = page.locator('.ProseMirror');
   await editor.click({ button: 'right' });
   await expect(page.getByRole('menu').first()).toBeVisible();
@@ -43,16 +47,30 @@ async function runPolishFromMenu(page: Page): Promise<void> {
   await expect(page.getByRole('menuitem', { name: '更网文' })).toBeVisible();
   await page.getByRole('menuitem', { name: '更网文' }).click();
   await expect(page.getByRole('menu')).toHaveCount(0);
+
+  const response = await created;
+  expect(response.ok()).toBe(true);
+  const body = await response.json() as { data?: { task_id?: string } };
+  const taskId = body.data?.task_id;
+  if (!taskId) throw new Error('创建选区任务未返回 task_id');
+  return taskId;
 }
 
-/** 等候选预览出现并返回候选文本 */
-async function waitCandidate(page: Page): Promise<string> {
+/** 等候选预览出现并返回候选文本：先等本次任务到达 succeeded，再断言预览 */
+async function waitCandidate(page: Page, taskId: string): Promise<string> {
+  // 轮询任务快照直到 succeeded：生成慢时等待时间随之拉长，而不是靠固定 30 秒兜底；
+  // 上限取 45 秒，留出比用例总超时更早失败并给出明确信息
+  await expect.poll(async () => {
+    const response = await page.request.get(`/api/v1/editor/selection-tasks/${encodeURIComponent(taskId)}`);
+    if (!response.ok()) return `http_${response.status()}`;
+    const body = await response.json() as { data?: { status?: string } };
+    return body.data?.status ?? 'unknown';
+  }, { timeout: 45_000, message: '等待选区 AI 任务到达 succeeded' }).toBe('succeeded');
+
   const preview = page.locator('.ai-candidate-preview');
-  await expect(preview).toBeVisible({ timeout: 30_000 });
+  await expect(preview).toBeVisible({ timeout: 15_000 });
   const text = (await page.locator('.ai-candidate-text').first().textContent())?.trim() ?? '';
   expect(text.length).toBeGreaterThan(0);
-  // 候选返回后紧接 succeeded，避免点亮后立即接受被「仍在生成中」拦截
-  await page.waitForTimeout(800);
   return text;
 }
 
@@ -69,8 +87,8 @@ test.describe('M-Ed-2 AI 内联（T29）', () => {
     }
     await page.keyboard.press('Escape');
 
-    await runPolishFromMenu(page);
-    const candidateText = await waitCandidate(page);
+    const taskId = await runPolishFromMenu(page);
+    const candidateText = await waitCandidate(page, taskId);
 
     // TC-07 / D22：预览只是装饰，接受前服务端正文与版本都不动
     const before = await getServerChapter(page, location);
@@ -95,8 +113,8 @@ test.describe('M-Ed-2 AI 内联（T29）', () => {
     const { location } = await prepareChapter(page, `M-Ed-2 拒绝 ${Date.now()}`);
     const before = await getServerChapter(page, location);
 
-    await runPolishFromMenu(page);
-    const candidateText = await waitCandidate(page);
+    const taskId = await runPolishFromMenu(page);
+    const candidateText = await waitCandidate(page, taskId);
 
     // TC-07：切 Markdown 读 doc 模型 —— 预览文本不得进入源文
     await page.getByRole('button', { name: 'Markdown' }).click();
