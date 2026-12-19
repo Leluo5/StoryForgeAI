@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
-import type { AiTask, AiTaskStatus } from '@storyforge/contracts';
+import type { AiTask, AiTaskStatus, CharacterMapTask, CharacterMapTaskSummary } from '@storyforge/contracts';
 import { retryAiTask } from '../ai/ai-client';
 import type { CharacterClient } from './character-client';
 import { characterErrorMessage } from './character-state';
@@ -56,6 +56,17 @@ function failureMessage(task: AiTask): string {
   return task.status === 'cancelled' ? '建图任务已取消' : 'AI 建图失败，请重试';
 }
 
+/** 成功统计口径：新增 = relations_created；跳过 = 缺失角色 + 自环 + 重复 + 类型未知 */
+function summaryText(summary: CharacterMapTaskSummary | null): string | null {
+  if (!summary) return null;
+  const skipped =
+    summary.relations_skipped_missing_char +
+    summary.relations_skipped_self +
+    summary.relations_skipped_dup +
+    summary.relations_skipped_unknown_type;
+  return `新增 ${summary.relations_created} 条 / 跳过 ${skipped} 条`;
+}
+
 export function CharacterMapAi(props: Props): JSX.Element | null {
   const {
     workId,
@@ -71,7 +82,7 @@ export function CharacterMapAi(props: Props): JSX.Element | null {
 
   const [phase, setPhase] = useState<Phase>('idle');
   const [taskId, setTaskId] = useState<string | null>(null);
-  const [task, setTask] = useState<AiTask | null>(null);
+  const [task, setTask] = useState<CharacterMapTask | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -102,7 +113,7 @@ export function CharacterMapAi(props: Props): JSX.Element | null {
     }
   }, [onCompleted]);
 
-  const applyTask = useCallback(async (next: AiTask, token: number): Promise<boolean> => {
+  const applyTask = useCallback(async (next: CharacterMapTask, token: number): Promise<boolean> => {
     if (!mountedRef.current || runRef.current !== token) return true;
     setTask(next);
     if (next.status === 'succeeded') {
@@ -124,7 +135,7 @@ export function CharacterMapAi(props: Props): JSX.Element | null {
     for (let attempt = 0; attempt < maxPolls; attempt += 1) {
       if (attempt > 0) await sleep(pollIntervalMs);
       if (!mountedRef.current || runRef.current !== token) return;
-      let next: AiTask;
+      let next: CharacterMapTask;
       try {
         next = await client.getCharacterMapTask(workId, id);
       } catch (cause) {
@@ -176,11 +187,11 @@ export function CharacterMapAi(props: Props): JSX.Element | null {
     setChecks(0);
     const token = ++runRef.current;
     try {
-      const { task: next } = await retryTask(workId, taskId);
+      await retryTask(workId, taskId);
       if (!mountedRef.current || runRef.current !== token) return;
-      setTask(next);
+      setTask(null);
       setPhase('active');
-      void poll(next.id, token);
+      void poll(taskId, token);
     } catch (cause) {
       if (!mountedRef.current || runRef.current !== token) return;
       setError(mapError(cause));
@@ -200,6 +211,7 @@ export function CharacterMapAi(props: Props): JSX.Element | null {
 
   const insufficient = characters.length < 2;
   const statusText = task ? STATUS_LABEL[task.status] : '正在提交建图任务';
+  const successSummary = task?.summary ? summaryText(task.summary) : null;
 
   if (!open) return null;
 
@@ -239,7 +251,9 @@ export function CharacterMapAi(props: Props): JSX.Element | null {
 
       {phase === 'succeeded' ? (
         <p className="character-map-ai__status" role="status">
-          建图完成，版图已刷新。若没有新增连线，可能是关系已存在或本次没有可用结果。
+          {successSummary
+            ? `建图完成：${successSummary}，版图已刷新。`
+            : '建图完成，版图已刷新。若没有新增连线，可能是关系已存在或本次没有可用结果。'}
         </p>
       ) : null}
       {phase === 'stalled' ? (
@@ -263,7 +277,10 @@ export function CharacterMapAi(props: Props): JSX.Element | null {
           <button type="button" disabled={busy} onClick={refresh}>刷新状态</button>
         ) : null}
         {phase === 'succeeded' ? (
-          <button type="button" disabled={busy} onClick={() => void refreshBoard()}>刷新版图</button>
+          <>
+            <button type="button" disabled={busy || insufficient} onClick={() => void start()}>重新建图</button>
+            <button type="button" disabled={busy} onClick={() => void refreshBoard()}>刷新版图</button>
+          </>
         ) : null}
         {phase === 'active' ? (
           <button type="button" onClick={onClose}>后台继续</button>
