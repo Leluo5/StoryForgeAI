@@ -6,7 +6,7 @@
 // - 条目不存在/非本人 → 404；作品非本人 → 403
 // - 作者限流（running / queued+running / 次每分钟 / 条目·次每小时）→ 429 RATE_LIMITED
 // - 同 entry + 同 kind（structure↔auto_tag 链）已 queued/running → 409 JOB_IN_FLIGHT
-// - Agent 解析序（§5.7.2）：请求 agent_id → 工具默认绑定 → 系统内置兜底
+// - Agent 解析序（§5.7.2 + §5.7.6 步 3）：请求 agent_id → 作者级工具绑定 → legacy 全局绑定 → 系统内置兜底
 //
 // 边界：本步只创建任务（不直写 L0、不执行）；kb.* 的 Worker 分派与 apply/dismiss 留步 4（K-Agent-2/3）。
 import {
@@ -29,6 +29,8 @@ import {
 } from '@storyforge/contracts';
 import { AgentEntity } from '../database/agent.entity';
 import { AiToolEntity } from '../database/ai-tool.entity';
+import { KnowledgeToolBindingEntity } from '../database/knowledge-tool-binding.entity';
+import { isKnowledgeBindableAgent } from '../agent/knowledge-bindable';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { WorkEntity } from '../database/work.entity';
 import { AgentService } from '../agent/agent.service';
@@ -199,7 +201,9 @@ export class KnowledgeAgentJobService {
   // ───────────────────────────── Agent 解析 ─────────────────────────────
 
   /**
-   * 解析序（§5.7.2）：请求覆写（若传且作者可用）→ 工具默认绑定（须为本作者 Agent）→ 系统内置兜底。
+   * 解析序（§5.7.2 + §5.7.6 步 3）：请求覆写（若传且作者可用）→ 作者级工具绑定（绑定行存在即生效，
+   * null 表示显式解绑并遮蔽 legacy）→ ai_tools.agent_id 的 legacy 全局绑定（须本作者）→ 系统内置兜底。
+   * D29：角色身份 Agent 不得执行知识库任务，请求显式指向时 409 AGENT_NOT_BINDABLE。
    * 外置通道/绑定不可用时不把 Job 打成参数错误，直接回落兜底。
    */
   private async resolveAgent(
@@ -210,14 +214,45 @@ export class KnowledgeAgentJobService {
     const repo = this.dataSource.getRepository(AgentEntity);
     if (requestedAgentId) {
       const requested = await repo.findOneBy({ id: requestedAgentId, author_id: authorId });
+      if (requested && !isKnowledgeBindableAgent(requested)) {
+        throw new ConflictException({
+          message: '角色 Agent 不能执行知识库任务',
+          details: { subcode: 'AGENT_NOT_BINDABLE', agent_id: requested.id, tool_id: tool.tool_id }
+        });
+      }
       if (requested && requested.status === 'active') {
         return { agentId: requested.id, source: 'request' };
       }
     }
+
+    const binding = await this.dataSource.getRepository(KnowledgeToolBindingEntity)
+      .findOneBy({ author_id: authorId, tool_id: tool.tool_id });
+    if (binding) {
+      // 作者已显式配置（含解绑 null）：以其为准，不再回落到 legacy 全局绑定
+      if (binding.agent_id) {
+        const bound = await repo.findOneBy({ id: binding.agent_id });
+        if (
+          bound &&
+          bound.author_id === authorId &&
+          bound.status === 'active' &&
+          isKnowledgeBindableAgent(bound)
+        ) {
+          return { agentId: bound.id, source: 'tool' };
+        }
+      }
+      const fallback = await this.agents.ensureDefaultAgent(authorId);
+      return { agentId: fallback.id, source: 'fallback' };
+    }
+
     if (tool.agent_id) {
       // ai_tools 为全局表：绑定 Agent 非本作者时视为未绑定，避免跨作者串用
       const bound = await repo.findOneBy({ id: tool.agent_id });
-      if (bound && bound.author_id === authorId && bound.status === 'active') {
+      if (
+        bound &&
+        bound.author_id === authorId &&
+        bound.status === 'active' &&
+        isKnowledgeBindableAgent(bound)
+      ) {
         return { agentId: bound.id, source: 'tool' };
       }
     }

@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException, ConflictException, BadRequestException, Inject } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import type {
   Agent,
@@ -21,6 +21,7 @@ import type {
 import { validateAgentIdentity } from '@storyforge/contracts';
 import { AgentEntity } from '../database/agent.entity';
 import { AiToolEntity } from '../database/ai-tool.entity';
+import { KnowledgeToolBindingEntity } from '../database/knowledge-tool-binding.entity';
 import { AuditService } from '../revision/audit.service';
 import { AgentVersionService } from './agent-version.service';
 import { AgentProvisionService } from './agent-provision.service';
@@ -28,6 +29,7 @@ import { AgentGroupService } from './agent-group.service';
 import { FlowProgressService } from './flow-progress.service';
 import { normalizeModelConfig } from './model-config';
 import { resolveCharacterId } from './agent-character-identity';
+import { isKnowledgeBindableAgent, isKnowledgeToolId } from './knowledge-bindable';
 
 const logger = new Logger('AgentService');
 
@@ -63,17 +65,31 @@ function toAgentSummary(entity: AgentEntity): AgentSummary {
   };
 }
 
-function toToolListItem(entity: AiToolEntity, boundAgent: AgentEntity | null): AiToolListItem {
+function toToolListItem(
+  entity: AiToolEntity,
+  boundAgent: AgentEntity | null,
+  // 有效绑定 Agent：知识库工具取作者级绑定（可能是 null），写作工具沿用 ai_tools.agent_id
+  effectiveAgentId: string | null = entity.agent_id
+): AiToolListItem {
   return {
     id: entity.id,
     tool_id: entity.tool_id,
     name: entity.name,
     description: entity.description,
-    agent_id: entity.agent_id,
+    agent_id: effectiveAgentId,
     enabled: entity.enabled,
     created_at: entity.created_at.toISOString(),
     updated_at: entity.updated_at.toISOString(),
-    bound_agent: boundAgent ? toAgentSummary(boundAgent) : null
+    bound_agent: boundAgent ? toAgentSummary(boundAgent) : null,
+    group: isKnowledgeToolId(entity.tool_id) ? 'knowledge' : 'writing'
+  };
+}
+
+function toAgentListItem(entity: AgentEntity, boundToolCount: number): AgentListItem {
+  return {
+    ...toAgent(entity),
+    bound_tool_count: boundToolCount,
+    knowledge_tool_bindable: isKnowledgeBindableAgent(entity)
   };
 }
 
@@ -139,7 +155,7 @@ export class AgentService {
     });
   }
 
-  /** 列出作者全部 Agent（含绑定工具数） */
+  /** 列出作者全部 Agent（含有效绑定工具数：写作工具 + 本人知识库绑定） */
   async listAgents(authorId: string): Promise<ListAgentsResponse> {
     const agents = await this.dataSource.getRepository(AgentEntity)
       .createQueryBuilder('agent')
@@ -147,26 +163,30 @@ export class AgentService {
       .orderBy('agent.created_at', 'ASC')
       .getMany();
     const tools = await this.dataSource.getRepository(AiToolEntity).find();
-    const items: AgentListItem[] = agents.map((agent) => ({
-      ...toAgent(agent),
-      bound_tool_count: tools.filter((t) => t.agent_id === agent.id).length
-    }));
+    const bindings = await this.resolveToolBindings(authorId, tools);
+    const counts = new Map<string, number>();
+    for (const { agentId } of bindings.values()) {
+      if (agentId) counts.set(agentId, (counts.get(agentId) ?? 0) + 1);
+    }
+    const items: AgentListItem[] = agents.map((agent) => toAgentListItem(agent, counts.get(agent.id) ?? 0));
     return { agents: items };
   }
 
-  /** 获取单个 Agent 详情（含已绑定工具列表） */
+  /** 获取单个 Agent 详情（含已绑定工具列表，知识库工具按作者绑定表统计） */
   async getAgentDetail(authorId: string, agentId: string): Promise<GetAgentDetailResponse> {
     const repo = this.dataSource.getRepository(AgentEntity);
     const agent = await repo.findOneBy({ id: agentId, author_id: authorId });
     if (!agent) throw new NotFoundException('Agent not found');
 
     const tools = await this.dataSource.getRepository(AiToolEntity).find();
-    const boundTools = tools.filter((t) => t.agent_id === agent.id);
-    const boundToolItems: AiToolListItem[] = boundTools.map((t) =>
-      toToolListItem(t, agent)
-    );
+    const bindings = await this.resolveToolBindings(authorId, tools);
+    const boundTools = tools.filter((tool) => bindings.get(tool.tool_id)?.agentId === agent.id);
+    const boundToolItems: AiToolListItem[] = boundTools.map((tool) => {
+      const binding = bindings.get(tool.tool_id)!;
+      return toToolListItem(tool, binding.agent, binding.agentId);
+    });
     return {
-      agent: { ...toAgent(agent), bound_tool_count: boundTools.length },
+      agent: toAgentListItem(agent, boundTools.length),
       tools: boundToolItems
     };
   }
@@ -262,6 +282,13 @@ export class AgentService {
         .set({ agent_id: null })
         .where('agent_id = :agentId', { agentId })
         .execute();
+      // 知识库工具的作者级绑定同样解绑（保留行=显式解绑，解析回落系统兜底）
+      await manager.getRepository(KnowledgeToolBindingEntity)
+        .createQueryBuilder()
+        .update()
+        .set({ agent_id: null })
+        .where('agent_id = :agentId', { agentId })
+        .execute();
       await this.auditService.record(authorId, 'agent_delete', 'ai_agent', agent.id, {
         name: agent.name
       });
@@ -269,28 +296,33 @@ export class AgentService {
     });
   }
 
-  /** 列出全部工具（含绑定 Agent 概要） */
+  /** 列出全部工具（含有效绑定 Agent 概要；知识库工具按作者绑定表） */
   async listTools(authorId: string): Promise<ListToolsResponse> {
     const tools = await this.dataSource.getRepository(AiToolEntity)
       .createQueryBuilder('tool')
       .orderBy('tool.tool_id', 'ASC')
       .getMany();
-    const agentIds = [...new Set(tools.map((t) => t.agent_id).filter(Boolean))] as string[];
-    const agents = agentIds.length
-      ? await this.dataSource.getRepository(AgentEntity).find({ where: agentIds.map((id) => ({ id })) })
-      : [];
-    const agentMap = new Map(agents.map((a) => [a.id, a]));
-    const items = tools.map((t) => toToolListItem(t, t.agent_id ? agentMap.get(t.agent_id) ?? null : null));
+    const bindings = await this.resolveToolBindings(authorId, tools);
+    const items = tools.map((tool) => {
+      const binding = bindings.get(tool.tool_id)!;
+      return toToolListItem(tool, binding.agent, binding.agentId);
+    });
     return { tools: items };
   }
 
-  /** 更新工具（绑定 Agent / 启停 / 改名）；停用工具时若其绑定 Agent 为默认则不阻断，仅提示 */
+  /**
+   * 更新工具（绑定 Agent / 启停 / 改名）。
+   * - 写作工具：绑定写 ai_tools.agent_id（历史口径不变）
+   * - 知识库工具（§5.7.6 步 3）：按作者写 knowledge_tool_bindings；agent_id=null 表示显式解绑
+   * - D29：角色身份 Agent（role_agent / character_id 非空）不可绑定知识库工具 → 409 AGENT_NOT_BINDABLE
+   */
   async updateTool(authorId: string, toolId: string, input: UpdateToolInput): Promise<{ tool: AiToolListItem; warning: string | null }> {
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(AiToolEntity);
       const tool = await repo.findOneBy({ tool_id: toolId });
       if (!tool) throw new NotFoundException('AI tool not found');
 
+      const knowledge = isKnowledgeToolId(tool.tool_id);
       if (input.name !== undefined) tool.name = input.name;
       if (input.description !== undefined) tool.description = input.description;
       if (input.enabled !== undefined) tool.enabled = input.enabled;
@@ -298,23 +330,31 @@ export class AgentService {
         if (input.agent_id !== null) {
           const agent = await manager.getRepository(AgentEntity).findOneBy({ id: input.agent_id, author_id: authorId });
           if (!agent) throw new NotFoundException('Agent not found');
+          if (knowledge && !isKnowledgeBindableAgent(agent)) {
+            throw new ConflictException({
+              message: '角色 Agent 不能绑定知识库工具',
+              details: { subcode: 'AGENT_NOT_BINDABLE', tool_id: tool.tool_id, agent_id: agent.id }
+            });
+          }
         }
-        tool.agent_id = input.agent_id;
+        if (knowledge) {
+          // ai_tools.agent_id 是跨作者共享的全局值，知识库绑定落作者级绑定表，legacy 字段保持不动
+          await this.writeKnowledgeBinding(manager, authorId, tool.tool_id, input.agent_id);
+        } else {
+          tool.agent_id = input.agent_id;
+        }
       }
       await manager.save(tool);
 
-      let warning: string | null = null;
-      if (input.enabled === false && tool.agent_id) {
-        warning = '工具已停用，进行中的 AI 任务不受影响，新任务将被拒绝';
-      }
-      const boundAgent = tool.agent_id
-        ? await manager.getRepository(AgentEntity).findOneBy({ id: tool.agent_id })
+      const binding = await this.readEffectiveBinding(manager, authorId, tool);
+      const warning = input.enabled === false && binding.agentId
+        ? '工具已停用，进行中的 AI 任务不受影响，新任务将被拒绝'
         : null;
       await this.auditService.record(authorId, 'ai_tool_update', 'ai_tool', tool.id, {
         tool_id: tool.tool_id,
         fields: Object.keys(input)
       });
-      return { tool: toToolListItem(tool, boundAgent), warning };
+      return { tool: toToolListItem(tool, binding.agent, binding.agentId), warning };
     });
   }
 
@@ -326,6 +366,93 @@ export class AgentService {
       throw new ConflictException({ message: 'AI tool is disabled', details: { tool_id: toolId } });
     }
     return { tool, agentId: tool.agent_id };
+  }
+
+  /**
+   * 按作者解析工具的有效绑定（§5.7.6 步 3）。
+   * 写作工具沿用 ai_tools.agent_id；知识库工具以作者绑定行为准（存在即生效，null 表示显式解绑），
+   * 无绑定行时才回落到 ai_tools.agent_id 的 legacy 全局值；知识库绑定 Agent 必须归属该作者。
+   */
+  private async resolveToolBindings(
+    authorId: string,
+    tools: AiToolEntity[]
+  ): Promise<Map<string, { agentId: string | null; agent: AgentEntity | null }>> {
+    const knowledgeToolIds = tools
+      .filter((tool) => isKnowledgeToolId(tool.tool_id))
+      .map((tool) => tool.tool_id);
+    const rows = knowledgeToolIds.length
+      ? await this.dataSource.getRepository(KnowledgeToolBindingEntity).find({
+          where: { author_id: authorId, tool_id: In(knowledgeToolIds) }
+        })
+      : [];
+    const rowMap = new Map(rows.map((row) => [row.tool_id, row.agent_id]));
+
+    const candidateOf = (tool: AiToolEntity): string | null =>
+      isKnowledgeToolId(tool.tool_id) && rowMap.has(tool.tool_id)
+        ? rowMap.get(tool.tool_id) ?? null
+        : tool.agent_id;
+
+    const candidateIds = new Set<string>();
+    for (const tool of tools) {
+      const candidate = candidateOf(tool);
+      if (candidate) candidateIds.add(candidate);
+    }
+    const agents = candidateIds.size
+      ? await this.dataSource.getRepository(AgentEntity).find({ where: { id: In([...candidateIds]) } })
+      : [];
+    const agentMap = new Map(agents.map((agent) => [agent.id, agent]));
+
+    const resolved = new Map<string, { agentId: string | null; agent: AgentEntity | null }>();
+    for (const tool of tools) {
+      const candidate = candidateOf(tool);
+      const agent = candidate ? agentMap.get(candidate) ?? null : null;
+      // 知识库工具只认本作者 Agent（legacy 全局值可能属于别的作者）
+      const usable = isKnowledgeToolId(tool.tool_id)
+        ? agent && agent.author_id === authorId ? agent : null
+        : agent;
+      resolved.set(tool.tool_id, { agentId: usable?.id ?? null, agent: usable });
+    }
+    return resolved;
+  }
+
+  /** 事务内读取单个工具的有效绑定（写入后回包用） */
+  private async readEffectiveBinding(
+    manager: EntityManager,
+    authorId: string,
+    tool: AiToolEntity
+  ): Promise<{ agentId: string | null; agent: AgentEntity | null }> {
+    const knowledge = isKnowledgeToolId(tool.tool_id);
+    let candidate = tool.agent_id;
+    if (knowledge) {
+      const row = await manager.getRepository(KnowledgeToolBindingEntity)
+        .findOneBy({ author_id: authorId, tool_id: tool.tool_id });
+      if (row) candidate = row.agent_id;
+    }
+    if (!candidate) return { agentId: null, agent: null };
+    const agent = await manager.getRepository(AgentEntity).findOneBy({ id: candidate });
+    const usable = knowledge ? (agent && agent.author_id === authorId ? agent : null) : agent;
+    return { agentId: usable?.id ?? null, agent: usable };
+  }
+
+  /** 知识库工具按 (author_id, tool_id) 落作者级绑定；agent_id=null 为显式解绑 */
+  private async writeKnowledgeBinding(
+    manager: EntityManager,
+    authorId: string,
+    toolId: string,
+    agentId: string | null
+  ): Promise<void> {
+    const repo = manager.getRepository(KnowledgeToolBindingEntity);
+    const existing = await repo.findOneBy({ author_id: authorId, tool_id: toolId });
+    if (existing) {
+      existing.agent_id = agentId;
+      await repo.save(existing);
+      return;
+    }
+    const row = repo.create();
+    row.author_id = authorId;
+    row.tool_id = toolId;
+    row.agent_id = agentId;
+    await repo.save(row);
   }
 
   private async clearOtherDefaults(manager: EntityManager, authorId: string): Promise<void> {

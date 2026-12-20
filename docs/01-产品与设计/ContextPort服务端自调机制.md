@@ -263,3 +263,17 @@ writing | ai-task/     → Handler 只依赖 Port 接口
 | 工具 | 迁移 `1762800002900` | 注册 `kb.type_detect` / `kb.structure` / `kb.auto_tag`；`kb.link_suggest` / `kb.consistency_check` 留步 4 |
 | 端点 | `POST /api/knowledge/jobs`（202） | Agent 解析序「请求覆写 → 工具默认绑定（须本作者）→ 系统兜底」；批量上限 422、`TOOL_DISABLED` / `JOB_IN_FLIGHT` 409、作者限流 429 |
 | 边界 | 只创建 `queued`，不投递 `knowledge-jobs` 队列 | `kb.*` 的 Worker 分派、§5.7.4 `result` 产物、apply/dismiss 与绑定管理 UI/表留步 3/4；不新增运行态开关 |
+
+### 11.6 步 3 交付边界（2026-12-20 · 配置挂载后端）
+
+> 步 3 只做**知识库工具的作者级执行 Agent 绑定**，不改 ContextPort 的组装语义、预算与 fail-open（§一～§十 与 §11.1–§11.5 全部继续有效）。
+
+| 项 | 落点 | 说明 |
+| --- | --- | --- |
+| 存储 | 迁移 `1762800003000-knowledge-tool-bindings` | `knowledge_tool_bindings(author_id, tool_id, agent_id)`，`UNIQUE(author_id, tool_id)`；`null` 表示显式解绑 |
+| 绑定接口 | `PATCH /api/v1/ai-tools/:toolId` | 复用 M3b 既有路由；`kb.*` 写作者级绑定表，`ai_tools.agent_id` 仅作 legacy 兜底 |
+| 读取接口 | `GET /api/v1/ai-tools` / `GET /api/v1/ai-agents` / `GET /api/v1/ai-agents/:agentId` | 增 `group` 与 `knowledge_tool_bindable`（可选字段，服务端始终返回） |
+| Job 解析 | `knowledge-agent-jobs.service.ts#resolveAgent` | 请求 `agent_id` → 作者绑定行（`null` 直接兜底）→ legacy 全局绑定（须本作者）→ 系统兜底 |
+| D29 | `agent/knowledge-bindable.ts` | 角色身份 Agent 不可绑定/执行，409 `AGENT_NOT_BINDABLE` |
+| 边界 | 不做 Worker、`result`、apply/dismiss，不改 ContextPort | 前端选择器另派；不新增运行态开关 |
+

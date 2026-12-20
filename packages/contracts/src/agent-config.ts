@@ -86,6 +86,10 @@ export const aiToolConfigSchema = z.object({
 export type Agent = z.infer<typeof agentSchema>;
 export type AiToolConfig = z.infer<typeof aiToolConfigSchema>;
 
+// 工具分组（接口契约 §5.7.6 · 步 3）：kb. 前缀为知识库工具，其余归写作工具
+export const aiToolGroupSchema = z.enum(['writing', 'knowledge']);
+export type AiToolGroup = z.infer<typeof aiToolGroupSchema>;
+
 // 绑定 Agent 概要（工具列表/Agent 列表的关联展示）
 export const agentSummarySchema = z.object({
   id,
@@ -150,13 +154,18 @@ export type UpdateToolInput = z.input<typeof updateToolRequestSchema>;
 
 // Agent 列表项：含绑定工具数
 export const agentListItemSchema = agentSchema.extend({
-  bound_tool_count: z.number().int().nonnegative()
+  bound_tool_count: z.number().int().nonnegative(),
+  // 接口契约 §5.7.6 · 步 3：是否可作为知识库工具的执行 Agent（D29：角色 Agent 为 false）。
+  // 可选以兼容旧客户端；服务端始终返回。
+  knowledge_tool_bindable: z.boolean().optional()
 });
 export type AgentListItem = z.infer<typeof agentListItemSchema>;
 
 // 工具列表项：含绑定 Agent 概要
 export const aiToolListItemSchema = aiToolConfigSchema.extend({
-  bound_agent: agentSummarySchema.nullable()
+  bound_agent: agentSummarySchema.nullable(),
+  // 工具分组；可选以兼容旧客户端，服务端始终返回
+  group: aiToolGroupSchema.optional()
 });
 export type AiToolListItem = z.infer<typeof aiToolListItemSchema>;
 

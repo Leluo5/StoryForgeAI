@@ -8,6 +8,8 @@ import {
   updateAgentV2RequestSchema,
   agentV2Schema,
   agentSchema,
+  agentListItemSchema,
+  aiToolListItemSchema,
   // M4-T4 新增
   archiveAgentSchema,
   rollbackAgentSchema,
@@ -210,5 +212,53 @@ describe('M4-T4 agent management request schemas', () => {
       expect(resetRoleDefaultFlowSchema.safeParse({ mode: 'replace' }).success).toBe(true);
       expect(resetRoleDefaultFlowSchema.safeParse({ mode: 'other' }).success).toBe(false);
     });
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// 接口契约 §5.7.6 配置挂载（步 3）：知识库分组与 Agent 可绑定性
+// ═══════════════════════════════════════════════════════════════════
+
+describe('§5.7.6 知识库工具分组 / Agent 可绑定性字段', () => {
+  const toolBase = {
+    id: '99999999-9999-4999-8999-999999999999',
+    tool_id: 'kb.structure',
+    name: '结构化拆分',
+    description: null,
+    agent_id: null,
+    enabled: true,
+    created_at: '2026-12-20T00:00:00.000Z',
+    updated_at: '2026-12-20T00:00:00.000Z'
+  };
+
+  const agentBase = {
+    id: AGENT_ID,
+    author_id: PID,
+    name: '库务执行者',
+    platform: 'mock',
+    platform_config: {},
+    model_id: 'mock-default',
+    model_config: {},
+    status: 'active',
+    is_default: false,
+    description: '',
+    character_id: null,
+    created_at: '2026-12-20T00:00:00.000Z',
+    updated_at: '2026-12-20T00:00:00.000Z'
+  };
+
+  it('aiToolListItemSchema accepts group=knowledge and stays backward compatible when omitted', () => {
+    expect(aiToolListItemSchema.parse({ ...toolBase, bound_agent: null, group: 'knowledge' }).group).toBe('knowledge');
+    expect(aiToolListItemSchema.parse({ ...toolBase, bound_agent: null }).group).toBeUndefined();
+    expect(aiToolListItemSchema.safeParse({ ...toolBase, bound_agent: null, group: 'other' }).success).toBe(false);
+  });
+
+  it('agentListItemSchema exposes optional knowledge_tool_bindable', () => {
+    const bindable = agentListItemSchema.parse({ ...agentBase, bound_tool_count: 2, knowledge_tool_bindable: true });
+    expect(bindable.knowledge_tool_bindable).toBe(true);
+    expect(agentListItemSchema.parse({ ...agentBase, bound_tool_count: 0 }).knowledge_tool_bindable).toBeUndefined();
+    expect(
+      agentListItemSchema.safeParse({ ...agentBase, bound_tool_count: 0, knowledge_tool_bindable: 'yes' }).success
+    ).toBe(false);
   });
 });
