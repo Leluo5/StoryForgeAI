@@ -163,6 +163,68 @@ describe('KnowledgeJobPanel · 进度', () => {
     });
     expect(screen.getByText('3/4 · 75% · kb.auto_tag')).toBeInTheDocument();
   });
+
+  it('SSE 按事件推进：queued → running → progress 状态与进度即时更新', async () => {
+    const queued = jobFixture({
+      status: 'queued',
+      result: {},
+      progress: { stage: 'kb.auto_tag', processed: 0, total: 2, percent: 0 }
+    });
+    await openJob(queued);
+    expect(await screen.findByText('排队中')).toBeInTheDocument();
+
+    const options = subscribeJobEvents.mock.calls[0]?.[1] as { onEvent: (event: unknown) => void };
+    act(() => {
+      options.onEvent({ seq: 2, type: 'running', job_id: 'job-1', at: NOW });
+    });
+    await waitFor(() => {
+      expect(screen.getByText('执行中')).toBeInTheDocument();
+    });
+
+    act(() => {
+      options.onEvent({
+        seq: 3,
+        type: 'progress',
+        job_id: 'job-1',
+        progress: { stage: 'kb.auto_tag', processed: 1, total: 2, percent: 50 },
+        at: NOW
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('progressbar', { name: '任务进度' })).toHaveAttribute('aria-valuenow', '50');
+    });
+    expect(screen.getByText('1/2 · 50% · kb.auto_tag')).toBeInTheDocument();
+  });
+
+  it('running → succeeded：终态事件后直接在详情落位结果，无需退出重进', async () => {
+    const running = jobFixture({
+      status: 'running',
+      result: {},
+      progress: { stage: 'kb.auto_tag', processed: 0, total: 1, percent: 0 }
+    });
+    await openJob(running);
+    const stream = subscribeJobEvents.mock.results[0]?.value as { close: Mock };
+
+    // 终态事件后回拉详情：result 落位
+    getJob.mockResolvedValue(
+      jobFixture({ status: 'succeeded', progress: { stage: 'kb.auto_tag', processed: 1, total: 1, percent: 100 } })
+    );
+    const options = subscribeJobEvents.mock.calls[0]?.[1] as { onEvent: (event: unknown) => void };
+    act(() => {
+      options.onEvent({ seq: 4, type: 'succeeded', job_id: 'job-1', payload: { result: {} }, at: NOW });
+    });
+
+    // 仍停留在详情视图（未返回列表），结果与已完成徽标就位
+    expect(await screen.findByText('世界观')).toBeInTheDocument();
+    expect(screen.getByTestId('job-result')).toBeInTheDocument();
+    expect(screen.getByLabelText('库务任务详情')).toBeInTheDocument();
+    expect(screen.getByText('已完成')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar', { name: '任务进度' })).not.toBeInTheDocument();
+    expect(getJob).toHaveBeenCalledTimes(2);
+    await waitFor(() => {
+      expect(stream.close).toHaveBeenCalled();
+    });
+  });
 });
 
 describe('KnowledgeJobPanel · 结果渲染（各 kind）', () => {

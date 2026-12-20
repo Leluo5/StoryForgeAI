@@ -38,6 +38,7 @@ import {
   applicableFieldsOf,
   isJobActive,
   isKnowledgeAgentJobKind,
+  jobAfterEvent,
   jobProgressPercent,
   jobProgressText,
   jobResultMeta,
@@ -381,13 +382,16 @@ export function KnowledgeJobPanel({
     [refreshJob]
   );
 
-  // ── 进度：运行中订阅 SSE，终态事件回拉完整 job（§5.7.2 / §5.7.3） ──
+  // ── 进度：运行中订阅 SSE，按事件推进状态/进度，终态事件回拉完整 job（§5.7.2 / §5.7.3） ──
   const activeJobId = selected !== null && view === 'detail' && isJobActive(selected) ? selected.id : null;
   useEffect(() => {
     if (activeJobId === null) return;
     const stream = knowledgeClient.subscribeJobEvents(activeJobId, {
       onEvent: (event) => {
-        setSelected((prev) => (prev && prev.id === event.job_id && event.progress ? { ...prev, progress: event.progress } : prev));
+        // queued → running → progress → succeeded/failed：状态与进度即时推进，无需退出重进
+        setSelected((prev) => (prev === null ? prev : jobAfterEvent(prev, event)));
+        setJobs((prev) => prev.map((item) => jobAfterEvent(item, event)));
+        // 终态：回拉 result / error / 消费态
         if (event.type === 'succeeded' || event.type === 'failed' || event.type === 'cancelled') {
           void refreshJob(activeJobId, true);
         }

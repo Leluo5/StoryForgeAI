@@ -17,6 +17,7 @@ import type {
   KnowledgeAgentJobResultMeta,
   KnowledgeJob,
   KnowledgeJobApplyField,
+  KnowledgeJobEvent,
   KnowledgeJobStatus,
   KnowledgeJobTagMode
 } from '@storyforge/contracts';
@@ -101,6 +102,30 @@ export function applicableFieldsOf(kind: string): KnowledgeJobApplyField[] {
 /** 作业是否仍在推进（用于进度条与 SSE 订阅） */
 export function isJobActive(job: Pick<KnowledgeJob, 'status'>): boolean {
   return job.status === 'queued' || job.status === 'running';
+}
+
+/**
+ * SSE 事件推进作业视图（接口契约 §5.7.2：queued → running → progress → 终态）。
+ * 只推进状态与进度；`result` / `error` / 消费态以终态回拉的 GET 详情为准。
+ * 非本作业事件、非进度事件缺 `progress` 时保持原进度。
+ */
+export function jobAfterEvent(job: KnowledgeJob, event: KnowledgeJobEvent): KnowledgeJob {
+  if (event.job_id !== job.id) return job;
+  const progress = event.progress ?? job.progress;
+  switch (event.type) {
+    case 'queued':
+      return { ...job, status: 'queued', progress };
+    case 'running':
+      return { ...job, status: 'running', progress };
+    case 'progress':
+      return { ...job, status: job.status === 'queued' ? 'running' : job.status, progress };
+    case 'succeeded':
+    case 'failed':
+    case 'cancelled':
+      return { ...job, status: event.type, progress };
+    default:
+      return job;
+  }
 }
 
 /** 进度百分比：优先服务端 percent，缺省按 processed/total，钳制 0–100 */

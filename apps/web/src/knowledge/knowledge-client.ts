@@ -48,6 +48,8 @@ import {
   knowledgeFlagsRequestSchema,
   knowledgeEntryPurgeRequestSchema,
   knowledgeJobEventSchema,
+  knowledgeJobEventTypeSchema,
+  knowledgeJobProgressSchema,
   knowledgeErrorCode,
   knowledgeDetectTypeRequestSchema,
   knowledgeDetectTypeResponseSchema,
@@ -359,7 +361,65 @@ export interface KnowledgeJobSubscribeOptions {
   onStateChange?: (state: KnowledgeStreamState) => void;
 }
 
-const JOB_EVENT_TYPES = ['queued', 'running', 'progress', 'succeeded', 'failed', 'cancelled'] as const;
+/** 事件类型全集（§5.7.2：`event:` 行与 data 顶层 `type` 同值） */
+const JOB_EVENT_TYPES: readonly KnowledgeJobEvent['type'][] = knowledgeJobEventTypeSchema.options;
+
+/** 终态事件：投递后关闭流，避免 EventSource 自动重连反复回放（§5.7.2「终态事件后关闭流」） */
+const TERMINAL_JOB_EVENT_TYPES: readonly KnowledgeJobEvent['type'][] = ['succeeded', 'failed', 'cancelled'];
+
+/** 一帧 SSE 的原始组成：`event:` 行 / `id:` 行 / `data:` 行 */
+export interface KnowledgeJobEventFrame {
+  /** `event:` 行（具名事件类型）；缺省为 null */
+  eventType?: string | null;
+  /** `id:` 行 = `job_events.event_seq`，用于 `Last-Event-ID` / `?after_seq=` 断线补取 */
+  eventId?: string | null;
+  /** `data:` 行（完整事件 JSON） */
+  data: string;
+}
+
+/**
+ * 解析一帧 SSE 为契约事件（`knowledgeJobEventSchema`）。
+ * 帧口径（接口契约 §5.7.2 v1.3.9）：
+ * `event: <type>` + `id: <event_seq>` + `data: {seq,type,job_id,progress?,payload?,at}`。
+ * - `type` 以 data 顶层为准，缺省回退 `event:` 行；未知类型整帧忽略。
+ * - `seq` 以 data 顶层为准，缺省回退 `id:` 行。
+ * - 进度事件的 `progress` 读顶层（兼容仍放在 `payload.progress` 的帧）。
+ * - `payload` / `at` 原样保留；非法 JSON 返回 null（不回调、不打断流）。
+ */
+export function parseKnowledgeJobEvent(frame: KnowledgeJobEventFrame, jobId: string): KnowledgeJobEvent | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(frame.data);
+  } catch {
+    return null;
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const data = raw as Record<string, unknown>;
+
+  const type = knowledgeJobEventTypeSchema.safeParse(
+    typeof data.type === 'string' && data.type.length > 0 ? data.type : (frame.eventType ?? '')
+  );
+  if (!type.success) return null;
+
+  const idLine = frame.eventId !== null && frame.eventId !== undefined && frame.eventId !== '' ? Number(frame.eventId) : NaN;
+  const seqCandidate = typeof data.seq === 'number' ? data.seq : idLine;
+  const seq = Number.isInteger(seqCandidate) && seqCandidate >= 0 ? seqCandidate : 0;
+
+  const payload =
+    typeof data.payload === 'object' && data.payload !== null && !Array.isArray(data.payload)
+      ? (data.payload as Record<string, unknown>)
+      : undefined;
+  const progress = knowledgeJobProgressSchema.safeParse(data.progress ?? payload?.progress);
+
+  return {
+    seq,
+    type: type.data,
+    job_id: typeof data.job_id === 'string' && data.job_id.length > 0 ? data.job_id : jobId,
+    ...(progress.success ? { progress: progress.data } : {}),
+    ...(payload !== undefined ? { payload } : {}),
+    at: typeof data.at === 'string' && data.at.length > 0 ? data.at : new Date().toISOString()
+  };
+}
 
 function subscribeJobEvents(jobId: string, options: KnowledgeJobSubscribeOptions): KnowledgeJobStream {
   const since = Number.isFinite(options.since) ? options.since : undefined;
@@ -367,6 +427,8 @@ function subscribeJobEvents(jobId: string, options: KnowledgeJobSubscribeOptions
   const source = new EventSource(url, { withCredentials: true });
   let closed = false;
   let state: KnowledgeStreamState = 'connecting';
+  /** 已投递帧（`seq:type`）：断线重连服务端按 seq 重放，按帧去重保证不重复推进 */
+  const delivered = new Set<string>();
 
   function setState(next: KnowledgeStreamState): void {
     if (state === next) return;
@@ -375,45 +437,39 @@ function subscribeJobEvents(jobId: string, options: KnowledgeJobSubscribeOptions
     options.onStateChange?.(next);
   }
 
-  function dispatch(rawType: string, rawId: string | null, data: string): void {
-    let obj: { seq?: number; type?: string; job_id?: string; progress?: KnowledgeJobEvent['progress']; payload?: Record<string, unknown>; at?: string };
-    try {
-      obj = JSON.parse(data) as { seq?: number; type?: string; job_id?: string; progress?: KnowledgeJobEvent['progress']; payload?: Record<string, unknown>; at?: string };
-    } catch {
-      return; // 非法 JSON 帧：忽略
-    }
-    if (!obj || typeof obj !== 'object' || !obj.type) return;
-    const type = obj.type as KnowledgeJobEvent['type'];
-    if (!JOB_EVENT_TYPES.includes(type)) return;
-    const parsedId = rawId !== null ? Number(rawId) : NaN;
-    const seq = Number.isFinite(obj.seq) ? Number(obj.seq) : Number.isFinite(parsedId) ? parsedId : 0;
-    options.onEvent({
-      seq,
-      type,
-      job_id: obj.job_id ?? jobId,
-      ...(obj.progress ? { progress: obj.progress } : {}),
-      ...(obj.payload ? { payload: obj.payload } : {}),
-      at: obj.at ?? new Date().toISOString()
-    });
+  /** 关闭流：主动 close 与终态事件共用，终态后不再自动重连 */
+  function shutdown(): void {
+    if (closed) return;
+    closed = true;
+    source.close();
+    setState('closed');
+  }
+
+  function dispatch(frame: KnowledgeJobEventFrame): void {
+    if (closed) return;
+    const event = parseKnowledgeJobEvent(frame, jobId);
+    if (event === null) return;
+    const key = `${event.seq}:${event.type}`;
+    if (delivered.has(key)) return;
+    delivered.add(key);
+    options.onEvent(event);
+    if (TERMINAL_JOB_EVENT_TYPES.includes(event.type)) shutdown();
   }
 
   source.onopen = () => setState('open');
+  // 断线：EventSource 自动重连并携带 Last-Event-ID，服务端按 seq 补发；此处只回退连接状态
   source.onerror = () => setState('connecting');
-  source.onmessage = (event) => dispatch('message', event.lastEventId || null, event.data);
+  source.onmessage = (event) =>
+    dispatch({ eventType: event.type === 'message' ? null : event.type, eventId: event.lastEventId || null, data: event.data });
   for (const type of JOB_EVENT_TYPES) {
     source.addEventListener(type, (event) => {
       const messageEvent = event as MessageEvent<string>;
-      dispatch(type, messageEvent.lastEventId || null, messageEvent.data);
+      dispatch({ eventType: type, eventId: messageEvent.lastEventId || null, data: messageEvent.data });
     });
   }
 
   return {
-    close(): void {
-      if (closed) return;
-      closed = true;
-      source.close();
-      setState('closed');
-    },
+    close: shutdown,
     getState: () => state
   };
 }

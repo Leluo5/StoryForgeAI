@@ -700,6 +700,111 @@ describe('subscribeJobEvents（SSE）', () => {
     expect(stream.getState()).toBe('closed');
     expect(onStateChange).toHaveBeenCalledWith('closed');
   });
+
+  // ── §5.7.2 v1.3.9 帧口径：event: <type> + id: <event_seq> + data 顶层 type/job_id/progress ──
+
+  it('按 event:/id:/data 解析帧：顶层 type/job_id/progress 与 payload/at 原样保留', () => {
+    const onEvent = vi.fn();
+    knowledgeClient.subscribeJobEvents(UUID, { onEvent });
+    const inst = MockEventSource.instances[0]!;
+    const progress = { stage: 'kb.auto_tag', processed: 2, total: 4, percent: 50 };
+    inst.emit(
+      'progress',
+      JSON.stringify({ seq: 3, type: 'progress', job_id: UUID, progress, payload: { progress }, at: TS }),
+      '3'
+    );
+    expect(onEvent).toHaveBeenCalledWith({
+      seq: 3,
+      type: 'progress',
+      job_id: UUID,
+      progress,
+      payload: { progress },
+      at: TS
+    });
+  });
+
+  it('data 顶层缺 type 时回退 event: 行（帧头为准）', () => {
+    const onEvent = vi.fn();
+    knowledgeClient.subscribeJobEvents(UUID, { onEvent });
+    const inst = MockEventSource.instances[0]!;
+    inst.emit('running', JSON.stringify({ seq: 2, job_id: UUID, at: TS }), '2');
+    expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ seq: 2, type: 'running', job_id: UUID }));
+  });
+
+  it('合法帧序列 queued→running→progress→succeeded 全部投递，终态后关闭且不再回调', () => {
+    const onEvent = vi.fn();
+    const onStateChange = vi.fn();
+    const stream = knowledgeClient.subscribeJobEvents(UUID, { onEvent, onStateChange });
+    const inst = MockEventSource.instances[0]!;
+    const frames: Array<[string, number, Record<string, unknown>]> = [
+      ['queued', 1, { payload: { kind: 'kb.auto_tag' } }],
+      ['running', 2, { payload: {} }],
+      ['progress', 3, { progress: { stage: 'kb.auto_tag', processed: 1, total: 2, percent: 50 } }],
+      ['succeeded', 4, { payload: { result: { suggestions: [{ name: '世界观' }] } } }]
+    ];
+    for (const [type, seq, extra] of frames) {
+      inst.emit(type, JSON.stringify({ seq, type, job_id: UUID, at: TS, ...extra }), String(seq));
+    }
+    expect(onEvent.mock.calls.map(([event]) => (event as KnowledgeJobEvent).type)).toEqual([
+      'queued',
+      'running',
+      'progress',
+      'succeeded'
+    ]);
+    expect(onEvent.mock.calls.map(([event]) => (event as KnowledgeJobEvent).seq)).toEqual([1, 2, 3, 4]);
+    // 终态关闭：不再自动重连，状态推进到 closed
+    expect(inst.closed).toBe(true);
+    expect(stream.getState()).toBe('closed');
+    expect(onStateChange).toHaveBeenCalledWith('closed');
+
+    // 终态后重放帧不再回调（不重复）
+    inst.emit('succeeded', JSON.stringify({ seq: 4, type: 'succeeded', job_id: UUID, at: TS }), '4');
+    expect(onEvent).toHaveBeenCalledTimes(4);
+  });
+
+  it('断线重连重放同一帧按 seq:type 去重（不重复推进）', () => {
+    const onEvent = vi.fn();
+    knowledgeClient.subscribeJobEvents(UUID, { onEvent });
+    const inst = MockEventSource.instances[0]!;
+    const frame = JSON.stringify({ seq: 2, type: 'running', job_id: UUID, at: TS });
+    inst.emit('running', frame, '2');
+    inst.emit('running', frame, '2');
+    expect(onEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('未知类型、缺类型（旧 data 帧）与非法 JSON 均忽略', () => {
+    const onEvent = vi.fn();
+    knowledgeClient.subscribeJobEvents(UUID, { onEvent });
+    const inst = MockEventSource.instances[0]!;
+    inst.emit('message', JSON.stringify({ seq: 1, job_id: UUID, at: TS }), '1');
+    inst.emit('message', JSON.stringify({ event: 'queued', seq: 1, payload: {}, at: TS }), '1');
+    inst.emit('unknown', JSON.stringify({ seq: 1, type: 'unknown', job_id: UUID, at: TS }), '1');
+    inst.emit('progress', '[1,2,3]', '1');
+    expect(onEvent).not.toHaveBeenCalled();
+  });
+
+  it('解析器逐帧推进：jobAfterEvent 按 queued→running→progress→终态推进状态与进度', async () => {
+    const { jobAfterEvent } = await import('./knowledge-job-view');
+    const onEvent = vi.fn();
+    knowledgeClient.subscribeJobEvents(UUID, { onEvent });
+    const inst = MockEventSource.instances[0]!;
+    inst.emit('queued', JSON.stringify({ seq: 1, type: 'queued', job_id: UUID, at: TS }), '1');
+    inst.emit('running', JSON.stringify({ seq: 2, type: 'running', job_id: UUID, at: TS }), '2');
+    inst.emit(
+      'progress',
+      JSON.stringify({ seq: 3, type: 'progress', job_id: UUID, progress: { stage: 'go', processed: 1, total: 2, percent: 50 }, at: TS }),
+      '3'
+    );
+    let job: KnowledgeJob = { ...jobFixture, status: 'queued', progress: progressFixture };
+    for (const [event] of onEvent.mock.calls) job = jobAfterEvent(job, event as KnowledgeJobEvent);
+    expect(job.status).toBe('running');
+    expect(job.progress.percent).toBe(50);
+
+    inst.emit('succeeded', JSON.stringify({ seq: 4, type: 'succeeded', job_id: UUID, at: TS }), '4');
+    const terminal = onEvent.mock.calls[3]?.[0] as KnowledgeJobEvent;
+    job = jobAfterEvent(job, terminal);
+    expect(job.status).toBe('succeeded');
+  });
 });
 
 // ───────────────────────────── state：reducer 事件幂等 ─────────────────────────────
