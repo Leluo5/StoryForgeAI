@@ -173,7 +173,7 @@ afterEach(() => {
 // ───────────────────────────── client：端点封装 ─────────────────────────────
 
 describe('knowledgeClient 端点封装', () => {
-  it('暴露 34 个端点方法', () => {
+  it('暴露 37 个端点方法', () => {
     const methods = [
       'fetchSummary', 'listEntries', 'createEntry', 'fetchEntry', 'patchEntry', 'removeEntry',
       'restoreEntry', 'purgeEntry', 'restructureEntry', 'setEntryFlags',
@@ -181,6 +181,7 @@ describe('knowledgeClient 端点封装', () => {
       'listLinks', 'createLink', 'deleteLink',
       'listRefs', 'createRefs', 'removeRef', 'setRefFlags', 'copyRef',
       'listJobs', 'getJob', 'subscribeJobEvents',
+      'createAgentJob', 'applyAgentJob', 'dismissAgentJob',
       'uploadFiles', 'exportKnowledge', 'downloadExport',
       'previewImport', 'commitImport',
       'createBackup', 'downloadBackup', 'previewRestore', 'commitRestore'
@@ -527,6 +528,39 @@ describe('knowledgeClient 端点封装', () => {
     await knowledgeClient.getJob(UUID);
     const { path } = callAt(0);
     expect(path).toBe(`/api/v1/knowledge/jobs/${UUID}`);
+  });
+
+  it('createAgentJob 调用 POST /jobs 并带 kind 与 entry_id（§5.7.2）', async () => {
+    mockApi({ job_id: UUID, status: 'queued', agent_id: UUID2, progress: { done: 0, total: 1 } });
+    await knowledgeClient.createAgentJob({ kind: 'kb.auto_tag', entry_id: UUID });
+    const { path, init } = callAt(0);
+    expect(path).toBe('/api/v1/knowledge/jobs');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({ kind: 'kb.auto_tag', entry_id: UUID });
+  });
+
+  it('applyAgentJob 调用 POST /jobs/:jobId/apply 并带 fields / tag_mode（§5.7.5）', async () => {
+    mockApi({
+      job_id: UUID,
+      consume_action: 'accept',
+      consumed_at: TS,
+      applied: [{ entry_id: UUID, fields: ['tags'] }]
+    });
+    const res = await knowledgeClient.applyAgentJob(UUID, { fields: ['tags'], tag_mode: 'merge_add' });
+    const { path, init } = callAt(0);
+    expect(path).toBe(`/api/v1/knowledge/jobs/${UUID}/apply`);
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({ fields: ['tags'], tag_mode: 'merge_add' });
+    expect(res.consume_action).toBe('accept');
+  });
+
+  it('dismissAgentJob 调用 POST /jobs/:jobId/dismiss 且不带 body（§5.7.5）', async () => {
+    mockApi({ job_id: UUID, consume_action: 'dismiss', consumed_at: TS, applied: [] });
+    await knowledgeClient.dismissAgentJob(UUID);
+    const { path, init } = callAt(0);
+    expect(path).toBe(`/api/v1/knowledge/jobs/${UUID}/dismiss`);
+    expect(init?.method).toBe('POST');
+    expect(init?.body).toBeUndefined();
   });
 
   it('uploadFiles 用 FormData 调 POST /uploads', async () => {

@@ -30,7 +30,9 @@ vi.mock('./knowledge-client', () => ({
     searchTags: vi.fn(),
     updateTag: vi.fn(),
     mergeTags: vi.fn(),
-    fetchReferences: vi.fn()
+    fetchReferences: vi.fn(),
+    listJobs: vi.fn(),
+    subscribeJobEvents: vi.fn()
   }
 }));
 
@@ -43,6 +45,7 @@ const batchDelete = knowledgeClient.batchDelete as ReturnType<typeof vi.fn>;
 const batchFlags = knowledgeClient.batchFlags as ReturnType<typeof vi.fn>;
 const searchTags = knowledgeClient.searchTags as ReturnType<typeof vi.fn>;
 const fetchReferences = knowledgeClient.fetchReferences as ReturnType<typeof vi.fn>;
+const listJobs = knowledgeClient.listJobs as ReturnType<typeof vi.fn>;
 
 function summary(id: string, title: string, type: KnowledgeEntrySummary['entry_type']): KnowledgeEntrySummary {
   return {
@@ -120,6 +123,8 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
     batchFlags.mockResolvedValue({ updated: ['e1'], rejected: [] });
     // M3c-5 T08：标签管理面板（flag 开启时）打开后拉取标签搜索
     searchTags.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 50 });
+    // 接口契约 §5.7.2：库务任务面板打开后拉取 kb.* 作业列表
+    listJobs.mockResolvedValue({ items: [], total: 0, next_cursor: null });
     localStorage.removeItem('knowledge-tag-v2');
     localStorage.removeItem('knowledge-refs');
   });
@@ -490,6 +495,22 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
       expect(await screen.findByText('详情预览一')).toBeInTheDocument();
       expect(screen.getByText('详情预览二')).toBeInTheDocument();
       expect(screen.getByText('大纲')).toBeInTheDocument();
+    });
+  });
+
+  describe('库务任务入口（接口契约 §5.7.2）', () => {
+    it('详情面板「AI 库务」打开面板并以当前条目为范围拉取任务列表', async () => {
+      renderManager();
+      await screen.findByText('第一条');
+      await userEvent.click(screen.getByText('第一条'));
+      await screen.findByText('AI 库务');
+      await userEvent.click(screen.getByRole('button', { name: 'AI 库务' }));
+
+      expect(await screen.findByRole('dialog', { name: 'AI 库务任务' })).toBeInTheDocument();
+      await waitFor(() => {
+        expect(listJobs).toHaveBeenCalledWith({ scope: 'global' });
+      });
+      expect(screen.getByTestId('kb-job-create-scope')).toHaveTextContent('条目 1 条');
     });
   });
 });
