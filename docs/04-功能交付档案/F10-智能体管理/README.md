@@ -3,6 +3,8 @@
 > 所属：[《功能交付档案》总索引](../README.md)｜第 10 篇
 > 返回：[文档中心](../../README.md)
 
+> **状态回写（2026-12-20，基线 main `664ce04`）**：本档案为 **Flask 期交付留痕**。M4 迁移切换后实现已整体迁至 TS 新栈：`apps/api/src/agent/agent.controller.ts`（`/api/v1/ai-agents`、`/api/v1/ai-tools`）、`agent-provision.controller.ts`（`/api/v1/ai-projects/:projectId/bind-roles`、`/api/v1/ai-roles/:roleId/progress`）、`agent.service.ts` / `agent-version.service.ts` / `flow-progress.service.ts`、实体 `ai_agents` / `ai_tools` / `role_agent_binding`；测试 `apps/api/src/agent/*.test.ts`、`apps/api/test/agent*.e2e-spec.ts`。**已修口径**：① 原需求第 8 条的 `POST /api/agents/migrations/role-bindings`（存量角色绑定 `agent_ref_id` 回填）在新栈**无对应路由**（全仓零命中），该子项由「已实现」修正为「随 M4 未迁移」；② 第三节「实现文件清单」与第四节 pytest 命令均为 Flask 期文件，**保留为历史记录不改写**，现行实现以本段为准。功能主体判定：**已交付（新栈）**，存量迁移子项为唯一未迁移项。
+
 ## 一、需求要点
 
 1. **作品级 Agent 池**：每个小说项目拥有独立 Agent 集合，支持创建 / 查询 / 更新 / 归档 / 恢复 / 删除 / 版本回滚，文件按项目目录隔离（`data/agents/<project_id>/<agent_id>.json`）。
@@ -12,7 +14,7 @@
 5. **工具 Agent 切换**：同一工具多候选时保持默认项唯一，切换具备事务性；工具调用解析当前项目默认 Agent 并注入上下文。
 6. **每角色流程进度隔离**：`data/flows/<project_id>/<role_id>.json` 独立记录 11 步状态与输出，不同角色并发执行互不串扰；同角色并发触发返回 409。
 7. **安全边界**：Agent 文件仅保存 `bot_id`、`workspace_id` 等非敏感配置，API 响应永不返回 PAT Token / API Key。
-8. **存量迁移**：`POST /api/agents/migrations/role-bindings` 为存量角色绑定回填 `agent_ref_id`，默认 `dry_run=true`，可幂等重跑。
+8. **存量迁移**：`POST /api/agents/migrations/role-bindings` 为存量角色绑定回填 `agent_ref_id`，默认 `dry_run=true`，可幂等重跑。（2026-12-20 口径：该端点属 Flask 期实现，新栈无对应路由，见文首「状态回写」）
 
 ## 二、设计链接
 
@@ -25,6 +27,8 @@
 | [目录结构](../../02-技术与架构/目录结构.md) | `modules/agent_management/`、`data/agents/`、`data/flows/`、`config/default_flow_agents.json` |
 
 ## 三、实现文件清单
+
+> 2026-12-20 口径：以下为 **Flask 期**文件清单（历史留痕，不改写）；现行 TS 落点见文首「状态回写」。`modules/` 与 `app.py` 已随 M4 退场。
 
 | 文件 | 职责 |
 | --- | --- |
