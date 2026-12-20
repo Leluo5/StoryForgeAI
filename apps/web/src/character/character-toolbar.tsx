@@ -44,6 +44,8 @@ interface Props {
   busy: boolean;
   /** 打开 AI 建图面板（M4-T8） */
   onOpenMapAi: () => void;
+  /** AI 建图入口是否可用（character.map，默认关闭）；非 true 时不渲染入口按钮 */
+  mapAiEnabled?: boolean | undefined;
   /** 当前版图角色（新建关系时选择两端）；缺省为空 */
   characters?: CharacterBoardResponse['characters'];
   /** 当前视图：新建角色后补入该视图成员 */
@@ -289,9 +291,12 @@ export function CharacterToolbar(props: Props): JSX.Element {
         <button type="button" aria-pressed={props.view === 'list'} onClick={() => props.onView('list')}>列表</button>
         <button type="button" aria-pressed={props.view === 'archive'} onClick={() => props.onView('archive')}>归档</button>
       </div>
-      <div className="character-toolbar-group" role="group" aria-label="AI 建图">
-        <button type="button" onClick={props.onOpenMapAi}>AI 建图</button>
-      </div>
+      {/* M4-T8：character.map 关闭时不渲染入口（避免出现点了必失败的按钮） */}
+      {props.mapAiEnabled === true ? (
+        <div className="character-toolbar-group" role="group" aria-label="AI 建图">
+          <button type="button" onClick={props.onOpenMapAi}>AI 建图</button>
+        </div>
+      ) : null}
       <CharacterCreateTools
         workId={props.workId}
         viewId={props.viewId ?? null}

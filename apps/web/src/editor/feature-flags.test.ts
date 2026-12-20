@@ -121,7 +121,7 @@ describe('readAllFeatureFlags', () => {
       'plot.causal': false,
       // M3c-6 T16：角色弧光开关默认关（character.arc 灰度）
       'character.arc': false,
-      // 角色版图 AI 建图开关默认关（与后端 CHARACTER_MAP dual 绑定）
+      // M4-T8：AI 建图开关默认关（character.map，与后端 CHARACTER_MAP dual 绑定，关闭时无入口、零请求）
       'character.map': false,
       // M3c-6 T19：节拍模板开关默认关（plot.template 灰度）
       'plot.template': false,
@@ -257,6 +257,24 @@ describe('readAllFeatureFlags', () => {
     const all = readAllFeatureFlags(storage({}));
     expect(all['character.arc']).toBe(false);
     expect(readAllFeatureFlags(storage({ 'character.arc': '1' }))['character.arc']).toBe(true);
+  });
+
+  it('M4-T8：character.map 默认关（双端同名 CHARACTER_MAP），开启只影响自身', () => {
+    expect(DEFAULT_FEATURE_FLAGS['character.map']).toBe(false);
+    const all = readAllFeatureFlags(storage({}));
+    expect(all['character.map']).toBe(false);
+    expect(readFeatureFlag('character.map', storage({ 'character.map': '1' }))).toBe(true);
+    expect(readFeatureFlag('character.map', storage({ 'character.map': '0' }))).toBe(false);
+    // 与相邻角色开关互不影响
+    expect(readAllFeatureFlags(storage({ 'character.map': '1' }))['character.arc']).toBe(false);
+  });
+
+  it('M4-T8：character.map 可被服务端生效快照覆盖（dual 绑定）', () => {
+    setServerFeatureFlagSnapshot({ 'character.map': true });
+    expect(readFeatureFlag('character.map', storage({}))).toBe(true);
+    setServerFeatureFlagSnapshot({ 'character.map': false });
+    // 服务端关压过本机开
+    expect(readFeatureFlag('character.map', storage({ 'character.map': '1' }))).toBe(false);
   });
 
   it('M3c-6 T19：plot.template 默认关，且快照含该 key', () => {

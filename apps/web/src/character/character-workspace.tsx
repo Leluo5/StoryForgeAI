@@ -24,6 +24,7 @@ import { CharacterList } from './character-list';
 import { CharacterArchiveView } from './character-archive-view';
 import { CharacterAnchorPanel } from './character-anchor-panel';
 import { CharacterMapAi } from './character-map-ai';
+import { readFeatureFlag } from '../editor/feature-flags';
 import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 
 const ZOOM_MIN = 0.25;
@@ -232,6 +233,8 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
   const store = useCharacterStore();
   // W28 P1：画布最大缩放读运行时生效值（作者覆盖优先，未覆盖用注册表默认 2 倍）
   const zoomMax = useFeatureSettingNumber('interface.character_zoom_max', ZOOM_MAX);
+  // M4-T8：AI 建图入口与面板由 character.map 控制（默认关；关闭时不渲染、不发 character-map 请求）
+  const [mapAiEnabled] = useState(() => readFeatureFlag('character.map'));
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState(DEFAULT_PAN);
   const [viewMode, setViewMode] = useState<CharacterViewMode>('canvas');
@@ -338,18 +341,23 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
         viewId={store.viewId}
         onCreated={() => void store.reload()}
         onOpenMapAi={() => setMapAiOpen(true)}
+        mapAiEnabled={mapAiEnabled}
       />
-      <CharacterMapAi
-        workId={store.workId}
-        open={mapAiOpen}
-        characters={store.board?.characters ?? []}
-        client={store.client}
-        onClose={() => setMapAiOpen(false)}
-        onCompleted={() => {
-          store.setNotice('AI 建图完成，版图已刷新');
-          return store.reload();
-        }}
-      />
+      {/* 关闭态不挂载面板：既不渲染，也不会因为残留状态触发 character-map 轮询。
+          当前无深链入口；若后续加深链，需在打开处按同一开关给「未开启」提示。 */}
+      {mapAiEnabled ? (
+        <CharacterMapAi
+          workId={store.workId}
+          open={mapAiOpen}
+          characters={store.board?.characters ?? []}
+          client={store.client}
+          onClose={() => setMapAiOpen(false)}
+          onCompleted={() => {
+            store.setNotice('AI 建图完成，版图已刷新');
+            return store.reload();
+          }}
+        />
+      ) : null}
       {store.loading ? <p className="character-status" role="status">正在加载角色版图…</p> : null}
       {store.error ? <p className="character-error" role="alert">{store.error}</p> : null}
       {store.notice ? <p className="character-notice" role="status">{store.notice}</p> : null}
