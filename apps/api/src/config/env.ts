@@ -119,6 +119,17 @@ const envSchema = z.object({
         : value === 'true' || value === true,
     z.boolean()
   ),
+  // CHARACTER_MAP：M4-T8 角色版图 AI 建图独立能力开关（角色版图 · 关系图谱自动生成）。
+  // 生产默认关闭：POST /works/:workId/character-map/generate 与 GET .../tasks/:taskId 两端点 404
+  // CHARACTER_MAP_DISABLED；测试环境默认开启以保持既有建图用例零改动，运行态可覆盖（灰度按作品）。
+  // 只影响能力可见性：装配逻辑（真实 Provider / 未配凭据回落 Mock）不受开关影响。
+  CHARACTER_MAP: z.preprocess(
+    (value) =>
+      value === undefined || value === ''
+        ? process.env.NODE_ENV === 'test'
+        : value === 'true' || value === true,
+    z.boolean()
+  ),
   // CHARACTER_PROFILE_LINKING：RA-0 读取层（T03）角色档案双层模型合并读取开关
   // （ADR-0004 决策 4、技术方案 §5）。false（默认）：读取零额外查询、响应无
   // profile_source 与扩展字段（R0-1）；true：linked 行按「覆盖 > 全局档案 > 现有列」

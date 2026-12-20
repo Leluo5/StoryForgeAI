@@ -42,7 +42,7 @@ export type FeatureFlagKey =
   | 'plot.causal'
   // M3c-6 T16：角色弧光（默认关闭；关闭时角色面板「弧光」页签与成长事件阶段下拉不渲染）
   | 'character.arc'
-  // M4-T8：角色版图 AI 建图（默认关闭，与后端 CHARACTER_MAP 双端同名；关闭时不渲染入口与面板，也不发 character-map 请求）
+  // M4-T8：角色版图 AI 建图独立开关（默认关闭，与后端 CHARACTER_MAP dual 绑定；关闭时不渲染入口与面板，也不发 character-map 请求）
   | 'character.map'
   // M3c-6 T19：节拍模板落树（默认关闭；关闭时剧情侧栏「模板」页签不渲染）
   | 'plot.template'
@@ -115,7 +115,7 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'plot.infoGap': false,
   'plot.causal': false,
   'character.arc': false,
-  // M4-T8：AI 建图默认关闭（关闭时角色版图无入口、无请求）
+  // M4-T8：AI 建图默认关闭（关闭时角色版图无入口、无面板、零请求）
   'character.map': false,
   'plot.template': false,
   'reader.feedback': false,

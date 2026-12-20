@@ -9,6 +9,9 @@ import { AiTaskService } from '../ai/ai-task.service';
 /** AI 建图工具标识（ai_tools 权威注册；建图仅基于已入库角色生成关系边） */
 export const CHARACTER_MAP_TOOL = 'character_map_generate';
 
+/** CHARACTER_MAP 开关关闭时两端点的错误码（控制器门禁抛出，404 不泄露能力细节） */
+export const CHARACTER_MAP_DISABLED = 'CHARACTER_MAP_DISABLED';
+
 /** 在途任务状态：同一作品同一时刻只允许一个（重复发起返回既有任务） */
 const IN_FLIGHT_STATUSES = ['queued', 'running'] as const;
 

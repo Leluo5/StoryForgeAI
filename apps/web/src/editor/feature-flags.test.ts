@@ -121,7 +121,7 @@ describe('readAllFeatureFlags', () => {
       'plot.causal': false,
       // M3c-6 T16：角色弧光开关默认关（character.arc 灰度）
       'character.arc': false,
-      // M4-T8：AI 建图开关默认关（character.map，关闭时无入口、零请求）
+      // M4-T8：AI 建图开关默认关（character.map，与后端 CHARACTER_MAP dual 绑定，关闭时无入口、零请求）
       'character.map': false,
       // M3c-6 T19：节拍模板开关默认关（plot.template 灰度）
       'plot.template': false,

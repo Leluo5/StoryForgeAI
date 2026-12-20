@@ -1,0 +1,435 @@
+// 知识上下文 ContextPort（接口契约 §5.7.1，步 1「最小闭环」）
+//
+// 职责：按作者归属取数，组装 subgraph_block / reference_blocks / setting_cards / meta。
+// - reference_blocks 复用 knowledge-injection.service.ts 的预算降级（planKnowledgeInjection）：
+//   同口径（单条摘要 400 字、数量/字符预算、超预算先丢 retrieve 再截断 extra/pin）。
+// - subgraph_block 走子图 Facade（SubgraphService），失败/超时 fail-open 置 null 并记 partial_errors。
+// - 纯只读：不写 L0、不改条目；软失败一律不升 5xx（§5.7.1 不变量）。
+// - 整体软超时 150ms：超时返回已凑齐部分 + meta.truncated=true，不阻断写作。
+//
+// 边界：本步不做库务 Job（§5.7.2+ 属步 2/3），不做 entry→character 映射（同属挂载配置），
+// 焦点 id 原样交给子图 Facade，解析不到即空子图（D07 no_seed）。
+import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import {
+  KNOWLEDGE_CONTEXT_TIMEOUT_MS,
+  knowledgeContextResultSchema,
+  mapKnowledgeContextSubgraphTaskType,
+  resolveKnowledgeContextBudget,
+  resolveKnowledgeContextScope,
+  type KnowledgeContextPartialError,
+  type KnowledgeContextReferenceBlock,
+  type KnowledgeContextReferenceSource,
+  type KnowledgeContextRequest,
+  type KnowledgeContextResult,
+  type KnowledgeContextSettingCard,
+  type KnowledgeContextScope,
+  type SubgraphRequest
+} from '@storyforge/contracts';
+import { WorkEntity } from '../database/work.entity';
+import {
+  normalizeInjectionExcerpt,
+  planKnowledgeInjection,
+  type KnowledgeInjectionCandidate
+} from './knowledge-injection.service';
+
+/** 作品不存在/非本人：§5.7.1 明确 403 无权限（按冻结契约落，不用 404 隐藏口径） */
+export const KNOWLEDGE_CONTEXT_FORBIDDEN = 'KNOWLEDGE_CONTEXT_FORBIDDEN';
+
+/** 子图端口：包一层 Facade，避免知识库模块静态依赖 CharacterModule（防模块环） */
+export const KNOWLEDGE_SUBGRAPH_PORT = Symbol('KNOWLEDGE_SUBGRAPH_PORT');
+
+export interface KnowledgeSubgraphPort {
+  build(
+    authorId: string,
+    workId: string,
+    request: SubgraphRequest
+  ): Promise<{ rendered: string; nodes: { character_id: string }[]; meta?: { reasons?: string[] } }>;
+}
+
+/** 设定类短卡的类型白名单（§5.7.1「设定类短卡」） */
+const SETTING_CARD_TYPES = new Set(['setting', 'plot_template', 'technique', 'timeline']);
+
+/** 句子切分：中文句末 + 换行（纯函数） */
+const SENTENCE_SEPARATOR = /[。！？；\n]+/;
+
+/** 单条设定卡短句上限 */
+const SETTING_CARD_BULLET_MAX = 80;
+
+/** 检索候选行（scope 内可见、非角色、未删除） */
+interface RetrieveRow {
+  id: string;
+  title: string;
+  entry_type: string;
+  original_text: string;
+  updated_at: Date;
+  pinned: boolean;
+  tag_hits: number;
+}
+
+export interface KnowledgeContextServiceOptions {
+  /** 整体软超时（毫秒），缺省 150ms（§5.7.1）；测试注入更短值验证超时路径 */
+  timeoutMs?: number;
+}
+
+/**
+ * 设定类短卡（纯函数）：取摘要前三句，单句截到 80 字；无有效短句不产出卡片。
+ */
+export function buildSettingCards(
+  refs: { entry_id: string; title: string; entry_type: string; excerpt: string }[]
+): KnowledgeContextSettingCard[] {
+  const cards: KnowledgeContextSettingCard[] = [];
+  for (const ref of refs) {
+    if (!SETTING_CARD_TYPES.has(ref.entry_type)) continue;
+    const bullets = ref.excerpt
+      .split(SENTENCE_SEPARATOR)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .slice(0, 3)
+      .map((line) => line.slice(0, SETTING_CARD_BULLET_MAX));
+    if (bullets.length === 0) continue;
+    cards.push({ entry_id: ref.entry_id, title: ref.title, bullets });
+  }
+  return cards;
+}
+
+/** 字符估算：子图块 + 各参考条（标题 + 摘要），与注入预算同口径 */
+export function estimateContextChars(
+  subgraphBlock: string | null,
+  blocks: { title: string; snippet: string }[]
+): number {
+  const subgraphChars = subgraphBlock ? subgraphBlock.length : 0;
+  return blocks.reduce((sum, block) => sum + block.title.length + block.snippet.length, subgraphChars);
+}
+
+/** LIKE 通配符转义（query_text 来自用户，按字面匹配） */
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
+}
+
+@Injectable()
+export class KnowledgeContextService {
+  private readonly timeoutMs: number;
+
+  constructor(
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    @Inject(KNOWLEDGE_SUBGRAPH_PORT) private readonly subgraph: KnowledgeSubgraphPort,
+    options: KnowledgeContextServiceOptions = {}
+  ) {
+    this.timeoutMs = options.timeoutMs ?? KNOWLEDGE_CONTEXT_TIMEOUT_MS;
+  }
+
+  /** POST /api/knowledge/context：按作者归属组装知识上下文（只读） */
+  async assemble(authorId: string, request: KnowledgeContextRequest): Promise<KnowledgeContextResult> {
+    const workId = request.work_id ?? null;
+    if (workId) await this.assertWorkOwned(authorId, workId);
+
+    const scope = resolveKnowledgeContextScope(request);
+    const budget = resolveKnowledgeContextBudget(request);
+    const deadline = Date.now() + this.timeoutMs;
+    const partialErrors: KnowledgeContextPartialError[] = [];
+
+    const { blocks, truncatedByBudget } = await this.collectReferenceBlocks(
+      authorId,
+      workId,
+      scope,
+      request,
+      budget,
+      deadline,
+      partialErrors
+    );
+    const subgraph = await this.buildSubgraphBlock(authorId, workId, request, partialErrors, deadline);
+
+    const settingCards = buildSettingCards(
+      blocks.map((block) => ({
+        entry_id: block.entry_id,
+        title: block.title,
+        entry_type: block.type,
+        excerpt: block.snippet
+      }))
+    );
+
+    return knowledgeContextResultSchema.parse({
+      subgraph_block: subgraph.block,
+      reference_blocks: blocks,
+      ...(settingCards.length > 0 ? { setting_cards: settingCards.slice(0, 5) } : {}),
+      meta: {
+        entry_ids: blocks.map((block) => block.entry_id),
+        ...(subgraph.nodeIds.length > 0 ? { node_ids: subgraph.nodeIds.slice(0, 8) } : {}),
+        truncated: truncatedByBudget || subgraph.truncated,
+        chars: estimateContextChars(subgraph.block, blocks),
+        scope_used: scope,
+        ...(partialErrors.length > 0 ? { partial_errors: partialErrors.slice(0, 5) } : {})
+      }
+    });
+  }
+
+  private async assertWorkOwned(authorId: string, workId: string): Promise<void> {
+    const work = await this.dataSource.getRepository(WorkEntity).findOneBy({ id: workId });
+    if (!work || work.author_id !== authorId) {
+      throw new ForbiddenException({
+        code: KNOWLEDGE_CONTEXT_FORBIDDEN,
+        message: '无权访问该作品的知识上下文'
+      });
+    }
+  }
+
+  /**
+   * 参考素材：extra（显式带入）→ pin（置顶）→ retrieve（query/tag 召回）。
+   * 预算降级复用 planKnowledgeInjection：extra/pin 视同 manual 高优先，retrieve 视同 recommend 先丢。
+   */
+  private async collectReferenceBlocks(
+    authorId: string,
+    workId: string | null,
+    scope: KnowledgeContextScope,
+    request: KnowledgeContextRequest,
+    budget: { maxChars: number; maxEntries: number },
+    deadline: number,
+    partialErrors: KnowledgeContextPartialError[]
+  ): Promise<{ blocks: KnowledgeContextReferenceBlock[]; truncatedByBudget: boolean }> {
+    const excluded = new Set<string>();
+    const sources = new Map<string, KnowledgeContextReferenceSource>();
+    const candidates: KnowledgeInjectionCandidate[] = [];
+
+    // 1) extra：显式带入（不可见/已删静默丢弃，不泄露存在性）
+    const extraEntries = await this.loadEntries(authorId, workId, scope, request.extra_entry_ids);
+    for (const entry of extraEntries) {
+      candidates.push({
+        entry_id: entry.id,
+        title: entry.title,
+        entry_type: entry.entry_type,
+        original_text: entry.original_text,
+        updated_at: entry.updated_at,
+        source: 'manual'
+      });
+      sources.set(entry.id, 'extra');
+      excluded.add(entry.id);
+    }
+
+    // 2) pinned + retrieve：同一 SQL 取回，pinned 优先、标签命中次之、更新时间兜底
+    const retrieved = await this.withDeadline(
+      this.retrieve(authorId, workId, scope, request, budget, excluded),
+      deadline
+    ).catch((error: unknown) => {
+      partialErrors.push(error instanceof ContextTimeoutError ? 'retrieve_timeout' : 'retrieve_error');
+      return { rows: [] as RetrieveRow[], truncated: false };
+    });
+    for (const row of retrieved.rows) {
+      const source: KnowledgeContextReferenceSource = row.pinned ? 'pin' : 'retrieve';
+      candidates.push({
+        entry_id: row.id,
+        title: row.title,
+        entry_type: row.entry_type,
+        original_text: row.original_text,
+        updated_at: row.updated_at,
+        source: source === 'pin' ? 'manual' : 'recommend'
+      });
+      sources.set(row.id, source);
+    }
+
+    const planned = planKnowledgeInjection(candidates, {
+      maxEntries: budget.maxEntries,
+      maxChars: budget.maxChars
+    });
+
+    const fullExcerptById = new Map(
+      candidates.map((candidate) => [candidate.entry_id, normalizeInjectionExcerpt(candidate.original_text)])
+    );
+    const excerptTruncated = planned.refs.some(
+      (ref) => ref.excerpt.length < (fullExcerptById.get(ref.entry_id)?.length ?? 0)
+    );
+
+    const blocks: KnowledgeContextReferenceBlock[] = planned.refs.map((ref) => ({
+      entry_id: ref.entry_id,
+      title: ref.title,
+      type: ref.entry_type,
+      snippet: ref.excerpt,
+      source: sources.get(ref.entry_id) ?? 'retrieve'
+    }));
+
+    return {
+      blocks,
+      truncatedByBudget: planned.dropped_entry_ids.length > 0 || excerptTruncated || retrieved.truncated
+    };
+  }
+
+  /**
+   * 召回：无 query/标签时只取置顶（不制造噪声）；有信号时按「置顶 > 标签命中 > 更新时间」排序。
+   * 角色类条目排除（已在 subgraph_block 展开，§5.7.1 去重不变量）。
+   */
+  private async retrieve(
+    authorId: string,
+    workId: string | null,
+    scope: KnowledgeContextScope,
+    request: KnowledgeContextRequest,
+    budget: { maxChars: number; maxEntries: number },
+    excluded: Set<string>
+  ): Promise<{ rows: RetrieveRow[]; truncated: boolean }> {
+    const tags = [...new Set([...(request.tag_filter?.tags ?? []), ...request.extra_context_tags])];
+    const query = request.query_text?.trim() ?? '';
+    const params: unknown[] = [authorId, workId];
+
+    let tagParamIndex: number | null = null;
+    if (tags.length > 0) {
+      params.push(tags);
+      tagParamIndex = params.length;
+    }
+    let queryParamIndex: number | null = null;
+    if (query.length > 0) {
+      params.push(`%${escapeLike(query)}%`);
+      queryParamIndex = params.length;
+    }
+    params.push([...excluded]);
+    const excludedParamIndex = params.length;
+    const limit = budget.maxEntries * 3;
+    params.push(limit);
+    const limitParamIndex = params.length;
+
+    const hitsJoin =
+      tagParamIndex === null
+        ? ''
+        : `LEFT JOIN (
+             SELECT et.entry_id, count(*) AS cnt
+               FROM knowledge_entry_tags et
+               JOIN knowledge_tags tg ON tg.id = et.tag_id
+              WHERE tg.status = 'active' AND tg.name = ANY($${tagParamIndex}::text[])
+              GROUP BY et.entry_id
+           ) hits ON hits.entry_id = e.id`;
+    const tagHits = tagParamIndex === null ? '0' : 'COALESCE(hits.cnt, 0)';
+    const tagOrder = tagParamIndex === null ? '' : `COALESCE(hits.cnt, 0) DESC,`;
+    const signals: string[] = ['e.pinned = true'];
+    if (tagParamIndex !== null) {
+      signals.push(`EXISTS (
+        SELECT 1 FROM knowledge_entry_tags et2
+          JOIN knowledge_tags tg2 ON tg2.id = et2.tag_id
+         WHERE et2.entry_id = e.id AND tg2.status = 'active' AND tg2.name = ANY($${tagParamIndex}::text[])
+      )`);
+    }
+    if (queryParamIndex !== null) signals.push(`e.search_text ILIKE $${queryParamIndex}`);
+
+    const rows = (await this.dataSource.query(
+      `SELECT e.id, e.title, e.entry_type, e.original_text, e.updated_at, e.pinned,
+              ${tagHits}::int AS tag_hits
+         FROM knowledge_entries e
+         ${hitsJoin}
+        WHERE e.deleted_at IS NULL
+          AND ${this.scopeSql(scope)}
+          AND e.entry_type <> 'character'
+          AND NOT (e.id = ANY($${excludedParamIndex}::uuid[]))
+          AND (${signals.join(' OR ')})
+        ORDER BY e.pinned DESC, ${tagOrder} e.updated_at DESC
+        LIMIT $${limitParamIndex}`,
+      params
+    )) as RetrieveRow[];
+
+    return { rows, truncated: rows.length >= limit };
+  }
+
+  /**
+   * scope 过滤（可见性对齐 knowledge-injection.service.ts）：
+   * - 本人全局条目（visibility='global'）
+   * - 本人当前作品的作品域条目
+   * - 该作品已引用的条目（knowledge_work_refs）
+   * global 只取第一类；work 只取后两类；work_then_global 取并集。
+   */
+  private scopeSql(scope: KnowledgeContextScope): string {
+    const ownGlobal = `(e.owner_id = $1 AND e.library_scope = 'global' AND COALESCE(e.visibility, 'global') = 'global')`;
+    const ownWork = `(e.owner_id = $1 AND e.library_scope = 'work' AND e.work_id = $2)`;
+    const referenced = `(e.id IN (SELECT r.entry_id FROM knowledge_work_refs r WHERE r.work_id = $2 AND r.entry_id IS NOT NULL))`;
+    if (scope === 'global') return ownGlobal;
+    if (scope === 'work') return `(${ownWork} OR ${referenced})`;
+    return `(${ownGlobal} OR ${ownWork} OR ${referenced})`;
+  }
+
+  /** 显式 id 载入：可见性同注入服务（跨作者/不可见/已删一律丢弃，不报错）；保持请求顺序 */
+  private async loadEntries(
+    authorId: string,
+    workId: string | null,
+    scope: KnowledgeContextScope,
+    entryIds: string[]
+  ): Promise<{ id: string; title: string; entry_type: string; original_text: string; updated_at: Date }[]> {
+    const unique = [...new Set(entryIds)];
+    if (unique.length === 0) return [];
+    const rows = (await this.dataSource.query(
+      `SELECT e.id, e.title, e.entry_type, e.original_text, e.updated_at
+         FROM knowledge_entries e
+        WHERE e.deleted_at IS NULL
+          AND e.id = ANY($3::uuid[])
+          AND ${this.scopeSql(scope)}`,
+      [authorId, workId, unique]
+    )) as { id: string; title: string; entry_type: string; original_text: string; updated_at: Date }[];
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return unique.map((id) => byId.get(id)).filter((row): row is (typeof rows)[number] => Boolean(row));
+  }
+
+  /** 子图块：无作品/无焦点/任务类型不入子图/Facade 关闭时均为 null，且不产生 partial_errors */
+  private async buildSubgraphBlock(
+    authorId: string,
+    workId: string | null,
+    request: KnowledgeContextRequest,
+    partialErrors: KnowledgeContextPartialError[],
+    deadline: number
+  ): Promise<{ block: string | null; nodeIds: string[]; truncated: boolean }> {
+    const subgraphTaskType = mapKnowledgeContextSubgraphTaskType(request.task_type);
+    const focusIds = [...new Set([...request.focus_ids, ...request.extra_focus_ids, ...request.scene_ids])];
+    if (!workId || !request.include_subgraph || !subgraphTaskType || focusIds.length === 0) {
+      return { block: null, nodeIds: [], truncated: false };
+    }
+    const combinedTags = [...new Set([...(request.tag_filter?.tags ?? []), ...request.extra_context_tags])].slice(0, 20);
+    const subgraphRequest: SubgraphRequest = {
+      task_type: subgraphTaskType,
+      focus_character_ids: focusIds.slice(0, 8),
+      scene_node_ids: [],
+      two_hop: false,
+      ...(combinedTags.length > 0 || request.tag_filter
+        ? {
+            tag_filter: {
+              tags: combinedTags,
+              context_tags: [],
+              ...(request.tag_filter?.mode ? { mode: request.tag_filter.mode } : {}),
+              protect_hard_neighbors: request.tag_filter?.protect_hard_neighbors ?? true,
+              boost_score: 50
+            }
+          }
+        : {})
+    };
+
+    try {
+      const result = await this.withDeadline(this.subgraph.build(authorId, workId, subgraphRequest), deadline);
+      const rendered = result.rendered.trim();
+      return {
+        block: rendered.length > 0 ? rendered : null,
+        nodeIds: result.nodes.map((node) => node.character_id),
+        truncated: Boolean(result.meta?.reasons?.includes('truncated'))
+      };
+    } catch (error) {
+      const timedOut = error instanceof ContextTimeoutError;
+      partialErrors.push(timedOut ? 'subgraph_timeout' : 'subgraph_error');
+      return { block: null, nodeIds: [], truncated: timedOut };
+    }
+  }
+
+  /** 软超时：超时抛 ContextTimeoutError，由调用方转成 partial_errors（不阻断整体） */
+  private async withDeadline<T>(promise: Promise<T>, deadline: number): Promise<T> {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new ContextTimeoutError();
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new ContextTimeoutError()), remaining);
+        })
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+}
+
+/** 内部信号：整体软超时（不对外暴露 HTTP 语义） */
+class ContextTimeoutError extends Error {
+  constructor() {
+    super('knowledge context deadline exceeded');
+  }
+}

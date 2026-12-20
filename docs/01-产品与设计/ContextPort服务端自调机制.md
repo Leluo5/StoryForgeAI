@@ -1,6 +1,6 @@
 # ContextPort 服务端自调机制
 
-> 版本：v1.0 · 状态：设计探讨定稿（2026-12-17）  
+> 版本：v1.1 · 状态：设计探讨定稿（2026-12-17）；**步 1 最小闭环已落地（2026-12-20，见 §十一）**  
 > 项目：StoryForgeAI  
 > 类型：编排 / 运行时机制  
 > 关联：  
@@ -204,3 +204,50 @@ writing | ai-task/     → Handler 只依赖 Port 接口
 ## 十、一句话口径
 
 **写作任务在 Worker（或同步 Handler）内映射任务输入为 KnowledgeContextRequest，进程内调用唯一 ContextPort.build；内聚 Subgraph；失败空上下文不挡写；HTTP 仅同实现的可选预览。**
+
+---
+
+## 十一、实现状态（2026-12-20 · 步 1 最小闭环，基线 main `a434e1e`）
+
+> 维护人裁决（D29）：只约束**角色 Agent 无库写权限**，作者可配置库务工具；本步按 [接口契约 §5.7.1](../02-技术与架构/接口契约.md) 落，不引入库务 Job 创建与挂载表（属步 2/3）。
+> 接口契约 §5.7 的状态标注由架构师另一份 docs PR 回写，本文不抢改同一行。
+
+### 11.1 落地位置
+
+| 层 | 文件 | 说明 |
+| --- | --- | --- |
+| 契约 | `packages/contracts/src/knowledge-context.ts` | §5.7.1 冻结字段：请求（work_id / scope / task_type / scene_ids / focus_ids / extra_focus_ids / extra_entry_ids / extra_context_tags / query_text / max_chars / max_entries / include_subgraph / tag_filter）、响应（`subgraph_block` / `reference_blocks` / `setting_cards` / `meta`）、软失败码与默认预算；`.strict()` 拒绝未知字段 |
+| 服务 | `apps/api/src/knowledge/knowledge-context.service.ts` | 唯一组装实现（HTTP 与编排共用）：extra → pin → retrieve → 预算裁剪 → 子图块 → setting_cards → meta |
+| 端点 | `apps/api/src/knowledge/knowledge-context.controller.ts` | `POST /api/v1/knowledge/context`（SessionGuard + CSRF；只做校验与透传） |
+| 子图端口 | `KNOWLEDGE_SUBGRAPH_PORT`（`knowledge.module.ts` useFactory） | 运行时经 `ModuleRef` 解析 `SubgraphService`，避免 KnowledgeModule ⇄ CharacterModule 静态模块环；解析失败按 `subgraph_error` fail-open |
+| 生成链路 | `apps/api/src/ai/ai-task.processor.ts#resolveKnowledgeInjection` | `KNOWLEDGE_INJECTION` 开启 → 服务端 `resolveForGeneration` 为真源并回写 `input_summary.knowledge_injection`；关闭 → 原样采用前端快照（与改造前一致） |
+
+### 11.2 口径对照
+
+| 本文/契约要求 | 步 1 实现 | 备注 |
+| --- | --- | --- |
+| HTTP 与自调同一实现 | 同一 `KnowledgeContextService.assemble`；processor 经 `KnowledgeInjectionService.resolveForGeneration` 复用注入服务的可见性与预算口径 | 未新增第二套组装逻辑 |
+| 作品归属 | `work_id` 存在时按 `author_id` 校验，非本人/不存在统一 **403** `KNOWLEDGE_CONTEXT_FORBIDDEN`（§5.7.1 冻结口径） | 与 knowledge 其它端点 404 隐藏口径不同，按契约落 |
+| extra 优先 | `extra_entry_ids` 按作者可见性（本人全局 / 本人作品域 / 作品已引用）载入，不可见/已删**静默丢弃** | 不泄露存在性、不 5xx |
+| 去重（character 不在 reference 重复） | 检索侧排除 `entry_type='character'`；显式 extra 中的角色条目由作者意图决定是否带入 | entry→character 映射属步 2/3 的挂载配置 |
+| 预算 | 复用 `planKnowledgeInjection`：单条摘要 400 字、`max_entries` 默认 6、`max_chars` 默认 800；超预算先丢 retrieve，再截断/丢弃 extra、pin | 截断（丢弃或摘要变短）→ `meta.truncated=true` |
+| 软超时 | 整体 150ms 软预算（`KNOWLEDGE_CONTEXT_TIMEOUT_MS`），子图/检索分别超时置空并记 `subgraph_timeout` / `retrieve_timeout`，返回已凑齐部分 | 不阻断写作、不升 5xx |
+| 其它软失败 | 子图抛错 → `subgraph_error`；检索抛错 → `retrieve_error`；无焦点/无作品/任务类型不入子图（`kb_qa` 等）或 Facade 开关关闭 → `subgraph_block=null` 且**不计** partial_errors | 与 §五 表一致 |
+| scope | 显式优先；有 `work_id` 默认 `work_then_global`，否则 `global`；`meta.scope_used` 回包 | `work` / `global` 各自可指定 |
+| 置顶与标签 | 无 query/标签时只取 `pinned`（避免噪声）；有信号时按「置顶 > 标签命中 > 更新时间」 | 标签过滤读 `knowledge_tags.name`（`status='active'`） |
+| 设定卡 | `setting` / `plot_template` / `technique` / `timeline` 取摘要前三句，单句 ≤80 字，最多 5 张 | 无有效短句不产出 |
+| 只读 | 全路径只 SELECT；不写 L0、不改条目、不写审计 | §5.7.1 不变量 |
+
+### 11.3 本步明确不做
+
+库务 Job 创建/进度/应用（§5.7.2–§5.7.5）、工具绑定（§5.7.6）、挂载表与 Agent 实体改动、Context 短 TTL 缓存、`entry → character` 映射、SSE `knowledge_meta` 侧车、预览限流（429，建议值 ≤60/min）。以上均按原计划留步 2/3，本步不新增开关、不新增迁移。
+
+### 11.4 验证证据
+
+| 类型 | 用例 | 覆盖 |
+| --- | --- | --- |
+| 契约 | `packages/contracts/src/knowledge-context.test.ts`（5） | 缺省值/scope 推导/预算上限/未知字段拒绝/响应形状与 partial_errors 枚举/子图任务类型映射 |
+| e2e | `apps/api/test/knowledge-context.e2e-spec.ts`（9） | 401/422/403、extra+设定卡组装、query 召回 + 预算截断（`truncated`）、pin 优先、子图抛错仍返回 reference_blocks、子图超时（`subgraph_timeout` + `truncated`）、真实 Facade 接线（开关关闭 → 空块无软错误）、他人条目静默丢弃 |
+| 生成链路 | `apps/api/src/ai/ai-task.processor.test.ts`（+3） | 服务端组装为真源（前端快照被替换并回写 `input_summary`）、`KNOWLEDGE_INJECTION=false` 回落前端快照且不回写、已删条目被丢弃 |
+
+回归：`src/knowledge` + `src/ai` 单测 67 文件 / 883 用例全绿；`test/knowledge.e2e-spec.ts`、`test/ai-task.e2e-spec.ts`、`test/knowledge-grayscale.e2e-spec.ts` 共 34 用例全绿。
