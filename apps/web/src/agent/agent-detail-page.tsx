@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type JSX } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { AgentListItem, AiToolListItem, AgentPlatform, AgentStatus } from '@storyforge/contracts';
 import { getAgentDetail, updateAgent, updateTool, DEFAULT_MODEL_CONFIG } from './agent-client';
+import { isKnowledgeBindableAgent, splitToolsByGroup } from './knowledge-tool-binding';
 import './agent-detail-page.css';
 
 /** 平台 / 状态中文标签（与 agent-panel 保持一致） */
@@ -168,6 +169,54 @@ export function AgentDetailPage(): JSX.Element {
 
   const toolCount = agent.bound_tool_count ?? tools.length;
   const editingModel = editing === 'model';
+  // 工具按 group 分组（接口契约 §5.7.6）：知识库工具单列，角色 Agent 不出现可绑定入口
+  const { writing: writingTools, knowledge: knowledgeTools } = splitToolsByGroup(tools);
+  const knowledgeBindable = isKnowledgeBindableAgent(agent);
+
+  /** 单个已绑定工具卡片（写作 / 知识库两种分组共用） */
+  function renderToolCard(tool: AiToolListItem): JSX.Element {
+    const editingTool = editing === `tool:${tool.tool_id}`;
+    return (
+      <article key={tool.tool_id} className="agent-detail__tool-card">
+        <div className="agent-detail__title-row">
+          <span className="agent-detail__tool-name">{tool.name}</span>
+          <span className={`agent-detail__badge ${tool.enabled ? 'agent-detail__badge--enabled' : 'agent-detail__badge--disabled'}`}>
+            {tool.enabled ? '启用' : '停用'}
+          </span>
+          {!editingTool && (
+            <button type="button" className="agent-detail__edit-btn agent-detail__edit-btn--small"
+              disabled={busy !== null} onClick={() => startToolEdit(tool)}>编辑</button>
+          )}
+        </div>
+        <span className="agent-detail__tool-id">{tool.tool_id}</span>
+        {editingTool && toolEdit ? (
+          <form className="agent-detail__form" onSubmit={(event) => { event.preventDefault(); void saveToolEdit(); }}>
+            <label className="agent-detail__form-field">
+              <span className="agent-detail__field-label">工具名称</span>
+              <input type="text" value={toolEdit.name}
+                onChange={(event) => setToolEdit({ ...toolEdit, name: event.target.value })} />
+            </label>
+            <label className="agent-detail__form-field">
+              <span className="agent-detail__field-label">描述</span>
+              <textarea rows={2} value={toolEdit.description}
+                onChange={(event) => setToolEdit({ ...toolEdit, description: event.target.value })} />
+            </label>
+            <label className="agent-detail__check">
+              <input type="checkbox" checked={toolEdit.enabled}
+                onChange={(event) => setToolEdit({ ...toolEdit, enabled: event.target.checked })} />
+              启用
+            </label>
+            <div className="agent-detail__form-actions">
+              <button type="submit" disabled={busy !== null}>{busy === `tool:${tool.tool_id}` ? '保存中' : '保存'}</button>
+              <button type="button" disabled={busy !== null} onClick={cancelEdit}>取消</button>
+            </div>
+          </form>
+        ) : (
+          tool.description && <p className="agent-detail__tool-desc">{tool.description}</p>
+        )}
+      </article>
+    );
+  }
 
   return (
     <main className="agent-detail">
@@ -256,55 +305,26 @@ export function AgentDetailPage(): JSX.Element {
         )}
       </section>
 
-      {/* 已绑定工具列表（可编辑） */}
+      {/* 已绑定工具列表（按写作 / 知识库分组，可编辑） */}
       <section className="agent-detail__section" aria-label="已绑定工具">
         <h2 className="agent-detail__section-title">已绑定工具（{toolCount}）</h2>
         {tools.length === 0
           ? <p className="agent-detail__empty">暂未绑定工具</p>
-          : <div className="agent-detail__tools">
-              {tools.map((tool) => {
-                const editingTool = editing === `tool:${tool.tool_id}`;
-                return (
-                  <article key={tool.tool_id} className="agent-detail__tool-card">
-                    <div className="agent-detail__title-row">
-                      <span className="agent-detail__tool-name">{tool.name}</span>
-                      <span className={`agent-detail__badge ${tool.enabled ? 'agent-detail__badge--enabled' : 'agent-detail__badge--disabled'}`}>
-                        {tool.enabled ? '启用' : '停用'}
-                      </span>
-                      {!editingTool && (
-                        <button type="button" className="agent-detail__edit-btn agent-detail__edit-btn--small"
-                          disabled={busy !== null} onClick={() => startToolEdit(tool)}>编辑</button>
-                      )}
-                    </div>
-                    <span className="agent-detail__tool-id">{tool.tool_id}</span>
-                    {editingTool && toolEdit ? (
-                      <form className="agent-detail__form" onSubmit={(event) => { event.preventDefault(); void saveToolEdit(); }}>
-                        <label className="agent-detail__form-field">
-                          <span className="agent-detail__field-label">工具名称</span>
-                          <input type="text" value={toolEdit.name}
-                            onChange={(event) => setToolEdit({ ...toolEdit, name: event.target.value })} />
-                        </label>
-                        <label className="agent-detail__form-field">
-                          <span className="agent-detail__field-label">描述</span>
-                          <textarea rows={2} value={toolEdit.description}
-                            onChange={(event) => setToolEdit({ ...toolEdit, description: event.target.value })} />
-                        </label>
-                        <label className="agent-detail__check">
-                          <input type="checkbox" checked={toolEdit.enabled}
-                            onChange={(event) => setToolEdit({ ...toolEdit, enabled: event.target.checked })} />
-                          启用
-                        </label>
-                        <div className="agent-detail__form-actions">
-                          <button type="submit" disabled={busy !== null}>{busy === `tool:${tool.tool_id}` ? '保存中' : '保存'}</button>
-                          <button type="button" disabled={busy !== null} onClick={cancelEdit}>取消</button>
-                        </div>
-                      </form>
-                    ) : (
-                      tool.description && <p className="agent-detail__tool-desc">{tool.description}</p>
-                    )}
-                  </article>
-                );
-              })}
+          : <div className="agent-detail__tool-groups">
+              <div className="agent-detail__tool-group">
+                <h3 className="agent-detail__group-title">写作工具（{writingTools.length}）</h3>
+                {writingTools.length === 0
+                  ? <p className="agent-detail__empty">暂无写作工具</p>
+                  : <div className="agent-detail__tools">{writingTools.map(renderToolCard)}</div>}
+              </div>
+              <div className="agent-detail__tool-group">
+                <h3 className="agent-detail__group-title">知识库工具（{knowledgeTools.length}）</h3>
+                {knowledgeTools.length === 0
+                  ? <p className="agent-detail__empty">
+                      {knowledgeBindable ? '暂无知识库工具，可在创作工具的「知识库工具」分组中绑定' : '角色 Agent 不可绑定知识库工具'}
+                    </p>
+                  : <div className="agent-detail__tools">{knowledgeTools.map(renderToolCard)}</div>}
+              </div>
             </div>}
       </section>
 
