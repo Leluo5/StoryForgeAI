@@ -46,7 +46,11 @@ vi.mock('./knowledge-client', () => ({
     createBackup: vi.fn(async () => ({ job_id: 'b1', total: 0 })),
     downloadBackup: vi.fn(async () => new Blob(['{"data":{}}'], { type: 'application/gzip' })),
     previewRestore: vi.fn(async () => ({ preview_id: 'r1', file_name: 'b1.json.gz', uncompressed_bytes: 0, summary: { total: 0, new: 0, same_content: 0, same_title_diff_content: 0 }, conflicts: [] })),
-    commitRestore: vi.fn(async () => ({ job_id: 'rc1', total: 0, success: 0, failed: 0 }))
+    commitRestore: vi.fn(async () => ({ job_id: 'rc1', total: 0, success: 0, failed: 0 })),
+    // D-1 裁决 B：作品库「引用」分区（作品上下文下常驻拉取）
+    listRefs: vi.fn(async () => []),
+    createRefs: vi.fn(async () => []),
+    removeRef: vi.fn(async () => ({ ok: true }))
   }
 }));
 

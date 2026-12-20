@@ -11,7 +11,8 @@ import type {
   KnowledgeImportPreviewResponse,
   KnowledgeRestorePreviewResponse,
   KnowledgeScope,
-  KnowledgeTag
+  KnowledgeTag,
+  Work
 } from '@storyforge/contracts';
 import {
   KNOWLEDGE_TYPE_GROUPS,
@@ -28,6 +29,7 @@ import { BackupPanel } from './backup-panel';
 import { KnowledgeJobPanel } from './knowledge-job-panel';
 import { StructuredTemplate } from './structured-template';
 import { useDeleteReferences, useEntryReferences, refsFeatureEnabled } from './entry-references';
+import { listWorks } from '../works/writing-client';
 import {
   KNOWLEDGE_DENSITY_OPTIONS,
   densityLimits,
@@ -144,6 +146,33 @@ function formatTime(value: string): string {
   if (Number.isNaN(d.getTime())) return value;
   const pad = (n: number): string => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+// ───────────────────────── 详情「导出 Markdown」（单条/选中/当前库） ─────────────────────────
+
+/** 库名：与库切换按钮同一口径（全局库 / 作品库） */
+function exportScopeLabel(scope: KnowledgeScope): string {
+  return scope === 'work' ? '作品库' : '全局库';
+}
+
+/** 导出文件名：库名 + 当天日期 */
+function exportFileName(scope: KnowledgeScope, date = new Date()): string {
+  return `知识库-${exportScopeLabel(scope)}-${formatTime(date.toISOString())}.md`;
+}
+
+/** 单条目 Markdown：标题 + 类型/标签/更新时间 + 正文（无全文时降级摘要） */
+function entryMarkdown(entry: KnowledgeEntryDetail | KnowledgeEntrySummary): string {
+  const body = ('original_text' in entry ? entry.original_text : entry.excerpt) || '（空）';
+  const tags = entry.tags.length > 0 ? entry.tags.join('、') : '无';
+  return [
+    `# ${entry.title || '未命名条目'}`,
+    '',
+    `- 类型：${TYPE_META[entry.entry_type]?.label ?? entry.entry_type}`,
+    `- 标签：${tags}`,
+    `- 更新时间：${formatTime(entry.updated_at)}`,
+    '',
+    body
+  ].join('\n');
 }
 
 // ───────────────────────── 子组件：类型图标 ─────────────────────────
@@ -293,13 +322,27 @@ function DetailReferences({ detail }: { detail: KnowledgeEntryDetail }): JSX.Ele
   );
 }
 
-function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJobs }: {
+/** 详情面板底部操作：导出 Markdown 与「引用到作品 / 取消引用」的状态与回调 */
+interface DetailActions {
+  exporting: boolean;
+  referring: boolean;
+  /** 当前条目在「当前作品」下已有的引用 id（存在即已引用，可取消） */
+  referencedRefId: string | undefined;
+  notice: string | undefined;
+  error: string | undefined;
+  onExportMarkdown: () => void;
+  onReference: (entryId: string) => void;
+  onCancelReference: (ref: { refId: string; title: string }) => void;
+}
+
+function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJobs, actions }: {
   detail: KnowledgeEntryDetail | null;
   loading: boolean;
   onClose: () => void;
   onToggleFavorite: (detail: KnowledgeEntryDetail) => void;
   /** 接口契约 §5.7.2：以当前条目发起库务任务 */
   onOpenAgentJobs: (entryId: string) => void;
+  actions: DetailActions;
 }): JSX.Element {
   if (loading) {
     return (
@@ -317,6 +360,7 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJo
   }
 
   const meta = TYPE_META[detail.entry_type];
+  const referencedRefId = actions.referencedRefId;
   return (
     <aside className="kb-mgr__detail" aria-label="知识条目详情">
       <div className="kb-mgr__detail-head">
@@ -369,6 +413,16 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJo
         </DetailBlock>
 
         {detail.entry_type === 'novel' && detail.outline && <OutlineTree outline={detail.outline} />}
+
+        {/* 引用结果回显（成功 / 失败）*/}
+        {(actions.notice || actions.error) && (
+          <p
+            className={`kb-mgr__refer-feedback${actions.error ? ' kb-mgr__refer-feedback--error' : ''}`}
+            role={actions.error ? 'alert' : 'status'}
+          >
+            {actions.error ?? actions.notice}
+          </p>
+        )}
       </div>
       <div className="kb-mgr__actions">
         <Button variant="secondary" size="sm" onClick={() => onToggleFavorite(detail)}>
@@ -377,8 +431,25 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJo
         <Button variant="secondary" size="sm" onClick={() => onOpenAgentJobs(detail.id)}>
           AI 库务
         </Button>
-        <Button variant="secondary" size="sm">导出 Markdown</Button>
-        <Button variant="primary" size="sm">引用到作品</Button>
+        <Button variant="secondary" size="sm" onClick={actions.onExportMarkdown} loading={actions.exporting}>
+          导出 Markdown
+        </Button>
+        {referencedRefId ? (
+          <>
+            <Badge variant="accent">已引用</Badge>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => actions.onCancelReference({ refId: referencedRefId, title: detail.title })}
+            >
+              取消引用
+            </Button>
+          </>
+        ) : (
+          <Button variant="primary" size="sm" onClick={() => actions.onReference(detail.id)} loading={actions.referring}>
+            引用到作品
+          </Button>
+        )}
       </div>
     </aside>
   );
@@ -419,6 +490,12 @@ function EntryCard({ item, selected, checked, density, previewEnabled, onSelect,
         />
         <TypeIcon type={item.entry_type} />
         <span className={`kb-mgr__card-title${density === 'comfortable' ? ' kb-mgr__card-title--wrap' : ''}`}>{item.title}</span>
+        {/* D-1 裁决 B：作品库列表按分区展示，「自有 ∪ 引用」并集中引用条目标来源角标，同名不合并 */}
+        {item.kind === 'reference' && (
+          <span className="kb-mgr__card-source">
+            <Badge variant="accent">引用</Badge>
+          </span>
+        )}
         {(item.favorite || item.pinned) && (
           <span className="kb-mgr__card-flags">
             {item.favorite && <span className="kb-mgr__flag">★</span>}
@@ -461,6 +538,49 @@ function EntryCard({ item, selected, checked, density, previewEnabled, onSelect,
       ) : limits.preview && item.excerpt ? (
         <p className="kb-mgr__card-excerpt">{item.excerpt}</p>
       ) : null}
+    </article>
+  );
+}
+
+// ───────────────────────── 子组件：引用分区卡片 ─────────────────────────
+
+/**
+ * 作品库「引用」分区卡片（D-1 裁决 B）：
+ * 数据源 GET /works/:workId/knowledge/refs，`id`/`ref_id` 为引用行 id，不能当条目 id 打开详情，
+ * 因此卡片不参与勾选与批量操作，只回显来源角标、收藏/置顶（API 现有字段）与取消引用。
+ */
+function RefCard({ item, onCancel }: {
+  item: KnowledgeEntrySummary;
+  onCancel: (ref: { refId: string; title: string }) => void;
+}): JSX.Element {
+  const meta = TYPE_META[item.entry_type];
+  const refId = item.ref_id ?? item.id;
+  return (
+    <article className="kb-mgr__card kb-mgr__card--reference" data-ref-id={refId} data-testid="kb-ref-card">
+      <div className="kb-mgr__card-top">
+        <TypeIcon type={item.entry_type} />
+        <span className="kb-mgr__card-title kb-mgr__card-title--wrap">{item.title || '未命名条目'}</span>
+        <span className="kb-mgr__card-source"><Badge variant="accent">引用</Badge></span>
+        {(item.favorite || item.pinned) && (
+          <span className="kb-mgr__card-flags">
+            {item.favorite && <span className="kb-mgr__flag">★</span>}
+            {item.pinned && <span className="kb-mgr__flag">📌</span>}
+          </span>
+        )}
+      </div>
+      <div className="kb-mgr__card-meta">
+        <Badge variant="accent">{meta.label}</Badge>
+        <span>{formatTime(item.updated_at)}</span>
+        {item.origin === 'citation' && <span>正文引用收录</span>}
+        {item.ref_status === 'source_deleted' && <span className="kb-mgr__card-status">来源已删除</span>}
+        {item.ref_status === 'invalid' && <span className="kb-mgr__card-status">引用失效</span>}
+      </div>
+      <TagChips tags={item.tags} max={3} />
+      <div className="kb-mgr__card-actions">
+        <Button variant="ghost" size="sm" onClick={() => onCancel({ refId, title: item.title })}>
+          取消引用
+        </Button>
+      </div>
     </article>
   );
 }
@@ -544,6 +664,33 @@ export function KnowledgeManager(): JSX.Element {
   // M3c-5 T13：打开弹窗时快照选中条目（id + 标题），供引用预检稳定订阅与展示（D16）
   const [deleteCandidates, setDeleteCandidates] = useState<Array<{ id: string; title: string }>>([]);
 
+  // ── D-1 裁决 B：作品库「私有 ∪ 引用」双层模型的前端落地 ──
+  // 作品库一级分区（仅在作品上下文出现）：'library' = 现有列表（服务端返回自有 ∪ 引用），'refs' = 引用集
+  const [activePane, setActivePane] = useState<'library' | 'refs'>('library');
+  // 引用分区数据源 GET /works/:workId/knowledge/refs（无游标，一次返回全部）
+  const [workRefs, setWorkRefs] = useState<KnowledgeEntrySummary[]>([]);
+  const [refsLoading, setRefsLoading] = useState(false);
+  const [refsError, setRefsError] = useState<string | undefined>(undefined);
+  const [refsTick, setRefsTick] = useState(0);
+  // 本次会话内新建的引用（entryId → refId）：引用成功后立即可回显「已引用 / 取消引用」
+  const [createdRefs, setCreatedRefs] = useState<Record<string, string>>({});
+  const [referBusy, setReferBusy] = useState<string | undefined>(undefined);
+  const [referenceNotice, setReferenceNotice] = useState<string | undefined>(undefined);
+  const [referenceError, setReferenceError] = useState<string | undefined>(undefined);
+  // 不在作品上下文时先选作品（作品列表来自 listWorks）
+  const [workPickerOpen, setWorkPickerOpen] = useState(false);
+  const [pendingReferEntryId, setPendingReferEntryId] = useState<string | undefined>(undefined);
+  const [works, setWorks] = useState<Work[]>([]);
+  const [worksLoading, setWorksLoading] = useState(false);
+  const [worksError, setWorksError] = useState<string | undefined>(undefined);
+  // 取消引用（二次确认）
+  const [cancelRef, setCancelRef] = useState<{ refId: string; title: string } | undefined>(undefined);
+  const [cancelRefBusy, setCancelRefBusy] = useState(false);
+  const [cancelRefError, setCancelRefError] = useState<string | undefined>(undefined);
+  // 详情「导出 Markdown」进度与提示
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState<string | undefined>(undefined);
+
   // 真实作品上下文：唯一来源是 URL `?work_id=`（方案 C §3.5「当前作品」库需已选中作品）。
   // 按钮可用性取决于 urlWorkId；数据请求的 work_id 仅在 work scope 时由 state.workId 携带。
   const workId = state.scope === 'work' ? state.workId : undefined;
@@ -559,6 +706,49 @@ export function KnowledgeManager(): JSX.Element {
     });
     return () => { cancelled = true; };
   }, [effectiveScope, workId, tagCloudTick]);
+
+  // 引用分区数据（GET /works/:workId/knowledge/refs）：作品上下文下常驻加载，
+  // 供分区页签计数、列表刷新与引用/取消引用后的同步（listRefs 无游标，一次全量）。
+  useEffect(() => {
+    if (!workId) {
+      setWorkRefs([]);
+      setRefsError(undefined);
+      return;
+    }
+    let cancelled = false;
+    setRefsLoading(true);
+    knowledgeClient.listRefs(workId).then((list) => {
+      if (cancelled) return;
+      setWorkRefs(list);
+      setRefsError(undefined);
+    }).catch((cause) => {
+      if (cancelled) return;
+      setWorkRefs([]);
+      setRefsError(knowledgeErrorMessage(cause));
+    }).finally(() => {
+      if (!cancelled) setRefsLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [workId, refreshTick, refsTick]);
+
+  // 选择作品弹窗：仅在关闭作品上下文时打开，按需拉取作品列表
+  useEffect(() => {
+    if (!workPickerOpen) return;
+    let cancelled = false;
+    setWorksLoading(true);
+    setWorksError(undefined);
+    listWorks().then((list) => {
+      if (!cancelled) setWorks(list);
+    }).catch((cause) => {
+      if (!cancelled) {
+        setWorks([]);
+        setWorksError(knowledgeErrorMessage(cause));
+      }
+    }).finally(() => {
+      if (!cancelled) setWorksLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [workPickerOpen]);
 
   // R14：关键词 300ms 防抖（useDeferredValue 延迟触发，筛选 effect 只依赖防抖值）
   const deferredKeyword = useDeferredValue(keyword);
@@ -634,6 +824,13 @@ export function KnowledgeManager(): JSX.Element {
     el?.scrollIntoView?.({ block: 'nearest' });
   }, [effectiveDensity, selectedId]);
 
+  // 切换选中条目后清掉上一条的引用/导出回显，避免误读为当前条目状态
+  useEffect(() => {
+    setReferenceNotice(undefined);
+    setReferenceError(undefined);
+    setExportError(undefined);
+  }, [selectedId]);
+
   const handleScopeChange = useCallback((next: KnowledgeScope) => {
     dispatch({ type: 'SCOPE_SET', scope: next, ...(next === 'work' && urlWorkId ? { workId: urlWorkId } : {}) });
     setSelectedId(null);
@@ -644,6 +841,10 @@ export function KnowledgeManager(): JSX.Element {
     setActiveTag(undefined);
     setCustomFrom('');
     setCustomTo('');
+    // 引用分区只在作品上下文存在，切库时回到默认分区
+    setActivePane('library');
+    setReferenceNotice(undefined);
+    setReferenceError(undefined);
   }, [urlWorkId]);
 
   const handleToggleFavorite = useCallback((detail: KnowledgeEntryDetail) => {
@@ -657,6 +858,133 @@ export function KnowledgeManager(): JSX.Element {
     setJobEntryIds(ids);
     setJobOpen(true);
   }, []);
+
+  // ── 「引用到作品」（复用手册：复用引用 API createRefs / removeRef） ──
+  // entryId → refId：作品库列表里的引用行（kind='reference'）与本次会话新建的引用
+  const referencedRefIds = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of state.items) {
+      if (item.kind === 'reference') map.set(item.id, item.ref_id ?? item.id);
+    }
+    for (const [entryId, refId] of Object.entries(createdRefs)) map.set(entryId, refId);
+    return map;
+  }, [state.items, createdRefs]);
+
+  const referToWork = useCallback(async (targetWorkId: string, entryId: string, workLabel?: string) => {
+    setReferBusy(entryId);
+    setReferenceError(undefined);
+    setReferenceNotice(undefined);
+    try {
+      const created = await knowledgeClient.createRefs(targetWorkId, { entry_ids: [entryId] });
+      const ref = created[0];
+      if (!ref) {
+        // 服务端对不可引用条目（已删除 / 作品私有）静默跳过，返回空数组
+        setReferenceError('该条目当前不可引用（可能已删除或为本作品私有）。');
+        return;
+      }
+      setCreatedRefs((prev) => ({ ...prev, [entryId]: ref.ref_id ?? ref.id }));
+      setReferenceNotice(workLabel ? `已引用到《${workLabel}》` : '已成功引用到当前作品');
+      setWorkPickerOpen(false);
+      setPendingReferEntryId(undefined);
+      // 列表与引用分区同步刷新（引用行与计数由服务端返回）
+      setRefreshTick((tick) => tick + 1);
+      setRefsTick((tick) => tick + 1);
+    } catch (cause) {
+      setReferenceError(knowledgeErrorMessage(cause));
+    } finally {
+      setReferBusy(undefined);
+    }
+  }, []);
+
+  /** 当前在作品上下文直接引用；否则先让用户选作品 */
+  const handleReference = useCallback((entryId: string) => {
+    if (workId) {
+      void referToWork(workId, entryId);
+      return;
+    }
+    setPendingReferEntryId(entryId);
+    setReferenceError(undefined);
+    setReferenceNotice(undefined);
+    setWorkPickerOpen(true);
+  }, [workId, referToWork]);
+
+  const handlePickWork = useCallback((work: Work) => {
+    if (!pendingReferEntryId) return;
+    void referToWork(work.id, pendingReferEntryId, work.title);
+  }, [pendingReferEntryId, referToWork]);
+
+  const handleRequestCancelRef = useCallback((ref: { refId: string; title: string }) => {
+    setCancelRefError(undefined);
+    setCancelRef(ref);
+  }, []);
+
+  /** 取消引用（二次确认后 DELETE /works/:workId/knowledge/refs/:refId，仅解除引用不动原文） */
+  const handleConfirmCancelRef = useCallback(async () => {
+    if (!cancelRef || !workId) return;
+    setCancelRefBusy(true);
+    setCancelRefError(undefined);
+    try {
+      await knowledgeClient.removeRef(workId, cancelRef.refId);
+      setCreatedRefs((prev) => {
+        const next = { ...prev };
+        for (const [entryId, refId] of Object.entries(next)) {
+          if (refId === cancelRef.refId) delete next[entryId];
+        }
+        return next;
+      });
+      setCancelRef(undefined);
+      setReferenceError(undefined);
+      setReferenceNotice('已取消引用');
+      setRefreshTick((tick) => tick + 1);
+      setRefsTick((tick) => tick + 1);
+    } catch (cause) {
+      setCancelRefError(knowledgeErrorMessage(cause));
+    } finally {
+      setCancelRefBusy(false);
+    }
+  }, [cancelRef, workId]);
+
+  // ── 详情「导出 Markdown」：有勾选导出勾选，有选中条目导出该条，否则导出当前库 ──
+  const handleExportMarkdown = useCallback(async () => {
+    const ids = checkedIds.size > 0
+      ? [...checkedIds]
+      : selectedId
+        ? [selectedId]
+        : state.items.map((item) => item.id);
+    if (ids.length === 0) {
+      setExportError('当前库暂无可导出的条目。');
+      return;
+    }
+    setExportBusy(true);
+    setExportError(undefined);
+    setReferenceError(undefined);
+    try {
+      const entries = await Promise.all(ids.map(async (id) => {
+        const cached = state.detail && state.detail.id === id ? state.detail : undefined;
+        if (cached) return cached;
+        const summary = state.items.find((item) => item.id === id);
+        return await knowledgeClient.fetchEntry(id).catch(() => summary ?? null);
+      }));
+      const usable = entries.filter((entry): entry is KnowledgeEntryDetail | KnowledgeEntrySummary => entry !== null);
+      if (usable.length === 0) {
+        setExportError('导出失败：条目详情不可用。');
+        return;
+      }
+      const fileName = exportFileName(effectiveScope);
+      const markdown = `${usable.map(entryMarkdown).join('\n\n---\n\n')}\n`;
+      const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      URL.revokeObjectURL(url);
+      setReferenceNotice(`已导出 ${usable.length} 条到 ${fileName}`);
+    } catch (cause) {
+      setExportError(knowledgeErrorMessage(cause));
+    } finally {
+      setExportBusy(false);
+    }
+  }, [checkedIds, selectedId, state.items, state.detail, effectiveScope]);
 
   // 结果行标题回显：列表已加载的条目 + 当前详情
   const entryTitles = useMemo(() => {
@@ -863,6 +1191,10 @@ export function KnowledgeManager(): JSX.Element {
     return counts;
   }, [state.items]);
 
+  // 引用分区只在作品上下文出现（D-1 裁决 B：作品库 = 私有库 + 引用集，一级页签不折叠）
+  const showRefsPane = effectiveScope === 'work' && workId !== undefined;
+  const paneIsLibrary = !showRefsPane || activePane === 'library';
+
   return (
     <main className="kb-mgr" aria-label="知识库管理中心">
       {/* Header */}
@@ -968,6 +1300,54 @@ export function KnowledgeManager(): JSX.Element {
         </div>
       </Modal>
 
+      {/* 取消引用二次确认（D-1 裁决 B：仅解除作品引用，不删知识库原文） */}
+      <Modal open={cancelRef !== undefined} onClose={() => !cancelRefBusy && setCancelRef(undefined)} title="取消引用">
+        <div className="kb-mgr__delete-dialog">
+          <p className="kb-mgr__delete-text">
+            确定从当前作品移除《{cancelRef?.title || '未命名条目'}》的引用吗？
+            取消引用只解除本作品的引用关系，不会删除知识库中的原文。
+          </p>
+          {cancelRefError && <p className="kb-mgr__delete-error" role="alert">{cancelRefError}</p>}
+          <div className="kb-mgr__delete-actions">
+            <Button variant="ghost" size="sm" onClick={() => setCancelRef(undefined)} disabled={cancelRefBusy}>保留</Button>
+            <Button variant="danger" size="sm" onClick={() => { void handleConfirmCancelRef(); }} loading={cancelRefBusy}>
+              {cancelRefBusy ? '取消中…' : '确认取消引用'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* 当前不在作品上下文：先选作品再引用 */}
+      <Modal
+        open={workPickerOpen}
+        onClose={() => !referBusy && setWorkPickerOpen(false)}
+        title="选择要引用到的作品"
+      >
+        <div className="kb-mgr__work-picker">
+          <p className="kb-mgr__delete-text">当前不在作品上下文，请选择要引用到的作品。</p>
+          {worksLoading && <p role="status">正在加载作品…</p>}
+          {worksError && <p className="kb-mgr__delete-error" role="alert">{worksError}</p>}
+          {!worksLoading && !worksError && works.length === 0 && (
+            <p className="kb-mgr__nav-empty">还没有作品，请先创建作品再引用。</p>
+          )}
+          <ul className="kb-mgr__work-list">
+            {works.map((work) => (
+              <li key={work.id}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={referBusy !== undefined}
+                  onClick={() => handlePickWork(work)}
+                >
+                  {work.title || '未命名作品'}
+                </Button>
+              </li>
+            ))}
+          </ul>
+          {referenceError && <p className="kb-mgr__delete-error" role="alert">{referenceError}</p>}
+        </div>
+      </Modal>
+
       {/* 标签管理面板（M3c-5 T08；仅在 knowledge-tag-v2 开关开启时可用） */}
       {tagGovernanceEnabled && (
         <Modal open={tagMgrOpen} onClose={() => setTagMgrOpen(false)} title="标签管理">
@@ -1066,169 +1446,229 @@ export function KnowledgeManager(): JSX.Element {
 
         {/* 中间列表 */}
         <section className="kb-mgr__list" aria-label="知识条目列表">
-          <div className="kb-mgr__toolbar">
-            <input
-              type="search"
-              className="kb-mgr__toolbar-search"
-              placeholder="关键词搜索…"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              aria-label="列表关键词"
-            />
-            <select
-              className="kb-mgr__select"
-              value={activeType}
-              onChange={(e) => setActiveType(e.target.value as KnowledgeEntryType | 'all')}
-              aria-label="类型多选"
-            >
-              <option value="all">全部类型</option>
-              {ALL_TYPES.map((t) => <option key={t} value={t}>{TYPE_META[t].label}</option>)}
-            </select>
-            <select
-              className="kb-mgr__select"
-              value={sortField}
-              onChange={(e) => setSortField(e.target.value as SortField)}
-              aria-label="排序"
-            >
-              <option value="updated_at">按更新时间</option>
-              <option value="created_at">按创建时间</option>
-              <option value="title">按标题</option>
-            </select>
-            <select
-              className="kb-mgr__select"
-              value={timeRange ?? ''}
-              onChange={(e) => setTimeRange(e.target.value ? (e.target.value as TimeRange) : undefined)}
-              aria-label="时间范围"
-            >
-              <option value="">全部时间</option>
-              <option value="today">今天</option>
-              <option value="7d">近 7 天</option>
-              <option value="30d">近 30 天</option>
-              <option value="custom">自定义</option>
-            </select>
-            {timeRange === 'custom' && (
-              <>
-                <input
-                  type="date"
-                  className="kb-mgr__select"
-                  value={customFrom}
-                  onChange={(e) => setCustomFrom(e.target.value)}
-                  aria-label="自定义开始日期"
-                />
-                <span className="kb-mgr__type-count">至</span>
-                <input
-                  type="date"
-                  className="kb-mgr__select"
-                  value={customTo}
-                  onChange={(e) => setCustomTo(e.target.value)}
-                  aria-label="自定义结束日期"
-                />
-              </>
-            )}
-            {activeTag && (
-              <button type="button" className="kb-mgr__tag-clear" onClick={() => setActiveTag(undefined)}>
-                ✕ 标签筛选
-              </button>
-            )}
-            {/* W18 T05：三档密度分段控件（作者本机记忆；切换不重新请求列表） */}
-            {previewEnabled && (
-              <div className="kb-mgr__density" role="group" aria-label="列表密度">
-                {KNOWLEDGE_DENSITY_OPTIONS.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    className={`kb-mgr__density-btn${effectiveDensity === option.value ? ' kb-mgr__density-btn--active' : ''}`}
-                    aria-pressed={effectiveDensity === option.value}
-                    onClick={() => handleDensityChange(option.value)}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            )}
-            <span className="kb-mgr__type-count">共 {state.total} 条</span>
-          </div>
-
-          {checkedIds.size > 0 && (
-            <div className="kb-mgr__batch" role="toolbar" aria-label="批量操作">
-              <span className="kb-mgr__batch-count">已选 {checkedIds.size} 条</span>
-              <Button variant="secondary" size="sm" onClick={() => { void handleExport('selection'); }} disabled={batchBusy !== false}>
-                {batchBusy === 'export' ? '导出中…' : '导出选中'}
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => { void handleBatchFavorite(); }} disabled={batchBusy !== false}>
-                {batchBusy === 'favorite' ? '收藏中…' : '收藏'}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => handleOpenAgentJobs([...checkedIds])}
-                disabled={batchBusy !== false}
+          {showRefsPane && (
+            <div className="kb-mgr__panes" role="tablist" aria-label="作品库分区">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={paneIsLibrary}
+                className={`kb-mgr__pane-btn${paneIsLibrary ? ' kb-mgr__pane-btn--active' : ''}`}
+                onClick={() => setActivePane('library')}
               >
-                库务任务
-              </Button>
-              <Button variant="danger" size="sm" onClick={() => {
-                setDeleteCandidates(
-                  state.items
-                    .filter((item) => checkedIds.has(item.id))
-                    .map((item) => ({ id: item.id, title: item.title }))
-                );
-                setDeleteError(undefined);
-                setDeleteOpen(true);
-              }} disabled={batchBusy !== false}>
-                删除
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => setCheckedIds(new Set())}>取消</Button>
+                全部 <span className="kb-mgr__type-count">{state.total}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activePane === 'refs'}
+                className={`kb-mgr__pane-btn${activePane === 'refs' ? ' kb-mgr__pane-btn--active' : ''}`}
+                onClick={() => setActivePane('refs')}
+              >
+                引用 <span className="kb-mgr__type-count">{workRefs.length}</span>
+              </button>
             </div>
           )}
 
-          {batchResult && (
-            <div className="kb-mgr__batch-result" role="status">
-              <p>
-                {batchResult.action === 'favorite' && `收藏完成：成功 ${batchResult.succeeded} 条`}
-                {batchResult.action === 'delete' && `删除完成：成功 ${batchResult.succeeded} 条`}
-                {batchResult.action === 'export' && `导出完成：成功 ${batchResult.succeeded} 条`}
-                {batchResult.failed.length > 0 && `，失败 ${batchResult.failed.length} 条`}
-              </p>
-              {batchResult.failed.length > 0 && (
-                <ul className="kb-mgr__batch-result-failed">
-                  {batchResult.failed.map((f, i) => (
-                    <li key={`${f.id}-${i}`}>{f.id ? f.id : '请求'}: {f.message}</li>
-                  ))}
-                </ul>
-              )}
-              <Button variant="ghost" size="sm" onClick={() => setBatchResult(undefined)}>知道了</Button>
-            </div>
-          )}
-
-          {state.loading ? (
-            <div className="kb-mgr__state" role="status">
-              <Spinner label="正在加载知识条目…" />
-            </div>
-          ) : state.items.length === 0 ? (
-            <div className="kb-mgr__state">
-              <p className="kb-mgr__state-text">还没有知识条目，点击「录入」开始。</p>
-            </div>
-          ) : (
-            <div className={`kb-mgr__cards kb-mgr__cards--${effectiveDensity}`}>
-              {state.items.map((item) => (
-                <EntryCard
-                  key={item.id}
-                  item={item}
-                  selected={selectedId === item.id}
-                  checked={checkedIds.has(item.id)}
-                  density={effectiveDensity}
-                  previewEnabled={previewEnabled}
-                  onSelect={() => { setSelectedId(item.id); setDetailCollapsed(false); }}
-                  onToggleCheck={() => {
-                    setCheckedIds((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(item.id)) next.delete(item.id);
-                      else next.add(item.id);
-                      return next;
-                    });
-                  }}
+          {paneIsLibrary ? (
+            <>
+              <div className="kb-mgr__toolbar">
+                <input
+                  type="search"
+                  className="kb-mgr__toolbar-search"
+                  placeholder="关键词搜索…"
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                  aria-label="列表关键词"
                 />
-              ))}
+                <select
+                  className="kb-mgr__select"
+                  value={activeType}
+                  onChange={(e) => setActiveType(e.target.value as KnowledgeEntryType | 'all')}
+                  aria-label="类型多选"
+                >
+                  <option value="all">全部类型</option>
+                  {ALL_TYPES.map((t) => <option key={t} value={t}>{TYPE_META[t].label}</option>)}
+                </select>
+                <select
+                  className="kb-mgr__select"
+                  value={sortField}
+                  onChange={(e) => setSortField(e.target.value as SortField)}
+                  aria-label="排序"
+                >
+                  <option value="updated_at">按更新时间</option>
+                  <option value="created_at">按创建时间</option>
+                  <option value="title">按标题</option>
+                </select>
+                <select
+                  className="kb-mgr__select"
+                  value={timeRange ?? ''}
+                  onChange={(e) => setTimeRange(e.target.value ? (e.target.value as TimeRange) : undefined)}
+                  aria-label="时间范围"
+                >
+                  <option value="">全部时间</option>
+                  <option value="today">今天</option>
+                  <option value="7d">近 7 天</option>
+                  <option value="30d">近 30 天</option>
+                  <option value="custom">自定义</option>
+                </select>
+                {timeRange === 'custom' && (
+                  <>
+                    <input
+                      type="date"
+                      className="kb-mgr__select"
+                      value={customFrom}
+                      onChange={(e) => setCustomFrom(e.target.value)}
+                      aria-label="自定义开始日期"
+                    />
+                    <span className="kb-mgr__type-count">至</span>
+                    <input
+                      type="date"
+                      className="kb-mgr__select"
+                      value={customTo}
+                      onChange={(e) => setCustomTo(e.target.value)}
+                      aria-label="自定义结束日期"
+                    />
+                  </>
+                )}
+                {activeTag && (
+                  <button type="button" className="kb-mgr__tag-clear" onClick={() => setActiveTag(undefined)}>
+                    ✕ 标签筛选
+                  </button>
+                )}
+                {/* W18 T05：三档密度分段控件（作者本机记忆；切换不重新请求列表） */}
+                {previewEnabled && (
+                  <div className="kb-mgr__density" role="group" aria-label="列表密度">
+                    {KNOWLEDGE_DENSITY_OPTIONS.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        className={`kb-mgr__density-btn${effectiveDensity === option.value ? ' kb-mgr__density-btn--active' : ''}`}
+                        aria-pressed={effectiveDensity === option.value}
+                        onClick={() => handleDensityChange(option.value)}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <span className="kb-mgr__type-count">共 {state.total} 条</span>
+              </div>
+
+              {checkedIds.size > 0 && (
+                <div className="kb-mgr__batch" role="toolbar" aria-label="批量操作">
+                  <span className="kb-mgr__batch-count">已选 {checkedIds.size} 条</span>
+                  <Button variant="secondary" size="sm" onClick={() => { void handleExport('selection'); }} disabled={batchBusy !== false}>
+                    {batchBusy === 'export' ? '导出中…' : '导出选中'}
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => { void handleBatchFavorite(); }} disabled={batchBusy !== false}>
+                    {batchBusy === 'favorite' ? '收藏中…' : '收藏'}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => handleOpenAgentJobs([...checkedIds])}
+                    disabled={batchBusy !== false}
+                  >
+                    库务任务
+                  </Button>
+                  <Button variant="danger" size="sm" onClick={() => {
+                    setDeleteCandidates(
+                      state.items
+                        .filter((item) => checkedIds.has(item.id))
+                        .map((item) => ({ id: item.id, title: item.title }))
+                    );
+                    setDeleteError(undefined);
+                    setDeleteOpen(true);
+                  }} disabled={batchBusy !== false}>
+                    删除
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setCheckedIds(new Set())}>取消</Button>
+                </div>
+              )}
+
+              {batchResult && (
+                <div className="kb-mgr__batch-result" role="status">
+                  <p>
+                    {batchResult.action === 'favorite' && `收藏完成：成功 ${batchResult.succeeded} 条`}
+                    {batchResult.action === 'delete' && `删除完成：成功 ${batchResult.succeeded} 条`}
+                    {batchResult.action === 'export' && `导出完成：成功 ${batchResult.succeeded} 条`}
+                    {batchResult.failed.length > 0 && `，失败 ${batchResult.failed.length} 条`}
+                  </p>
+                  {batchResult.failed.length > 0 && (
+                    <ul className="kb-mgr__batch-result-failed">
+                      {batchResult.failed.map((f, i) => (
+                        <li key={`${f.id}-${i}`}>{f.id ? f.id : '请求'}: {f.message}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <Button variant="ghost" size="sm" onClick={() => setBatchResult(undefined)}>知道了</Button>
+                </div>
+              )}
+
+              {state.loading ? (
+                <div className="kb-mgr__state" role="status">
+                  <Spinner label="正在加载知识条目…" />
+                </div>
+              ) : state.items.length === 0 ? (
+                <div className="kb-mgr__state">
+                  <p className="kb-mgr__state-text">还没有知识条目，点击「录入」开始。</p>
+                </div>
+              ) : (
+                <div className={`kb-mgr__cards kb-mgr__cards--${effectiveDensity}`}>
+                  {state.items.map((item) => (
+                    <EntryCard
+                      key={item.id}
+                      item={item}
+                      selected={selectedId === item.id}
+                      checked={checkedIds.has(item.id)}
+                      density={effectiveDensity}
+                      previewEnabled={previewEnabled}
+                      onSelect={() => { setSelectedId(item.id); setDetailCollapsed(false); }}
+                      onToggleCheck={() => {
+                        setCheckedIds((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(item.id)) next.delete(item.id);
+                          else next.add(item.id);
+                          return next;
+                        });
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="kb-mgr__refs-pane" data-testid="kb-refs-pane">
+              {refsLoading ? (
+                <div className="kb-mgr__state" role="status">
+                  <Spinner label="正在加载引用条目…" />
+                </div>
+              ) : refsError ? (
+                <div className="kb-mgr__state">
+                  <p className="kb-mgr__state-text" role="alert">{refsError}</p>
+                </div>
+              ) : workRefs.length === 0 ? (
+                <div className="kb-mgr__state">
+                  <p className="kb-mgr__state-text">
+                    当前作品还没有引用条目，可在全局库条目详情里「引用到作品」。
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="kb-mgr__toolbar">
+                    <span className="kb-mgr__type-count">共 {workRefs.length} 条引用</span>
+                  </div>
+                  <div className="kb-mgr__cards kb-mgr__cards--comfortable">
+                    {workRefs.map((ref) => (
+                      <RefCard
+                        key={ref.ref_id ?? ref.id}
+                        item={ref}
+                        onCancel={handleRequestCancelRef}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </section>
@@ -1241,6 +1681,16 @@ export function KnowledgeManager(): JSX.Element {
             onClose={() => setDetailCollapsed(true)}
             onToggleFavorite={handleToggleFavorite}
             onOpenAgentJobs={(entryId) => handleOpenAgentJobs([entryId])}
+            actions={{
+              exporting: exportBusy,
+              referring: referBusy !== undefined,
+              referencedRefId: state.detail ? referencedRefIds.get(state.detail.id) : undefined,
+              notice: referenceNotice,
+              error: referenceError ?? exportError,
+              onExportMarkdown: () => { void handleExportMarkdown(); },
+              onReference: handleReference,
+              onCancelReference: handleRequestCancelRef
+            }}
           />
         ) : (
           <button
