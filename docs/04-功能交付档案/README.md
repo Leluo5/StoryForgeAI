@@ -124,7 +124,50 @@
 
 ## 四、发布登记
 
-> 本节在功能上线 / 文档变更时更新。F1–F10（旧创作工具、资源导入与智能体管理）与 M2/M3a/M3b/M3c-1/M3c-2（新 TS Monorepo 里程碑）均已实现/上线/交付；M3c-2（角色版图）L0~L5 全部完成且遗留工具栏入口已补齐，验收见 [05-验证结论](./M3c-2-角色版图/05-验证结论.md)；M3c-3（知识库）F1~F4 全部完成，D01~D30 共 29 条通过、D19 真实模型门禁遗留（属 M3b 关联，见 [05-验证结论](./M3c-3-知识库/05-验证结论.md)），F4'（11 类扩展）已完成（R01~R16，D01~D43 42 通过 + 1 遗留 D19）；M4（迁移切换）T1~T15 全部完成，唯一写入方已切换至 NestJS/PG，旧 Flask 与旧 JSON 退场（验收见 [M4-迁移切换验收报告](../05-测试与验收报告/M4-迁移切换验收报告.md)）；M-Ed-1/2（选区菜单与 AI 内联）已交付、待维护人签收（评审已确认）；F11（多平台 Agent 协同）已交付（F4 编码实施与演示验收完成，A01–A12 全绿）；F12（工作流管理）原旧 Flask 模块已随 M4 退场，标「冻结（历史稿）」，新链路为 M4-T10；F1/F2/F4（旧 Flask 底座功能）已实现（2026-11-21 文档状态同步），F3（在线体验）已在旧 Flask 底座实现并完成技术方案对齐整改（R1–R9）；M3c-4（剧情增强）T01~T17 全部完成并上线，D1–D26 通过，评审与复审已闭环（验收见 [07-验证结论](./M3c-4-剧情增强/07-验证结论.md)，全量 E2E 唯一失败为 M1 recovery 的本地端口环境问题，不阻塞）；M3c-5（知识库增强）T01–T15 全部完成并交付（含 D19 P95 基线对比，见 [性能基线报告](./M3c-5-知识库增强/性能基线报告.md)，开关默认关闭待发布开启）；M3c-6（剧情增强二期）六设计复审通过、维护人已确认，T01–T25 全部交付（L0 章末钩子 T01–T04、L1 读者信息差 T05–T09、L2 因果链 T10–T13、L3 角色弧光 T14–T17、L4 节拍表 T18–T20、L5 读者反馈 T21–T24、L6 收口 T25，2026-12-16 收口，六开关默认关闭）；M3c-7（子图注入）T01–T10 全部交付（开关 `AI_SUBGRAPH_INJECTION` 默认关闭、按作者灰度，D01–D14 逐条有证据，见 [05-验证结论](./M3c-7-子图注入/05-验证结论.md)）；M3c-8（剧情强化 P1/P2）T01–T09 全部交付（分叉推衍、增量建树与差异合并、树可观测性、节点到正文与测试灰度，2026-12-17；四开关默认关闭）；M-Rec-1（智能推荐）已交付（T01–T08，2026-12-14，灰度默认关闭）、M-Ed-5（多页签编辑）已交付（T01–T10，2026-12-14，灰度默认关闭）、M-Ed-7（工作台六项）已交付（T01–T10，2026-12-17，六开关默认关闭；T03/T04 复用 M-Ed-4）；M-Ed-3/4（编辑器性能与联动）已评审并完成实施（T01–T08 全部完成，D01–D12 全过，全量回归 `pnpm run ci` exit 0，见 [05-验证结论](./M-Ed-3-4-编辑器性能与联动/05-验证结论.md)）；M-Ed-3（装饰层视口化）T01–T10 已交付，TC-ED3-01~09 逐条有证据（性能口径待在线埋点校准，见 [05-验证结论](./M-Ed-3-装饰层视口化/05-验证结论.md)）；M-Ed-6（正文批注与知识引用）已交付（T01–T10，2026-12-17；G1–G4 通过，G3 选择器修正待 CI 复跑；`ANNOTATION_LAYER` 白名单灰度）；M5（发布加固）T01–T10 已交付（2026-12-16，Chromium/Firefox 与性能、无障碍、备份、回滚全绿，Edge/Safari 与 WAL RPO 待 CI/预发）。
+> 本节采用**单一口径**：下表只写「当前状态 + 证据落点」，以 main `664ce04`（2026-12-20）实查为准，并与 [未完成功能盘点 v1.13](../03-规划与路线/未完成功能盘点-2026-12-18.md)、[总体实施路线图](./架构设计到上线-总体实施路线图.md) 保持同口径。**历史交付事件不改写、不删除**，逐条保留在本节末尾的「发布登记」流水表中；交付细节与验收结论仍以各档案分册与 `docs/05-测试与验收报告` 为准。
+
+| 档案 | 当前状态（2026-12-20） | 证据 / 备注 |
+| --- | --- | --- |
+| F1 资源拉取与批量导入 | 已交付（新栈） | `apps/api/src/collab/coze-import.controller.ts`；契约 `coze-import.ts` |
+| F2 作品管理与访问码 | 已交付（新栈） | `apps/api/src/writing/work.controller.ts`；作品/访问码 schema 在 `packages/contracts/src/writing.ts`（**非** 旧 `works.ts`） |
+| F3 在线体验 | 已交付（新栈） | `apps/api/src/writing/experience.controller.ts`、`contracts/experience.ts` |
+| F4 站点设置 | 已交付（新栈） | `apps/api/src/site-config/site-config.controller.ts`、迁移 `1761000000000-site-config.ts`（旧 Flask 路径已退场） |
+| F5 知识库管理 | 已交付 | `apps/api/src/knowledge/entries.controller.ts` 等 20 个 controller；D01–D30 与 F4' 见 M3c-3 |
+| F6 剧情推衍聊天室 | 已交付 | `apps/api/src/chat-room/*` 新栈 + 真实 Provider（PR #46 + #48）+ 前端入口；旧 `story_engine.py` 为历史稿 |
+| F7 剧情树 | 已交付 | `apps/api/src/plot/plot.controller.ts` 等；`apps/web/src/plot/*` |
+| F8 角色版图 | 已交付（L0–L5） | `character-map.*`；AI 建图真实 Provider（PR #49 配套 #50–#52） |
+| F9 角色头像与连线配色 | 已交付 | `character-avatar.service.ts`、`character-relation.service.ts`（`RELATION_COLOR_PALETTE`）、迁移 `1762800002500` |
+| F10 智能体管理 | 已交付（新栈） | `apps/api/src/agent/agent.controller.ts`（`ai-agents` / `ai-tools`）、`agent-provision.controller.ts`（`ai-projects/.../bind-roles`、`ai-roles/:roleId/progress`）；**旧 `modules/agent_management/*.py` 与 `POST /api/agents/migrations/role-bindings` 已不存在** |
+| F11 多平台 Agent 协同 | 已交付 | `collab/channel/flowise.channel.ts`、`collab/retrieval/fastgpt.client.ts`、`collab-archive.service.ts`（n8n） |
+| F12 工作流管理 | 冻结（历史稿） | 旧 Flask 模块随 M4 退场；新链路为 `apps/api/src/workflow/workflow.controller.ts`（M4-T10） |
+| M2 变更协作 | 已交付 | `apps/api/src/revision/*`；`tests/e2e/m2-collaboration.spec.ts`；04 实施记录见待补项 |
+| M3a AI 创作基座 | 已交付 | `ai/ai-task.{queue,processor,sse}.ts`；`tests/e2e/m3a-ai-creation.spec.ts` |
+| M3b Agent 与工具 | 已交付 | `contracts/agent-config.ts`、`agent.controller.ts`；`ai_tools` 15 条种子 |
+| M3c-1 剧情 | 已交付（一、二阶段） | `plot.controller.ts`、`plot-branch/version.controller.ts`；节点↔正文关联由 M3c-8 T08 交付（`1762800001400`、`plot-anchor.controller.ts`） |
+| M3c-2 角色版图 | 已交付（L5 验收通过） | character 系列 controller、`05-验证结论.md` |
+| M3c-3 知识库 | 已交付 | `knowledge/` 20 个 controller、迁移 `1762100000000` 起；D19 真实模型门禁沿用 M3b 口径（见 05） |
+| M3c-4 剧情增强 | 已交付（T01–T17） | `plot-branch/version/anchor.controller.ts`、迁移 `1761800000000` |
+| M3c-5 知识库增强 | 已交付（T01–T15） | `knowledge/tags.controller.ts`、`tag-suggestion/*`、`bench:refs` |
+| M3c-6 剧情增强二期 | 已交付（T01–T25） | 六车道 controller + 迁移 `1762800000000`–`1762800000500`，六开关默认关 |
+| M3c-7 子图注入 | 已交付（T01–T10） | `contracts/subgraph.ts`、`character/subgraph/subgraph.controller.ts`、`AI_SUBGRAPH_INJECTION` 默认关 |
+| M3c-8 剧情强化 P1/P2 | 已交付（T01–T09） | `plot-fork/diff/health/node-draft.controller.ts`，四开关默认关 |
+| M3c-9 章节导航 | 已交付 | `chapter-navigation.controller.ts`、迁移 `1762800001500/1600`、`test/chapter-navigation.e2e-spec.ts`、7 前端开关；DB/e2e 已在库 |
+| M3c-10 剧情强化 P2 后半程 | 已交付（T01–T09） | `plot-anchor-lifecycle`、`draft-origin`、`work-backup`、迁移 `1800/1900/2000` |
+| M3c-11 剧情强化 P1 前半程 | 已交付（T01–T08） | `foreshadow.controller.ts`、`timeline.controller.ts`、`consistency.controller.ts`（含 2026-12-20 新增 `consistency/ignores` 三端点） |
+| M3c-12 命令面板 | 已交付（T01–T07） | `workbench/commands/*`、`palette.enabled` 默认关 |
+| M3c-13 右侧面板强化 | 已交付 | `workbench/panel-model.ts`、`generation-strip.tsx`、负反馈迁移 `1762800002300` |
+| M3c-14 选区菜单 P1/P2 | 已交付 | `contracts/selection.ts`、`selection/*`、`commands/granularity.ts` |
+| M4 迁移切换 | 已交付（T1–T15） | 唯一写入方切换至 NestJS/PG，旧 Flask 与 JSON 退场；验收见 `docs/05` |
+| M5 发布加固 | 已交付（T01–T10） | 6 份验收报告、`chapter-tree-virtual.ts`、`m5-*.spec.ts`；真机项转 M6 D 组 |
+| M6 上线发布 | 物料备齐，真机/预发待执行 | Dockerfile ×2、`infra/docker-compose.release.yml`、`infra/nginx/storyforge.conf`；未完成项见盘点 D-1~D-11 |
+| M-Ed-1/2 选区菜单与 AI 内联 | 已验收（带条件，2026-12-20） | `contracts/editor-ai.ts`、`selection-task.controller.ts`、迁移 `1761900000000`、`tests/e2e/med1-/med2-` |
+| M-Ed-3 装饰层视口化 | 已交付（T01–T10） | `editor/decorations/*`、`tests/e2e/med3-decorations.spec.ts` |
+| M-Ed-3/4 编辑器性能与联动 | 已交付 | `editor/shortcuts/*`、`editor/linkage/*`、`tests/e2e/med4-linkage-shortcuts.spec.ts` |
+| M-Ed-5 多页签编辑 | 已交付（T01–T10） | `editor/editor-tabs.ts`、`use-editor-tabs.ts`、`tests/e2e/m1-multitab.spec.ts` |
+| M-Ed-6 正文批注与知识引用 | 已验收（2026-12-20，CI 全绿） | `annotation/*`、迁移 `1762800002400`、`tests/e2e/med6-annotations.spec.ts` |
+| M-Ed-7 工作台六项 | 已交付（T01–T10） | `workbench/{layout-presets,session-restore,markdown-import,use-speech-input}.ts`、`chapter-stage.service.ts` |
+| M-Ed-正文编辑器优化（母档案） | W0 由兄弟档案交付；**W1–W4 已交付（2026-12-20 复核）** | 11 个开关已注册并消费：`editor/find/find-bar.tsx`、`editor/paste/paste-sanitize.ts`、`workbench/chapter-outline-panel.tsx`、`editor/undo/undo-bar.tsx`；`feature-flags.ts` 的 `editor.*` |
+| M-Rec-1 智能推荐 | 已交付（T01–T08） | `knowledge/recommendation/*`、`contracts/recommendation.ts`、迁移 `1762700000000`/`1762800002300`、`RECOMMENDATION_V1` 默认关 |
 
 | 日期 | 功能 | 事件 | 说明 |
 | --- | --- | --- | --- |
