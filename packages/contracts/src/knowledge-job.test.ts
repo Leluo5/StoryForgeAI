@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  KNOWLEDGE_AGENT_JOB_BATCH_LIMITS,
+  knowledgeAgentJobCreateRequestSchema,
+  knowledgeAgentJobCreateResponseSchema,
+  knowledgeAgentJobKindSchema,
   knowledgeExportRequestSchema,
   knowledgeImportCommitRequestSchema,
   knowledgeImportPreviewResponseSchema,
@@ -17,7 +21,7 @@ const uuid = () => crypto.randomUUID();
 const now = new Date().toISOString();
 
 describe('knowledge job enums', () => {
-  it('has eight kinds', () => {
+  it('has thirteen kinds (M3c-3 eight + §5.7.2 kb.* five)', () => {
     expect(knowledgeJobKindSchema.options).toEqual([
       'ingest',
       'structure',
@@ -26,7 +30,12 @@ describe('knowledge job enums', () => {
       'export_backup',
       'import_markdown',
       'restore_backup',
-      'tag_suggest'
+      'tag_suggest',
+      'kb.type_detect',
+      'kb.structure',
+      'kb.auto_tag',
+      'kb.link_suggest',
+      'kb.consistency_check'
     ]);
   });
 
@@ -77,6 +86,12 @@ describe('knowledge job entity', () => {
   it('rejects unknown fields and bad error code', () => {
     expect(knowledgeJobSchema.safeParse(job({ extra: 1 })).success).toBe(false);
     expect(knowledgeJobSchema.safeParse(job({ error: { message: 'm' } })).success).toBe(false);
+  });
+
+  it('accepts §5.7.3 agent_id on the job view', () => {
+    expect(knowledgeJobSchema.safeParse(job({ kind: 'kb.auto_tag', agent_id: uuid() })).success).toBe(true);
+    expect(knowledgeJobSchema.safeParse(job({ agent_id: null })).success).toBe(true);
+    expect(knowledgeJobSchema.safeParse(job({ agent_id: 'not-a-uuid' })).success).toBe(false);
   });
 });
 
@@ -139,6 +154,57 @@ describe('knowledge export request', () => {
     expect(
       knowledgeExportRequestSchema.safeParse({ scope: 'global', format: 'markdown', entry_ids: Array.from({ length: 200 }, () => uuid()) }).success
     ).toBe(true);
+  });
+});
+
+describe('knowledge agent job (contract §5.7.2)', () => {
+  it('freezes five kb kinds with per-kind batch limits', () => {
+    expect(knowledgeAgentJobKindSchema.options).toEqual([
+      'kb.type_detect',
+      'kb.structure',
+      'kb.auto_tag',
+      'kb.link_suggest',
+      'kb.consistency_check'
+    ]);
+    expect(KNOWLEDGE_AGENT_JOB_BATCH_LIMITS).toEqual({
+      'kb.type_detect': 50,
+      'kb.structure': 20,
+      'kb.auto_tag': 50,
+      'kb.link_suggest': 20,
+      'kb.consistency_check': 10
+    });
+  });
+
+  it('requires exactly one of entry_id / entry_ids', () => {
+    expect(knowledgeAgentJobCreateRequestSchema.safeParse({ kind: 'kb.type_detect', entry_id: uuid() }).success).toBe(true);
+    expect(knowledgeAgentJobCreateRequestSchema.safeParse({ kind: 'kb.auto_tag', entry_ids: [uuid()] }).success).toBe(true);
+    expect(knowledgeAgentJobCreateRequestSchema.safeParse({ kind: 'kb.type_detect' }).success).toBe(false);
+    expect(
+      knowledgeAgentJobCreateRequestSchema.safeParse({ kind: 'kb.type_detect', entry_id: uuid(), entry_ids: [uuid()] }).success
+    ).toBe(false);
+    expect(knowledgeAgentJobCreateRequestSchema.safeParse({ kind: 'kb.type_detect', entry_ids: [] }).success).toBe(false);
+  });
+
+  it('accepts optional work_id / agent_id / payload and rejects unknown fields', () => {
+    const base = { kind: 'kb.structure', entry_ids: [uuid()] };
+    expect(
+      knowledgeAgentJobCreateRequestSchema.safeParse({
+        ...base,
+        work_id: uuid(),
+        agent_id: uuid(),
+        payload: { force_type: 'setting', text_window: '近文' }
+      }).success
+    ).toBe(true);
+    expect(knowledgeAgentJobCreateRequestSchema.safeParse({ ...base, unknown: 1 }).success).toBe(false);
+    expect(knowledgeAgentJobCreateRequestSchema.safeParse({ kind: 'kb.unknown', entry_id: uuid() }).success).toBe(false);
+  });
+
+  it('validates the create response shape (job_id/status/agent_id/progress)', () => {
+    const okBody = { job_id: uuid(), status: 'queued', agent_id: uuid(), progress: { done: 0, total: 3 } };
+    expect(knowledgeAgentJobCreateResponseSchema.safeParse(okBody).success).toBe(true);
+    expect(knowledgeAgentJobCreateResponseSchema.safeParse({ ...okBody, status: 'succeeded' }).success).toBe(false);
+    expect(knowledgeAgentJobCreateResponseSchema.safeParse({ ...okBody, progress: { done: 1 } }).success).toBe(false);
+    expect(knowledgeAgentJobCreateResponseSchema.safeParse({ ...okBody, extra: 1 }).success).toBe(false);
   });
 });
 

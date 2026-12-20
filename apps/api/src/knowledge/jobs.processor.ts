@@ -29,12 +29,22 @@ export interface CreateJobInput {
   scope: 'global' | 'work';
   workId?: string | null;
   entryId?: string | null;
+  /** 接口契约 §5.7.2：解析后的执行 Agent（M3c-3 作业不传则为 NULL） */
+  agentId?: string | null;
   kind: string;
   input: Record<string, unknown>;
+  /** 初始进度（库务 Job 创建时带 total；缺省空对象，视图回落 queued 基线） */
+  progress?: KnowledgeJobProgress;
   idempotencyKey?: string;
   requestFingerprint?: string;
   stagingPath?: string | null;
   createdBy?: string;
+  /**
+   * 是否投递 BullMQ 队列（默认 true）。
+   * 接口契约 §5.7.2 库务 Job 在步 2 只负责创建与落库，执行器（kb.* Worker 分派）留步 4，
+   * 传 false 时保留 queued 记录与 queued 事件但不投递，避免未实现的 kind 被 worker 判失败。
+   */
+  enqueue?: boolean;
 }
 
 export interface JobError {
@@ -106,9 +116,10 @@ export class KnowledgeJobService {
       library_scope: input.scope,
       work_id: input.workId ?? null,
       entry_id: input.entryId ?? null,
+      agent_id: input.agentId ?? null,
       kind: input.kind,
       status: 'queued',
-      progress: {},
+      progress: (input.progress ?? {}) as unknown as Record<string, unknown>,
       input: input.input,
       result: {},
       error: null,
@@ -123,7 +134,7 @@ export class KnowledgeJobService {
 
     // 写 queued 事件（seq=1）并投递队列（携带作者上下文快照，旧消费者可忽略）
     await this.appendEvent(job.id, 'queued', { kind: input.kind });
-    await this.queue.add(job.id, input.ownerId);
+    if (input.enqueue !== false) await this.queue.add(job.id, input.ownerId);
     return this.getJob(job.id);
   }
 

@@ -1,6 +1,6 @@
 # ContextPort 服务端自调机制
 
-> 版本：v1.1 · 状态：设计探讨定稿（2026-12-17）；**步 1 最小闭环已落地（2026-12-20，见 §十一）**  
+> 版本：v1.2 · 状态：设计探讨定稿（2026-12-17）；**步 1 最小闭环已落地（2026-12-20，见 §十一）；步 2 库务 Job 创建已交付（2026-12-20，见 §11.5）**  
 > 项目：StoryForgeAI  
 > 类型：编排 / 运行时机制  
 > 关联：  
@@ -251,3 +251,15 @@ writing | ai-task/     → Handler 只依赖 Port 接口
 | 生成链路 | `apps/api/src/ai/ai-task.processor.test.ts`（+3） | 服务端组装为真源（前端快照被替换并回写 `input_summary`）、`KNOWLEDGE_INJECTION=false` 回落前端快照且不回写、已删条目被丢弃 |
 
 回归：`src/knowledge` + `src/ai` 单测 67 文件 / 883 用例全绿；`test/knowledge.e2e-spec.ts`、`test/ai-task.e2e-spec.ts`、`test/knowledge-grayscale.e2e-spec.ts` 共 34 用例全绿。
+
+### 11.5 步 2 交付边界（2026-12-20）
+
+> 本步是**库务 Job 创建 + `kb.*` 工具**，不改 ContextPort 的组装语义、预算与 fail-open（§一～§十与 §11 全部继续有效）。
+
+| 项 | 落点 | 说明 |
+| --- | --- | --- |
+| 契约 | `packages/contracts/src/knowledge-job.ts` | 增 §5.7.2 创建请求/响应、`kb.*` kind、分 kind 批量上限；`knowledgeJobSchema` 增可选 `agent_id`（§5.7.3） |
+| 存储 | `knowledge_jobs.agent_id`（迁移 `1762800002800`） | 沿用 M3c-3 §2.7 决策 A 的独立作业表；`kind` CHECK 扩 `kb.*` |
+| 工具 | 迁移 `1762800002900` | 注册 `kb.type_detect` / `kb.structure` / `kb.auto_tag`；`kb.link_suggest` / `kb.consistency_check` 留步 4 |
+| 端点 | `POST /api/knowledge/jobs`（202） | Agent 解析序「请求覆写 → 工具默认绑定（须本作者）→ 系统兜底」；批量上限 422、`TOOL_DISABLED` / `JOB_IN_FLIGHT` 409、作者限流 429 |
+| 边界 | 只创建 `queued`，不投递 `knowledge-jobs` 队列 | `kb.*` 的 Worker 分派、§5.7.4 `result` 产物、apply/dismiss 与绑定管理 UI/表留步 3/4；不新增运行态开关 |

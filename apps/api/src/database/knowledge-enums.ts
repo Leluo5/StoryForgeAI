@@ -21,9 +21,24 @@ export const KNOWLEDGE_JOB_KINDS = [
   // M3c-5 T05：批量标签建议作业
   'tag_suggest',
   // W18 T01：合并建议相似度扫描（只建议不合并）
-  'merge_scan'
+  'merge_scan',
+  // 接口契约 §5.7.2：库务 Job 的 kind 即 kb.* 工具名（与 M3c-3 作业共表）
+  // 单列清单同时供历史迁移重建 CHECK 使用，保证任意重建都包含 kb.*
+  'kb.type_detect',
+  'kb.structure',
+  'kb.auto_tag',
+  'kb.link_suggest',
+  'kb.consistency_check'
 ] as const;
 export const KNOWLEDGE_JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'cancelled'] as const;
+// 接口契约 §5.7.2：库务 Job 的 kb.* 子集（工具注册与回滚清理的单一来源）
+export const KNOWLEDGE_AGENT_JOB_KINDS = [
+  'kb.type_detect',
+  'kb.structure',
+  'kb.auto_tag',
+  'kb.link_suggest',
+  'kb.consistency_check'
+] as const;
 export const KNOWLEDGE_JOB_EVENT_TYPES = [
   'queued',
   'running',

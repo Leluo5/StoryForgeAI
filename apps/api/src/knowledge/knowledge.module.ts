@@ -20,6 +20,8 @@ import { KnowledgeJobEventEntity } from '../database/knowledge-job-event.entity'
 
 // 鉴权（SessionGuard / CsrfGuard）
 import { AuthModule } from '../auth/auth.module';
+// 接口契约 §5.7.2 库务 Job：执行 Agent 解析复用 M3b AgentService（默认 Agent 兜底）
+import { AgentModule } from '../agent/agent.module';
 // M-Ed-6 T04：正文引用写入复用 M2 的审计服务（写 knowledge_citation_* 审计）
 import { RevisionModule } from '../revision/revision.module';
 import { FeatureSettingsModule } from '../feature-settings/feature-settings.module';
@@ -67,6 +69,7 @@ import { KnowledgeTrashService } from './trash.service';
 import { KnowledgeSearchService } from './search.service';
 import { KnowledgeIngestService } from './knowledge-ingest.service';
 import { KnowledgeJobService } from './jobs.processor';
+import { KnowledgeAgentJobService } from './knowledge-agent-jobs.service';
 import { KnowledgeJobSseService, KnowledgeJobEventBus } from './jobs.sse';
 import { KnowledgePortabilityService } from './knowledge-portability.service';
 import { KnowledgeBackupService } from './knowledge-backup.service';
@@ -137,6 +140,8 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
       KnowledgeJobEventEntity
     ]),
     AuthModule,
+    // 接口契约 §5.7.2：库务 Job 执行 Agent 解析（工具绑定 → 系统内置兜底）
+    AgentModule,
     // M-Ed-6 T04：AuditService（knowledge_citation_created / knowledge_citation_rebound）
     RevisionModule,
     // W28 P1：单文件上传上限读作者生效值
@@ -196,6 +201,8 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgeStructureHandler,
     KnowledgeJobWorker,
     KnowledgeJobEventBus,
+    // 接口契约 §5.7.2 库务 Job 创建（步 2）：校验 + Agent 解析 + 落 queued
+    KnowledgeAgentJobService,
     // KnowledgeJobService 的 queue 为裸接口类型（无 @Inject），DI 无法按类型解析接口，
     // 故用 useFactory 显式注入 DataSource + 队列 token + eventBus 实例。
     {
