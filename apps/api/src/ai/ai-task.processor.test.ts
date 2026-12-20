@@ -14,6 +14,7 @@ import { AiTaskEntity } from '../database/ai-task.entity';
 import { AiTaskEventEntity } from '../database/ai-task-event.entity';
 import { RevisionSetEntity } from '../database/revision-set.entity';
 import { CharacterMapTaskHandler } from '../character/character-map.handler';
+import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 
 let fixture: WritingFixture;
 let processor: AiTaskProcessor;
@@ -54,6 +55,24 @@ function makeJob(taskId: string, attemptsMade: number, totalAttempts = 3): Job<{
     attemptsMade,
     opts: { attempts: totalAttempts }
   } as unknown as Job<{ taskId: string }>;
+}
+
+/** 造一条作者全局知识条目（§5.7.1 服务端组装的真实数据源） */
+async function seedKnowledgeEntry(entryType: string, title: string, text: string): Promise<string> {
+  const repo = fixture.dataSource.getRepository(KnowledgeEntryEntity);
+  const entry = await repo.save(repo.create({
+    id: randomUUID(),
+    owner_id: fixture.authorId,
+    library_scope: 'global',
+    visibility: 'global',
+    entry_type: entryType,
+    title,
+    title_key: title,
+    original_text: text,
+    content_hash: randomUUID().replace(/-/g, '').padEnd(64, '0'),
+    search_text: `${title} ${text}`
+  }));
+  return entry.id;
 }
 
 async function createQueuedTask(
@@ -112,17 +131,16 @@ describe('AiTaskProcessor', () => {
     expect(succeeded.payload.stale).toBe(false);
   });
 
-  it('renders knowledge injection into model context and records meta on succeeded event (D12)', async () => {
-    const entry1 = randomUUID();
-    const entry2 = randomUUID();
+  it('renders server-assembled knowledge context into model and records meta on succeeded event (D12 / §5.7.1)', async () => {
+    // 服务端组装（KNOWLEDGE_INJECTION 测试环境默认开）：真源是 DB 条目，不是前端快照
+    const worldId = await seedKnowledgeEntry('setting', '世界观', '灵气复苏三百年后。');
+    const characterId = await seedKnowledgeEntry('article', '林川', '外卖员觉醒。');
     const dropped = randomUUID();
     const task = await createQueuedTask('continue', {
+      entry_ids: [worldId, characterId],
       knowledge_injection: {
-        refs: [
-          { entry_id: entry1, title: '世界观', entry_type: 'world', excerpt: '灵气复苏', source: 'manual' },
-          { entry_id: entry2, title: '林川', entry_type: 'character', excerpt: '外卖员觉醒', source: 'recommend' }
-        ],
-        total_chars: 10,
+        refs: [{ entry_id: dropped, title: '前端快照条目', entry_type: 'world', excerpt: '不应被采用', source: 'manual' }],
+        total_chars: 6,
         dropped_entry_ids: [dropped]
       }
     });
@@ -134,20 +152,86 @@ describe('AiTaskProcessor', () => {
 
     await processor.process(makeJob(task.id, 0));
 
-    // 渲染块交付给 Provider 上下文：含【参考素材】段落与全部条目（D12）
+    // 渲染块来自服务端解析：含【参考素材】与两个 DB 条目，不含前端快照条目
     const contextArg = generateSpy.mock.calls[0]?.[0];
     expect(contextArg?.knowledgePromptBlock).toContain('【参考素材】');
     expect(contextArg?.knowledgePromptBlock).toContain('《世界观》');
     expect(contextArg?.knowledgePromptBlock).toContain('《林川》');
+    expect(contextArg?.knowledgePromptBlock).not.toContain('前端快照条目');
 
-    // 事件 meta 记录实际带入与被丢弃条目（D12）
+    // 事件 meta 记录实际带入（服务端结果）与被丢弃条目
     const events = await fixture.dataSource.getRepository(AiTaskEventEntity).findBy({ task_id: task.id });
     const succeeded = events.find((e) => e.type === 'succeeded')!;
-    expect(succeeded.payload.knowledge_injection).toEqual({
-      included_entry_ids: [entry1, entry2],
-      dropped_entry_ids: [dropped],
-      total_chars: 10
-    });
+    const meta = succeeded.payload.knowledge_injection as {
+      included_entry_ids: string[];
+      dropped_entry_ids: string[];
+      total_chars: number;
+    };
+    expect(meta.included_entry_ids.sort()).toEqual([worldId, characterId].sort());
+    expect(meta.dropped_entry_ids).toEqual([]);
+    expect(meta.total_chars).toBeGreaterThan(0);
+
+    // 服务端组装结果回写 input_summary.knowledge_injection（审计/重放真源）
+    const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
+    const snapshot = stored.input_summary.knowledge_injection as { refs: { entry_id: string }[] };
+    expect(snapshot.refs.map((ref) => ref.entry_id).sort()).toEqual([worldId, characterId].sort());
+  });
+
+  it('falls back to the front-end snapshot when KNOWLEDGE_INJECTION is off (关闭态与改造前一致)', async () => {
+    const env = (await import('../config/env')).env as { KNOWLEDGE_INJECTION: boolean };
+    const original = env.KNOWLEDGE_INJECTION;
+    env.KNOWLEDGE_INJECTION = false;
+    try {
+      const snapshotEntry = randomUUID();
+      const task = await createQueuedTask('continue', {
+        knowledge_injection: {
+          refs: [
+            { entry_id: snapshotEntry, title: '前端快照条目', entry_type: 'world', excerpt: '关闭态沿用', source: 'manual' }
+          ],
+          total_chars: 6,
+          dropped_entry_ids: []
+        }
+      });
+      const model = new MockAiModelProvider();
+      const generateSpy = vi.spyOn(model, 'generate');
+      processor = new AiTaskProcessor(fixture.dataSource, {
+        record: vi.fn(async () => ({ id: randomUUID() }))
+      } as never, model, makeMapper(), new AiTaskEventBus());
+
+      await processor.process(makeJob(task.id, 0));
+
+      const contextArg = generateSpy.mock.calls[0]?.[0];
+      expect(contextArg?.knowledgePromptBlock).toContain('《前端快照条目》');
+      const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
+      const snapshot = stored.input_summary.knowledge_injection as { refs: { entry_id: string }[] };
+      // 关闭态不写回：快照原样保留
+      expect(snapshot.refs[0]!.entry_id).toBe(snapshotEntry);
+    } finally {
+      env.KNOWLEDGE_INJECTION = original;
+    }
+  });
+
+  it('drops deleted entries when the server assembles the context', async () => {
+    const liveId = await seedKnowledgeEntry('setting', '有效条目', '仍在库中的设定。');
+    const deletedId = await seedKnowledgeEntry('setting', '已删条目', '已被删除的设定。');
+    await fixture.dataSource.query(`UPDATE knowledge_entries SET deleted_at = now() WHERE id = $1`, [deletedId]);
+    const task = await createQueuedTask('continue', { entry_ids: [liveId, deletedId] });
+    const model = new MockAiModelProvider();
+    const generateSpy = vi.spyOn(model, 'generate');
+    processor = new AiTaskProcessor(fixture.dataSource, {
+      record: vi.fn(async () => ({ id: randomUUID() }))
+    } as never, model, makeMapper(), new AiTaskEventBus());
+
+    await processor.process(makeJob(task.id, 0));
+
+    const contextArg = generateSpy.mock.calls[0]?.[0];
+    expect(contextArg?.knowledgePromptBlock).toContain('《有效条目》');
+    expect(contextArg?.knowledgePromptBlock).not.toContain('已删条目');
+    const succeeded = (
+      await fixture.dataSource.getRepository(AiTaskEventEntity).findBy({ task_id: task.id })
+    ).find((e) => e.type === 'succeeded')!;
+    const meta = succeeded.payload.knowledge_injection as { included_entry_ids: string[] };
+    expect(meta.included_entry_ids).toEqual([liveId]);
   });
 
   it('treats malformed knowledge_injection as empty injection (D12 fallback)', async () => {

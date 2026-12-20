@@ -1,7 +1,9 @@
 import { Module, Logger } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { env } from '../config/env';
+import type { SubgraphRequest } from '@storyforge/contracts';
 
 // 实体（知识库全部实体，T27 装配）
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
@@ -34,6 +36,10 @@ import { KnowledgeLinksController } from './links.controller';
 import { KnowledgeWorkRefsController } from './work-refs.controller';
 import { KnowledgeCitationsController } from './citations.controller';
 import { KnowledgeInjectionController } from './knowledge-injection.controller';
+// 知识上下文 ContextPort（接口契约 §5.7.1，步 1 最小闭环）
+import { KnowledgeContextController } from './knowledge-context.controller';
+import { KNOWLEDGE_SUBGRAPH_PORT, KnowledgeContextService } from './knowledge-context.service';
+import { SubgraphService } from '../character/subgraph/subgraph.service';
 import { KnowledgeUploadsController } from './uploads.controller';
 import { KnowledgeJobsController } from './jobs.controller';
 import { KnowledgeJobsSseController } from './jobs-sse.controller';
@@ -150,6 +156,8 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     // M-Ed-6 T04：正文知识引用写入（创建 / 重挂）
     KnowledgeCitationsController,
     KnowledgeInjectionController,
+    // 知识上下文 ContextPort（§5.7.1）：HTTP 对前端可选，写作主路径由 AiTaskProcessor 进程内调用同一 service
+    KnowledgeContextController,
     KnowledgeUploadsController,
     KnowledgeJobsController,
     KnowledgeJobsSseController,
@@ -174,6 +182,8 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgeCitationsService,
     KnowledgeReferencesService,
     KnowledgeInjectionService,
+    // 知识上下文 ContextPort（§5.7.1）；子图端口见下方 useFactory
+    KnowledgeContextService,
     KnowledgeTrashService,
     KnowledgeSearchService,
     KnowledgeIngestService,
@@ -198,6 +208,16 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     {
       provide: KNOWLEDGE_JOBS_QUEUE,
       useFactory: () => createKnowledgeJobsQueue({ url: env.REDIS_URL, maxRetriesPerRequest: null })
+    },
+    // ── 知识上下文 · 子图端口（§5.7.1）：运行时按 ModuleRef 解析 SubgraphService，
+    // 避免 KnowledgeModule ⇄ CharacterModule 静态模块环；解析不到时按 subgraph_error fail-open。
+    {
+      provide: KNOWLEDGE_SUBGRAPH_PORT,
+      useFactory: (moduleRef: ModuleRef) => ({
+        build: (authorId: string, workId: string, request: SubgraphRequest) =>
+          moduleRef.get(SubgraphService, { strict: false }).build(authorId, workId, request)
+      }),
+      inject: [ModuleRef]
     },
     // ── provider 依赖（结构 / 嵌入 / LLM）：凭据存在→真实，缺失→Mock（M3b 关联 D19） ──
     // 凭据来源为全局 env（COZE_* / KNOWLEDGE_OPENAI_*）；作者级 site-config 动态读取
