@@ -238,9 +238,9 @@ describe('AgentService', () => {
 
   // ── M3b-B4 listTools / updateTool ──
 
-  it('lists all seeded tools (10) with bound agent summary', async () => {
+  it('lists all seeded tools (13, 含 §5.7.6 三个 kb.*) with bound agent summary', async () => {
     const { tools } = await service.listTools(fixture.authorId);
-    expect(tools).toHaveLength(10);
+    expect(tools).toHaveLength(13);
     const ids = tools.map((t) => t.tool_id).sort();
     expect(ids).toEqual([
       'character_avatar_generate',
@@ -249,6 +249,9 @@ describe('AgentService', () => {
       'character_map_generate',
       'continue',
       'expand',
+      'kb.auto_tag',
+      'kb.structure',
+      'kb.type_detect',
       'plot_derivation',
       'plot_generate',
       'polish',

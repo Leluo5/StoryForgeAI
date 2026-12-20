@@ -306,7 +306,10 @@ export async function clearAuthTables(dataSource: DataSource): Promise<void> {
       (gen_random_uuid(), 'character_extract', '角色关系抽取', '从章节或作品文本中抽取角色与关系候选', true),
       (gen_random_uuid(), 'character_growth_extract', '成长事件抽取', '从章节或作品文本中抽取角色成长事件候选', true),
       (gen_random_uuid(), 'character_avatar_generate', '角色头像生成', '根据角色档案生成头像资产', true),
-      (gen_random_uuid(), 'character_map_generate', 'AI建图', '基于已入库角色生成关系边', true)
+      (gen_random_uuid(), 'character_map_generate', 'AI建图', '基于已入库角色生成关系边', true),
+      (gen_random_uuid(), 'kb.type_detect', '类型判定', '入库前判定知识条目类型', true),
+      (gen_random_uuid(), 'kb.structure', '结构化拆分', '将知识条目原文拆分为结构化字段', true),
+      (gen_random_uuid(), 'kb.auto_tag', '自动打标', '为知识条目生成标签建议（默认只建议不写库）', true)
     ON CONFLICT (tool_id) DO NOTHING
   `);
 }

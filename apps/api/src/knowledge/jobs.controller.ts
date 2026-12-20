@@ -4,6 +4,7 @@
 // 边界（L3 接口层）：只做编排与校验，业务逻辑全在 KnowledgeJobService.getJob/listJobs（T12 已实现），不写新业务逻辑。
 // 注：技术方案 §4.5 无「取消作业」端点，故不暴露 cancelJob（任务规划 T24 提到的取消幂等以方案为准）。
 import {
+  Body,
   Controller,
   Get,
   HttpCode,
@@ -11,12 +12,17 @@ import {
   Inject,
   NotFoundException,
   Param,
+  Post,
   Query,
   Req,
   UseGuards
 } from '@nestjs/common';
-import { knowledgeJobListQuerySchema } from '@storyforge/contracts';
+import {
+  knowledgeAgentJobCreateRequestSchema,
+  knowledgeJobListQuerySchema
+} from '@storyforge/contracts';
 import type {
+  KnowledgeAgentJobCreateRequest,
   KnowledgeJob,
   KnowledgeJobListQuery,
   KnowledgeJobKind,
@@ -27,6 +33,7 @@ import { SessionGuard } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { KnowledgeJobService } from './jobs.processor';
+import { KnowledgeAgentJobService } from './knowledge-agent-jobs.service';
 import type { KnowledgeJobEntity } from '../database/knowledge-job.entity';
 
 /** 进度归一化：空对象 → 契约默认值（queued 基线），保证通过 knowledgeJobSchema 校验 */
@@ -35,6 +42,7 @@ const DEFAULT_PROGRESS = { stage: 'queued', processed: 0, total: 0, percent: 0 }
 /**
  * 知识库作业接口层（M3c-3 v1.1 双层库口径）。
  * 路由体系（均挂 SessionGuard），前缀 /api/v1/knowledge：
+ * - POST /jobs             库务 Job 创建（§5.7.2，步 2）
  * - GET /jobs              作业列表（scope/work_id/kind/status 过滤 + 游标分页）
  * - GET /jobs/:jobId       作业详情与进度
  */
@@ -42,8 +50,21 @@ const DEFAULT_PROGRESS = { stage: 'queued', processed: 0, total: 0, percent: 0 }
 @UseGuards(SessionGuard)
 export class KnowledgeJobsController {
   constructor(
-    @Inject(KnowledgeJobService) private readonly jobs: KnowledgeJobService
+    @Inject(KnowledgeJobService) private readonly jobs: KnowledgeJobService,
+    @Inject(KnowledgeAgentJobService) private readonly agentJobs: KnowledgeAgentJobService
   ) {}
+
+  // ── §5.7.2 库务 Job 创建（步 2：只创建，执行留步 4） ──
+
+  @Post('jobs')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async createJob(
+    @Req() request: AuthenticatedRequest,
+    @Body(new ZodValidationPipe(knowledgeAgentJobCreateRequestSchema))
+    body: KnowledgeAgentJobCreateRequest
+  ) {
+    return ok(request, await this.agentJobs.create(request.author.id, body));
+  }
 
   // ── §4.5 作业列表 ──
 
@@ -97,6 +118,8 @@ export class KnowledgeJobsController {
       kind: entity.kind as KnowledgeJobKind,
       status: entity.status as KnowledgeJobStatus,
       library_scope: entity.library_scope as KnowledgeScope,
+      // §5.7.3：库务 Job 暴露执行 Agent；M3c-3 作业无绑定为 null
+      agent_id: entity.agent_id ?? null,
       progress,
       result: (entity.result as Record<string, unknown>) ?? {},
       error: (entity.error as KnowledgeJob['error']) ?? null,

@@ -27,6 +27,11 @@ export class KnowledgeJobEntity {
   @Column({ type: 'uuid', nullable: true })
   entry_id!: string | null;
 
+  // 接口契约 §5.7.2：库务 Job 的执行 Agent（解析序：请求覆写 → 工具默认绑定 → 系统兜底）
+  // M3c-3 作业（ingest/structure/…）无绑定，历史上为 NULL
+  @Column({ type: 'uuid', nullable: true })
+  agent_id!: string | null;
+
   // ingest / structure / outline / export_markdown / export_backup / import_markdown / restore_backup
   @Column({ type: 'varchar', length: 24 })
   kind!: string;

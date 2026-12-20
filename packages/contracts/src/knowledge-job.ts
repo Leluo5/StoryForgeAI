@@ -33,7 +33,13 @@ export const knowledgeJobKindSchema = z.enum([
   'export_backup',
   'import_markdown',
   'restore_backup',
-  'tag_suggest'
+  'tag_suggest',
+  // 接口契约 §5.7.2 库务 Job：kind 即 kb.* 工具名，与 M3c-3 作业共用 knowledge_jobs 存储
+  'kb.type_detect',
+  'kb.structure',
+  'kb.auto_tag',
+  'kb.link_suggest',
+  'kb.consistency_check'
 ]);
 export type KnowledgeJobKind = z.infer<typeof knowledgeJobKindSchema>;
 
@@ -62,6 +68,8 @@ export const knowledgeJobSchema = z
     library_scope: knowledgeScopeSchema,
     work_id: id.optional(),
     entry_id: id.optional(),
+    // 接口契约 §5.7.3：库务 Job 暴露执行 Agent（M3c-3 作业无绑定，为 null）
+    agent_id: id.nullable().optional(),
     progress: knowledgeJobProgressSchema,
     result: z.record(z.unknown()),
     error: z
@@ -231,3 +239,80 @@ export const knowledgeJobListQuerySchema = z
   })
   .strict();
 export type KnowledgeJobListQuery = z.infer<typeof knowledgeJobListQuerySchema>;
+
+// ============================================================================
+// 接口契约 §5.7.2 库务 Agent Job（创建）
+//
+// 触发源：知识库模块挂载 Agent 设计 §3.2/§3.3；接口契约 §5.7.2。
+// - kind 即 kb.* 工具名；`entry_id` 与 `entry_ids` 互斥（仅 entry_id 视为批量 1）。
+// - 批量上限按 kind 冻结（见 KNOWLEDGE_AGENT_JOB_BATCH_LIMITS）；超限 422 BATCH_LIMIT_EXCEEDED。
+// - 执行 Agent 解析序：请求 agent_id → 工具默认绑定 → 系统内置兜底（解析结果写入任务 agent_id）。
+// - payload 不承载自由模型名覆盖（换模走 Agent）。
+// ============================================================================
+
+export const knowledgeAgentJobKindSchema = z.enum([
+  'kb.type_detect',
+  'kb.structure',
+  'kb.auto_tag',
+  'kb.link_suggest',
+  'kb.consistency_check'
+]);
+export type KnowledgeAgentJobKind = z.infer<typeof knowledgeAgentJobKindSchema>;
+
+/** 单 Job 批量上限（§5.7.2 冻结；超限 422 BATCH_LIMIT_EXCEEDED） */
+export const KNOWLEDGE_AGENT_JOB_BATCH_LIMITS: Readonly<Record<KnowledgeAgentJobKind, number>> = {
+  'kb.auto_tag': 50,
+  'kb.type_detect': 50,
+  'kb.structure': 20,
+  'kb.link_suggest': 20,
+  'kb.consistency_check': 10
+};
+
+/** 请求体 entry_ids 的 schema 级上限（取各 kind 最大值；按 kind 的上限由服务层校验） */
+export const KNOWLEDGE_AGENT_JOB_ENTRY_IDS_MAX = 50;
+
+export const knowledgeAgentJobCreateRequestSchema = z
+  .object({
+    kind: knowledgeAgentJobKindSchema,
+    entry_id: id.optional(),
+    entry_ids: z.array(id).min(1).max(KNOWLEDGE_AGENT_JOB_ENTRY_IDS_MAX).optional(),
+    work_id: id.optional(),
+    agent_id: id.optional(),
+    payload: z.record(z.unknown()).optional()
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.entry_id && value.entry_ids) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['entry_ids'],
+        message: 'entry_id 与 entry_ids 互斥'
+      });
+      return;
+    }
+    if (!value.entry_id && !value.entry_ids) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['entry_id'],
+        message: 'entry_id 与 entry_ids 至少提供一个'
+      });
+    }
+  });
+export type KnowledgeAgentJobCreateRequest = z.infer<typeof knowledgeAgentJobCreateRequestSchema>;
+
+/** 创建响应（§5.7.2）：对外一个父 job_id；内部可按条/chunk 拆分子执行 */
+export const knowledgeAgentJobCreateResponseSchema = z
+  .object({
+    job_id: id,
+    status: z.enum(['queued', 'running']),
+    agent_id: id,
+    progress: z
+      .object({
+        done: z.number().int().nonnegative(),
+        total: z.number().int().nonnegative()
+      })
+      .strict()
+      .optional()
+  })
+  .strict();
+export type KnowledgeAgentJobCreateResponse = z.infer<typeof knowledgeAgentJobCreateResponseSchema>;
