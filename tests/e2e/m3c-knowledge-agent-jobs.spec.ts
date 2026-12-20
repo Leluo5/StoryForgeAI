@@ -4,11 +4,9 @@
 //       一致性巡检只读（apply 置灰）→ dismiss 二次确认 → 已驳回只读。
 // 约束：不跑真实模型（无凭据时走 Mock/规则 provider），真实 PostgreSQL + Redis + 浏览器。
 //
-// 已知产品缺陷（本报告 P1-SSE）：`apps/api/src/knowledge/jobs.sse.ts#serializeEvent` 只写
-// `data: {"event":…,"seq":…}`，缺契约 §4.5 的 `type` / `job_id` / 顶层 `progress`，前端
-// `knowledgeClient.subscribeJobEvents` 按契约解析会丢弃全部帧，面板收不到终态事件。
-// 因此本 spec 不依赖实时 SSE 推进：结果与消费态通过「任务列表重新打开」（GET 详情）取得，
-// SSE 的组件级处理仍由 `knowledge-job-panel.test.tsx` 覆盖，真实 SSE 缺陷单列报告。
+// SSE 说明：服务端帧格式（`event:` / `id:` / data 顶层 `type` / `job_id` / `progress`）已在
+// `apps/api` 修复，并由 `apps/api/test/knowledge-job-sse-frames.e2e-spec.ts` 直接断言原始字节流；
+// 本浏览器 spec 仍以 GET 详情/列表取得终态，避免依赖“进度条恰好可见”的时序（Mock 任务可能瞬时完成）。
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { login } from './m1-helpers';
 
@@ -99,8 +97,10 @@ test('库务任务三处入口 + 面板创建任务（详情展示进度、列�
   await dialog.getByLabel('库务工具').selectOption({ label: '类型判定' });
   await dialog.getByRole('button', { name: '创建任务' }).click();
 
-  // 创建后进入详情：展示进度条（progress 来自创建后的 GET；实时 SSE 见文件头缺陷说明）
-  await expect(dialog.getByRole('progressbar', { name: '任务进度' })).toBeVisible({ timeout: 20_000 });
+  // 创建后进入详情：运行中展示进度条；Mock 任务可能在首次 GET 前已成功，此时直接展示结果
+  await expect(
+    dialog.locator('[role="progressbar"][aria-label="任务进度"], [data-testid="job-result"]').first()
+  ).toBeVisible({ timeout: 20_000 });
 
   // 返回列表：新任务出现在「最近库务任务」中
   await dialog.getByRole('button', { name: '返回任务列表' }).click();
