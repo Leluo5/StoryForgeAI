@@ -188,6 +188,64 @@
   border-bottom: 1px solid var(--border-color, #e2e8f0);
 }
 .kb-mgr__toolbar-search { width: 220px; }
+
+/* ───────── 作品库一级分区页签（全部 / 引用，D-1 裁决 B） ───────── */
+.kb-mgr__panes {
+  display: flex;
+  gap: var(--sp-1, 4px);
+  padding: var(--sp-2, 8px) var(--sp-4, 16px) 0;
+  background: var(--bg-secondary, #fff);
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+}
+.kb-mgr__pane-btn {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary, #475569);
+  font: var(--fw-medium, 500) var(--fs-body, 14px) / 1 var(--font-sans, sans-serif);
+  padding: 8px 12px 10px;
+  cursor: pointer;
+}
+.kb-mgr__pane-btn--active {
+  color: var(--kb-cyan-strong);
+  border-bottom-color: var(--kb-cyan-strong);
+}
+.kb-mgr__refs-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* 引用卡片只读展示 + 取消引用，不参与勾选与列表详情（引用行 id 不是条目 id） */
+.kb-mgr__card--reference { cursor: default; }
+.kb-mgr__card--reference:hover {
+  transform: none;
+  border-color: var(--card-border, #e2e8f0);
+  box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.05));
+}
+.kb-mgr__card-source { display: inline-flex; flex-shrink: 0; }
+.kb-mgr__card-actions { display: flex; justify-content: flex-end; }
+.kb-mgr__refer-feedback {
+  margin: var(--sp-2, 8px) 0 0;
+  font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1.5 var(--font-sans, sans-serif);
+  color: var(--text-secondary, #475569);
+}
+.kb-mgr__refer-feedback--error { color: var(--danger-600, #dc2626); }
+.kb-mgr__work-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2, 8px);
+}
+.kb-mgr__work-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2, 8px);
+  max-height: 320px;
+  overflow-y: auto;
+}
 .kb-mgr__select {
   height: 34px;
   border: 1px solid var(--border-color, #e2e8f0);

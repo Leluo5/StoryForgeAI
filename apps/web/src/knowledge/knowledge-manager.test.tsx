@@ -4,14 +4,19 @@
 //       关键词 300ms 防抖、筛选 URL 同步。
 // ============================================================================
 
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { JSX } from 'react';
 import { KnowledgeManager } from './knowledge-manager';
 import { knowledgeClient } from './knowledge-client';
-import type { KnowledgeEntrySummary } from '@storyforge/contracts';
+import { listWorks } from '../works/writing-client';
+import type { KnowledgeEntrySummary, Work } from '@storyforge/contracts';
+
+vi.mock('../works/writing-client', () => ({
+  listWorks: vi.fn()
+}));
 
 vi.mock('./knowledge-client', () => ({
   knowledgeClient: {
@@ -31,6 +36,9 @@ vi.mock('./knowledge-client', () => ({
     updateTag: vi.fn(),
     mergeTags: vi.fn(),
     fetchReferences: vi.fn(),
+    listRefs: vi.fn(),
+    createRefs: vi.fn(),
+    removeRef: vi.fn(),
     listJobs: vi.fn(),
     subscribeJobEvents: vi.fn()
   }
@@ -45,6 +53,10 @@ const batchDelete = knowledgeClient.batchDelete as ReturnType<typeof vi.fn>;
 const batchFlags = knowledgeClient.batchFlags as ReturnType<typeof vi.fn>;
 const searchTags = knowledgeClient.searchTags as ReturnType<typeof vi.fn>;
 const fetchReferences = knowledgeClient.fetchReferences as ReturnType<typeof vi.fn>;
+const listRefs = knowledgeClient.listRefs as ReturnType<typeof vi.fn>;
+const createRefs = knowledgeClient.createRefs as ReturnType<typeof vi.fn>;
+const removeRef = knowledgeClient.removeRef as ReturnType<typeof vi.fn>;
+const listWorksMock = listWorks as ReturnType<typeof vi.fn>;
 const listJobs = knowledgeClient.listJobs as ReturnType<typeof vi.fn>;
 
 function summary(id: string, title: string, type: KnowledgeEntrySummary['entry_type']): KnowledgeEntrySummary {
@@ -89,6 +101,41 @@ function detailResponse(id: string, title: string): Record<string, unknown> {
   };
 }
 
+/** 作品引用行（GET /works/:workId/knowledge/refs 的摘要形状：id/ref_id 为引用行 id） */
+function refSummary(id: string, title: string, type: KnowledgeEntrySummary['entry_type']): KnowledgeEntrySummary {
+  return {
+    ...summary(id, title, type),
+    kind: 'reference',
+    ref_id: id,
+    origin: 'manual',
+    ref_status: 'active'
+  };
+}
+
+/** jsdom 的 Blob 没有 text()，用 FileReader 读回导出内容 */
+function blobText(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob);
+  });
+}
+
+function workFixture(id: string, title: string): Work {
+  return {
+    id,
+    author_id: 'author-1',
+    title,
+    description: '',
+    status: 'active',
+    is_public: true,
+    access_code: '',
+    created_at: '2026-11-01T00:00:00.000Z',
+    updated_at: '2026-11-01T00:00:00.000Z'
+  };
+}
+
 function renderManager(initialEntries?: string): void {
   render(
     <MemoryRouter {...(initialEntries ? { initialEntries: [initialEntries] } : {})}>
@@ -125,6 +172,11 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
     searchTags.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 50 });
     // 接口契约 §5.7.2：库务任务面板打开后拉取 kb.* 作业列表
     listJobs.mockResolvedValue({ items: [], total: 0, next_cursor: null });
+    // D-1 裁决 B：作品引用（引用分区 / 引用到作品 / 取消引用）与不在作品上下文时的作品选择
+    listRefs.mockResolvedValue([]);
+    createRefs.mockResolvedValue([]);
+    removeRef.mockResolvedValue({ ok: true });
+    listWorksMock.mockResolvedValue([]);
     localStorage.removeItem('knowledge-tag-v2');
     localStorage.removeItem('knowledge-refs');
   });
@@ -511,6 +563,210 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
         expect(listJobs).toHaveBeenCalledWith({ scope: 'global' });
       });
       expect(screen.getByTestId('kb-job-create-scope')).toHaveTextContent('条目 1 条');
+    });
+  });
+
+  // ── D-1 裁决 B：作品库「私有库 + 引用集」双层模型的前端落地 ──
+  describe('D-1 裁决 B · 引用到作品与引用分区', () => {
+    async function openDetail(title = '第一条'): Promise<void> {
+      await screen.findByText(title);
+      await userEvent.click(screen.getByText(title));
+      await screen.findByRole('button', { name: '引用到作品' });
+    }
+
+    it('作品上下文下「引用到作品」调用 createRefs 并回显已引用 / 可取消', async () => {
+      createRefs.mockResolvedValue([refSummary('r1', '第一条', 'article')]);
+      renderManager('/knowledge?work_id=w1');
+      await openDetail();
+
+      await userEvent.click(screen.getByRole('button', { name: '引用到作品' }));
+
+      await waitFor(() => {
+        expect(createRefs).toHaveBeenCalledWith('w1', { entry_ids: ['e1'] });
+      });
+      expect(await screen.findByText('已引用')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '取消引用' })).toBeInTheDocument();
+      expect(screen.getByText('已成功引用到当前作品')).toBeInTheDocument();
+      // 成功后刷新列表与引用分区
+      expect(listRefs).toHaveBeenCalledWith('w1');
+    });
+
+    it('引用失败时展示服务端错误文案且按钮可重试', async () => {
+      createRefs.mockRejectedValue(new Error('无权引用该条目'));
+      renderManager('/knowledge?work_id=w1');
+      await openDetail();
+
+      await userEvent.click(screen.getByRole('button', { name: '引用到作品' }));
+
+      expect(await screen.findByText('无权引用该条目')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '引用到作品' })).toBeInTheDocument();
+      expect(screen.queryByText('已引用')).toBeNull();
+    });
+
+    it('不在作品上下文时先让用户选作品再引用', async () => {
+      listWorksMock.mockResolvedValue([workFixture('w2', '长夜行')]);
+      createRefs.mockResolvedValue([refSummary('r2', '第一条', 'article')]);
+      renderManager();
+      await openDetail();
+
+      await userEvent.click(screen.getByRole('button', { name: '引用到作品' }));
+
+      expect(await screen.findByRole('dialog', { name: '选择要引用到的作品' })).toBeInTheDocument();
+      await waitFor(() => {
+        expect(listWorksMock).toHaveBeenCalled();
+      });
+      await userEvent.click(await screen.findByRole('button', { name: '长夜行' }));
+
+      await waitFor(() => {
+        expect(createRefs).toHaveBeenCalledWith('w2', { entry_ids: ['e1'] });
+      });
+      expect(await screen.findByText('已引用到《长夜行》')).toBeInTheDocument();
+    });
+
+    it('列表已有引用行时详情直接回显已引用，不重复调用 createRefs', async () => {
+      listEntries.mockResolvedValue(listResponse([refSummary('e1', '第一条', 'article')]));
+      renderManager('/knowledge?work_id=w1');
+      await screen.findByText('第一条');
+      await userEvent.click(screen.getByText('第一条'));
+
+      expect(await screen.findByText('已引用')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '引用到作品' })).toBeNull();
+      expect(createRefs).not.toHaveBeenCalled();
+    });
+
+    it('作品库「引用」一级页签展示引用集与来源角标，收藏/置顶按 API 字段回显', async () => {
+      listRefs.mockResolvedValue([
+        { ...refSummary('r1', '引用设定', 'setting'), favorite: true, pinned: true }
+      ]);
+      renderManager('/knowledge?work_id=w1');
+      await screen.findByText('第一条');
+
+      await userEvent.click(screen.getByRole('tab', { name: /^引用/ }));
+
+      const card = await screen.findByTestId('kb-ref-card');
+      expect(card).toHaveTextContent('引用设定');
+      expect(within(card).getByText('引用')).toBeInTheDocument();
+      expect(within(card).getByText('★')).toBeInTheDocument();
+      expect(within(card).getByText('📌')).toBeInTheDocument();
+      expect(screen.getByText('共 1 条引用')).toBeInTheDocument();
+    });
+
+    it('全局库不出现「引用」页签（一级页签仅作品库有）', async () => {
+      renderManager();
+      await screen.findByText('第一条');
+      expect(screen.queryByRole('tab', { name: /^引用/ })).toBeNull();
+    });
+
+    it('取消引用二次确认后调用 removeRef 并刷新', async () => {
+      listRefs.mockResolvedValue([refSummary('r1', '引用设定', 'setting')]);
+      renderManager('/knowledge?work_id=w1');
+      await screen.findByText('第一条');
+      await userEvent.click(screen.getByRole('tab', { name: /^引用/ }));
+
+      const card = await screen.findByTestId('kb-ref-card');
+      await userEvent.click(within(card).getByRole('button', { name: '取消引用' }));
+
+      expect(await screen.findByRole('dialog', { name: '取消引用' })).toBeInTheDocument();
+      expect(removeRef).not.toHaveBeenCalled();
+
+      const listCallsBefore = listRefs.mock.calls.length;
+      await userEvent.click(screen.getByRole('button', { name: '确认取消引用' }));
+
+      await waitFor(() => {
+        expect(removeRef).toHaveBeenCalledWith('w1', 'r1');
+      });
+      await waitFor(() => {
+        expect(listRefs.mock.calls.length).toBeGreaterThan(listCallsBefore);
+      });
+    });
+
+    it('同名条目与引用并列展示、不合并，仅引用行带来源角标', async () => {
+      listEntries.mockResolvedValue(listResponse([
+        summary('e1', '同名设定', 'setting'),
+        refSummary('r1', '同名设定', 'setting')
+      ]));
+      renderManager('/knowledge?work_id=w1');
+
+      expect(await screen.findAllByText('同名设定')).toHaveLength(2);
+      // 两张卡片各自独立（不按标题合并），引用行带「引用」来源角标、私有行不带
+      const cards = screen.getAllByRole('article');
+      expect(cards).toHaveLength(2);
+      expect(within(cards[0]!).queryByText('引用')).toBeNull();
+      expect(within(cards[1]!).getByText('引用')).toBeInTheDocument();
+    });
+  });
+
+  // ── D-1 裁决 B：详情「导出 Markdown」 ──
+  describe('D-1 裁决 B · 详情导出 Markdown', () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+
+    afterEach(() => {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+      vi.restoreAllMocks();
+    });
+
+    it('导出选中条目：文件名带库名与日期，内容含标题、正文与标签', async () => {
+      let capturedBlob: Blob | undefined;
+      let capturedName = '';
+      URL.createObjectURL = vi.fn((blob: Blob) => {
+        capturedBlob = blob;
+        return 'blob:export';
+      });
+      URL.revokeObjectURL = vi.fn();
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+        capturedName = this.download;
+      });
+
+      renderManager();
+      await screen.findByText('第一条');
+      await userEvent.click(screen.getByText('第一条'));
+      await userEvent.click(await screen.findByRole('button', { name: '导出 Markdown' }));
+
+      await waitFor(() => {
+        expect(capturedName).toMatch(/^知识库-全局库-\d{4}-\d{2}-\d{2}\.md$/);
+      });
+      const text = await blobText(capturedBlob!);
+      expect(text).toContain('# 第一条');
+      expect(text).toContain('正文');
+      expect(text).toContain('世界观');
+      expect(screen.getByText(/已导出 1 条到/)).toBeInTheDocument();
+    });
+
+    it('有勾选时优先导出勾选条目', async () => {
+      const capturedNames: string[] = [];
+      URL.createObjectURL = vi.fn(() => 'blob:export');
+      URL.revokeObjectURL = vi.fn();
+      const blobs: Blob[] = [];
+      (URL.createObjectURL as ReturnType<typeof vi.fn>).mockImplementation((blob: Blob) => {
+        blobs.push(blob);
+        return 'blob:export';
+      });
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+        capturedNames.push(this.download);
+      });
+
+      listEntries.mockResolvedValue(listResponse([
+        summary('e1', '第一条', 'article'),
+        summary('e2', '第二条', 'novel')
+      ]));
+      fetchEntry.mockImplementation((id: string) => Promise.resolve(
+        detailResponse(id, id === 'e2' ? '第二条' : '第一条')
+      ));
+      renderManager();
+      await screen.findByText('第二条');
+      await userEvent.click(screen.getByLabelText('选中 第一条'));
+      await userEvent.click(screen.getByLabelText('选中 第二条'));
+      await userEvent.click(screen.getByText('第一条'));
+      await userEvent.click(await screen.findByRole('button', { name: '导出 Markdown' }));
+
+      await waitFor(() => {
+        expect(capturedNames).toHaveLength(1);
+      });
+      const text = await blobText(blobs[0]!);
+      expect(text).toContain('# 第一条');
+      expect(text).toContain('# 第二条');
     });
   });
 });
