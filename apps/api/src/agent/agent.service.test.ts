@@ -240,9 +240,9 @@ describe('AgentService', () => {
 
   // ── M3b-B4 listTools / updateTool ──
 
-  it('lists all seeded tools (13, 含 §5.7.6 三个 kb.*) with bound agent summary', async () => {
+  it('lists all seeded tools (15, 含 §5.7.6 五个 kb.*) with bound agent summary', async () => {
     const { tools } = await service.listTools(fixture.authorId);
-    expect(tools).toHaveLength(13);
+    expect(tools).toHaveLength(15);
     const ids = tools.map((t) => t.tool_id).sort();
     expect(ids).toEqual([
       'character_avatar_generate',
@@ -252,6 +252,8 @@ describe('AgentService', () => {
       'continue',
       'expand',
       'kb.auto_tag',
+      'kb.consistency_check',
+      'kb.link_suggest',
       'kb.structure',
       'kb.type_detect',
       'plot_derivation',
@@ -390,7 +392,8 @@ describe('AgentService · 知识库工具作者级绑定（§5.7.6）', () => {
   it('marks kb.* tools as knowledge group and leaves the author binding empty by default', async () => {
     const { tools } = await service.listTools(fixture.authorId);
     const kbTools = tools.filter((t) => t.tool_id.startsWith('kb.'));
-    expect(kbTools).toHaveLength(3);
+    // 步 4 补齐 kb.link_suggest / kb.consistency_check：知识库工具共 5 个
+    expect(kbTools).toHaveLength(5);
     for (const tool of kbTools) {
       expect(tool.group).toBe('knowledge');
       expect(tool.agent_id).toBeNull();

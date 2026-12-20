@@ -13,6 +13,7 @@ import { KnowledgeJobsSseController } from './jobs-sse.controller';
 import { KnowledgeIngestService } from './knowledge-ingest.service';
 import { KnowledgeJobService } from './jobs.processor';
 import { KnowledgeAgentJobService } from './knowledge-agent-jobs.service';
+import { KnowledgeAgentJobConsumeService } from './knowledge-agent-job.consume.service';
 import { KnowledgeJobSseService } from './jobs.sse';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
@@ -140,12 +141,14 @@ describe('KnowledgeJobsController · T24 作业列表/详情', () => {
   let controller: KnowledgeJobsController;
   const jobs = { getJob: vi.fn(), listJobs: vi.fn() };
   const agentJobs = { create: vi.fn() };
+  const consume = { apply: vi.fn(), dismiss: vi.fn() };
 
   beforeEach(() => {
     vi.clearAllMocks();
     controller = new KnowledgeJobsController(
       jobs as unknown as KnowledgeJobService,
-      agentJobs as unknown as KnowledgeAgentJobService
+      agentJobs as unknown as KnowledgeAgentJobService,
+      consume as unknown as KnowledgeAgentJobConsumeService
     );
   });
 

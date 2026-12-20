@@ -151,7 +151,8 @@ describe('knowledge tool bindings (§5.7.6 step 3, real PostgreSQL)', () => {
   it('groups kb.* tools as knowledge with no author binding by default', async () => {
     const tools = await toolsOf(authorA);
     const kbTools = tools.filter((t) => t.tool_id.startsWith('kb.'));
-    expect(kbTools).toHaveLength(3);
+    // 步 4 补齐 kb.link_suggest / kb.consistency_check：知识库工具共 5 个
+    expect(kbTools).toHaveLength(5);
     for (const tool of kbTools) {
       expect(tool.group).toBe('knowledge');
       expect(tool.agent_id).toBeNull();

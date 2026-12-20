@@ -19,14 +19,21 @@ let fixture: WritingFixture;
 let service: KnowledgeAgentJobService;
 let queueAdds: string[];
 let fallbackAgent: AgentEntity;
+let queueOptions: Array<{ jobId: string; authorId?: string; attempts?: number; backoffMs?: number }>;
 
 beforeEach(async () => {
   fixture = await createWritingFixture();
   queueAdds = [];
+  queueOptions = [];
   fallbackAgent = await createAgent(fixture.authorId, '默认创作 Agent', true);
   const fakeQueue = {
-    async add(jobId: string): Promise<void> {
+    async add(
+      jobId: string,
+      authorId?: string,
+      options?: { attempts: number; backoffMs: number }
+    ): Promise<void> {
       queueAdds.push(jobId);
+      queueOptions.push({ jobId, ...(authorId ? { authorId } : {}), ...(options ?? {}) });
     },
     async close(): Promise<void> {}
   };
@@ -88,7 +95,7 @@ const request = (overrides: Partial<KnowledgeAgentJobCreateRequest> = {}): Knowl
 });
 
 describe('KnowledgeAgentJobService · 创建与校验', () => {
-  it('creates a queued job with the fallback agent and does not enqueue', async () => {
+  it('creates a queued job with the fallback agent and enqueues it with bounded retries', async () => {
     const entry = await createEntry(fixture.authorId);
 
     const result = await service.create(fixture.authorId, request({ entry_id: entry.id }));
@@ -96,7 +103,11 @@ describe('KnowledgeAgentJobService · 创建与校验', () => {
     expect(result.status).toBe('queued');
     expect(result.agent_id).toBe(fallbackAgent.id);
     expect(result.progress).toEqual({ done: 0, total: 1 });
-    expect(queueAdds).toEqual([]);
+    // 步 4：创建即投递 knowledge-jobs 队列，带作者上下文与有界退避重试
+    expect(queueAdds).toEqual([result.job_id]);
+    expect(queueOptions).toEqual([
+      { jobId: result.job_id, authorId: fixture.authorId, attempts: 3, backoffMs: 2_000 }
+    ]);
 
     const job = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: result.job_id });
     expect(job).toMatchObject({
@@ -169,11 +180,14 @@ describe('KnowledgeAgentJobService · 创建与校验', () => {
     });
   });
 
-  it('returns 409 TOOL_DISABLED when the kind has no registered tool (step 4 kinds)', async () => {
-    const entry = await createEntry(fixture.authorId);
-    await expect(
-      service.create(fixture.authorId, request({ kind: 'kb.link_suggest', entry_id: entry.id }))
-    ).rejects.toMatchObject({ status: 409, response: { details: { subcode: 'TOOL_DISABLED' } } });
+  it('registers the K-Agent-3 tools kb.link_suggest / kb.consistency_check (step 4)', async () => {
+    const rows = await fixture.dataSource.query<{ tool_id: string; enabled: boolean }[]>(
+      "SELECT tool_id, enabled FROM ai_tools WHERE tool_id IN ('kb.link_suggest','kb.consistency_check') ORDER BY tool_id"
+    );
+    expect(rows).toEqual([
+      { tool_id: 'kb.consistency_check', enabled: true },
+      { tool_id: 'kb.link_suggest', enabled: true }
+    ]);
   });
 
   it('hides entries of other authors (404) and rejects foreign work (403)', async () => {

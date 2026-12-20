@@ -11,9 +11,18 @@ export interface KnowledgeJobQueue {
   /**
    * 投递作业。authorId 为作者上下文快照（W28），可选：
    * 旧版本载荷不带该字段时 worker 回落到作业表 owner_id，再缺省则设置读取回落默认值。
+   * options：退避重试配置（接口契约 §5.7.2「队列可重试（有界）」）；缺省沿用 M3c-3 行为。
    */
-  add(jobId: string, authorId?: string): Promise<void>;
+  add(jobId: string, authorId?: string, options?: KnowledgeJobQueueRetryOptions): Promise<void>;
   close(): Promise<void>;
+}
+
+/** 有界重试配置（仅 kb.* 库务 Job 使用；M3c-3 作业不传即保持原行为） */
+export interface KnowledgeJobQueueRetryOptions {
+  /** 总尝试次数（含首次） */
+  attempts: number;
+  /** 指数退避基数（毫秒） */
+  backoffMs: number;
 }
 
 /**
@@ -23,13 +32,27 @@ export interface KnowledgeJobQueue {
 export function createKnowledgeJobsQueue(connection: ConnectionOptions): KnowledgeJobQueue {
   const queue = new Queue(KNOWLEDGE_JOBS_QUEUE_NAME, { connection });
   return {
-    async add(jobId: string, authorId?: string): Promise<void> {
+    async add(
+      jobId: string,
+      authorId?: string,
+      options?: KnowledgeJobQueueRetryOptions
+    ): Promise<void> {
       // 每个作业一条消息；jobId 作为 messageId 保证去重。
       // authorId 随载荷下发（老队列里没有该字段的消息仍可消费）。
       await queue.add(
         'knowledge-job',
         authorId ? { jobId, authorId } : { jobId },
-        { jobId, removeOnComplete: 1000, removeOnFail: 1000 }
+        {
+          jobId,
+          removeOnComplete: 1000,
+          removeOnFail: 1000,
+          ...(options
+            ? {
+                attempts: options.attempts,
+                backoff: { type: 'exponential', delay: options.backoffMs }
+              }
+            : {})
+        }
       );
     },
     async close(): Promise<void> {

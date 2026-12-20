@@ -310,7 +310,9 @@ export async function clearAuthTables(dataSource: DataSource): Promise<void> {
       (gen_random_uuid(), 'character_map_generate', 'AI建图', '基于已入库角色生成关系边', true),
       (gen_random_uuid(), 'kb.type_detect', '类型判定', '入库前判定知识条目类型', true),
       (gen_random_uuid(), 'kb.structure', '结构化拆分', '将知识条目原文拆分为结构化字段', true),
-      (gen_random_uuid(), 'kb.auto_tag', '自动打标', '为知识条目生成标签建议（默认只建议不写库）', true)
+      (gen_random_uuid(), 'kb.auto_tag', '自动打标', '为知识条目生成标签建议（默认只建议不写库）', true),
+      (gen_random_uuid(), 'kb.link_suggest', '关联建议', '为知识条目生成跨条目关联建议（不自动建边，须 apply）', true),
+      (gen_random_uuid(), 'kb.consistency_check', '一致性巡检', '对指定条目输出只读一致性报告（不修改条目）', true)
     ON CONFLICT (tool_id) DO NOTHING
   `);
 }

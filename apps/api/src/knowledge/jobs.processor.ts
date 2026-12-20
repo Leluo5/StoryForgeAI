@@ -9,7 +9,7 @@ import type { DataSource, EntityManager } from 'typeorm';
 import { KnowledgeJobEntity } from '../database/knowledge-job.entity';
 import { KnowledgeJobEventEntity } from '../database/knowledge-job-event.entity';
 import { knowledgeErrorCode, encodeCursor, decodeCursor } from '@storyforge/contracts';
-import type { KnowledgeJobQueue } from './jobs.queue';
+import type { KnowledgeJobQueue, KnowledgeJobQueueRetryOptions } from './jobs.queue';
 import type { KnowledgeJobEventBus } from './jobs.sse';
 import type { KnowledgeJobProgress } from '@storyforge/contracts';
 
@@ -39,6 +39,8 @@ export interface CreateJobInput {
   requestFingerprint?: string;
   stagingPath?: string | null;
   createdBy?: string;
+  /** 队列退避重试（§5.7.2「队列可重试（有界）」）；缺省不配置，保持 M3c-3 作业原行为 */
+  retryOptions?: KnowledgeJobQueueRetryOptions;
   /**
    * 是否投递 BullMQ 队列（默认 true）。
    * 接口契约 §5.7.2 库务 Job 在步 2 只负责创建与落库，执行器（kb.* Worker 分派）留步 4，
@@ -134,10 +136,11 @@ export class KnowledgeJobService {
 
     // 写 queued 事件（seq=1）并投递队列（携带作者上下文快照，旧消费者可忽略）
     await this.appendEvent(job.id, 'queued', { kind: input.kind });
-    if (input.enqueue !== false) await this.queue.add(job.id, input.ownerId);
+    if (input.enqueue !== false) {
+      await this.queue.add(job.id, input.ownerId, input.retryOptions);
+    }
     return this.getJob(job.id);
   }
-
   // ───────────────────────────── 状态机 ─────────────────────────────
 
   async startRunning(jobId: string): Promise<KnowledgeJobEntity> {
@@ -170,6 +173,22 @@ export class KnowledgeJobService {
       job.error = { code: error.code, message: error.message, ...(error.reason ? { reason: error.reason } : {}) };
       job.finished_at = new Date();
     }, 'failed', { error });
+  }
+
+  /**
+   * 库务 Job 有界重试（接口契约 §5.7.2）：BullMQ 退避重试前把 running 落回 queued，
+   * 让下一次投递能重新走 queued→running；retry 计数与错误写入 queued 事件。
+   * 只用于 kb.* 作业；M3c-3 作业保持「失败即 failed」原语义。
+   */
+  async releaseForRetry(
+    jobId: string,
+    nextAttempt: number,
+    error: JobError
+  ): Promise<KnowledgeJobEntity> {
+    return this.transition(jobId, 'running', 'queued', (job) => {
+      job.error = { code: error.code, message: error.message, ...(error.reason ? { reason: error.reason } : {}) };
+      job.started_at = null;
+    }, 'queued', { retry_attempt: nextAttempt, error });
   }
 
   async cancelJob(jobId: string): Promise<KnowledgeJobEntity> {

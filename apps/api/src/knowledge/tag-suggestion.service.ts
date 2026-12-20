@@ -80,6 +80,19 @@ export interface TagSuggestOutcome {
   prefilled: TagSuggestionView[];
 }
 
+/** 接口契约 §5.7.4 kb.auto_tag 的 result 建议体 */
+export interface TagSuggestionRunOutcome {
+  suggestions: TagSuggestionView[];
+  new_tag_candidates: Array<{
+    name: string;
+    category: string;
+    confidence: number;
+    reason: string;
+  }>;
+  prefilled: TagSuggestionView[];
+  llm_dropped: boolean;
+}
+
 /** 建议视图（契约 knowledgeTagSuggestionSchema 的形状，不含 owner_id） */
 export interface TagSuggestionView {
   id: string;
@@ -180,6 +193,90 @@ export class KnowledgeTagSuggestionService {
     const drafts = this.toDrafts(merged);
     await this.persistSuggestions(authorId, entryId, drafts);
     return { suggested: drafts.length, written: drafts.length };
+  }
+
+  /**
+   * 接口契约 §5.7.4 kb.auto_tag：为单个条目生成建议、写建议表并返回完整建议体（供 Job result）。
+   * 与 `runSuggestionForEntry` 同口径（只写建议、不改条目标签）；条目不可见时返回 null。
+   */
+  async runSuggestionForEntryDetailed(
+    authorId: string,
+    entryId: string
+  ): Promise<TagSuggestionRunOutcome | null> {
+    const entry = await this.dataSource
+      .getRepository(KnowledgeEntryEntity)
+      .findOneBy({ id: entryId });
+    if (!entry || entry.owner_id !== authorId || entry.deleted_at !== null) {
+      return null;
+    }
+    const merged = await this.runProvider(entry);
+    if (!merged) {
+      return { suggestions: [], new_tag_candidates: [], prefilled: [], llm_dropped: true };
+    }
+    const drafts = this.toDrafts(merged);
+    const suggestions = drafts.length > 0
+      ? await this.persistSuggestions(authorId, entryId, drafts)
+      : [];
+    return {
+      suggestions,
+      new_tag_candidates: merged.new_tag_candidates.slice(0, 3).map((candidate) => ({
+        name: candidate.name,
+        category: candidate.category,
+        confidence: candidate.confidence,
+        reason: candidate.reason
+      })),
+      prefilled: [],
+      llm_dropped: merged.llm_dropped
+    };
+  }
+
+  /**
+   * 接口契约 §5.7.5 apply(fields=tags)：按名ensure 标签并写关联（事务内调用）。
+   * - merge_empty_only（默认）：条目已有标签时整体跳过，不覆盖人工 tags；
+   * - merge_add：只补缺失；
+   * - replace：先清空再写入（仅显式请求时使用）。
+   */
+  async applyTagsByName(
+    manager: EntityManager,
+    authorId: string,
+    entryId: string,
+    names: string[],
+    mode: 'merge_empty_only' | 'merge_add' | 'replace' = 'merge_empty_only'
+  ): Promise<{ added: string[]; skipped: string[] }> {
+    const entry = await manager.getRepository(KnowledgeEntryEntity).findOneBy({ id: entryId });
+    if (!entry) {
+      throw new NotFoundException({
+        code: TAG_SUGGEST_ERROR.ENTRY_NOT_FOUND,
+        message: '知识条目不存在'
+      });
+    }
+    const uniqueNames = [...new Set(names.map((name) => name.trim()).filter(Boolean))];
+    const linkRepo = manager.getRepository(KnowledgeEntryTagEntity);
+    const existing = await linkRepo.find({ where: { entry_id: entryId } });
+    if (mode === 'merge_empty_only' && existing.length > 0) {
+      return { added: [], skipped: uniqueNames };
+    }
+    if (mode === 'replace') {
+      await linkRepo.delete({ entry_id: entryId });
+    }
+    const tags = await this.ensureTags(
+      manager,
+      authorId,
+      entry.library_scope === 'work' ? 'work' : 'global',
+      entry.work_id,
+      uniqueNames
+    );
+    const added: string[] = [];
+    for (const tag of tags) {
+      try {
+        await linkRepo.insert({ entry_id: entryId, tag_id: tag.id });
+        added.push(tag.name);
+      } catch (err) {
+        // 已有关联：merge_add 下视为跳过，幂等
+        if ((err as { code?: string })?.code !== '23505') throw err;
+      }
+    }
+    return { added, skipped: uniqueNames.filter((name) => !added.includes(name)) };
   }
 
   // ───────────────────────────── 入队（T05） ─────────────────────────────

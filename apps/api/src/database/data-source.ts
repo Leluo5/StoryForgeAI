@@ -174,6 +174,8 @@ import { KnowledgeAgentJob1762800002800 } from './migrations/1762800002800-knowl
 import { KnowledgeAgentTools1762800002900 } from './migrations/1762800002900-knowledge-agent-tools';
 import { KnowledgeToolBindingEntity } from './knowledge-tool-binding.entity';
 import { KnowledgeToolBindings1762800003000 } from './migrations/1762800003000-knowledge-tool-bindings';
+import { KnowledgeJobConsumption1762800003100 } from './migrations/1762800003100-knowledge-job-consumption';
+import { KnowledgeAgentToolsP2_1762800003200 } from './migrations/1762800003200-knowledge-agent-tools-p2';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -354,7 +356,9 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       RuntimeFlags1762800002700,
       KnowledgeAgentJob1762800002800,
       KnowledgeAgentTools1762800002900,
-      KnowledgeToolBindings1762800003000
+      KnowledgeToolBindings1762800003000,
+      KnowledgeJobConsumption1762800003100,
+      KnowledgeAgentToolsP2_1762800003200
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

@@ -1,0 +1,332 @@
+// 接口契约 §5.7.2 / §5.7.4 库务 Job 执行器单测（真实 PostgreSQL）
+// 覆盖：各 kind result 产物 / ContextPort 注入与 fail-open / 有界重试（running→queued→failed）/
+//      D29 角色 Agent 不执行（回落兜底并回写 agent_id）/ 条目不存在不重试。
+import { randomUUID } from 'node:crypto';
+import { AgentEntity } from '../database/agent.entity';
+import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
+import { KnowledgeJobEntity } from '../database/knowledge-job.entity';
+import { KnowledgeJobService } from './jobs.processor';
+import {
+  KnowledgeAgentJobExecutor,
+  KnowledgeAgentJobRetrySignal
+} from './knowledge-agent-job.executor';
+import type { AgentService } from '../agent/agent.service';
+import type { KnowledgeTagSuggestionService } from './tag-suggestion.service';
+import type { KnowledgeContextService } from './knowledge-context.service';
+import type { KnowledgeStructureProvider } from './structure.provider';
+import type { KnowledgeTypeDetectionPort } from './knowledge-type-detection.port';
+import {
+  createWritingFixture,
+  destroyWritingFixture,
+  type WritingFixture
+} from '../../test/writing-fixture';
+
+let fixture: WritingFixture;
+let jobs: KnowledgeJobService;
+let fallbackAgent: AgentEntity;
+let detection: { detectType: ReturnType<typeof vi.fn> };
+let structure: { structure: ReturnType<typeof vi.fn> };
+let tagSuggestions: { runSuggestionForEntryDetailed: ReturnType<typeof vi.fn> };
+let contextPort: { assemble: ReturnType<typeof vi.fn> };
+
+beforeEach(async () => {
+  fixture = await createWritingFixture();
+  const fakeQueue = { async add(): Promise<void> {}, async close(): Promise<void> {} };
+  jobs = new KnowledgeJobService(fixture.dataSource, fakeQueue);
+  fallbackAgent = await createAgent(fixture.authorId, '默认创作 Agent', { isDefault: true });
+  detection = {
+    detectType: vi.fn(async () => ({ type: 'setting', confidence: 0.92, reason: '世界观设定' }))
+  };
+  structure = {
+    structure: vi.fn(async () => ({ structured: { summary: '结构化摘要' }, blockCount: 1, warnings: [] }))
+  };
+  tagSuggestions = {
+    runSuggestionForEntryDetailed: vi.fn(async (_authorId: string, entryId: string) => ({
+      suggestions: [
+        {
+          id: randomUUID(),
+          entry_id: entryId,
+          name: '世界观',
+          slug: 'world',
+          category: 'theme',
+          confidence: 0.88,
+          source: 'rule',
+          reason: '词典命中',
+          status: 'pending',
+          created_at: new Date().toISOString(),
+          decided_at: null
+        }
+      ],
+      new_tag_candidates: [],
+      prefilled: [],
+      llm_dropped: true
+    }))
+  };
+  contextPort = {
+    assemble: vi.fn(async () => ({
+      subgraph_block: null,
+      reference_blocks: [],
+      meta: { entry_ids: [], truncated: false, chars: 0, scope_used: 'global' }
+    }))
+  };
+});
+
+afterEach(() => destroyWritingFixture(fixture));
+
+function makeExecutor(overrides: Partial<{
+  agentService: AgentService;
+  detectionPort: KnowledgeTypeDetectionPort;
+  structureProvider: KnowledgeStructureProvider;
+  tagService: KnowledgeTagSuggestionService;
+  context: KnowledgeContextService;
+}> = {}): KnowledgeAgentJobExecutor {
+  const agents = overrides.agentService ?? ({
+    ensureDefaultAgent: async () => fallbackAgent
+  } as unknown as AgentService);
+  return new KnowledgeAgentJobExecutor(
+    fixture.dataSource,
+    jobs,
+    agents,
+    overrides.detectionPort ?? (detection as unknown as KnowledgeTypeDetectionPort),
+    overrides.structureProvider ?? (structure as unknown as KnowledgeStructureProvider),
+    overrides.tagService ?? (tagSuggestions as unknown as KnowledgeTagSuggestionService),
+    overrides.context ?? (contextPort as unknown as KnowledgeContextService)
+  );
+}
+
+async function createAgent(
+  authorId: string,
+  name: string,
+  opts: { isDefault?: boolean; kind?: string; characterId?: string | null; status?: string } = {}
+): Promise<AgentEntity> {
+  const repo = fixture.dataSource.getRepository(AgentEntity);
+  return repo.save(repo.create({
+    id: randomUUID(),
+    author_id: authorId,
+    name,
+    platform: 'mock',
+    model_id: 'mock-default',
+    model_config: {},
+    status: opts.status ?? 'active',
+    is_default: opts.isDefault ?? false,
+    kind: opts.kind ?? 'tool_agent',
+    character_id: opts.characterId ?? null
+  }));
+}
+
+async function createEntry(
+  overrides: Partial<KnowledgeEntryEntity> = {}
+): Promise<KnowledgeEntryEntity> {
+  const repo = fixture.dataSource.getRepository(KnowledgeEntryEntity);
+  const title = overrides.title ?? `条目-${randomUUID().slice(0, 8)}`;
+  return repo.save(repo.create({
+    id: randomUUID(),
+    owner_id: fixture.authorId,
+    library_scope: 'global',
+    work_id: null,
+    visibility: 'global',
+    home_work_id: null,
+    entry_type: 'setting',
+    type_source: 'manual',
+    type_confidence: null,
+    title,
+    title_key: title,
+    original_text: `${title} 的正文：星海帝国以量子航道立国。`,
+    content_hash: randomUUID().replace(/-/g, '').padEnd(64, '0').slice(0, 64),
+    search_text: `${title} 的正文。`,
+    structured: null,
+    outline_status: null,
+    outline: null,
+    ...overrides
+  }));
+}
+
+/** 直接落一个 queued 作业并置 running（模拟 worker 已开始执行） */
+async function startJob(
+  kind: string,
+  entryIds: string[],
+  opts: { agentId?: string | null; input?: Record<string, unknown>; scope?: 'global' | 'work'; workId?: string | null } = {}
+): Promise<KnowledgeJobEntity> {
+  const repo = fixture.dataSource.getRepository(KnowledgeJobEntity);
+  const job = await repo.save(repo.create({
+    id: randomUUID(),
+    owner_id: fixture.authorId,
+    library_scope: opts.scope ?? 'global',
+    work_id: opts.workId ?? null,
+    entry_id: entryIds[0] ?? null,
+    agent_id: opts.agentId ?? fallbackAgent.id,
+    kind,
+    status: 'queued',
+    progress: { stage: 'queued', processed: 0, total: entryIds.length, percent: 0 },
+    input: { entry_ids: entryIds, agent_source: 'fallback', ...(opts.input ?? {}) },
+    result: {},
+    error: null,
+    staging_path: null,
+    idempotency_key: null,
+    event_seq: 0,
+    created_by: fixture.authorId,
+    started_at: null,
+    finished_at: null,
+    consumed_at: null,
+    consume_action: null
+  }));
+  await jobs.startRunning(job.id);
+  return (await repo.findOneByOrFail({ id: job.id }))!;
+}
+
+describe('KnowledgeAgentJobExecutor · result 产物', () => {
+  it('kb.type_detect：产出 type/confidence 并推进进度', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.type_detect', [entry.id]);
+
+    await makeExecutor().execute(job, 0);
+
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.status).toBe('succeeded');
+    expect(saved.result).toMatchObject({
+      type: 'setting',
+      confidence: 0.92,
+      reason: '世界观设定',
+      meta: { agent_id: fallbackAgent.id, entry_count: 1 }
+    });
+    expect(saved.progress).toMatchObject({ processed: 1, total: 1, percent: 100 });
+  });
+
+  it('kb.structure：只产出结构化草案，不写条目', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.structure', [entry.id]);
+
+    await makeExecutor().execute(job, 0);
+
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.result).toMatchObject({
+      type: 'setting',
+      structured: { summary: '结构化摘要' }
+    });
+    const fresh = await fixture.dataSource.getRepository(KnowledgeEntryEntity).findOneByOrFail({ id: entry.id });
+    expect(fresh.structured).toBeNull();
+    expect(fresh.structure_status).toBe('pending');
+  });
+
+  it('kb.auto_tag：产出 suggestions 且不写条目标签', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.auto_tag', [entry.id]);
+
+    await makeExecutor().execute(job, 0);
+
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.result).toMatchObject({
+      suggestions: [{ name: '世界观' }],
+      new_tag_candidates: [],
+      llm_dropped: true
+    });
+  });
+
+  it('kb.link_suggest：ContextPort 注入 + 相似度建议，不自动建边', async () => {
+    const source = await createEntry({ title: '星海航道', original_text: '星海帝国以量子航道立国，航道连接各大星区。' });
+    const similar = await createEntry({ title: '量子航道', original_text: '量子航道是星海帝国立国的根基，连接各大星区。' });
+    const job = await startJob('kb.link_suggest', [source.id]);
+    contextPort.assemble.mockResolvedValueOnce({
+      subgraph_block: null,
+      reference_blocks: [],
+      meta: { entry_ids: [similar.id], truncated: false, chars: 10, scope_used: 'global' }
+    });
+
+    await makeExecutor().execute(job, 0);
+
+    expect(contextPort.assemble).toHaveBeenCalledTimes(1);
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.status).toBe('succeeded');
+    const result = saved.result as { links: Array<{ target_entry_id: string }>; meta: { context_entry_ids: string[] } };
+    expect(result.links.map((link) => link.target_entry_id)).toContain(similar.id);
+    expect(result.meta.context_entry_ids).toEqual([similar.id]);
+    const links = await fixture.dataSource.query('SELECT 1 FROM knowledge_entry_links WHERE source_entry_id = $1', [source.id]);
+    expect(links).toHaveLength(0);
+  });
+
+  it('kb.link_suggest：ContextPort 失败 fail-open，仍产出建议', async () => {
+    const source = await createEntry({ title: '星海航道', original_text: '星海帝国以量子航道立国。' });
+    await createEntry({ title: '量子航道', original_text: '量子航道是星海帝国立国的根基。' });
+    const job = await startJob('kb.link_suggest', [source.id]);
+    contextPort.assemble.mockRejectedValueOnce(new Error('subgraph_timeout'));
+
+    await makeExecutor().execute(job, 0);
+
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.status).toBe('succeeded');
+    const result = saved.result as { links: unknown[]; meta: { context_error?: string } };
+    expect(result.meta.context_error).toBe('context_error');
+    expect(result.links.length).toBeGreaterThan(0);
+  });
+
+  it('kb.consistency_check：只读 findings（含 entryId 与级别）', async () => {
+    const missing = await createEntry({ title: '重复标题' });
+    const duplicate = await createEntry({ title: '重复标题' });
+    const job = await startJob('kb.consistency_check', [missing.id, duplicate.id]);
+
+    await makeExecutor().execute(job, 0);
+
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    const findings = (saved.result as { findings: Array<{ level: string; entry_id?: string; message: string }> }).findings;
+    expect(findings.some((f) => f.entry_id === missing.id && f.level === 'P2')).toBe(true);
+    expect(findings.some((f) => f.level === 'P1' && f.message.includes('重复'))).toBe(true);
+    const entry = await fixture.dataSource.getRepository(KnowledgeEntryEntity).findOneByOrFail({ id: missing.id });
+    expect(entry.structured).toBeNull();
+  });
+});
+
+describe('KnowledgeAgentJobExecutor · 重试与 D29', () => {
+  it('可重试错误：attempt 0 → running 落回 queued 并抛重试信号', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.type_detect', [entry.id]);
+    detection.detectType.mockRejectedValue(new Error('provider timeout'));
+
+    await expect(makeExecutor().execute(job, 0)).rejects.toBeInstanceOf(KnowledgeAgentJobRetrySignal);
+
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.status).toBe('queued');
+    expect(saved.error).toMatchObject({ code: 'KNOWLEDGE_AGENT_JOB_FAILED', message: 'provider timeout' });
+  });
+
+  it('达到重试上限：落 failed，错误可追溯', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.type_detect', [entry.id]);
+    detection.detectType.mockRejectedValue(new Error('provider timeout'));
+
+    await makeExecutor().execute(job, 2);
+
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.status).toBe('failed');
+    expect(saved.error).toMatchObject({ code: 'KNOWLEDGE_AGENT_JOB_FAILED' });
+    expect(saved.finished_at).not.toBeNull();
+  });
+
+  it('条目已删：不重试，直接 failed', async () => {
+    const entry = await createEntry();
+    await fixture.dataSource
+      .getRepository(KnowledgeEntryEntity)
+      .update({ id: entry.id }, { deleted_at: new Date() });
+    const job = await startJob('kb.type_detect', [entry.id]);
+
+    await makeExecutor().execute(job, 0);
+
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.status).toBe('failed');
+    expect(saved.error).toMatchObject({ code: 'KNOWLEDGE_ENTRY_NOT_FOUND' });
+  });
+
+  it('D29：任务指向角色 Agent 时回落兜底 Agent，角色 Agent 不执行', async () => {
+    const entry = await createEntry();
+    const roleAgent = await createAgent(fixture.authorId, '角色 Agent', { kind: 'role_agent' });
+    const job = await startJob('kb.type_detect', [entry.id], { agentId: roleAgent.id });
+
+    await makeExecutor().execute(job, 0);
+
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.status).toBe('succeeded');
+    expect(saved.agent_id).toBe(fallbackAgent.id);
+    expect(saved.result).toMatchObject({
+      meta: { agent_id: fallbackAgent.id, agent_source: 'fallback', agent_fallback: true }
+    });
+  });
+});

@@ -1,6 +1,6 @@
 // 接口契约 §5.7.2 库务 Job（步 2：创建）
 //
-// 职责：POST /api/knowledge/jobs 的领域校验与执行 Agent 解析，落 knowledge_jobs（queued）。
+// 职责：POST /api/knowledge/jobs 的领域校验与执行 Agent 解析，落 knowledge_jobs（queued）并投递队列。
 // - 批量上限（§5.7.2 冻结）→ 422 BATCH_LIMIT_EXCEEDED
 // - 工具停用/未注册（§5.7.6）→ 409 TOOL_DISABLED
 // - 条目不存在/非本人 → 404；作品非本人 → 403
@@ -8,7 +8,8 @@
 // - 同 entry + 同 kind（structure↔auto_tag 链）已 queued/running → 409 JOB_IN_FLIGHT
 // - Agent 解析序（§5.7.2 + §5.7.6 步 3）：请求 agent_id → 作者级工具绑定 → legacy 全局绑定 → 系统内置兜底
 //
-// 边界：本步只创建任务（不直写 L0、不执行）；kb.* 的 Worker 分派与 apply/dismiss 留步 4（K-Agent-2/3）。
+// 边界：不直写 L0；执行由 knowledge-jobs 队列 Worker 的 KnowledgeAgentJobExecutor 完成（步 4），
+// apply/dismiss 由 KnowledgeAgentJobConsumeService 在作者显式请求下落库。
 import {
   BadRequestException,
   ConflictException,
@@ -35,6 +36,10 @@ import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { WorkEntity } from '../database/work.entity';
 import { AgentService } from '../agent/agent.service';
 import { KnowledgeJobService } from './jobs.processor';
+import {
+  KNOWLEDGE_AGENT_JOB_MAX_ATTEMPTS,
+  KNOWLEDGE_AGENT_JOB_RETRY_BACKOFF_MS
+} from './knowledge-agent-job.executor';
 
 /** 作者级限流阈值（接口契约 §5.7.2 冻结） */
 export const KNOWLEDGE_AGENT_JOB_RATE_LIMITS = {
@@ -96,8 +101,12 @@ export class KnowledgeAgentJobService {
       // 父 Job 进度基线：GET 视图与创建响应同口径（done/total）
       progress: { stage: 'queued', processed: 0, total: entryIds.length, percent: 0 },
       createdBy: authorId,
-      // 步 2 只创建：kb.* 执行器留步 4，不投递队列
-      enqueue: false
+      // 步 4：接入执行器（知识库队列 + Worker 分派），kb.* 作业有界退避重试
+      enqueue: true,
+      retryOptions: {
+        attempts: KNOWLEDGE_AGENT_JOB_MAX_ATTEMPTS,
+        backoffMs: KNOWLEDGE_AGENT_JOB_RETRY_BACKOFF_MS
+      }
     });
 
     return {

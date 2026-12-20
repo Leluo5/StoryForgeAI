@@ -27,7 +27,13 @@ import { KnowledgePortabilityService } from './knowledge-portability.service';
 import { KnowledgeBackupService } from './knowledge-backup.service';
 import { KnowledgeTagSuggestionService } from './tag-suggestion.service';
 import { KnowledgeMergeSuggestionsService } from './merge-suggestions.service';
+import {
+  KnowledgeAgentJobExecutor,
+  KnowledgeAgentJobRetrySignal,
+  isKnowledgeAgentJobKind
+} from './knowledge-agent-job.executor';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
+import type { KnowledgeJobEntity } from '../database/knowledge-job.entity';
 import type { KnowledgeScope, KnowledgeEntryType } from '@storyforge/contracts';
 
 interface StructureJobInput {
@@ -51,7 +57,10 @@ export class KnowledgeJobWorker {
     private readonly suggestionService: KnowledgeTagSuggestionService,
     /** W18 T01：合并建议相似度扫描（只建议不合并） */
     @Inject(KnowledgeMergeSuggestionsService)
-    private readonly mergeService: KnowledgeMergeSuggestionsService
+    private readonly mergeService: KnowledgeMergeSuggestionsService,
+    /** 接口契约 §5.7.2/§5.7.4 库务 Job 执行器（kb.* 分派） */
+    @Inject(KnowledgeAgentJobExecutor)
+    private readonly agentJobExecutor: KnowledgeAgentJobExecutor
   ) {}
 
   /** 创建消费该队列的 BullMQ Worker（main.ts 启动） */
@@ -71,9 +80,10 @@ export class KnowledgeJobWorker {
   /** BullMQ processor 回调 */
   async process(job: Job<{ jobId: string; authorId?: string }>): Promise<void> {
     const jobId = job.data.jobId;
+    let entity: KnowledgeJobEntity | null = null;
     try {
-      const entity = await this.jobService.getJob(jobId);
-      // 非 queued（已取消/完成）跳过
+      entity = await this.jobService.getJob(jobId);
+      // 非 queued（已取消/完成/等待重试）跳过
       if (entity.status !== 'queued') return;
 
       await this.jobService.startRunning(jobId);
@@ -85,6 +95,12 @@ export class KnowledgeJobWorker {
           ? job.data.authorId
           : undefined;
       const authorId = payloadAuthorId ?? entity.owner_id ?? undefined;
+
+      // 接口契约 §5.7.2：kb.* 库务 Job 由专用执行器分派（结果写 result，不直写 L0）
+      if (isKnowledgeAgentJobKind(entity.kind)) {
+        await this.agentJobExecutor.execute(entity, job.attemptsMade);
+        return;
+      }
 
       switch (entity.kind) {
         case 'structure':
@@ -116,6 +132,11 @@ export class KnowledgeJobWorker {
           });
       }
     } catch (err) {
+      // kb.* 的状态已由执行器落库：重试信号继续抛给 BullMQ 触发退避；其余不再二次 markFailed
+      if (entity && isKnowledgeAgentJobKind(entity.kind)) {
+        if (err instanceof KnowledgeAgentJobRetrySignal) throw err;
+        return;
+      }
       const error = this.toError(err);
       await this.jobService.markFailed(jobId, error).catch(() => undefined);
     }
