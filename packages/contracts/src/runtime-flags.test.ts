@@ -36,11 +36,12 @@ describe('RUNTIME_FLAG_BINDINGS 不变量', () => {
       'CHARACTER_MEMORY',
       'CHARACTER_DUET',
       'CHARACTER_BINDING_V2',
-      'CHARACTER_TEMPORAL_RELATIONS'
+      'CHARACTER_TEMPORAL_RELATIONS',
+      'CHARACTER_MAP'
     ]) {
       expect(RUNTIME_FLAG_SENSITIVE_KEYS).toContain(key);
     }
-    expect(RUNTIME_FLAG_SENSITIVE_KEYS).toHaveLength(9);
+    expect(RUNTIME_FLAG_SENSITIVE_KEYS).toHaveLength(10);
   });
 
   it('dual 映射可双向查询，PLOT_FORESHADOW ↔ plot.foreshadow', () => {
