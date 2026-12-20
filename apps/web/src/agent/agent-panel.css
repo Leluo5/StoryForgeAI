@@ -29,6 +29,8 @@
 .agent-badge-disabled { background: var(--bg-tertiary); color: var(--text-secondary); }
 .agent-bound { color: var(--text-secondary); }
 .agent-bound-empty { color: var(--text-secondary); font-style: italic; }
+/* 知识库工具分组提示（作者级绑定 / 角色 Agent 不参与） */
+.agent-tool-hint { margin: calc(-1 * var(--sp-1)) 0 var(--sp-1); font-size: var(--fs-body-sm); color: var(--text-tertiary); }
 
 /* ── 配置表单 ── */
 .agent-form { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) 0; padding: var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--radius-md); }

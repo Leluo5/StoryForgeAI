@@ -3,6 +3,9 @@ import type { Agent, AgentListItem, AiToolListItem, AgentPlatform, ModelConfig }
 import {
   createAgent, deleteAgent, listAgents, listTools, updateAgent, updateTool, DEFAULT_MODEL_CONFIG
 } from './agent-client';
+import {
+  agentCandidateLabel, isKnowledgeTool, knowledgeAgentCandidates, knowledgeBindingErrorMessage, splitToolsByGroup
+} from './knowledge-tool-binding';
 import './agent-panel.css';
 
 const PLATFORM_LABEL: Record<AgentPlatform, string> = {
@@ -62,6 +65,10 @@ export function AgentPanel(): JSX.Element {
   // Agent 表单与工具编辑的选中项随数据刷新同步（避免引用陈旧）
   const agentsById = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
   const toolsById = useMemo(() => new Map(tools.map((t) => [t.tool_id, t])), [tools]);
+  // 知识库工具按 group 分组展示；候选 Agent 只保留 knowledge_tool_bindable=true（D29 角色 Agent 不出现）
+  const toolGroups = useMemo(() => splitToolsByGroup(tools), [tools]);
+  const knowledgeCandidates = useMemo(() => knowledgeAgentCandidates(agents), [agents]);
+  const hiddenRoleAgents = agents.length - knowledgeCandidates.length;
 
   async function submitToolEdit(): Promise<void> {
     if (!toolEdit || busy) return;
@@ -70,13 +77,15 @@ export function AgentPanel(): JSX.Element {
     try {
       await updateTool(toolEdit.toolId, {
         name: toolEdit.name,
+        // 未选择即 agent_id: null（知识库工具 = 显式解绑，回落到系统内置兜底 Agent）
         agent_id: toolEdit.agentId === '' ? null : toolEdit.agentId,
         enabled: toolEdit.enabled
       });
       setToolEdit(null);
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '工具配置保存失败');
+      // 409 AGENT_NOT_BINDABLE 等已知子码给可读文案
+      setError(knowledgeBindingErrorMessage(cause, '工具配置保存失败'));
     } finally {
       setBusy(null);
     }
@@ -148,6 +157,9 @@ export function AgentPanel(): JSX.Element {
 
   function renderTool(tool: AiToolListItem): JSX.Element {
     const editing = editingTool && toolEdit?.toolId === tool.tool_id;
+    // 知识库工具（kb.*）：候选只列可绑定的 Agent，并按该 Agent 已绑工具数提示负载
+    const knowledge = isKnowledgeTool(tool);
+    const candidates = knowledge ? knowledgeCandidates : agents;
     return <section key={tool.tool_id} className="agent-tool-card" aria-label={`工具 ${tool.name}`}>
       <header className="agent-tool-head">
         <span className="agent-tool-name">{tool.name}</span>
@@ -165,7 +177,7 @@ export function AgentPanel(): JSX.Element {
       <p className="agent-tool-meta">
         {tool.bound_agent
           ? <span className="agent-bound">绑定 Agent：{tool.bound_agent.name}</span>
-          : <span className="agent-bound-empty">未绑定 Agent（将使用默认 Agent）</span>}
+          : <span className="agent-bound-empty">{knowledge ? '未绑定 Agent（新任务使用系统内置兜底 Agent）' : '未绑定 Agent（将使用默认 Agent）'}</span>}
       </p>
       {editing && toolEdit && (
         <form className="agent-form" onSubmit={(event) => { event.preventDefault(); void submitToolEdit(); }}>
@@ -175,9 +187,18 @@ export function AgentPanel(): JSX.Element {
           <label htmlFor={`tool-agent-${tool.tool_id}`}>绑定 Agent</label>
           <select id={`tool-agent-${tool.tool_id}`} value={toolEdit.agentId}
             onChange={(event) => setToolEdit({ ...toolEdit, agentId: event.target.value })}>
-            <option value="">未绑定（使用默认 Agent）</option>
-            {agents.map((a) => <option key={a.id} value={a.id}>{a.name}{a.is_default ? '（默认）' : ''}</option>)}
+            <option value="">{knowledge ? '未绑定（新任务使用系统内置兜底 Agent）' : '未绑定（使用默认 Agent）'}</option>
+            {candidates.map((a) => (
+              <option key={a.id} value={a.id}>
+                {knowledge ? agentCandidateLabel(a) : a.name}{a.is_default ? '（默认）' : ''}
+              </option>
+            ))}
           </select>
+          {knowledge && hiddenRoleAgents > 0 && (
+            <p className="agent-tool-hint" role="note">
+              已隐藏 {hiddenRoleAgents} 个角色 Agent：角色 Agent 不可绑定知识库工具
+            </p>
+          )}
           <label className="agent-check">
             <input type="checkbox" checked={toolEdit.enabled}
               onChange={(event) => setToolEdit({ ...toolEdit, enabled: event.target.checked })} />
@@ -228,9 +249,19 @@ export function AgentPanel(): JSX.Element {
     <h2>Agent 管理</h2>
     {error && <p className="agent-error" role="alert">{error}</p>}
 
-    <h3>创作工具</h3>
+    <h3>写作工具</h3>
     <div className="agent-tools">
-      {tools.map(renderTool)}
+      {toolGroups.writing.length === 0
+        ? <p className="agent-empty">暂无写作工具</p>
+        : toolGroups.writing.map(renderTool)}
+    </div>
+
+    <h3>知识库工具</h3>
+    <p className="agent-tool-hint">绑定按作者生效，只影响新任务；解绑后新任务回落到系统内置兜底 Agent</p>
+    <div className="agent-tools">
+      {toolGroups.knowledge.length === 0
+        ? <p className="agent-empty">暂无知识库工具</p>
+        : toolGroups.knowledge.map(renderTool)}
     </div>
 
     <h3>{agentForm.id ? '编辑 Agent' : '新增 Agent'}</h3>

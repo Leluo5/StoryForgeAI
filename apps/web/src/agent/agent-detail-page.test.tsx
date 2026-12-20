@@ -29,8 +29,17 @@ const detailFixture: { agent: AgentListItem; tools: AiToolListItem[] } = {
     id: 'tool-1', tool_id: 'continue', name: '续写', description: '在章节末尾继续推进情节',
     agent_id: 'agent-1', enabled: true,
     created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z',
-    bound_agent: { id: 'agent-1', name: '灵感助手', platform: 'mock', model_id: 'gpt-4o-mini', status: 'active' }
+    bound_agent: { id: 'agent-1', name: '灵感助手', platform: 'mock', model_id: 'gpt-4o-mini', status: 'active' },
+    group: 'writing'
   }]
+};
+
+/** 知识库工具（group=knowledge）：详情页单列展示 */
+const knowledgeTool: AiToolListItem = {
+  id: 'tool-kb', tool_id: 'kb.auto_tag', name: '自动打标', description: null, agent_id: 'agent-1', enabled: true,
+  created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z',
+  bound_agent: { id: 'agent-1', name: '灵感助手', platform: 'mock', model_id: 'gpt-4o-mini', status: 'active' },
+  group: 'knowledge'
 };
 
 function renderDetail(agentId = 'agent-1') {
@@ -78,6 +87,29 @@ describe('AgentDetailPage', () => {
     // 无描述则不渲染 subtitle
     expect(screen.queryByText('暂无功能描述')).toBeNull();
     expect(screen.getByText('停用')).toBeVisible();
+  });
+
+  it('groups bound tools into writing and knowledge sections', async () => {
+    vi.mocked(getAgentDetail).mockResolvedValue({
+      agent: { ...detailFixture.agent, bound_tool_count: 2 },
+      tools: [detailFixture.tools[0]!, knowledgeTool]
+    });
+    renderDetail();
+    expect(await screen.findByRole('heading', { name: '写作工具（1）' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: '知识库工具（1）' })).toBeVisible();
+    expect(screen.getByText('续写')).toBeVisible();
+    expect(screen.getByText('自动打标')).toBeVisible();
+    expect(screen.getByText('kb.auto_tag')).toBeVisible();
+  });
+
+  it('marks knowledge tools as unbindable for role agents', async () => {
+    vi.mocked(getAgentDetail).mockResolvedValue({
+      agent: { ...detailFixture.agent, character_id: 'char-1', knowledge_tool_bindable: false },
+      tools: [detailFixture.tools[0]!]
+    });
+    renderDetail();
+    expect(await screen.findByRole('heading', { name: '知识库工具（0）' })).toBeVisible();
+    expect(screen.getByText('角色 Agent 不可绑定知识库工具')).toBeVisible();
   });
 
   it('navigates back to the agent list', async () => {
