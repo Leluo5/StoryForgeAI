@@ -5,12 +5,16 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { Queue } from 'bullmq';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import {
+  knowledgeAutoTagPayloadSchema,
   knowledgeJobConsumeResponseSchema,
-  knowledgeJobSchema
+  knowledgeJobSchema,
+  knowledgeTypeDetectPayloadSchema
 } from '@storyforge/contracts';
+import { KNOWLEDGE_JOBS_QUEUE_NAME } from '../src/knowledge/jobs.queue';
 import { clearAuthTables, destroyTestDatabase, testDatabaseUrl } from './test-database';
 import type { KnowledgeJobWorker } from '../src/knowledge/knowledge-job.worker';
 
@@ -277,5 +281,114 @@ describe('knowledge agent job execution & consumption (§5.7.4/§5.7.5)', () => 
     const entryId = await insertEntry();
     const created = await post(url, { kind: 'kb.type_detect', entry_id: entryId, agent_id: roleAgentId }).expect(409);
     expect(created.body.error.details.subcode).toBe('AGENT_NOT_BINDABLE');
+  });
+
+  // 主链路补齐（§5.7.2「创建即投递」+ §5.7.2 状态机）：
+  // 既有用例直接驱动 Worker，跳过了「投递」这一环；这里用真实 Redis 校验 BullMQ 消息，
+  // 并用 job_events 校验 queued → running → succeeded 的落库顺序。
+  it('创建即投递 knowledge-jobs（attempts=3 指数退避），执行后事件链为 queued → running → succeeded', async () => {
+    const entryId = await insertEntry();
+    const created = await post(url, { kind: 'kb.type_detect', entry_id: entryId }).expect(202);
+    const jobId = created.body.data.job_id as string;
+
+    const queue = new Queue(KNOWLEDGE_JOBS_QUEUE_NAME, {
+      connection: { url: process.env.REDIS_URL ?? 'redis://127.0.0.1:6380' }
+    });
+    try {
+      const message = await queue.getJob(jobId);
+      expect(message).toBeTruthy();
+      expect(message!.data).toMatchObject({ jobId, authorId: session.id });
+      expect(message!.opts.attempts).toBe(3);
+      expect(message!.opts.backoff).toMatchObject({ type: 'exponential', delay: 2_000 });
+
+      const queuedView = await get(`${url}/${jobId}`).expect(200);
+      expect(queuedView.body.data.status).toBe('queued');
+
+      await message!.remove();
+    } finally {
+      await queue.close();
+    }
+
+    await runWorker(jobId);
+
+    const events = await dataSource.query<{ type: string }[]>(
+      'SELECT type FROM knowledge_job_events WHERE job_id = $1 ORDER BY event_seq',
+      [jobId]
+    );
+    const types = events.map((event) => event.type);
+    expect(types.slice(0, 2)).toEqual(['queued', 'running']);
+    expect(types[types.length - 1]).toBe('succeeded');
+
+    const detail = await get(`${url}/${jobId}`).expect(200);
+    expect(detail.body.data.status).toBe('succeeded');
+  });
+
+  it('五 kind 结果结构：type_detect 批量 items、auto_tag 单条平铺且不写条目标签（§5.7.4）', async () => {
+    const firstId = await insertEntry({ title: '星海帝国', text: '星海帝国以量子航道立国，控制三大星区。' });
+    const secondId = await insertEntry({ title: '潮汐议会', text: '潮汐议会由七大星区代表组成，掌管航道税。' });
+
+    // kb.type_detect 批量：result.items 聚合 + 父任务 progress 聚合
+    const detectCreated = await post(url, {
+      kind: 'kb.type_detect',
+      entry_ids: [firstId, secondId]
+    }).expect(202);
+    const detectId = detectCreated.body.data.job_id as string;
+    await runWorker(detectId);
+
+    const detectDetail = await get(`${url}/${detectId}`).expect(200);
+    expect(detectDetail.body.data.status).toBe('succeeded');
+    expect(detectDetail.body.data.progress).toMatchObject({ processed: 2, total: 2, percent: 100 });
+    const detectResult = detectDetail.body.data.result as {
+      items: Array<Record<string, unknown>>;
+      meta: { entry_count: number; agent_id: string };
+    };
+    expect(detectResult.items).toHaveLength(2);
+    expect(detectResult.items.map((item) => item.entry_id)).toEqual([firstId, secondId]);
+    for (const item of detectResult.items) {
+      const payload = { ...item };
+      delete payload.entry_id;
+      expect(knowledgeTypeDetectPayloadSchema.safeParse(payload).success).toBe(true);
+    }
+    expect(detectResult.meta.entry_count).toBe(2);
+
+    // kb.auto_tag 单条：字段平铺，且不写条目标签（信任自动标默认 off）
+    const tagCreated = await post(url, { kind: 'kb.auto_tag', entry_id: firstId }).expect(202);
+    const tagId = tagCreated.body.data.job_id as string;
+    await runWorker(tagId);
+
+    const tagDetail = await get(`${url}/${tagId}`).expect(200);
+    expect(tagDetail.body.data.status).toBe('succeeded');
+    const tagPayload = { ...(tagDetail.body.data.result as Record<string, unknown>) };
+    delete tagPayload.meta;
+    expect(knowledgeAutoTagPayloadSchema.safeParse(tagPayload).success).toBe(true);
+    expect(Array.isArray(tagPayload.suggestions)).toBe(true);
+    expect(Array.isArray(tagPayload.new_tag_candidates)).toBe(true);
+
+    const tags = await dataSource.query(
+      'SELECT 1 FROM knowledge_entry_tags WHERE entry_id = ANY($1::uuid[])',
+      [[firstId, secondId]]
+    );
+    expect(tags).toHaveLength(0);
+  });
+
+  it('并发 apply 行锁：两个请求都 200，只写一次、审计一条', async () => {
+    const entryId = await insertEntry();
+    const created = await post(url, { kind: 'kb.structure', entry_id: entryId }).expect(202);
+    const jobId = created.body.data.job_id as string;
+    await runWorker(jobId);
+
+    const [first, second] = await Promise.all([
+      post(`${url}/${jobId}/apply`, {}),
+      post(`${url}/${jobId}/apply`, {})
+    ]);
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect(first.body.data.consumed_at).toBe(second.body.data.consumed_at);
+    expect(first.body.data.consume_action).toBe('accept');
+
+    const audits = await dataSource.query<{ count: string }[]>(
+      "SELECT COUNT(*)::text AS count FROM audit_logs WHERE action = 'knowledge_job_apply' AND target_id = $1",
+      [jobId]
+    );
+    expect(audits[0]!.count).toBe('1');
   });
 });
