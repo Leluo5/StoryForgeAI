@@ -5,7 +5,11 @@ import { Job, Worker, UnrecoverableError } from 'bullmq';
 import type { AiTaskEvent, KnowledgeInjection, PlotTreeDraftPayload, ProseMirrorNode, CharacterMemoryInjection } from '@storyforge/contracts';
 import { knowledgeInjectionSchema, subgraphContextSchema } from '@storyforge/contracts';
 import { AiTaskEntity } from '../database/ai-task.entity';
-import { emptyKnowledgeInjection, renderKnowledgePromptBlock } from '../knowledge/knowledge-injection.service';
+import {
+  KnowledgeInjectionService,
+  emptyKnowledgeInjection,
+  renderKnowledgePromptBlock
+} from '../knowledge/knowledge-injection.service';
 import { CharacterMemoryInjectionService, renderCharacterMemoryPromptBlock } from '../character/character-memory-injection.service';
 import { AiTaskEventEntity } from '../database/ai-task-event.entity';
 import { ChapterEntity } from '../database/chapter.entity';
@@ -311,6 +315,55 @@ export class AiTaskProcessor {
     return value.filter((item): item is string => typeof item === 'string');
   }
 
+  /** 知识上下文服务（懒实例化，仅依赖 DataSource，避免与 KnowledgeModule 静态耦合/模块环） */
+  private knowledgeContextService?: KnowledgeInjectionService;
+  private get knowledgeService(): KnowledgeInjectionService {
+    if (!this.knowledgeContextService) {
+      this.knowledgeContextService = new KnowledgeInjectionService(this.dataSource);
+    }
+    return this.knowledgeContextService;
+  }
+
+  /**
+   * 服务端重解析的 entry_ids：优先 input_summary.entry_ids（作者点选的唯一事实来源）；
+   * 旧客户端仅带快照时，以快照 refs 作为重解析输入（不直接信任快照内容）。
+   */
+  private parseKnowledgeEntryIds(summary: Record<string, unknown> | null | undefined): string[] {
+    const value = summary?.entry_ids;
+    if (Array.isArray(value)) {
+      const ids = value.filter((item): item is string => typeof item === 'string');
+      if (ids.length > 0) return ids;
+    }
+    const parsed = knowledgeInjectionSchema.safeParse(summary?.knowledge_injection);
+    return parsed.success ? parsed.data.refs.map((ref) => ref.entry_id) : [];
+  }
+
+  /**
+   * 生成前知识上下文（接口契约 §5.7.1 / ContextPort 步 1）：
+   * - KNOWLEDGE_INJECTION 开启：服务端 resolveForGeneration 组装为唯一真源（替换前端快照路径），
+   *   结果回写 input_summary.knowledge_injection 供审计/重放；前端预览退回「可选能力」。
+   * - 关闭：与改造前完全一致，直接采用前端快照（parseKnowledgeInjection，fail-open 空注入）。
+   */
+  private async resolveKnowledgeInjection(
+    task: AiTaskEntity,
+    manager: EntityManager
+  ): Promise<KnowledgeInjection> {
+    const summary = task.input_summary ?? {};
+    if (!env.KNOWLEDGE_INJECTION) return parseKnowledgeInjection(summary);
+    const entryIds = this.parseKnowledgeEntryIds(summary);
+    // 章节分支已校验 work_id 非空
+    const injection = await this.knowledgeService.resolveForGeneration(
+      task.created_by,
+      task.work_id!,
+      entryIds
+    );
+    if (entryIds.length > 0 || summary.knowledge_injection !== undefined) {
+      task.input_summary = { ...summary, knowledge_injection: injection };
+      await manager.save(task);
+    }
+    return injection;
+  }
+
   /** 创建消费该队列的 BullMQ Worker（A8 在 main.ts 启动；测试可直接调用） */
   createWorker(): Worker {
     const worker = new Worker(
@@ -582,7 +635,7 @@ export class AiTaskProcessor {
           inputSummary: task.input_summary,
           baseVersion: task.base_version,
           baseDocument: chapter.document as ProseMirrorNode,
-          knowledgeInjection: parseKnowledgeInjection(task.input_summary),
+          knowledgeInjection: await this.resolveKnowledgeInjection(task, manager),
           memoryInjection: memoryInjection
         }
       };
