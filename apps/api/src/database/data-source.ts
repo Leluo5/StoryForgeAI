@@ -172,6 +172,8 @@ import { CharacterAvatarBytes1762800002500 } from './migrations/1762800002500-ch
 import { RuntimeFlags1762800002700 } from './migrations/1762800002700-runtime-flags';
 import { KnowledgeAgentJob1762800002800 } from './migrations/1762800002800-knowledge-agent-job';
 import { KnowledgeAgentTools1762800002900 } from './migrations/1762800002900-knowledge-agent-tools';
+import { KnowledgeToolBindingEntity } from './knowledge-tool-binding.entity';
+import { KnowledgeToolBindings1762800003000 } from './migrations/1762800003000-knowledge-tool-bindings';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -255,6 +257,7 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       KnowledgeEntryEmbeddingEntity,
       KnowledgeJobEntity,
       KnowledgeJobEventEntity,
+      KnowledgeToolBindingEntity,
       SiteConfigEntity,
       ChatRoomEntity,
       ChatRoomEventEntity,
@@ -350,7 +353,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       ConsistencyCharacterRules1762800002600,
       RuntimeFlags1762800002700,
       KnowledgeAgentJob1762800002800,
-      KnowledgeAgentTools1762800002900
+      KnowledgeAgentTools1762800002900,
+      KnowledgeToolBindings1762800003000
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

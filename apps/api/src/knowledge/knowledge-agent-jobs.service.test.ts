@@ -9,6 +9,7 @@ import { KnowledgeAgentJobService } from './knowledge-agent-jobs.service';
 import { KnowledgeJobService } from './jobs.processor';
 import { AgentEntity } from '../database/agent.entity';
 import { AiToolEntity } from '../database/ai-tool.entity';
+import { KnowledgeToolBindingEntity } from '../database/knowledge-tool-binding.entity';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { KnowledgeJobEntity } from '../database/knowledge-job.entity';
 import type { AgentService } from '../agent/agent.service';
@@ -229,8 +230,7 @@ describe('KnowledgeAgentJobService · 创建与校验', () => {
     ).rejects.toMatchObject({ status: 409, response: { details: { subcode: 'JOB_IN_FLIGHT' } } });
   });
 
-  it('rate-limits the author by queued+running jobs and by entry ops per hour (429 RATE_LIMITED)', async () => {
-    await fixture.dataSource.query(
+  it('rate-limits the author by queued+running jobs and by entry ops per hour (429 RATE_LIMITED)', async () => {    await fixture.dataSource.query(
       `INSERT INTO knowledge_jobs (id, owner_id, library_scope, kind, status, input, created_by, created_at)
        SELECT gen_random_uuid(), $1, 'global', 'kb.type_detect', 'queued', '{}'::jsonb, $1, now()
        FROM generate_series(1, 20)`,
@@ -269,5 +269,65 @@ describe('KnowledgeAgentJobService · 创建与校验', () => {
     expect(ops?.getResponse()).toMatchObject({
       details: { subcode: 'RATE_LIMITED', limit: 'author_entry_ops_hour', max: 500 }
     });
+  });
+
+  // ── §5.7.6 步 3：作者级绑定表优先于 legacy 全局绑定 ──
+
+  async function bindTool(toolId: string, agentId: string | null, authorId = fixture.authorId): Promise<void> {
+    const repo = fixture.dataSource.getRepository(KnowledgeToolBindingEntity);
+    await repo.save(repo.create({ author_id: authorId, tool_id: toolId, agent_id: agentId }));
+  }
+
+  it('prefers the author-level binding row over the legacy ai_tools binding', async () => {
+    const entry = await createEntry(fixture.authorId);
+    const legacyAgent = await createAgent(fixture.authorId, 'legacy 全局');
+    const authorAgent = await createAgent(fixture.authorId, '作者绑定');
+    const tool = await fixture.dataSource.getRepository(AiToolEntity).findOneByOrFail({ tool_id: 'kb.auto_tag' });
+    tool.agent_id = legacyAgent.id;
+    await fixture.dataSource.getRepository(AiToolEntity).save(tool);
+    await bindTool('kb.auto_tag', authorAgent.id);
+
+    const result = await service.create(fixture.authorId, request({ kind: 'kb.auto_tag', entry_id: entry.id }));
+    expect(result.agent_id).toBe(authorAgent.id);
+
+    const job = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: result.job_id });
+    expect(job.input).toMatchObject({ agent_source: 'tool' });
+  });
+
+  it('honours an explicit unbind (binding row with null agent) and falls back to the default agent', async () => {
+    const entry = await createEntry(fixture.authorId);
+    const legacyAgent = await createAgent(fixture.authorId, 'legacy 全局');
+    const tool = await fixture.dataSource.getRepository(AiToolEntity).findOneByOrFail({ tool_id: 'kb.structure' });
+    tool.agent_id = legacyAgent.id;
+    await fixture.dataSource.getRepository(AiToolEntity).save(tool);
+    await bindTool('kb.structure', null);
+
+    const result = await service.create(fixture.authorId, request({ kind: 'kb.structure', entry_id: entry.id }));
+    expect(result.agent_id).toBe(fallbackAgent.id);
+    expect(result.agent_id).not.toBe(legacyAgent.id);
+  });
+
+  it('rejects a role_agent request override with 409 AGENT_NOT_BINDABLE (D29)', async () => {
+    const entry = await createEntry(fixture.authorId);
+    const repo = fixture.dataSource.getRepository(AgentEntity);
+    const roleAgent = repo.create();
+    roleAgent.id = randomUUID();
+    roleAgent.author_id = fixture.authorId;
+    roleAgent.name = '角色 Agent';
+    roleAgent.platform = 'mock';
+    roleAgent.model_id = 'mock-default';
+    roleAgent.model_config = {};
+    roleAgent.status = 'active';
+    roleAgent.is_default = false;
+    roleAgent.kind = 'role_agent';
+    await repo.save(roleAgent);
+
+    await expect(service.create(fixture.authorId, request({ entry_id: entry.id, agent_id: roleAgent.id })))
+      .rejects.toMatchObject({ status: 409, response: { details: { subcode: 'AGENT_NOT_BINDABLE' } } });
+
+    // 绑定行指向角色 Agent 时同样不可执行，回落系统兜底
+    await bindTool('kb.type_detect', roleAgent.id);
+    const fallback = await service.create(fixture.authorId, request({ entry_id: entry.id }));
+    expect(fallback.agent_id).toBe(fallbackAgent.id);
   });
 });

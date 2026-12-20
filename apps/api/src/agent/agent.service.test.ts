@@ -9,6 +9,8 @@ import { AiTaskService, type AiTaskQueuePort } from '../ai/ai-task.service';
 import { AiTaskEventBus } from '../ai/ai-task.sse';
 import { AiTaskEntity } from '../database/ai-task.entity';
 import { AiToolEntity } from '../database/ai-tool.entity';
+import { AgentEntity } from '../database/agent.entity';
+import { KnowledgeToolBindingEntity } from '../database/knowledge-tool-binding.entity';
 
 let fixture: WritingFixture;
 let service: AgentService;
@@ -342,5 +344,143 @@ describe('AgentService', () => {
     await expect(ai.createTask(fixture.authorId, fixture.workId, fixture.chapterId, {
       tool: 'continue', input_summary: {}, idempotency_key: `m3b-agent-${randomUUID()}`
     })).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// 接口契约 §5.7.6 配置挂载（步 3）：知识库工具的作者级绑定
+// ═══════════════════════════════════════════════════════════════════
+
+describe('AgentService · 知识库工具作者级绑定（§5.7.6）', () => {
+  async function createAgentWith(overrides: {
+    name: string;
+    kind?: string;
+    characterId?: string | null;
+    isDefault?: boolean;
+  }): Promise<AgentEntity> {
+    const repo = fixture.dataSource.getRepository(AgentEntity);
+    const agent = repo.create();
+    agent.id = randomUUID();
+    agent.author_id = fixture.authorId;
+    agent.name = overrides.name;
+    agent.platform = 'mock';
+    agent.model_id = 'mock-default';
+    agent.model_config = {};
+    agent.status = 'active';
+    agent.is_default = overrides.isDefault ?? false;
+    agent.kind = overrides.kind ?? 'tool_agent';
+    agent.character_id = overrides.characterId ?? null;
+    return repo.save(agent);
+  }
+
+  const bindingRow = (authorId: string, toolId: string) =>
+    fixture.dataSource.getRepository(KnowledgeToolBindingEntity)
+      .findOneBy({ author_id: authorId, tool_id: toolId });
+
+  /** ai_agents.character_id 有 FK，需先落一条真实角色 */
+  async function createCharacter(): Promise<string> {
+    const id = randomUUID();
+    await fixture.dataSource.query(
+      'INSERT INTO characters (id, work_id, name, name_key) VALUES ($1, $2, $3, $3)',
+      [id, fixture.workId, `角色-${id.slice(0, 8)}`]
+    );
+    return id;
+  }
+
+  it('marks kb.* tools as knowledge group and leaves the author binding empty by default', async () => {
+    const { tools } = await service.listTools(fixture.authorId);
+    const kbTools = tools.filter((t) => t.tool_id.startsWith('kb.'));
+    expect(kbTools).toHaveLength(3);
+    for (const tool of kbTools) {
+      expect(tool.group).toBe('knowledge');
+      expect(tool.agent_id).toBeNull();
+      expect(tool.bound_agent).toBeNull();
+    }
+    expect(tools.find((t) => t.tool_id === 'continue')?.group).toBe('writing');
+  });
+
+  it('binds a kb tool per author without touching the global ai_tools.agent_id', async () => {
+    const agent = await createAgentWith({ name: '库务执行者' });
+    const updated = await service.updateTool(fixture.authorId, 'kb.structure', { agent_id: agent.id });
+
+    expect(updated.tool.agent_id).toBe(agent.id);
+    expect(updated.tool.bound_agent?.id).toBe(agent.id);
+    expect(updated.tool.group).toBe('knowledge');
+    expect((await bindingRow(fixture.authorId, 'kb.structure'))?.agent_id).toBe(agent.id);
+
+    const tool = await fixture.dataSource.getRepository(AiToolEntity).findOneByOrFail({ tool_id: 'kb.structure' });
+    expect(tool.agent_id).toBeNull(); // legacy 全局字段不被作者级绑定改写
+
+    const otherTools = await service.listTools(fixture.otherAuthorId);
+    expect(otherTools.tools.find((t) => t.tool_id === 'kb.structure')?.agent_id).toBeNull();
+  });
+
+  it('treats agent_id=null as an explicit unbind that shadows the legacy global binding', async () => {
+    const legacy = await createAgentWith({ name: 'legacy 全局' });
+    await fixture.dataSource.getRepository(AiToolEntity).update({ tool_id: 'kb.auto_tag' }, { agent_id: legacy.id });
+
+    const before = (await service.listTools(fixture.authorId)).tools.find((t) => t.tool_id === 'kb.auto_tag');
+    expect(before?.agent_id).toBe(legacy.id);
+
+    await service.updateTool(fixture.authorId, 'kb.auto_tag', { agent_id: null });
+    expect((await bindingRow(fixture.authorId, 'kb.auto_tag'))?.agent_id).toBeNull();
+
+    const after = (await service.listTools(fixture.authorId)).tools.find((t) => t.tool_id === 'kb.auto_tag');
+    expect(after?.agent_id).toBeNull();
+    expect(after?.bound_agent).toBeNull();
+  });
+
+  it('rejects role_agent / character-bound agents for kb tools (409 AGENT_NOT_BINDABLE)', async () => {
+    const roleAgent = await createAgentWith({ name: '角色 Agent', kind: 'role_agent' });
+    await expect(service.updateTool(fixture.authorId, 'kb.structure', { agent_id: roleAgent.id }))
+      .rejects.toMatchObject({ status: 409, response: { details: { subcode: 'AGENT_NOT_BINDABLE' } } });
+
+    const characterAgent = await createAgentWith({ name: '带角色身份', characterId: await createCharacter() });
+    await expect(service.updateTool(fixture.authorId, 'kb.structure', { agent_id: characterAgent.id }))
+      .rejects.toMatchObject({ status: 409, response: { details: { subcode: 'AGENT_NOT_BINDABLE' } } });
+
+    expect(await bindingRow(fixture.authorId, 'kb.structure')).toBeNull();
+  });
+
+  it('rejects binding another author agent to a kb tool (404)', async () => {
+    const repo = fixture.dataSource.getRepository(AgentEntity);
+    const other = repo.create();
+    other.id = randomUUID();
+    other.author_id = fixture.otherAuthorId;
+    other.name = '他人库务';
+    other.platform = 'mock';
+    other.model_id = 'mock-default';
+    other.model_config = {};
+    other.status = 'active';
+    other.is_default = false;
+    other.kind = 'tool_agent';
+    await repo.save(other);
+
+    await expect(service.updateTool(fixture.authorId, 'kb.structure', { agent_id: other.id }))
+      .rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('counts kb bindings in listAgents / getAgentDetail and clears them on delete', async () => {
+    const agent = await createAgentWith({ name: '库务执行者' });
+    await service.updateTool(fixture.authorId, 'kb.structure', { agent_id: agent.id });
+    await service.updateTool(fixture.authorId, 'kb.auto_tag', { agent_id: agent.id });
+
+    const listed = await service.listAgents(fixture.authorId);
+    const item = listed.agents.find((a) => a.id === agent.id);
+    expect(item?.bound_tool_count).toBe(2);
+    expect(item?.knowledge_tool_bindable).toBe(true);
+
+    const detail = await service.getAgentDetail(fixture.authorId, agent.id);
+    expect(detail.tools.map((t) => t.tool_id).sort()).toEqual(['kb.auto_tag', 'kb.structure']);
+    for (const tool of detail.tools) expect(tool.group).toBe('knowledge');
+
+    await service.deleteAgent(fixture.authorId, agent.id);
+    expect((await bindingRow(fixture.authorId, 'kb.structure'))?.agent_id).toBeNull();
+  });
+
+  it('exposes knowledge_tool_bindable=false for role agents', async () => {
+    const roleAgent = await createAgentWith({ name: '角色 Agent', kind: 'role_agent' });
+    const listed = await service.listAgents(fixture.authorId);
+    expect(listed.agents.find((a) => a.id === roleAgent.id)?.knowledge_tool_bindable).toBe(false);
   });
 });

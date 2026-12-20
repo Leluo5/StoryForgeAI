@@ -1,6 +1,7 @@
 # 知识库模块挂载 Agent 设计
 
-> 版本：v1.1 · 状态：设计定稿建议（2026-12-16）；2026-12-20 增补 §7.1 D29 口径裁决
+> 版本：v1.2 · 状态：设计定稿建议（2026-12-16）；2026-12-20 增补 §7.1 D29 口径裁决与 §3.3.1 步 3 实现状态
+> 变更：v1.2（2026-12-20）新增 **§3.3.1 实现状态（步 3）**：作者级绑定表 `knowledge_tool_bindings`、`PATCH /api/v1/ai-tools/:toolId` 绑定/解绑、`GET /api/v1/ai-tools` 增 `group`、`GET /api/v1/ai-agents` 增 `knowledge_tool_bindable`、D29 子码 `AGENT_NOT_BINDABLE`；§5.2 端点表补实现路径注记；解析序在 §3.3 基础上补「作者绑定行优先于 legacy 全局绑定」。设计正文结论不变。
 > 变更：v1.1（2026-12-20，基线 main `a434e1e`，纯文档）新增 **§7.1 裁决**：M3c-3 D29 口径改为**只约束「角色 Agent 无知识库写权限」**，不再以「不注册任何知识库 Agent 工具」为手段，故本文 K-Agent-0 的 `kb.type_detect` / `kb.structure` / `kb.auto_tag` 与 [接口契约 §5.7](../02-技术与架构/接口契约.md) 的 context / jobs 契约成立；角色 Agent 仍不可写库、写操作仍须人工会话 + CSRF、自动标仍默认 off。v1.0（2026-12-16）首版：三种挂载语义、双端口 + 一注册表、K-Agent-0～3 切片。  
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件  
 > 类型：产品 + 技术设计  
@@ -205,6 +206,19 @@ interface KnowledgeJobCreate {
 | 外置通道 | K-Agent-0～2 允许绑 M3b 已接通的外置 Agent；通道不可用时回落系统兜底并记 `meta`/`partial` 日志 |
 | 非目标 | 不为每个 kind 硬编码不可替换的模型调用；提示词模板可版本化，但**执行端必须可切换** | 
 
+#### 3.3.1 实现状态（2026-12-20 · 步 3 后端）
+
+> 本步只交付后端绑定表、契约与接口；前端「Agent 管理 · 知识库分组 + 选择器」另派，不在本步。
+
+| 项 | 落点 | 说明 |
+| --- | --- | --- |
+| 绑定表 | 迁移 `1762800003000-knowledge-tool-bindings` + `knowledge-tool-binding.entity.ts` | `knowledge_tool_bindings(id, author_id, tool_id, agent_id)`，`UNIQUE(author_id, tool_id)`；`agent_id` 为空 = 显式解绑 |
+| 绑定/解绑 | `PATCH /api/v1/ai-tools/:toolId` | body `agent_id` 为 uuid 绑定、`null` 解绑、省略不改；`kb.*` 写绑定表，`ai_tools.agent_id` 仅作 legacy 兜底不改写 |
+| 列表与详情 | `GET /api/v1/ai-tools`、`GET /api/v1/ai-agents`、`GET /api/v1/ai-agents/:agentId` | 工具项 `group`；Agent 项 `knowledge_tool_bindable`；工具计数含作者级绑定 |
+| 解析序 | `knowledge-agent-jobs.service.ts#resolveAgent` | 请求 `agent_id` → 作者绑定行（`null` 直接兜底）→ legacy `ai_tools.agent_id`（须本作者）→ 系统兜底 |
+| D29 | `apps/api/src/agent/knowledge-bindable.ts` | `role_agent` / `character_id` 非空不可绑定、不可执行，409 `AGENT_NOT_BINDABLE` |
+| 边界 | 不新增运行态开关、不改已合入迁移 | 绑定只影响新任务；Worker / `result` / apply 与 `link_suggest` 等留步 4 |
+
 ---
 
 ### 3.4 批量上限、并发与限流（开放问题 2，已冻结）
@@ -341,7 +355,7 @@ ContextPort
 | GET | `/api/knowledge/jobs/:id` | 状态与结果 |
 | POST | `/api/knowledge/jobs/:id/apply` | 应用建议 |
 | POST | `/api/knowledge/jobs/:id/dismiss` | 驳回 |
-| 既有 | `POST /api/agents/tools/<tool_name>/switch` | `kb.*` 绑定 |
+| 既有 | `PATCH /api/v1/ai-tools/:toolId` | `kb.*` 绑定 / 解绑（步 3 实现路径；早期写的 `POST /api/agents/tools/<tool_name>/switch` 在本仓库实为作品级开关，作者级绑定以本行为准） |
 
 编排层也可内嵌调用 ContextPort，字段语义与 §5.7 一致即可。
 
