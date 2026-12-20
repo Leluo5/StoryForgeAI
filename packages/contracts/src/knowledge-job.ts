@@ -70,6 +70,9 @@ export const knowledgeJobSchema = z
     entry_id: id.optional(),
     // 接口契约 §5.7.3：库务 Job 暴露执行 Agent（M3c-3 作业无绑定，为 null）
     agent_id: id.nullable().optional(),
+    // 接口契约 §5.7.3/§5.7.5：消费状态（未消费为 null；M3c-3 作业不消费，省略）
+    consumed_at: timestamp.nullable().optional(),
+    consume_action: z.enum(['accept', 'dismiss']).nullable().optional(),
     progress: knowledgeJobProgressSchema,
     result: z.record(z.unknown()),
     error: z
@@ -316,3 +319,174 @@ export const knowledgeAgentJobCreateResponseSchema = z
   })
   .strict();
 export type KnowledgeAgentJobCreateResponse = z.infer<typeof knowledgeAgentJobCreateResponseSchema>;
+
+// ============================================================================
+// 接口契约 §5.7.5 apply / dismiss（消费）
+//
+// - apply：把 `result` 中选定部分写入 L0；`fields` 为可选子集，缺省按 kind 全量可应用字段。
+// - tag_mode 仅对 tags 生效，缺省 merge_empty_only（不覆盖已有人工标签）。
+// - 幂等：已 apply 再次 apply → 200 回放；已 dismiss 再 apply → 409 ALREADY_CONSUMED；
+//   `JOB_IN_FLIGHT` 状态机之外不新增状态值，消费状态由 `consumed_at` / `consume_action` 表达。
+// ============================================================================
+
+/** apply 可应用字段（§5.7.5） */
+export const KNOWLEDGE_JOB_APPLY_FIELDS = ['type', 'structured', 'tags', 'links'] as const;
+export const knowledgeJobApplyFieldSchema = z.enum(KNOWLEDGE_JOB_APPLY_FIELDS);
+export type KnowledgeJobApplyField = z.infer<typeof knowledgeJobApplyFieldSchema>;
+
+/** 标签合并模式（§5.7.5）：缺省 merge_empty_only（不覆盖已有人工 tags） */
+export const KNOWLEDGE_JOB_TAG_MODES = ['merge_empty_only', 'merge_add', 'replace'] as const;
+export const knowledgeJobTagModeSchema = z.enum(KNOWLEDGE_JOB_TAG_MODES);
+export type KnowledgeJobTagMode = z.infer<typeof knowledgeJobTagModeSchema>;
+
+export const knowledgeJobApplyRequestSchema = z
+  .object({
+    fields: z.array(knowledgeJobApplyFieldSchema).min(1).max(KNOWLEDGE_JOB_APPLY_FIELDS.length).optional(),
+    tag_mode: knowledgeJobTagModeSchema.optional()
+  })
+  .strict();
+export type KnowledgeJobApplyRequest = z.infer<typeof knowledgeJobApplyRequestSchema>;
+
+/** 消费动作：apply=accept / dismiss（与 `consume_action` 同值域，§5.7.5） */
+export const knowledgeJobConsumeActionSchema = z.enum(['accept', 'dismiss']);
+export type KnowledgeJobConsumeAction = z.infer<typeof knowledgeJobConsumeActionSchema>;
+
+/**
+ * apply / dismiss 响应（§5.7.5「data 含更新后的 entry 摘要或 patch 摘要」）。
+ * dismiss 不写库，`applied` 为空数组。
+ */
+export const knowledgeJobAppliedEntrySchema = z
+  .object({
+    entry_id: id,
+    fields: z.array(knowledgeJobApplyFieldSchema)
+  })
+  .strict();
+export type KnowledgeJobAppliedEntry = z.infer<typeof knowledgeJobAppliedEntrySchema>;
+
+export const knowledgeJobConsumeResponseSchema = z
+  .object({
+    job_id: id,
+    consume_action: knowledgeJobConsumeActionSchema,
+    consumed_at: timestamp,
+    applied: z.array(knowledgeJobAppliedEntrySchema)
+  })
+  .strict();
+export type KnowledgeJobConsumeResponse = z.infer<typeof knowledgeJobConsumeResponseSchema>;
+
+// ============================================================================
+// 接口契约 §5.7.4 各 kind 的 `result` 产物（不直写 L0，apply 时才落库）
+//
+// 单条目：payload 字段平铺在 `result`；批量：`result.items = [{entry_id, ...payload}]`，
+// 另可带 `result.meta`（执行 Agent / Context 注入等侧车信息，消费方忽略）。
+// ============================================================================
+
+export const knowledgeTypeDetectPayloadSchema = z
+  .object({
+    type: knowledgeEntryTypeSchema,
+    confidence: z.number().min(0).max(1).optional(),
+    reason: z.string().max(500).optional(),
+    alternatives: z
+      .array(
+        z
+          .object({
+            type: knowledgeEntryTypeSchema,
+            score: z.number().min(0).max(1)
+          })
+          .strict()
+      )
+      .max(5)
+      .optional()
+  })
+  .strict();
+export type KnowledgeTypeDetectPayload = z.infer<typeof knowledgeTypeDetectPayloadSchema>;
+
+export const knowledgeStructurePayloadSchema = z
+  .object({
+    type: knowledgeEntryTypeSchema,
+    structured: z.record(z.unknown()),
+    warnings: z.array(z.string().max(200)).optional()
+  })
+  .strict();
+export type KnowledgeStructurePayload = z.infer<typeof knowledgeStructurePayloadSchema>;
+
+/** `suggestions[]` 与 §5.4 建议项对齐（仅保留 apply 需要的字段，其余允许透传） */
+export const knowledgeAutoTagSuggestionSchema = z
+  .object({
+    name: z.string().trim().min(1).max(40),
+    slug: z.string().trim().max(40).optional(),
+    category: z.string().trim().max(16).optional(),
+    confidence: z.number().min(0).max(1).optional(),
+    source: z.string().max(24).optional(),
+    reason: z.string().max(500).nullable().optional()
+  })
+  .passthrough();
+export type KnowledgeAutoTagSuggestion = z.infer<typeof knowledgeAutoTagSuggestionSchema>;
+
+export const knowledgeAutoTagPayloadSchema = z
+  .object({
+    suggestions: z.array(knowledgeAutoTagSuggestionSchema),
+    new_tag_candidates: z.array(knowledgeAutoTagSuggestionSchema),
+    prefilled: z.array(knowledgeAutoTagSuggestionSchema).optional(),
+    llm_dropped: z.boolean().optional()
+  })
+  .strict();
+export type KnowledgeAutoTagPayload = z.infer<typeof knowledgeAutoTagPayloadSchema>;
+
+export const knowledgeLinkSuggestItemSchema = z
+  .object({
+    target_entry_id: id,
+    relation: z.string().trim().max(32).optional(),
+    score: z.number().min(0).max(1).optional(),
+    reason: z.string().max(500).optional()
+  })
+  .strict();
+export type KnowledgeLinkSuggestItem = z.infer<typeof knowledgeLinkSuggestItemSchema>;
+
+export const knowledgeLinkSuggestPayloadSchema = z
+  .object({
+    links: z.array(knowledgeLinkSuggestItemSchema)
+  })
+  .strict();
+export type KnowledgeLinkSuggestPayload = z.infer<typeof knowledgeLinkSuggestPayloadSchema>;
+
+/** 一致性级别与既有 consistency_findings.severity 同口径（P0/P1/P2） */
+export const knowledgeConsistencyLevelSchema = z.enum(['P0', 'P1', 'P2']);
+export type KnowledgeConsistencyLevel = z.infer<typeof knowledgeConsistencyLevelSchema>;
+
+export const knowledgeConsistencyFindingSchema = z
+  .object({
+    level: knowledgeConsistencyLevelSchema,
+    entry_id: id.optional(),
+    chapter_id: id.optional(),
+    message: z.string().trim().min(1).max(500),
+    evidence: z.string().max(500).optional()
+  })
+  .strict();
+export type KnowledgeConsistencyFinding = z.infer<typeof knowledgeConsistencyFindingSchema>;
+
+export const knowledgeConsistencyPayloadSchema = z
+  .object({
+    findings: z.array(knowledgeConsistencyFindingSchema)
+  })
+  .strict();
+export type KnowledgeConsistencyPayload = z.infer<typeof knowledgeConsistencyPayloadSchema>;
+
+/** 批量结果项：entry_id + 对应 kind 的 payload 字段 */
+export const knowledgeAgentJobBatchItemSchema = z
+  .object({ entry_id: id })
+  .passthrough();
+export type KnowledgeAgentJobBatchItem = z.infer<typeof knowledgeAgentJobBatchItemSchema>;
+
+/** result.meta 侧车（执行 Agent / ContextPort 注入痕迹；apply 忽略） */
+export const knowledgeAgentJobResultMetaSchema = z
+  .object({
+    agent_id: id.optional(),
+    agent_source: z.enum(['request', 'tool', 'fallback']).optional(),
+    agent_fallback: z.boolean().optional(),
+    entry_count: z.number().int().nonnegative().optional(),
+    context_entry_ids: z.array(id).optional(),
+    context_truncated: z.boolean().optional(),
+    context_error: z.string().max(128).optional()
+  })
+  .strict();
+export type KnowledgeAgentJobResultMeta = z.infer<typeof knowledgeAgentJobResultMetaSchema>;

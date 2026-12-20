@@ -86,4 +86,12 @@ export class KnowledgeJobEntity {
 
   @Column({ type: 'timestamptz', nullable: true })
   finished_at!: Date | null;
+
+  // 接口契约 §5.7.5 库务 Job 消费：首次 apply/dismiss 时间与方式；未消费为 NULL
+  @Column({ type: 'timestamptz', nullable: true })
+  consumed_at!: Date | null;
+
+  // accept（apply 写 L0）/ dismiss（驳回不写库）
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  consume_action!: string | null;
 }

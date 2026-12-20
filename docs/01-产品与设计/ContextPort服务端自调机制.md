@@ -1,6 +1,6 @@
 # ContextPort 服务端自调机制
 
-> 版本：v1.2 · 状态：设计探讨定稿（2026-12-17）；**步 1 最小闭环已落地（2026-12-20，见 §十一）；步 2 库务 Job 创建已交付（2026-12-20，见 §11.5）**  
+> 版本：v1.3 · 状态：设计探讨定稿（2026-12-17）；**步 1 最小闭环已落地（2026-12-20，见 §十一）；步 2 库务 Job 创建已交付（见 §11.5）；步 4 执行与消费已交付（见 §11.7）**  
 > 项目：StoryForgeAI  
 > 类型：编排 / 运行时机制  
 > 关联：  
@@ -276,4 +276,19 @@ writing | ai-task/     → Handler 只依赖 Port 接口
 | Job 解析 | `knowledge-agent-jobs.service.ts#resolveAgent` | 请求 `agent_id` → 作者绑定行（`null` 直接兜底）→ legacy 全局绑定（须本作者）→ 系统兜底 |
 | D29 | `agent/knowledge-bindable.ts` | 角色身份 Agent 不可绑定/执行，409 `AGENT_NOT_BINDABLE` |
 | 边界 | 不做 Worker、`result`、apply/dismiss，不改 ContextPort | 前端选择器另派；不新增运行态开关 |
+
+### 11.7 步 4 交付边界（2026-12-20 · K-Agent-2/3 执行与消费）
+
+> 本步把 `kb.*` 库务 Job 接到执行链路并开放 apply/dismiss，不改 ContextPort 的组装语义、预算与 fail-open（§一～§十 与 §11.1–§11.6 全部继续有效）。
+
+| 项 | 落点 | 说明 |
+| --- | --- | --- |
+| 队列 | `knowledge-agent-jobs.service.ts` + `jobs.queue.ts` | 创建即投递 `knowledge-jobs`；`kb.*` 带 `attempts=3` 指数退避（2s 基数） |
+| 执行器 | `knowledge-agent-job.executor.ts` | 按 kind 产出 §5.7.4 `result`（type_detect / structure / auto_tag / link_suggest / consistency_check）；不直写 L0 |
+| ContextPort 注入 | `KnowledgeAgentJobExecutor#collectContext` | `kb.link_suggest` / `kb.consistency_check` 进程内调用 `KnowledgeContextService.assemble`（`task_type=kb_qa`、不注入子图），失败 fail-open 记 `result.meta.context_error` |
+| 重试/幂等 | `jobs.processor.ts#releaseForRetry` + Worker 状态检查 | 可重试错误 running→queued 后抛 `KnowledgeAgentJobRetrySignal` 交给 BullMQ 退避；达上限落 failed；重复投递按 status 跳过 |
+| 消费 | `knowledge-agent-job.consume.service.ts` + `POST /jobs/:jobId/apply|dismiss` | 行锁 + 已消费短路；`consumed_at` / `consume_action`（迁移 `1762800003100`）；tags 默认 `merge_empty_only`；links 仅 apply 建边 |
+| D29 | 执行前复核 Agent | 角色 Agent 不执行；不可用时回落系统兜底并回写 `knowledge_jobs.agent_id` |
+| 工具 | 迁移 `1762800003200` | 补注册 `kb.link_suggest` / `kb.consistency_check` |
+| 边界 | 不做前端进度页/SSE 新事件；不新增运行态开关；信任自动标仍默认 off（无自动 apply 路径） | 不改已合入迁移 |
 

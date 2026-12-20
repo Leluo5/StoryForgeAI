@@ -13,6 +13,7 @@ import { KnowledgePortabilityService } from './knowledge-portability.service';
 import { KnowledgeBackupService } from './knowledge-backup.service';
 import { KnowledgeTagSuggestionService } from './tag-suggestion.service';
 import { KnowledgeMergeSuggestionsService } from './merge-suggestions.service';
+import { KnowledgeAgentJobExecutor } from './knowledge-agent-job.executor';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { KnowledgeJobEntity } from '../database/knowledge-job.entity';
 
@@ -109,7 +110,8 @@ describe('KnowledgeJobWorker', () => {
     const mockBackup = { createBackup: vi.fn(), restorePreview: vi.fn(), restoreCommit: vi.fn() } as unknown as KnowledgeBackupService;
     const mockSuggestions = { runSuggestionForEntry: vi.fn(async () => ({ suggested: 0, written: 0 })) } as unknown as KnowledgeTagSuggestionService;
     const mockMerge = { scan: mergeScan } as unknown as KnowledgeMergeSuggestionsService;
-    return new KnowledgeJobWorker(dataSource, jobService, handler, mockPortability, mockBackup, mockSuggestions, mockMerge);
+    const mockAgentExecutor = { execute: vi.fn() } as unknown as KnowledgeAgentJobExecutor;
+    return new KnowledgeJobWorker(dataSource, jobService, handler, mockPortability, mockBackup, mockSuggestions, mockMerge, mockAgentExecutor);
   }
 
   it('structure 作业：分派 handler 并成功', async () => {

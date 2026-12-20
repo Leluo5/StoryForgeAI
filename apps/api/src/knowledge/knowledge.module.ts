@@ -70,6 +70,8 @@ import { KnowledgeSearchService } from './search.service';
 import { KnowledgeIngestService } from './knowledge-ingest.service';
 import { KnowledgeJobService } from './jobs.processor';
 import { KnowledgeAgentJobService } from './knowledge-agent-jobs.service';
+import { KnowledgeAgentJobExecutor } from './knowledge-agent-job.executor';
+import { KnowledgeAgentJobConsumeService } from './knowledge-agent-job.consume.service';
 import { KnowledgeJobSseService, KnowledgeJobEventBus } from './jobs.sse';
 import { KnowledgePortabilityService } from './knowledge-portability.service';
 import { KnowledgeBackupService } from './knowledge-backup.service';
@@ -203,6 +205,10 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgeJobEventBus,
     // 接口契约 §5.7.2 库务 Job 创建（步 2）：校验 + Agent 解析 + 落 queued
     KnowledgeAgentJobService,
+    // 接口契约 §5.7.2/§5.7.4 库务 Job 执行（步 4）：kb.* 分派、result 产出、有界重试
+    KnowledgeAgentJobExecutor,
+    // 接口契约 §5.7.5 库务 Job 消费（步 4）：apply 写 L0 / dismiss
+    KnowledgeAgentJobConsumeService,
     // KnowledgeJobService 的 queue 为裸接口类型（无 @Inject），DI 无法按类型解析接口，
     // 故用 useFactory 显式注入 DataSource + 队列 token + eventBus 实例。
     {

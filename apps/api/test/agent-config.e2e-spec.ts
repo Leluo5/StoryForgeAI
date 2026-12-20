@@ -198,10 +198,10 @@ describe('agent config endpoints (real PostgreSQL)', () => {
 
   // ── 工具列表（种子） ──
 
-  it('lists 13 seeded tools with bound_agent info (含 §5.7.6 三个 kb.* 工具)', async () => {
+  it('lists 15 seeded tools with bound_agent info (含 §5.7.6 五个 kb.* 工具)', async () => {
     const listed = await get('/api/v1/ai-tools').expect(200);
     const tools = listed.body.data.tools as Array<{ tool_id: string; enabled: boolean }>;
-    expect(tools).toHaveLength(13);
+    expect(tools).toHaveLength(15);
     expect(tools.map((t) => t.tool_id).sort()).toEqual([
       'character_avatar_generate',
       'character_extract',
@@ -210,6 +210,8 @@ describe('agent config endpoints (real PostgreSQL)', () => {
       'continue',
       'expand',
       'kb.auto_tag',
+      'kb.consistency_check',
+      'kb.link_suggest',
       'kb.structure',
       'kb.type_detect',
       'plot_derivation',
