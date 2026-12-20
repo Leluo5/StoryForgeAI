@@ -25,6 +25,7 @@ import { TagManager } from './tag-manager';
 import { EntryCreate } from './entry-create';
 import { ImportExport, type ExportRange } from './import-export';
 import { BackupPanel } from './backup-panel';
+import { KnowledgeJobPanel } from './knowledge-job-panel';
 import { StructuredTemplate } from './structured-template';
 import { useDeleteReferences, useEntryReferences, refsFeatureEnabled } from './entry-references';
 import {
@@ -292,11 +293,13 @@ function DetailReferences({ detail }: { detail: KnowledgeEntryDetail }): JSX.Ele
   );
 }
 
-function DetailPanel({ detail, loading, onClose, onToggleFavorite }: {
+function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJobs }: {
   detail: KnowledgeEntryDetail | null;
   loading: boolean;
   onClose: () => void;
   onToggleFavorite: (detail: KnowledgeEntryDetail) => void;
+  /** 接口契约 §5.7.2：以当前条目发起库务任务 */
+  onOpenAgentJobs: (entryId: string) => void;
 }): JSX.Element {
   if (loading) {
     return (
@@ -370,6 +373,9 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite }: {
       <div className="kb-mgr__actions">
         <Button variant="secondary" size="sm" onClick={() => onToggleFavorite(detail)}>
           {detail.favorite ? '取消收藏' : '收藏'}
+        </Button>
+        <Button variant="secondary" size="sm" onClick={() => onOpenAgentJobs(detail.id)}>
+          AI 库务
         </Button>
         <Button variant="secondary" size="sm">导出 Markdown</Button>
         <Button variant="primary" size="sm">引用到作品</Button>
@@ -517,6 +523,11 @@ export function KnowledgeManager(): JSX.Element {
   const [createOpen, setCreateOpen] = useState(false);
   const [ioOpen, setIoOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
+  // 库务任务面板（接口契约 §5.7.2）：打开时快照条目（详情=单条 / 勾选=批量）
+  const [jobOpen, setJobOpen] = useState(false);
+  const [jobEntryIds, setJobEntryIds] = useState<string[]>([]);
+  // apply 落库后刷新列表（条目的类型/标签/结构化可能变化）
+  const [refreshTick, setRefreshTick] = useState(0);
   const [ioLoading, setIoLoading] = useState(false);
   const [ioError, setIoError] = useState<string | undefined>(undefined);
   const [ioPreview, setIoPreview] = useState<KnowledgeImportPreviewResponse | undefined>(undefined);
@@ -577,7 +588,7 @@ export function KnowledgeManager(): JSX.Element {
       if (!cancelled) dispatch({ type: 'LIST_ERROR', message: '加载失败' });
     });
     return () => { cancelled = true; };
-  }, [effectiveScope, workId, activeType, deferredKeyword, sortField, activeTag, timeRange, customFrom, customTo]);
+  }, [effectiveScope, workId, activeType, deferredKeyword, sortField, activeTag, timeRange, customFrom, customTo, refreshTick]);
 
   // R14：筛选状态写入 URL（q/type/time_range/tag），支持直达还原与分享；不残留脏参数
   // A-11：补排序与自定义时间范围（time_from/time_to），刷新/回退后与当前筛选一致
@@ -614,7 +625,7 @@ export function KnowledgeManager(): JSX.Element {
       if (!cancelled) dispatch({ type: 'DETAIL_ERROR', message: '详情加载失败' });
     });
     return () => { cancelled = true; };
-  }, [selectedId]);
+  }, [selectedId, refreshTick]);
 
   // W18 T05：切换密度后保持选中条目在视口内（设计 §1.4 可接受降级）
   useEffect(() => {
@@ -640,6 +651,20 @@ export function KnowledgeManager(): JSX.Element {
       // 静默失败，保持一致性由下次加载修正
     });
   }, []);
+
+  // 库务任务（接口契约 §5.7.2）：条目来源为详情单条或勾选批量，工具与范围在面板内选择
+  const handleOpenAgentJobs = useCallback((ids: string[]) => {
+    setJobEntryIds(ids);
+    setJobOpen(true);
+  }, []);
+
+  // 结果行标题回显：列表已加载的条目 + 当前详情
+  const entryTitles = useMemo(() => {
+    const titles: Record<string, string> = {};
+    for (const item of state.items) titles[item.id] = item.title;
+    if (state.detail) titles[state.detail.id] = state.detail.title;
+    return titles;
+  }, [state.items, state.detail]);
 
   // ── 录入：创建成功后刷新列表并选中新条目（方案 C §3.5） ──
   const handleCreated = useCallback((entryId: string) => {
@@ -872,6 +897,13 @@ export function KnowledgeManager(): JSX.Element {
         <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>录入</Button>
         <Button variant="secondary" size="sm" onClick={() => setIoOpen(true)}>导入/导出</Button>
         <Button variant="secondary" size="sm" onClick={() => setBackupOpen(true)}>整库备份</Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => handleOpenAgentJobs(checkedIds.size > 0 ? [...checkedIds] : selectedId ? [selectedId] : [])}
+        >
+          库务任务
+        </Button>
       </header>
 
       {/* 录入弹窗（方案 C §3.5：统一录入弹窗） */}
@@ -904,6 +936,17 @@ export function KnowledgeManager(): JSX.Element {
           committing={backupCommitting}
           {...(backupPreview ? { restorePreview: backupPreview } : {})}
           {...(backupError ? { error: backupError } : {})}
+        />
+      </Modal>
+
+      {/* 库务任务面板（接口契约 §5.7.2 / §5.7.5）：创建 / 进度 / 结果 / apply / dismiss */}
+      <Modal open={jobOpen} onClose={() => setJobOpen(false)} title="AI 库务任务">
+        <KnowledgeJobPanel
+          scope={effectiveScope}
+          {...(effectiveScope === 'work' && workId ? { workId } : {})}
+          entryIds={jobEntryIds}
+          entryTitles={entryTitles}
+          onChanged={() => setRefreshTick((tick) => tick + 1)}
         />
       </Modal>
 
@@ -1115,6 +1158,14 @@ export function KnowledgeManager(): JSX.Element {
               <Button variant="secondary" size="sm" onClick={() => { void handleBatchFavorite(); }} disabled={batchBusy !== false}>
                 {batchBusy === 'favorite' ? '收藏中…' : '收藏'}
               </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => handleOpenAgentJobs([...checkedIds])}
+                disabled={batchBusy !== false}
+              >
+                库务任务
+              </Button>
               <Button variant="danger" size="sm" onClick={() => {
                 setDeleteCandidates(
                   state.items
@@ -1189,6 +1240,7 @@ export function KnowledgeManager(): JSX.Element {
             loading={state.detailLoading}
             onClose={() => setDetailCollapsed(true)}
             onToggleFavorite={handleToggleFavorite}
+            onOpenAgentJobs={(entryId) => handleOpenAgentJobs([entryId])}
           />
         ) : (
           <button

@@ -93,7 +93,12 @@ import {
   knowledgeInjectionQuerySchema,
   knowledgeInjectionSchema,
   // M3c-5 T13：引用展示（删除前引用预检）
-  knowledgeReferencesPreviewSchema
+  knowledgeReferencesPreviewSchema,
+  // 接口契约 §5.7.2 / §5.7.5：库务 Job 创建与 apply / dismiss（步 4 前端）
+  knowledgeAgentJobCreateRequestSchema,
+  knowledgeAgentJobCreateResponseSchema,
+  knowledgeJobApplyRequestSchema,
+  knowledgeJobConsumeResponseSchema
 } from '@storyforge/contracts';
 import type {
   KnowledgeEntrySummary,
@@ -166,7 +171,11 @@ import type {
   KnowledgeTagSuggestionDecideRequest,
   KnowledgeTagSuggestionDecideResponse,
   KnowledgeInjection,
-  KnowledgeReferencesPreview
+  KnowledgeReferencesPreview,
+  KnowledgeAgentJobCreateRequest,
+  KnowledgeAgentJobCreateResponse,
+  KnowledgeJobApplyRequest,
+  KnowledgeJobConsumeResponse
 } from '@storyforge/contracts';
 
 // 列表查询入参（允许省略带默认值的 time_field/limit，由 schema.parse 补默认）
@@ -471,6 +480,12 @@ export interface KnowledgeClient {
   listJobs(query?: KnowledgeJobListQuery): Promise<KnowledgeJobListResponse>;
   getJob(jobId: string): Promise<KnowledgeJob>;
   subscribeJobEvents(jobId: string, options: KnowledgeJobSubscribeOptions): KnowledgeJobStream;
+  /** 接口契约 §5.7.2：创建库务 Job（kind=kb.*，返回父 job_id；执行走 knowledge-jobs 队列） */
+  createAgentJob(input: KnowledgeAgentJobCreateRequest): Promise<KnowledgeAgentJobCreateResponse>;
+  /** 接口契约 §5.7.5：应用建议（fields 缺省按 kind 全量，tag_mode 缺省 merge_empty_only） */
+  applyAgentJob(jobId: string, input: KnowledgeJobApplyRequest): Promise<KnowledgeJobConsumeResponse>;
+  /** 接口契约 §5.7.5：驳回建议（不写库，重复 dismiss 200 回放） */
+  dismissAgentJob(jobId: string): Promise<KnowledgeJobConsumeResponse>;
 
   // §6.4 上传
   uploadFiles(input: KnowledgeUploadInput): Promise<KnowledgeUploadResponse>;
@@ -686,6 +701,29 @@ export const knowledgeClient: KnowledgeClient = {
 
   async getJob(jobId): Promise<KnowledgeJob> {
     return apiRequest<KnowledgeJob>(`${root}/jobs/${part(jobId)}`, knowledgeJobSchema, { method: 'GET' });
+  },
+
+  // 接口契约 §5.7.2 / §5.7.5：库务 Job 创建与消费（挂 SessionGuard；apply/dismiss 另需 CSRF）
+  async createAgentJob(input): Promise<KnowledgeAgentJobCreateResponse> {
+    const body = knowledgeAgentJobCreateRequestSchema.parse(input);
+    return apiRequest<KnowledgeAgentJobCreateResponse>(`${root}/jobs`, knowledgeAgentJobCreateResponseSchema, json('POST', body));
+  },
+
+  async applyAgentJob(jobId, input): Promise<KnowledgeJobConsumeResponse> {
+    const body = knowledgeJobApplyRequestSchema.parse(input);
+    return apiRequest<KnowledgeJobConsumeResponse>(
+      `${root}/jobs/${part(jobId)}/apply`,
+      knowledgeJobConsumeResponseSchema,
+      json('POST', body)
+    );
+  },
+
+  async dismissAgentJob(jobId): Promise<KnowledgeJobConsumeResponse> {
+    return apiRequest<KnowledgeJobConsumeResponse>(
+      `${root}/jobs/${part(jobId)}/dismiss`,
+      knowledgeJobConsumeResponseSchema,
+      json('POST')
+    );
   },
 
   subscribeJobEvents,

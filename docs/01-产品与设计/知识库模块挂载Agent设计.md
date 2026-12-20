@@ -1,6 +1,7 @@
 # 知识库模块挂载 Agent 设计
 
-> 版本：v1.3 · 状态：设计定稿建议（2026-12-16）；2026-12-20 增补 §7.1 D29 口径裁决、§3.3.1 步 3 实现状态与 §6.2 步 4 实现状态
+> 版本：v1.4 · 状态：设计定稿建议（2026-12-16）；2026-12-20 增补 §7.1 D29 口径裁决、§3.3.1 步 3 实现状态、§6.2 步 4 实现状态与步 4 前端交付状态
+> 变更：v1.4（2026-12-20）§6.2 边界行回写**步 4 前端已交付**：`apps/web` 知识库管理中心「库务任务」面板（创建 / 进度 / 结果 / apply / dismiss / 已消费只读 / 错误子码），不新增运行态开关、不改设计正文结论。
 > 变更：v1.3（2026-12-20）新增 **§6.2 实现状态（步 4）**：`kb.*` Job 接入 `knowledge-jobs` Worker 执行（`KnowledgeAgentJobExecutor`）、§5.7.4 `result` 产物、§5.7.5 apply/dismiss 与 `kb.link_suggest` / `kb.consistency_check` 工具注册；设计正文结论不变。
 > 变更：v1.2（2026-12-20）新增 **§3.3.1 实现状态（步 3）**：作者级绑定表 `knowledge_tool_bindings`、`PATCH /api/v1/ai-tools/:toolId` 绑定/解绑、`GET /api/v1/ai-tools` 增 `group`、`GET /api/v1/ai-agents` 增 `knowledge_tool_bindable`、D29 子码 `AGENT_NOT_BINDABLE`；§5.2 端点表补实现路径注记；解析序在 §3.3 基础上补「作者绑定行优先于 legacy 全局绑定」。设计正文结论不变。
 > 变更：v1.1（2026-12-20，基线 main `a434e1e`，纯文档）新增 **§7.1 裁决**：M3c-3 D29 口径改为**只约束「角色 Agent 无知识库写权限」**，不再以「不注册任何知识库 Agent 工具」为手段，故本文 K-Agent-0 的 `kb.type_detect` / `kb.structure` / `kb.auto_tag` 与 [接口契约 §5.7](../02-技术与架构/接口契约.md) 的 context / jobs 契约成立；角色 Agent 仍不可写库、写操作仍须人工会话 + CSRF、自动标仍默认 off。v1.0（2026-12-16）首版：三种挂载语义、双端口 + 一注册表、K-Agent-0～3 切片。  
@@ -418,7 +419,7 @@ ContextPort
 | K-Agent-2 完成标准 | 上述 | 异步 Job + 进度；完成后待审或 apply 写 structured/tags；失败可重试且原文不丢 |
 | K-Agent-3 完成标准 | 上述 | 关联建议仅在 apply 建边；一致性报告含 `level` 与 `entry_id`（知识条目无章节定位，`chapter_id` 省略） |
 | D29 | 执行前复核 | 角色 Agent 不执行；回落系统兜底并回写任务 `agent_id` |
-| 边界 | 不新增运行态开关 | 信任自动标仍默认 off，本步无自动 apply 路径；前端进度页另派 |
+| 边界 | 不新增运行态开关 | 信任自动标仍默认 off，本步无自动 apply 路径；**步 4 前端已交付（2026-12-20）**：`apps/web` 知识库管理中心「库务任务」面板承接创建 / 进度 / 结果 / apply / dismiss，未新开独立页面与路由 |
 
 ---
 
