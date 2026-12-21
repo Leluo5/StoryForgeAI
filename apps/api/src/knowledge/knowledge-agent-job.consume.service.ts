@@ -20,6 +20,8 @@ import { randomUUID } from 'node:crypto';
 import { DataSource, EntityManager, In } from 'typeorm';
 import {
   knowledgeEntryTypeSchema,
+  KNOWLEDGE_TRUST_AUTO_TAG_APPLY_OPERATOR,
+  KNOWLEDGE_TRUST_AUTO_TAG_TAG_MODE,
   type KnowledgeAgentJobKind,
   type KnowledgeJobApplyField,
   type KnowledgeJobApplyRequest,
@@ -53,6 +55,17 @@ interface ResultItem {
   payload: Record<string, unknown>;
 }
 
+/** apply 触发来源（D-6：作者人工 apply / 信任自动标自动 apply） */
+export interface KnowledgeJobApplyOptions {
+  trigger?: 'author' | 'trust_auto_tag';
+}
+
+/** 单条 apply 结果：响应字段清单 + 实际新增标签数（审计「应用条数」用） */
+interface ApplyItemOutcome {
+  fields: KnowledgeJobApplyField[];
+  tagsAdded: number;
+}
+
 @Injectable()
 export class KnowledgeAgentJobConsumeService {
   constructor(
@@ -67,10 +80,14 @@ export class KnowledgeAgentJobConsumeService {
   async apply(
     authorId: string,
     jobId: string,
-    request: KnowledgeJobApplyRequest
+    request: KnowledgeJobApplyRequest,
+    options: KnowledgeJobApplyOptions = {}
   ): Promise<KnowledgeJobConsumeResponse> {
     const touched: string[] = [];
+    // 实际写入成功的条目（标签按「新增成功」计，避免 merge_empty_only 跳过时误记为已应用）
+    const written: string[] = [];
     const tagMode: KnowledgeJobTagMode = request.tag_mode ?? 'merge_empty_only';
+    const trigger = options.trigger ?? 'author';
 
     const response = await this.dataSource.transaction(async (manager) => {
       const job = await this.lockJob(manager, jobId, authorId);
@@ -79,7 +96,7 @@ export class KnowledgeAgentJobConsumeService {
       }
       if (job.consumed_at) {
         if (job.consume_action === 'accept') {
-          // 200 回放（§5.7.5 推荐）：不再写库
+          // 200 回放（§5.7.5 推荐）：不再写库（D-6 自动 apply 后的人工重复 apply 同走此路径）
           return this.buildResponse(job, 'accept', this.applicableFields(job, request));
         }
         throw this.alreadyConsumed('作业已被驳回，不能再次应用');
@@ -90,12 +107,26 @@ export class KnowledgeAgentJobConsumeService {
       if (items.length === 0) throw this.notApplicable('作业结果为空，不能应用');
 
       for (const item of items) {
-        const applied = await this.applyItem(manager, job, item, fields, tagMode, authorId);
-        if (applied.length > 0 && !touched.includes(item.entry_id)) touched.push(item.entry_id);
+        const outcome = await this.applyItem(manager, job, item, fields, tagMode, authorId);
+        if (outcome.fields.length > 0 && !touched.includes(item.entry_id)) touched.push(item.entry_id);
+        const wrote = outcome.tagsAdded > 0 || outcome.fields.some((field) => field !== 'tags');
+        if (wrote && !written.includes(item.entry_id)) written.push(item.entry_id);
       }
 
       job.consumed_at = new Date();
       job.consume_action = 'accept';
+      if (trigger === 'trust_auto_tag') {
+        // D-6：把自动 apply 结果写入 result.meta.auto_apply（与消费态同事务，前端只读展示）
+        const result = { ...((job.result ?? {}) as Record<string, unknown>) };
+        const meta = { ...((result.meta as Record<string, unknown> | undefined) ?? {}) };
+        meta.auto_apply = {
+          status: 'applied',
+          tag_mode: KNOWLEDGE_TRUST_AUTO_TAG_TAG_MODE,
+          applied_count: written.length,
+          entry_ids: written
+        };
+        job.result = { ...result, meta };
+      }
       await manager.getRepository(KnowledgeJobEntity).save(job);
       await this.audit.record(
         authorId,
@@ -106,7 +137,12 @@ export class KnowledgeAgentJobConsumeService {
           kind: job.kind,
           entry_ids: items.map((item) => item.entry_id),
           fields,
-          tag_mode: tagMode
+          tag_mode: tagMode,
+          // D-6：审计口径固定「谁触发、应用了几条」
+          operator: trigger === 'trust_auto_tag' ? KNOWLEDGE_TRUST_AUTO_TAG_APPLY_OPERATOR : 'author',
+          applied_count: written.length,
+          applied_entry_ids: written,
+          ...(trigger === 'trust_auto_tag' ? { trust_auto_tag: true } : {})
         },
         job.work_id ?? undefined,
         manager
@@ -216,7 +252,7 @@ export class KnowledgeAgentJobConsumeService {
     fields: KnowledgeJobApplyField[],
     tagMode: KnowledgeJobTagMode,
     authorId: string
-  ): Promise<KnowledgeJobApplyField[]> {
+  ): Promise<ApplyItemOutcome> {
     const entryRepo = manager.getRepository(KnowledgeEntryEntity);
     const entry = await entryRepo.findOneBy({ id: item.entry_id });
     // 归属复核：全局库须本人；作品库须同一作品（创建时已校验作品归属）
@@ -234,6 +270,7 @@ export class KnowledgeAgentJobConsumeService {
     }
     const applied: KnowledgeJobApplyField[] = [];
     let dirty = false;
+    let tagsAdded = 0;
 
     if (fields.includes('type')) {
       const parsed = knowledgeEntryTypeSchema.safeParse(item.payload.type);
@@ -270,6 +307,7 @@ export class KnowledgeAgentJobConsumeService {
           tagMode
         );
         if (outcome.added.length > 0 || tagMode === 'merge_empty_only') applied.push('tags');
+        tagsAdded = outcome.added.length;
       }
     }
 
@@ -278,7 +316,7 @@ export class KnowledgeAgentJobConsumeService {
       if (added > 0) applied.push('links');
     }
 
-    return applied;
+    return { fields: applied, tagsAdded };
   }
 
   private suggestionNames(payload: Record<string, unknown>): string[] {

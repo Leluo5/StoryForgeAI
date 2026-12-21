@@ -25,6 +25,7 @@ import {
   knowledgeStructurePayloadSchema,
   knowledgeTypeDetectPayloadSchema,
   knowledgeAutoTagPayloadSchema,
+  KNOWLEDGE_TRUST_AUTO_TAG_TAG_MODE,
   type KnowledgeAgentJobResultMeta,
   type KnowledgeConsistencyFinding,
   type KnowledgeEntryType,
@@ -38,6 +39,8 @@ import { isKnowledgeBindableAgent } from '../agent/knowledge-bindable';
 import { KnowledgeJobService, type JobError } from './jobs.processor';
 import { KnowledgeTagSuggestionService } from './tag-suggestion.service';
 import { KnowledgeContextService } from './knowledge-context.service';
+import { KnowledgeAgentJobConsumeService } from './knowledge-agent-job.consume.service';
+import { KnowledgeSettingsService } from './knowledge-settings.service';
 import {
   KNOWLEDGE_STRUCTURE_PROVIDER,
   type KnowledgeStructureProvider
@@ -110,7 +113,12 @@ export class KnowledgeAgentJobExecutor {
     @Inject(KNOWLEDGE_STRUCTURE_PROVIDER) private readonly structure: KnowledgeStructureProvider,
     @Inject(KnowledgeTagSuggestionService)
     private readonly tagSuggestions: KnowledgeTagSuggestionService,
-    @Inject(KnowledgeContextService) private readonly contextPort: KnowledgeContextService
+    @Inject(KnowledgeContextService) private readonly contextPort: KnowledgeContextService,
+    // D-6：作者级信任自动标（site_config.trust_auto_tag）
+    @Inject(KnowledgeSettingsService) private readonly settings: KnowledgeSettingsService,
+    // D-6：自动 apply 复用人工 apply 同一套语义（merge_empty_only + 审计 + 幂等）
+    @Inject(KnowledgeAgentJobConsumeService)
+    private readonly consume: KnowledgeAgentJobConsumeService
   ) {}
 
   /**
@@ -130,6 +138,8 @@ export class KnowledgeAgentJobExecutor {
         ...(contextMeta ?? {})
       };
       await this.jobs.finishSucceeded(entity.id, { ...payload, meta: { ...meta } });
+      // D-6：仅 kb.auto_tag 在作者 trust_auto_tag=on 时自动 apply；失败不阻断本 Job 成功
+      if (entity.kind === 'kb.auto_tag') await this.autoApplyIfTrusted(entity);
     } catch (error) {
       const jobError = this.toJobError(error);
       const retryable = this.isRetryable(error);
@@ -139,6 +149,62 @@ export class KnowledgeAgentJobExecutor {
       }
       await this.jobs.markFailed(entity.id, jobError);
     }
+  }
+
+  // ───────────────────────────── D-6 信任自动标 ─────────────────────────────
+
+  /**
+   * 作者 `trust_auto_tag=on` 时，`kb.auto_tag` 成功后再自动 apply 一次（仅 tags，merge_empty_only）。
+   * - off（默认）：不做任何事，保持人工 apply；
+   * - 只作用于 kb.auto_tag：link_suggest / consistency_check 不读该设置（本方法仅由 auto_tag 调用）；
+   * - 任何失败都不改变 Job 成功状态：读设置失败跳过，apply 失败记日志并回写
+   *   `result.meta.auto_apply{status:'failed',error}`，审计仅在真正写入时产生。
+   */
+  private async autoApplyIfTrusted(entity: KnowledgeJobEntity): Promise<void> {
+    let enabled: boolean;
+    try {
+      enabled = (await this.settings.get(entity.owner_id)).trust_auto_tag;
+    } catch (error) {
+      this.logger.warn(
+        `[kb-job ${entity.id}] 读取 trust_auto_tag 失败，按 off 处理：${errorMessage(error)}`
+      );
+      return;
+    }
+    if (!enabled) return;
+
+    try {
+      await this.consume.apply(
+        entity.owner_id,
+        entity.id,
+        { fields: ['tags'], tag_mode: KNOWLEDGE_TRUST_AUTO_TAG_TAG_MODE },
+        { trigger: 'trust_auto_tag' }
+      );
+    } catch (error) {
+      const message = errorMessage(error);
+      this.logger.warn(`[kb-job ${entity.id}] 信任自动标 apply 失败（不阻断 Job）：${message}`);
+      await this.recordAutoApplyFailure(entity.id, message).catch((recordError) => {
+        this.logger.warn(
+          `[kb-job ${entity.id}] 自动 apply 失败记录写入失败：${errorMessage(recordError)}`
+        );
+      });
+    }
+  }
+
+  /** 自动 apply 失败只回写 result.meta.auto_apply，不改 status/error（Job 仍为 succeeded） */
+  private async recordAutoApplyFailure(jobId: string, message: string): Promise<void> {
+    const repo = this.dataSource.getRepository(KnowledgeJobEntity);
+    const job = await repo.findOneBy({ id: jobId });
+    if (!job) return;
+    const result = { ...((job.result ?? {}) as Record<string, unknown>) };
+    const meta = { ...((result.meta as Record<string, unknown> | undefined) ?? {}) };
+    meta.auto_apply = {
+      status: 'failed',
+      tag_mode: KNOWLEDGE_TRUST_AUTO_TAG_TAG_MODE,
+      applied_count: 0,
+      entry_ids: [],
+      error: message.slice(0, 500)
+    };
+    await repo.update({ id: jobId }, { result: { ...result, meta } });
   }
 
   // ───────────────────────────── Agent（D29） ─────────────────────────────
@@ -517,4 +583,9 @@ export class KnowledgeAgentJobExecutor {
 function round(value: number, digits: number): number {
   const factor = 10 ** digits;
   return Math.round(value * factor) / factor;
+}
+
+/** 错误消息归一（日志与 meta.auto_apply 共用） */
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

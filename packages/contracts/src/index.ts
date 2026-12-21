@@ -39,6 +39,7 @@ export * from './arkclaw';
 export * from './collab';
 export * from './knowledge';
 export * from './knowledge-job';
+export * from './knowledge-settings';
 // 知识上下文 ContextPort（接口契约 §5.7.1，步 1 最小闭环）
 export * from './knowledge-context';
 export * from './knowledge-portability';

@@ -477,6 +477,23 @@ export const knowledgeAgentJobBatchItemSchema = z
   .passthrough();
 export type KnowledgeAgentJobBatchItem = z.infer<typeof knowledgeAgentJobBatchItemSchema>;
 
+/**
+ * D-6 信任自动标侧车（§5.7.5）：仅作者 `trust_auto_tag=on` 且 kind=`kb.auto_tag` 时出现。
+ * - `applied`：Job 成功后已自动 apply 一次（`tag_mode=merge_empty_only`）；
+ * - `failed`：自动 apply 失败，不阻断 Job 成功，`error` 记录原因供排障与前端提示。
+ */
+export const knowledgeAutoApplyMetaSchema = z
+  .object({
+    status: z.enum(['applied', 'failed']),
+    tag_mode: knowledgeJobTagModeSchema,
+    /** 实际写入标签的条目数（已在标签模式的整体跳过语义下扣减） */
+    applied_count: z.number().int().nonnegative(),
+    entry_ids: z.array(id),
+    error: z.string().max(500).optional()
+  })
+  .strict();
+export type KnowledgeAutoApplyMeta = z.infer<typeof knowledgeAutoApplyMetaSchema>;
+
 /** result.meta 侧车（执行 Agent / ContextPort 注入痕迹；apply 忽略） */
 export const knowledgeAgentJobResultMetaSchema = z
   .object({
@@ -486,7 +503,9 @@ export const knowledgeAgentJobResultMetaSchema = z
     entry_count: z.number().int().nonnegative().optional(),
     context_entry_ids: z.array(id).optional(),
     context_truncated: z.boolean().optional(),
-    context_error: z.string().max(128).optional()
+    context_error: z.string().max(128).optional(),
+    /** D-6：信任自动标结果（仅 `kb.auto_tag` 且开关 on 时写入） */
+    auto_apply: knowledgeAutoApplyMetaSchema.optional()
   })
   .strict();
 export type KnowledgeAgentJobResultMeta = z.infer<typeof knowledgeAgentJobResultMetaSchema>;
