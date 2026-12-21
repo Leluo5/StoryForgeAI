@@ -217,6 +217,7 @@ describe('selectSeeds · duet', () => {
     const right = randomUUID();
     const source = makeSource({ characters: [left, right] });
     const selection = selectSeeds(source, request('duet', { focus: [left, right] }));
+    // duet 目标策略 C（两焦点最短路径），D-9 第二段已落地
     expect(selection.strategy).toBe('C');
     expect(selection.seed_ids).toEqual([left, right]);
 
