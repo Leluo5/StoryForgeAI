@@ -32,6 +32,8 @@
 | 人工 tags | 永不被自动路径覆盖/删除 |
 | 提示词正文 | 见第四部；实现以代码/常量导出为准时以代码为准 |
 
+> **状态（2026-12-22，D-6 已拍板）**：保留作者级 `trust_auto_tag`（默认 **off**）；只作用于 `kb.auto_tag` 的自动 apply；任务级 `tag_mode` 仍管合并方式（缺省 `merge_empty_only`）；D29 不变。**实现待排**——当前代码无该项（`settings.knowledge.trust_auto_tag` 未注册为功能常量，Job 创建与 apply 均未读值），本卷口径为设计冻结值，不代表已交付。
+
 ### 冲突裁决
 
 1. 代码 + 契约  
@@ -681,7 +683,7 @@ GET  /api/knowledge/:id/tag-suggestions   # 读 cache，供 UI
 | `POST .../tags/suggest` | 否（除非显式 `apply_prefill`） | 「重新建议标签」 |
 | 批量导入 | 受 `auto_tag` 与 **信任自动标** 共同约束 | `auto_tag:true` 只保证跑建议任务；写库仍看信任开关 |
 
-**信任自动标**（作者级，默认 **off**）：见 [挂载 Agent 设计 §3.5](./知识库-卷G-挂载Agent与库务.md)。与接口契约 §5.7.5 一致。
+**信任自动标**（作者级，默认 **off**）：见 [挂载 Agent 设计 §3.5](./知识库-卷G-挂载Agent与库务.md)。与接口契约 §5.7.5 一致。**2026-12-22（D-6）已拍板保留作者级开关，实现待排**：仅作用于 `kb.auto_tag` 自动 apply，`tag_mode` 仍由任务级参数决定。
 
 ---
 

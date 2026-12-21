@@ -260,7 +260,7 @@ writing | ai-task/     → Handler 只依赖 Port 接口
 | 项 | 落点 | 说明 |
 | --- | --- | --- |
 | 契约 | `packages/contracts/src/knowledge-job.ts` | 增 §5.7.2 创建请求/响应、`kb.*` kind、分 kind 批量上限；`knowledgeJobSchema` 增可选 `agent_id`（§5.7.3） |
-| 存储 | `knowledge_jobs.agent_id`（迁移 `1762800002800`） | 沿用 M3c-3 §2.7 决策 A 的独立作业表；`kind` CHECK 扩 `kb.*` |
+| 存储 | `knowledge_jobs.agent_id`（迁移 `1762800002800`） | 沿用 M3c-3 §2.7 决策 A 的独立作业表；`kind` CHECK 扩 `kb.*`；**D-11=A（2026-12-22）**：库务任务不走 `ai_tasks`，`ai_tasks.scope` 不扩 `knowledge`，无迁移 |
 | 工具 | 迁移 `1762800002900` | 注册 `kb.type_detect` / `kb.structure` / `kb.auto_tag`；`kb.link_suggest` / `kb.consistency_check` 留步 4 |
 | 端点 | `POST /api/knowledge/jobs`（202） | Agent 解析序「请求覆写 → 工具默认绑定（须本作者）→ 系统兜底」；批量上限 422、`TOOL_DISABLED` / `JOB_IN_FLIGHT` 409、作者限流 429 |
 | 边界 | 只创建 `queued`，不投递 `knowledge-jobs` 队列 | `kb.*` 的 Worker 分派、§5.7.4 `result` 产物、apply/dismiss 与绑定管理 UI/表留步 3/4；不新增运行态开关 |
