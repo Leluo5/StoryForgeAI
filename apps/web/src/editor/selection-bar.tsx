@@ -64,12 +64,19 @@ export function SelectionBar({ view, menu, coords, onDismiss, onMore }: Selectio
   const availability = aiSelectionAvailability(context);
   const visible = availability.available;
 
-  // 滚动/缩放时收起，避免浮条与选区错位（§3.2 不重定位直接关）
+  // 滚动/缩放时收起，避免浮条与选区错位（§3.2 不重定位直接关）。
+  // 只有「视口尺寸真的变了」才收起：滚动条显隐、布局回流等会派发尺寸不变的 resize，
+  // 此时浮条与选区的相对位置没变；若照样收起，选区不变就不会再上报，浮条会永久缺失。
   useEffect(() => {
     if (!visible) return;
+    const shownAt = { width: window.innerWidth, height: window.innerHeight };
     const close = (): void => onDismiss();
+    const onResize = (): void => {
+      if (window.innerWidth === shownAt.width && window.innerHeight === shownAt.height) return;
+      onDismiss();
+    };
     window.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
+    window.addEventListener('resize', onResize);
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
@@ -78,7 +85,7 @@ export function SelectionBar({ view, menu, coords, onDismiss, onMore }: Selectio
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', close);
+      window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [visible, onDismiss]);

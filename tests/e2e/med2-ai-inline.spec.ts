@@ -164,9 +164,9 @@ test.describe('M-Ed-2 AI 内联（T29）', () => {
 
     for (const size of [{ width: 1024, height: 768 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(size);
-      // 测试前提修正：原用例在视口尚未落定时就建选区——页面滚动条出现/消失会再次派发 resize，
-      // 浮条按 §3.2「缩放即收起」被清掉。这里先等视口稳定（连续 400ms 不变，上限 3s）再建选区；
-      // 应用契约「新选区 → 浮条出现」不变，未改任何应用行为。
+      // 先等视口落定再建选区（连续 400ms 尺寸不变，上限 3s）：setViewportSize 之后
+      // 布局回流还会补发多次 resize。尺寸真变化时浮条按 §3.2 收起是预期行为；
+      // 尺寸不变的 resize 已由 SelectionBar 忽略（apps/web/src/editor/selection-bar.tsx）。
       await waitForStableViewport(page);
       // 每档重新建立选区，浮条才会重新出现
       await page.locator('.ProseMirror').click();
