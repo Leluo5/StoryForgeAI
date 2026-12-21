@@ -136,7 +136,7 @@ describe('expandSubgraph · 策略 E 诱导 + 硬关系 1 跳', () => {
     const draft = expandSubgraph(
       source,
       request('duet', { focus: [left, right] }),
-      seeds('E', [left, right])
+      seeds('C', [left, right])
     );
     expect(draft.node_ids).toEqual([left, right]);
     expect(draft.edges.map((edge) => edge.id)).toEqual(['r1']);
@@ -204,6 +204,153 @@ describe('expandSubgraph · 2 跳门禁', () => {
     const draft = expandSubgraph(many, request('roleplay', { focus: [a] }), seeds('B', [a]));
     expect(draft.node_ids.sort()).toEqual([a, b, d].sort());
     expect(draft.two_hop_applied).toBe(false);
+  });
+});
+
+describe('expandSubgraph · 策略 C 成对路径（D-9）', () => {
+  it('两名种子的最短路径与逐跳边入图，meta 策略为 C', () => {
+    const left = randomUUID();
+    const middle = randomUUID();
+    const right = randomUUID();
+    const source = makeSource({
+      characters: [left, middle, right],
+      relations: [
+        { id: 'r-lm', source: left, target: middle, code: 'camp_ally', group: 'camp' },
+        { id: 'r-mr', source: middle, target: right, code: 'camp_ally', group: 'camp' }
+      ]
+    });
+
+    const draft = expandSubgraph(
+      source,
+      request('duet', { focus: [left, right] }),
+      seeds('C', [left, right])
+    );
+
+    expect(draft.strategy).toBe('C');
+    expect(draft.seed_ids).toEqual([left, right]);
+    expect(draft.node_ids).toEqual([left, right, middle]);
+    expect(draft.edges.map((edge) => edge.id).sort()).toEqual(['r-lm', 'r-mr']);
+    expect(draft.two_hop_applied).toBe(true);
+  });
+
+  it('无路径时仅两点无边', () => {
+    const left = randomUUID();
+    const right = randomUUID();
+    const source = makeSource({ characters: [left, right] });
+
+    const draft = expandSubgraph(
+      source,
+      request('duet', { focus: [left, right] }),
+      seeds('C', [left, right])
+    );
+
+    expect(draft.node_ids).toEqual([left, right]);
+    expect(draft.edges).toEqual([]);
+    expect(draft.two_hop_applied).toBe(false);
+  });
+
+  it('直连路径只保留最优一跳边，不重复两端附加', () => {
+    const left = randomUUID();
+    const right = randomUUID();
+    const source = makeSource({
+      characters: [left, right],
+      relations: [{ id: 'r-lr', source: left, target: right, code: 'camp_ally', group: 'camp' }]
+    });
+
+    const draft = expandSubgraph(
+      source,
+      request('duet', { focus: [left, right] }),
+      seeds('C', [left, right])
+    );
+
+    expect(draft.node_ids).toEqual([left, right]);
+    expect(draft.edges.map((edge) => edge.id)).toEqual(['r-lr']);
+    expect(draft.two_hop_applied).toBe(false);
+  });
+
+  it('两端各补最多 2 条 P0/P1 硬边，P2 不入附加', () => {
+    const left = randomUUID();
+    const right = randomUUID();
+    const family = randomUUID();
+    const enemy = randomUUID();
+    const extra = randomUUID();
+    const lover = randomUUID();
+    const friend = randomUUID();
+    const source = makeSource({
+      characters: [left, right, family, enemy, extra, lover, friend],
+      relations: [
+        { id: 'r-l-family', source: left, target: family, code: 'kinship_sibling', group: 'kinship' },
+        { id: 'r-l-enemy', source: left, target: enemy, code: 'camp_nemesis', group: 'camp' },
+        { id: 'r-l-extra', source: left, target: extra, code: 'kinship_father_child', group: 'kinship' },
+        { id: 'r-r-lover', source: right, target: lover, code: 'emotion_lover', group: 'emotion' },
+        { id: 'r-r-friend', source: right, target: friend, code: 'camp_ally', group: 'camp' }
+      ]
+    });
+
+    const draft = expandSubgraph(
+      source,
+      request('duet', { focus: [left, right] }),
+      seeds('C', [left, right])
+    );
+
+    // left 的 P0/P1 按「优先级 → 关系 id」取前 2（r-l-extra、r-l-family），
+    // right 只补 1（P2 挚友不算硬边）
+    expect(draft.node_ids).toEqual([left, right, extra, family, lover]);
+    expect(draft.edges.map((edge) => edge.id).sort()).toEqual([
+      'r-l-extra',
+      'r-l-family',
+      'r-r-lover'
+    ]);
+  });
+
+  it('maxNodes 截断路径尾部，种子不删', () => {
+    const chain = Array.from({ length: 10 }, () => randomUUID());
+    const relations = chain.slice(1).map((id, index) => ({
+      id: `r-${index}`,
+      source: chain[index]!,
+      target: id,
+      code: 'camp_ally',
+      group: 'camp'
+    }));
+    const source = makeSource({ characters: chain, relations });
+
+    const draft = expandSubgraph(
+      source,
+      request('duet', { focus: [chain[0]!, chain[9]!] }),
+      seeds('C', [chain[0]!, chain[9]!])
+    );
+
+    expect(draft.node_ids).toHaveLength(SUBGRAPH_MAX_NODES);
+    expect(draft.node_ids.slice(0, 2)).toEqual([chain[0], chain[9]]);
+    // 只保留两端都在图内的路径边：a-n1 … n5-n6
+    expect(draft.edges.map((edge) => edge.id).sort()).toEqual(
+      ['r-0', 'r-1', 'r-2', 'r-3', 'r-4', 'r-5']
+    );
+  });
+
+  it('重复调用结果完全一致（D13）', () => {
+    const left = randomUUID();
+    const middle = randomUUID();
+    const right = randomUUID();
+    const source = makeSource({
+      characters: [left, middle, right],
+      relations: [
+        { id: 'r-lm', source: left, target: middle, code: 'camp_ally', group: 'camp' },
+        { id: 'r-mr', source: middle, target: right, code: 'camp_nemesis', group: 'camp' }
+      ]
+    });
+
+    const first = expandSubgraph(
+      source,
+      request('duet', { focus: [left, right] }),
+      seeds('C', [left, right])
+    );
+    const second = expandSubgraph(
+      source,
+      request('duet', { focus: [left, right] }),
+      seeds('C', [left, right])
+    );
+    expect(second).toEqual(first);
   });
 });
 
