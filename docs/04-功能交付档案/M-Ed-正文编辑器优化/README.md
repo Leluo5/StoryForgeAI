@@ -20,7 +20,7 @@
 | M-Ed-3 | 装饰视口化、性能降级、角色子菜单虚拟列表 | 已交付（T01–T10，2026-12-04；见 [M-Ed-3 档案](../M-Ed-3-装饰层视口化/README.md)） |
 | M-Ed-4 | 打字机、目标字数、工具栏、快捷键、选区联动 | 已交付（T01–T08，2026-12-05；见 [M-Ed-3/4 档案](../M-Ed-3-4-编辑器性能与联动/README.md)） |
 
-**后续波次（W1–W4；2026-12-20 复核：已交付，原「尚未开工」口径作废）**：W1=5a 大纲∥5b 查找+粘贴 → W2=5c 一致性 → W3=中价值 6a～6g → W4 远程评估。证据（基线 main `664ce04`）：`apps/web/src/editor/feature-flags.ts` 已注册 `editor.chapterOutline` / `editor.findReplace` / `editor.pasteSanitize` / `editor.consistencyChapter` / `editor.workReplace` / `editor.paperTheme` / `editor.chapterExport` / `editor.characterHover` / `editor.sessionStats` / `editor.resumePosition` / `editor.readingMode` 共 11 项（默认关），并有对应消费者 `editor/find/find-bar.tsx`、`editor/paste/paste-sanitize.ts`、`workbench/chapter-outline-panel.tsx`、`editor/undo/undo-bar.tsx`、`workbench/work-replace/*` 等；5c 主路径读服务端一致性结果（`plot/consistency-panel.tsx`、`POST .../consistency/check`）。**未做**：W4 远程项（拍板暂不动）。详见 [强化方向探索 §五](../../01-产品与设计/写作工作台正文编辑器强化方向探索.md)。
+**后续波次（W1–W4；2026-12-20 复核：已交付，原「尚未开工」口径作废）**：W1=5a 大纲∥5b 查找+粘贴 → W2=5c 一致性 → W3=中价值 6a～6g → W4 远程评估。证据（基线 main `664ce04`）：`apps/web/src/editor/feature-flags.ts` 已注册 `editor.chapterOutline` / `editor.findReplace` / `editor.pasteSanitize` / `editor.consistencyChapter` / `editor.workReplace` / `editor.paperTheme` / `editor.chapterExport` / `editor.characterHover` / `editor.sessionStats` / `editor.resumePosition` / `editor.readingMode` 共 11 项（默认关），并有对应消费者 `editor/find/find-bar.tsx`、`editor/paste/paste-sanitize.ts`、`workbench/chapter-outline-panel.tsx`、`editor/undo/undo-bar.tsx`、`workbench/work-replace/*` 等；5c 主路径读服务端一致性结果（`plot/consistency-panel.tsx`、`POST .../consistency/check`）。**未做**：W4 远程项（拍板暂不动）。详见 [强化方向探索 §五](../../01-产品与设计/编辑器-卷ED0-总览与路线.md#part-ed0-dir)。
 
 **不改变**：ProseMirror JSON 唯一正文源；AI 只生成待审修订（`actor_type=ai`）；布局避让编辑器 ≥480px。
 
@@ -38,13 +38,13 @@
 
 | 文档 | 路径 |
 |------|------|
-| 总方案 | [写作工作台正文编辑器优化方案](../../01-产品与设计/写作工作台正文编辑器优化方案.md) |
-| M-Ed-1 | [M-Ed-1 详细设计](../../01-产品与设计/写作工作台正文编辑器M-Ed-1详细设计.md) |
-| M-Ed-2 | [M-Ed-2 详细设计](../../01-产品与设计/写作工作台正文编辑器M-Ed-2详细设计.md) |
-| 并发/竞态/CAS | [并发](../../01-产品与设计/写作工作台正文编辑器M-Ed-2并发控制策略.md) · [竞态](../../01-产品与设计/写作工作台正文编辑器M-Ed-2竞态处理.md) · [CAS](../../01-产品与设计/写作工作台正文编辑器M-Ed-2状态机CAS实现.md) |
-| M-Ed-3 | [M-Ed-3 详细设计](../../01-产品与设计/写作工作台正文编辑器M-Ed-3详细设计.md) |
-| M-Ed-4 | [M-Ed-4 详细设计](../../01-产品与设计/写作工作台正文编辑器M-Ed-4详细设计.md) |
-| 验收用例 | [写作工作台正文编辑器验收用例](../../01-产品与设计/写作工作台正文编辑器验收用例.md) |
+| 总方案 | [写作工作台正文编辑器优化方案](../../01-产品与设计/编辑器-卷ED0-总览与路线.md#part-ed0-opt) |
+| M-Ed-1 | [M-Ed-1 详细设计](../../01-产品与设计/编辑器-卷ED1-M-Ed-1.md#part-ed1-design) |
+| M-Ed-2 | [M-Ed-2 详细设计](../../01-产品与设计/编辑器-卷ED2-M-Ed-2设计.md#part-ed2-design) |
+| 并发/竞态/CAS | [并发](../../01-产品与设计/编辑器-卷ED3-并发与锁.md#part-ed3-cc) · [竞态](../../01-产品与设计/编辑器-卷ED3-并发与锁.md#part-ed3-race) · [CAS](../../01-产品与设计/编辑器-卷ED3-并发与锁.md#part-ed3-cas) |
+| M-Ed-3 | [M-Ed-3 详细设计](../../01-产品与设计/编辑器-卷ED4-M-Ed-3与4.md#part-ed4-m3) |
+| M-Ed-4 | [M-Ed-4 详细设计](../../01-产品与设计/编辑器-卷ED4-M-Ed-3与4.md#part-ed4-m4) |
+| 验收用例 | [写作工作台正文编辑器验收用例](../../01-产品与设计/编辑器-卷ED5-验收与周边.md#part-ed5-tc) |
 | 快捷键权威 | [前端规范 §七](../../02-技术与架构/开发规范/02-前端规范与API约定.md) |
 | 目标字数 API | [接口契约 §十·附](../../02-技术与架构/接口契约.md) |
 
