@@ -145,6 +145,24 @@ function mockApi(data: unknown): void {
   apiRequestMock.mockResolvedValue(data);
 }
 
+/** RA-4 T05 / D-4：小说角色提升预览响应（tags / tag_refs / tag_scope 为必填） */
+function promotePreview(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    status: 'preview',
+    novel_id: UUID,
+    character_index: 0,
+    snapshot: { name: '林远', description: '青云城少年' },
+    fields: { name: '林远', identity: '', personality: [], background: '青云城少年', relationships: [] },
+    missing_fields: ['identity', 'personality', 'background'],
+    candidates: [],
+    current_link: null,
+    tags: [],
+    tag_refs: [],
+    tag_scope: { work_id: null, entity_work_id: null },
+    ...overrides
+  };
+}
+
 // 读取 apiRequest 第 N 次调用的 (path, schema, init)
 function callAt(index: number): { path: string; init: RequestInit | undefined } {
   const [path, , init] = apiRequestMock.mock.calls[index] as [string, unknown, RequestInit | undefined];
@@ -278,6 +296,94 @@ describe('knowledgeClient 端点封装', () => {
     expect(res).toMatchObject({ status: 'promoted', created: false });
     const body = JSON.parse(callAt(0).init?.body as string);
     expect(body).toMatchObject({ mode: 'merge', existing_character_id: UUID2, confirm: true, overrides: { identity: '青云城少年' } });
+  });
+
+  // D-4 标签携带：请求透传 tags / tag_scope（≤20 由契约校验），响应 tags / tag_refs 必须同序一致
+  it('promoteNovelCharacter 透传 tags 与 tag_scope 并按契约回传解析后的域', async () => {
+    mockApi({
+      status: 'promoted',
+      novel_id: UUID,
+      character_index: 0,
+      character_id: UUID2,
+      created: true,
+      promoted_at: TS,
+      tags: ['玄幻', '林远'],
+      tag_refs: [
+        { slug: 'xuanhuan', name: '玄幻', scope: 'work', work_id: UUID },
+        { slug: 'linyuan', name: '林远', scope: 'work', work_id: UUID }
+      ],
+      tag_scope: { work_id: UUID, entity_work_id: UUID }
+    });
+    const res = await knowledgeClient.promoteNovelCharacter(UUID, {
+      character_index: 0,
+      tags: ['玄幻', '林远'],
+      tag_scope: { work_id: UUID, entity_work_id: UUID },
+      confirm: true
+    });
+    expect(res.tag_scope).toEqual({ work_id: UUID, entity_work_id: UUID });
+    expect(JSON.parse(callAt(0).init?.body as string)).toEqual({
+      character_index: 0,
+      mode: 'create',
+      tags: ['玄幻', '林远'],
+      tag_scope: { work_id: UUID, entity_work_id: UUID },
+      confirm: true
+    });
+  });
+
+  it('promoteNovelCharacter 请求 tags 超过 20 个被契约拦下且不发请求', async () => {
+    await expect(
+      knowledgeClient.promoteNovelCharacter(UUID, {
+        character_index: 0,
+        tags: Array.from({ length: 21 }, (_, index) => `标签${index + 1}`),
+        confirm: true
+      })
+    ).rejects.toThrow();
+    expect(apiRequestMock).not.toHaveBeenCalled();
+  });
+
+  it('promoteNovelCharacter 响应 tag_refs 与 tags 不同序时抛可读错误', async () => {
+    mockApi(
+      promotePreview({
+        tags: ['玄幻', '权谋'],
+        tag_refs: [
+          { slug: 'quanmou', name: '权谋', scope: 'work', work_id: UUID },
+          { slug: 'xuanhuan', name: '玄幻', scope: 'work', work_id: UUID }
+        ],
+        tag_scope: { work_id: UUID, entity_work_id: UUID }
+      })
+    );
+    await expect(
+      knowledgeClient.promoteNovelCharacter(UUID, { character_index: 0, confirm: false })
+    ).rejects.toMatchObject({
+      code: 'PROMOTION_TAG_REFS_MISMATCH',
+      message: expect.stringContaining('不同序')
+    });
+  });
+
+  it('promoteNovelCharacter 响应 tag_refs 数量与 tags 不一致时抛可读错误', async () => {
+    mockApi(
+      promotePreview({
+        tags: ['玄幻', '权谋'],
+        tag_refs: [{ slug: 'xuanhuan', name: '玄幻', scope: 'work', work_id: UUID }],
+        tag_scope: { work_id: UUID, entity_work_id: UUID }
+      })
+    );
+    await expect(
+      knowledgeClient.promoteNovelCharacter(UUID, { character_index: 0, confirm: false })
+    ).rejects.toMatchObject({
+      code: 'PROMOTION_TAG_REFS_MISMATCH',
+      message: expect.stringContaining('数量不一致')
+    });
+  });
+
+  it('promoteNovelCharacter 响应标签超过并集上限时抛可读错误', async () => {
+    mockApi(promotePreview({ tags: Array.from({ length: 41 }, (_, index) => `标签${index + 1}`) }));
+    await expect(
+      knowledgeClient.promoteNovelCharacter(UUID, { character_index: 0, confirm: false })
+    ).rejects.toMatchObject({
+      code: 'PROMOTION_TAGS_OVER_LIMIT',
+      message: expect.stringContaining('超过上限 40')
+    });
   });
 
   it('fetchEntry 调用 GET /entries/:id', async () => {

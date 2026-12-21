@@ -9,16 +9,21 @@
 //   - 结构化模板接入：正常与降级两条渲染路径都保留提升入口
 // ============================================================================
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { KnowledgeEntryDetail, PromoteNovelCharacterPreview } from '@storyforge/contracts';
 import { ApiError } from '../api/client';
 import type { KnowledgeClient } from './knowledge-client';
 import {
+  isEntityTagName,
+  normalizeTagName,
   NovelCharacterPromoteList,
   promotionIssues,
+  promotionTagsFromPreview,
   splitPersonality,
+  tagScopeLabel,
+  tagWorkId,
   toNovelCharacterRows,
   type NovelCharacterRow
 } from './novel-character-promote';
@@ -26,6 +31,7 @@ import { StructuredTemplate } from './structured-template';
 
 const NOVEL_ID = '11111111-1111-4111-8111-111111111111';
 const CHARACTER_ID = '22222222-2222-4222-8222-222222222222';
+const WORK_ID = '33333333-3333-4333-8333-333333333333';
 const PROMOTED_AT = '2026-12-21T00:00:00.000Z';
 const BACKGROUND =
   '青云城出身的少年，父母早亡，由师父抚养长大；性格隐忍而护短，行事谨慎，擅长在乱世中保全身边的人。' +
@@ -86,6 +92,33 @@ function promotedFixture(created = true): {
     tags: [],
     tag_refs: [],
     tag_scope: { work_id: null, entity_work_id: null }
+  };
+}
+
+/** D-4 标签携带：预览回传的并集标签 + 解析后的写入域（作品域） */
+function previewWithTags(overrides: Partial<PromoteNovelCharacterPreview> = {}): PromoteNovelCharacterPreview {
+  return previewFixture({
+    tags: ['玄幻', '权谋', '林远'],
+    tag_refs: [
+      { slug: 'xuanhuan', name: '玄幻', scope: 'work', work_id: WORK_ID },
+      { slug: 'quanmou', name: '权谋', scope: 'work', work_id: WORK_ID },
+      { slug: 'linyuan', name: '林远', scope: 'work', work_id: WORK_ID }
+    ],
+    tag_scope: { work_id: WORK_ID, entity_work_id: WORK_ID },
+    ...overrides
+  });
+}
+
+function promoteTagFixture(count: number): { tags: string[]; tag_refs: PromoteNovelCharacterPreview['tag_refs'] } {
+  const tags = Array.from({ length: count }, (_, index) => `题材${index + 1}`);
+  return {
+    tags,
+    tag_refs: tags.map((name, index) => ({
+      slug: `tag-${index + 1}`,
+      name,
+      scope: 'work' as const,
+      work_id: WORK_ID
+    }))
   };
 }
 
@@ -158,6 +191,8 @@ describe('NovelCharacterPromoteList · 预览 → 确认 → 提交', () => {
       character_index: 0,
       mode: 'create',
       overrides: { identity: '青云城少年', personality: ['隐忍', '护短', '谨慎'], background: BACKGROUND },
+      tags: [],
+      tag_scope: { work_id: null, entity_work_id: null },
       confirm: true
     });
     // 成功后关闭面板
@@ -297,6 +332,245 @@ describe('NovelCharacterPromoteList · 冲突候选', () => {
   });
 });
 
+describe('NovelCharacterPromoteList · 标签携带（D-4）', () => {
+  /** 打开面板：预览返回带标签的并集，提交成功用幂等 fixture 兜底 */
+  async function openDialog(
+    preview: PromoteNovelCharacterPreview = previewWithTags()
+  ): Promise<{ user: ReturnType<typeof userEvent.setup>; promote: PromoteMock }> {
+    const user = userEvent.setup();
+    const { client, promote } = makeClient();
+    promote.mockResolvedValueOnce(preview).mockResolvedValueOnce(promotedFixture(true));
+    render(
+      <NovelCharacterPromoteList
+        novelId={NOVEL_ID}
+        characters={[unlinkedRow]}
+        client={client}
+        onPromoted={vi.fn()}
+      />
+    );
+    await user.click(screen.getByRole('button', { name: '提升为档案：林远' }));
+    await screen.findByRole('dialog');
+    return { user, promote };
+  }
+
+  it('预览按来源分组展示标签，并按 tag_scope 标注作品域 / 全局', async () => {
+    await openDialog();
+
+    expect(screen.getByText('将携带的标签（3/20）')).toBeInTheDocument();
+    expect(screen.getByText('角色名实体（entity）')).toBeInTheDocument();
+    expect(screen.getByText('小说继承（theme / element）')).toBeInTheDocument();
+
+    const entityGroup = screen.getByRole('list', { name: '角色名实体（entity）标签' });
+    expect(within(entityGroup).getByText('林远')).toBeInTheDocument();
+    expect(within(entityGroup).getByText(`作品域（${WORK_ID.slice(0, 8)}）`)).toBeInTheDocument();
+
+    // 小说继承的 theme / element 标签随 tag_scope 落在作品域
+    const inheritedGroup = screen.getByRole('list', { name: '小说继承（theme / element）标签' });
+    expect(within(inheritedGroup).getByText('玄幻')).toBeInTheDocument();
+    expect(within(inheritedGroup).getByText('权谋')).toBeInTheDocument();
+    expect(within(inheritedGroup).getAllByText(`作品域（${WORK_ID.slice(0, 8)}）`)).toHaveLength(2);
+  });
+
+  it('全局库小说：标签写入作者域，角色名不自动建实体', async () => {
+    await openDialog(
+      previewFixture({
+        tags: ['权谋', '救赎'],
+        tag_refs: [
+          { slug: 'quanmou', name: '权谋', scope: 'author', work_id: null },
+          { slug: 'jiushu', name: '救赎', scope: 'author', work_id: null }
+        ]
+      })
+    );
+
+    expect(screen.getByText(/来源小说在全局库/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('普通标签写入域')).toBeNull();
+    const inheritedGroup = screen.getByRole('list', { name: '小说继承（theme / element）标签' });
+    expect(within(inheritedGroup).getAllByText('全局（作者域）')).toHaveLength(2);
+  });
+
+  it('删除标签后提交不再携带该标签', async () => {
+    const { user, promote } = await openDialog();
+
+    await user.click(screen.getByRole('button', { name: '删除标签：玄幻' }));
+    expect(screen.queryByText('玄幻')).toBeNull();
+    expect(screen.getByText('将携带的标签（2/20）')).toBeInTheDocument();
+
+    await fillRequiredFields(user);
+    await user.click(screen.getByRole('button', { name: '创建档案' }));
+
+    await waitFor(() => {
+      expect(promote).toHaveBeenLastCalledWith(
+        NOVEL_ID,
+        expect.objectContaining({
+          tags: ['权谋', '林远'],
+          tag_scope: { work_id: WORK_ID, entity_work_id: WORK_ID }
+        })
+      );
+    });
+  });
+
+  it('手动新增标签（展示名或 slug）计入提交并归入手动新增分组', async () => {
+    const { user, promote } = await openDialog();
+
+    await user.type(screen.getByLabelText('新增标签'), '救赎');
+    await user.click(screen.getByRole('button', { name: '添加标签' }));
+    await user.type(screen.getByLabelText('新增标签'), 'jiushu');
+    await user.click(screen.getByRole('button', { name: '添加标签' }));
+
+    expect(screen.getByText('手动新增')).toBeInTheDocument();
+    expect(screen.getByText('救赎')).toBeInTheDocument();
+    expect(screen.getByText('jiushu')).toBeInTheDocument();
+    expect(screen.getByText('将携带的标签（5/20）')).toBeInTheDocument();
+
+    await fillRequiredFields(user);
+    await user.click(screen.getByRole('button', { name: '创建档案' }));
+
+    await waitFor(() => {
+      expect(promote).toHaveBeenLastCalledWith(
+        NOVEL_ID,
+        expect.objectContaining({ tags: ['玄幻', '权谋', '林远', '救赎', 'jiushu'] })
+      );
+    });
+  });
+
+  it('重复新增同名标签给出可读提示，不重复写入', async () => {
+    const { user } = await openDialog();
+
+    await user.type(screen.getByLabelText('新增标签'), '玄幻');
+    await user.click(screen.getByRole('button', { name: '添加标签' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('标签「玄幻」已在列表中。');
+    expect(screen.getByText('将携带的标签（3/20）')).toBeInTheDocument();
+  });
+
+  it('达到 20 个上限后禁用新增并提示上限', async () => {
+    const fixture = promoteTagFixture(20);
+    await openDialog(
+      previewFixture({
+        ...fixture,
+        tag_scope: { work_id: WORK_ID, entity_work_id: WORK_ID }
+      })
+    );
+
+    expect(screen.getByText('将携带的标签（20/20）')).toBeInTheDocument();
+    expect(screen.getByText(/最多 20 个标签，已达上限/)).toBeInTheDocument();
+    expect(screen.getByLabelText('新增标签')).toBeDisabled();
+    expect(screen.getByRole('button', { name: '添加标签' })).toBeDisabled();
+  });
+
+  it('服务端并集超过 20 个时给出可读错误并禁用提交', async () => {
+    const fixture = promoteTagFixture(21);
+    const { user } = await openDialog(
+      previewFixture({
+        ...fixture,
+        tag_scope: { work_id: WORK_ID, entity_work_id: WORK_ID }
+      })
+    );
+
+    expect(screen.getByText(/当前 21 个标签超过上限 20，请删除后再提交/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '创建档案' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: '删除标签：题材1' }));
+    expect(screen.queryByText(/超过上限 20，请删除后再提交/)).toBeNull();
+    expect(screen.getByText('将携带的标签（20/20）')).toBeInTheDocument();
+  });
+
+  it('create / link_existing / merge 三种方式提交都带编辑后的 tags 与 tag_scope', async () => {
+    const user = userEvent.setup();
+    const { client, promote } = makeClient();
+    const draftPreview = previewWithTags({
+      candidates: [{ character_id: CHARACTER_ID, title: '林远档案', name: '林远', matched_on: 'name' }]
+    });
+    promote
+      .mockResolvedValueOnce(draftPreview)
+      .mockResolvedValueOnce(promotedFixture(true))
+      .mockResolvedValueOnce(draftPreview)
+      .mockResolvedValueOnce(promotedFixture(false))
+      .mockResolvedValueOnce(draftPreview)
+      .mockResolvedValueOnce(promotedFixture(false));
+    const onPromoted = vi.fn();
+    render(
+      <NovelCharacterPromoteList
+        novelId={NOVEL_ID}
+        characters={[unlinkedRow]}
+        client={client}
+        onPromoted={onPromoted}
+      />
+    );
+
+    const expectedTagPayload = {
+      tags: ['玄幻', '权谋', '林远'],
+      tag_scope: { work_id: WORK_ID, entity_work_id: WORK_ID }
+    };
+
+    // create
+    await user.click(screen.getByRole('button', { name: '提升为档案：林远' }));
+    await screen.findByRole('dialog');
+    await fillRequiredFields(user);
+    await user.click(screen.getByRole('button', { name: '创建档案' }));
+    await waitFor(() => {
+      expect(promote).toHaveBeenLastCalledWith(
+        NOVEL_ID,
+        expect.objectContaining({ mode: 'create', ...expectedTagPayload })
+      );
+    });
+
+    // link_existing
+    await user.click(screen.getByRole('button', { name: '提升为档案：林远' }));
+    await screen.findByRole('dialog');
+    await user.click(screen.getByRole('button', { name: '关联此档案：林远' }));
+    await user.click(screen.getByRole('button', { name: '关联档案' }));
+    await waitFor(() => {
+      expect(promote).toHaveBeenLastCalledWith(
+        NOVEL_ID,
+        expect.objectContaining({
+          mode: 'link_existing',
+          existing_character_id: CHARACTER_ID,
+          ...expectedTagPayload
+        })
+      );
+    });
+
+    // merge
+    await user.click(screen.getByRole('button', { name: '提升为档案：林远' }));
+    await screen.findByRole('dialog');
+    await user.click(screen.getByRole('button', { name: '合并到此档案：林远' }));
+    await user.click(screen.getByRole('button', { name: '合并补全' }));
+    await waitFor(() => {
+      expect(promote).toHaveBeenLastCalledWith(
+        NOVEL_ID,
+        expect.objectContaining({
+          mode: 'merge',
+          existing_character_id: CHARACTER_ID,
+          ...expectedTagPayload
+        })
+      );
+    });
+  });
+
+  it('调整 tag_scope 后按契约字段提交新写入域，标签域徽标同步更新', async () => {
+    const { user, promote } = await openDialog();
+
+    await user.selectOptions(screen.getByLabelText('普通标签写入域'), '');
+
+    // 普通标签改为作者域，角色名实体沿用预览值
+    const inheritedGroup = screen.getByRole('list', { name: '小说继承（theme / element）标签' });
+    expect(within(inheritedGroup).getAllByText('全局（作者域）')).toHaveLength(2);
+    const entityGroup = screen.getByRole('list', { name: '角色名实体（entity）标签' });
+    expect(within(entityGroup).getByText(`作品域（${WORK_ID.slice(0, 8)}）`)).toBeInTheDocument();
+
+    await fillRequiredFields(user);
+    await user.click(screen.getByRole('button', { name: '创建档案' }));
+
+    await waitFor(() => {
+      expect(promote).toHaveBeenLastCalledWith(
+        NOVEL_ID,
+        expect.objectContaining({ tag_scope: { work_id: null, entity_work_id: WORK_ID } })
+      );
+    });
+  });
+});
+
 describe('novel character promote · 纯函数', () => {
   it('splitPersonality 支持顿号/逗号/分号/换行并去空去重', () => {
     expect(splitPersonality(' 隐忍、护短，谨慎; 隐忍\n')).toEqual(['隐忍', '护短', '谨慎']);
@@ -309,6 +583,22 @@ describe('novel character promote · 纯函数', () => {
       '人物背景需 100–400 字（当前 0 字）'
     ]);
     expect(promotionIssues({ identity: '青云城少年', personality: '隐忍、护短、谨慎', background: BACKGROUND })).toEqual([]);
+  });
+
+  it('标签来源与写入域判定与服务端口径一致', () => {
+    expect(normalizeTagName('  林远 ')).toBe('林远');
+    expect(isEntityTagName('林远', '林远')).toBe(true);
+    expect(isEntityTagName('苏清', '林远')).toBe(false);
+    expect(tagScopeLabel(WORK_ID)).toBe(`作品域（${WORK_ID.slice(0, 8)}）`);
+    expect(tagScopeLabel(null)).toBe('全局（作者域）');
+    // 预览 tag_refs 顺序即服务端「将写入」顺序，角色名同名归 entity
+    expect(promotionTagsFromPreview(previewWithTags())).toEqual([
+      { name: '玄幻', source: 'inherited' },
+      { name: '权谋', source: 'inherited' },
+      { name: '林远', source: 'entity' }
+    ]);
+    expect(tagWorkId('林远', '林远', { work_id: null, entity_work_id: WORK_ID })).toBe(WORK_ID);
+    expect(tagWorkId('玄幻', '林远', { work_id: null, entity_work_id: WORK_ID })).toBeNull();
   });
 
   it('toNovelCharacterRows 防御式归一快照 JSON', () => {

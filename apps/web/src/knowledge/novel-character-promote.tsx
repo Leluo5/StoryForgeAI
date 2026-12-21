@@ -4,16 +4,21 @@
 //
 // 职责：在小说条目的「角色」结构化块内，为未建档角色提供「提升为档案」：
 //   - 点击后调既有预览接口（confirm=false），展示将创建的字段、缺失项与重名候选；
+//   - D-4 标签携带：预览区展示服务端将携带的标签（角色名实体 / 小说继承 / 手动新增，
+//     并按 tag_scope 标注作品域或全局），可删除、可手动新增（展示名或 slug），上限 20；
+//     可调整 tag_scope（默认沿用预览返回值），确认时随 tags / tag_scope 一起提交；
 //   - 确认后调提交接口（confirm=true），沿用契约的 create / link_existing / merge；
 //   - 幂等回放（created=false）提示「已建档、未重复创建」，失败走统一错误文案；
 //   - 已建档（快照带 linked_character_id）的角色不显示提升入口。
-// 边界：不新增路由与接口，不扩契约（标签携带细则不在本期）。
+// 边界：不新增路由与接口、不扩契约；标签细则见 docs/01-产品与设计/角色档案-卷R2-提升与弧光.md#part-r2-tags。
 // ============================================================================
 
 import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
 import { Button, Spinner } from '@storyforge/ui';
+import { KNOWLEDGE_TAG_COUNT_MAX, KNOWLEDGE_TAG_NAME_MAX } from '@storyforge/contracts';
 import type {
   CharacterPromotionMode,
+  CharacterPromotionResolvedTagScope,
   PromoteNovelCharacterInput,
   PromoteNovelCharacterPreview,
   PromotionMissingField
@@ -109,11 +114,76 @@ function draftFromPreview(preview: PromoteNovelCharacterPreview): PromotionDraft
   };
 }
 
+// ───────────────────── D-4 标签携带（卷 R2 第二部 §四 / §七） ─────────────────────
+
+/** 单次提交的标签上限（与契约 tags 数组上限一致） */
+export const PROMOTION_TAG_LIMIT = KNOWLEDGE_TAG_COUNT_MAX;
+
+/** 标签来源：仅用于面板分组展示，实际写入域由 tag_scope + 角色名判定 */
+export type PromotionTagSource = 'entity' | 'inherited' | 'manual';
+
+/** 面板内的可编辑标签（只存展示名；域由当前 tag_scope 推导，与服务端规则一致） */
+export interface PromotionTagDraft {
+  name: string;
+  source: PromotionTagSource;
+}
+
+const TAG_SOURCE_LABEL: Record<PromotionTagSource, string> = {
+  entity: '角色名实体（entity）',
+  inherited: '小说继承（theme / element）',
+  manual: '手动新增'
+};
+
+const TAG_SOURCE_ORDER: PromotionTagSource[] = ['entity', 'inherited', 'manual'];
+
+/** 前端去重口径：去首尾空白 + 小写（服务端另有 tagSlug 归一，前端只做保守比较） */
+export function normalizeTagName(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+/** 角色名同名标签由服务端按 entity 域写入（细则 §3.1） */
+export function isEntityTagName(name: string, characterName: string): boolean {
+  const key = normalizeTagName(name);
+  return key !== '' && key === normalizeTagName(characterName);
+}
+
+/** 预览响应 → 可编辑标签草稿：按 tag_refs 顺序保留服务端口径，同名片去重 */
+export function promotionTagsFromPreview(preview: PromoteNovelCharacterPreview): PromotionTagDraft[] {
+  const seen = new Set<string>();
+  const drafts: PromotionTagDraft[] = [];
+  for (const ref of preview.tag_refs) {
+    const key = normalizeTagName(ref.name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    drafts.push({
+      name: ref.name,
+      source: isEntityTagName(ref.name, preview.snapshot.name) ? 'entity' : 'inherited'
+    });
+  }
+  return drafts;
+}
+
+/** 标签写入域展示文案：作品域给短 id，null 即作者全局域 */
+export function tagScopeLabel(workId: string | null): string {
+  return workId ? `作品域（${workId.slice(0, 8)}）` : '全局（作者域）';
+}
+
+/** 单个标签的写入域：角色名同名走 entity 域，其余走普通标签域 */
+export function tagWorkId(
+  name: string,
+  characterName: string,
+  scope: CharacterPromotionResolvedTagScope
+): string | null {
+  return isEntityTagName(name, characterName) ? scope.entity_work_id : scope.work_id;
+}
+
 function buildRequest(
   index: number,
   mode: CharacterPromotionMode,
   existingId: string | undefined,
-  draft: PromotionDraft
+  draft: PromotionDraft,
+  tags: PromotionTagDraft[],
+  tagScope: CharacterPromotionResolvedTagScope
 ): PromoteNovelCharacterInput {
   return {
     character_index: index,
@@ -124,6 +194,9 @@ function buildRequest(
       personality: splitPersonality(draft.personality),
       background: draft.background.trim()
     },
+    // 最终以面板列表为准：删空的标签不写入，手动新增的按展示名或 slug 交由服务端归一
+    tags: tags.map((tag) => tag.name),
+    tag_scope: { work_id: tagScope.work_id, entity_work_id: tagScope.entity_work_id },
     confirm: true
   };
 }
@@ -148,6 +221,13 @@ function PromoteDialog({ novelId, characters, client, onClose, name, index, onPr
   const [existingId, setExistingId] = useState<string | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [tags, setTags] = useState<PromotionTagDraft[]>([]);
+  const [tagScope, setTagScope] = useState<CharacterPromotionResolvedTagScope>({
+    work_id: null,
+    entity_work_id: null
+  });
+  const [tagInput, setTagInput] = useState('');
+  const [tagError, setTagError] = useState('');
 
   const loadPreview = useCallback(async (): Promise<void> => {
     setLoading(true);
@@ -163,6 +243,11 @@ function PromoteDialog({ novelId, characters, client, onClose, name, index, onPr
       }
       setPreview(result);
       setDraft(draftFromPreview(result));
+      setTags(promotionTagsFromPreview(result));
+      // tag_scope 默认沿用预览返回值，面板允许按契约字段调整
+      setTagScope({ work_id: result.tag_scope.work_id, entity_work_id: result.tag_scope.entity_work_id });
+      setTagInput('');
+      setTagError('');
       setMode('create');
       setExistingId(undefined);
     } catch (cause) {
@@ -179,17 +264,47 @@ function PromoteDialog({ novelId, characters, client, onClose, name, index, onPr
   const issues = useMemo(() => promotionIssues(draft), [draft]);
   const selectedCandidate = preview?.candidates.find((candidate) => candidate.character_id === existingId);
   const alreadyLinked = preview?.current_link !== null && preview?.current_link !== undefined;
+  const tagsOverLimit = tags.length > PROMOTION_TAG_LIMIT;
+  const tagLimitReached = tags.length >= PROMOTION_TAG_LIMIT;
   const submitDisabled =
-    submitting || preview === null || alreadyLinked || (mode === 'create' && issues.length > 0);
+    submitting ||
+    preview === null ||
+    alreadyLinked ||
+    tagsOverLimit ||
+    (mode === 'create' && issues.length > 0);
   const submitLabel =
     mode === 'create' ? '创建档案' : mode === 'link_existing' ? '关联档案' : '合并补全';
+
+  function removeTag(tagName: string): void {
+    setTags((prev) => prev.filter((tag) => tag.name !== tagName));
+    setTagError('');
+  }
+
+  /** 手动新增：接受展示名或 slug，去重后按来源分组（与角色同名归入 entity） */
+  function addTag(): void {
+    const value = tagInput.trim();
+    if (!value || tagLimitReached) return;
+    if (tags.some((tag) => normalizeTagName(tag.name) === normalizeTagName(value))) {
+      setTagError(`标签「${value}」已在列表中。`);
+      return;
+    }
+    setTags((prev) => [
+      ...prev,
+      { name: value, source: isEntityTagName(value, preview?.snapshot.name ?? name) ? 'entity' : 'manual' }
+    ]);
+    setTagInput('');
+    setTagError('');
+  }
 
   async function submit(): Promise<void> {
     if (preview === null || submitting) return;
     setSubmitting(true);
     setSubmitError('');
     try {
-      const result = await client.promoteNovelCharacter(novelId, buildRequest(index, mode, existingId, draft));
+      const result = await client.promoteNovelCharacter(
+        novelId,
+        buildRequest(index, mode, existingId, draft, tags, tagScope)
+      );
       if (result.status !== 'promoted') {
         setSubmitError('提交结果异常，请稍后重试。');
         return;
@@ -282,6 +397,124 @@ function PromoteDialog({ novelId, characters, client, onClose, name, index, onPr
               </ul>
             </section>
           ) : null}
+
+          <section className="kb-promote-tags" aria-label="将携带的标签">
+            <p className="kb-promote-section-title">
+              将携带的标签（{tags.length}/{PROMOTION_TAG_LIMIT}）
+            </p>
+            <p className="kb-promote-hint">
+              服务端按角色名实体、小说 theme / element 白名单携带；可删除或手动新增（展示名或 slug）。
+            </p>
+            {TAG_SOURCE_ORDER.map((source) => {
+              const items = tags.filter((tag) => tag.source === source);
+              if (items.length === 0) return null;
+              return (
+                <div key={source} className="kb-promote-tag-group">
+                  <p className="kb-promote-tag-group__label">{TAG_SOURCE_LABEL[source]}</p>
+                  <ul className="kb-promote-tag-list" aria-label={`${TAG_SOURCE_LABEL[source]}标签`}>
+                    {items.map((tag) => (
+                      <li key={`${source}-${tag.name}`} className="kb-promote-tag">
+                        <span className="kb-promote-tag__name">{tag.name}</span>
+                        <span className="kb-promote-tag__scope">
+                          {tagScopeLabel(tagWorkId(tag.name, preview.snapshot.name, tagScope))}
+                        </span>
+                        <button
+                          type="button"
+                          className="kb-promote-tag__remove"
+                          aria-label={`删除标签：${tag.name}`}
+                          onClick={() => removeTag(tag.name)}
+                        >
+                          ✕
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+            {tags.length === 0 ? (
+              <p className="kb-promote-hint" role="status">当前不携带任何标签，可手动新增。</p>
+            ) : null}
+            <div className="kb-promote-tag-add">
+              <input
+                aria-label="新增标签"
+                value={tagInput}
+                maxLength={KNOWLEDGE_TAG_NAME_MAX}
+                placeholder="标签展示名或 slug"
+                disabled={tagLimitReached}
+                onChange={(event) => {
+                  setTagInput(event.target.value);
+                  setTagError('');
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter') return;
+                  event.preventDefault();
+                  addTag();
+                }}
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={tagLimitReached || tagInput.trim() === ''}
+                onClick={addTag}
+              >
+                添加标签
+              </Button>
+            </div>
+            {tagLimitReached ? (
+              <p className="kb-promote-hint" role="status">
+                最多 {PROMOTION_TAG_LIMIT} 个标签，已达上限（删除后可新增）。
+              </p>
+            ) : null}
+            {tagError ? <p className="kb-promote-error" role="alert">{tagError}</p> : null}
+            {tagsOverLimit ? (
+              <p className="kb-promote-error" role="alert">
+                当前 {tags.length} 个标签超过上限 {PROMOTION_TAG_LIMIT}，请删除后再提交。
+              </p>
+            ) : null}
+
+            <div className="kb-promote-tag-scope" role="group" aria-label="标签写入域">
+              <p className="kb-promote-section-title">标签写入域</p>
+              {preview.tag_scope.work_id === null && preview.tag_scope.entity_work_id === null ? (
+                <p className="kb-promote-hint">来源小说在全局库：标签写入作者域，角色名不自动建实体标签。</p>
+              ) : (
+                <>
+                  <label className="kb-promote-field">
+                    <span>普通标签</span>
+                    <select
+                      aria-label="普通标签写入域"
+                      value={tagScope.work_id ?? ''}
+                      onChange={(event) =>
+                        setTagScope((prev) => ({ ...prev, work_id: event.target.value || null }))
+                      }
+                    >
+                      {preview.tag_scope.work_id ? (
+                        <option value={preview.tag_scope.work_id}>{tagScopeLabel(preview.tag_scope.work_id)}</option>
+                      ) : null}
+                      <option value="">全局（作者域）</option>
+                    </select>
+                  </label>
+                  <label className="kb-promote-field">
+                    <span>角色名实体</span>
+                    <select
+                      aria-label="角色名实体写入域"
+                      value={tagScope.entity_work_id ?? ''}
+                      onChange={(event) =>
+                        setTagScope((prev) => ({ ...prev, entity_work_id: event.target.value || null }))
+                      }
+                    >
+                      {preview.tag_scope.entity_work_id ? (
+                        <option value={preview.tag_scope.entity_work_id}>
+                          {tagScopeLabel(preview.tag_scope.entity_work_id)}
+                        </option>
+                      ) : null}
+                      <option value="">不建实体标签（全局）</option>
+                    </select>
+                  </label>
+                </>
+              )}
+            </div>
+          </section>
 
           {issues.length > 0 && mode === 'create' ? (
             <ul className="kb-promote-issues" aria-label="待补全项">
