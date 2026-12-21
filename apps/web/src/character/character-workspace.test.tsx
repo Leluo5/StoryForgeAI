@@ -116,7 +116,7 @@ describe('CharacterWorkspace T33', () => {
     expect(screen.getByRole('button', { name: /沈星河/ })).toBeVisible();
   });
 
-  it('100 角色 / 150 关系可渲染', async () => {
+  it('100 角色 / 150 关系可渲染（同对节点聚合为 50 条可视边）', async () => {
     const characters = Array.from({ length: 100 }, (_, i) => makeCharacter(i + 1));
     const relations: BoardRelation[] = [];
     for (let i = 0; i < 150; i += 1) {
@@ -128,8 +128,13 @@ describe('CharacterWorkspace T33', () => {
     await screen.findByRole('button', { name: /角色1，/ });
     const cards = view.container.querySelectorAll('[data-character-id]');
     expect(cards).toHaveLength(100);
-    const edges = view.container.querySelectorAll('[data-character-relation]');
-    expect(edges).toHaveLength(150);
+    // 同一对节点的多条边聚合成一条可视边：150 条关系 = 50 条聚合边（各 2 条）+ 50 条单边
+    const groups = [...view.container.querySelectorAll('[data-character-edge-group]')];
+    expect(groups).toHaveLength(50);
+    const aggregated = groups.reduce((sum, group) => sum + Number(group.getAttribute('data-edge-count')), 0);
+    expect(aggregated).toBe(100);
+    expect(view.container.querySelectorAll('[data-character-relation]')).toHaveLength(50);
+    expect(aggregated + 50).toBe(150);
   });
 
   it('拖拽结束一次批量 PUT layout，坐标钳制', async () => {
@@ -278,5 +283,146 @@ describe('CharacterWorkspace T33', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '清除' }));
     expect(await screen.findByRole('button', { name: /沈星河/ })).toBeVisible();
+  });
+});
+
+describe('CharacterWorkspace · ego 聚焦（卷 S4 D-8）', () => {
+  function dimmedState(name: RegExp): string | null {
+    return screen.getByRole('button', { name }).getAttribute('data-character-dimmed');
+  }
+
+  // 链：甲—乙—丙（1 跳只有乙，2 跳到丙）
+  const jia = makeCharacter(1, { name: '甲' });
+  const yi = makeCharacter(2, { name: '乙' });
+  const bing = makeCharacter(3, { name: '丙' });
+  const chain = [makeRelation(1, jia.id, yi.id, { tag: '同门' }), makeRelation(2, yi.id, bing.id, { tag: '敌对' })];
+
+  it('选中后进入聚焦只保留配置跳数内邻居，退出恢复全图', async () => {
+    const client = makeClient({ getBoard: vi.fn(async () => makeBoard([jia, yi, bing], chain)) });
+    renderWorkspace(client);
+
+    await userEvent.click(await screen.findByRole('button', { name: /^甲，/ }));
+    await userEvent.click(screen.getByRole('button', { name: '以选中为中心' }));
+    expect(screen.getByText('以「甲」为中心')).toBeVisible();
+    expect(dimmedState(/^甲，/)).toBe('false');
+    expect(dimmedState(/^乙，/)).toBe('false');
+    expect(dimmedState(/^丙，/)).toBe('true');
+
+    // 默认 1 跳，改 2 跳后二级邻居恢复
+    await userEvent.selectOptions(screen.getByLabelText('聚焦跳数'), '2');
+    expect(dimmedState(/^丙，/)).toBe('false');
+
+    await userEvent.click(screen.getByRole('button', { name: '退出聚焦' }));
+    expect(screen.queryByText('以「甲」为中心')).toBeNull();
+    expect(dimmedState(/^丙，/)).toBe('false');
+    expect(screen.getByLabelText('聚焦跳数')).toBeDisabled();
+  });
+
+  it('聚焦中点击其它角色切换焦点节点', async () => {
+    const client = makeClient({ getBoard: vi.fn(async () => makeBoard([jia, yi, bing], chain)) });
+    renderWorkspace(client);
+
+    await userEvent.click(await screen.findByRole('button', { name: /^甲，/ }));
+    await userEvent.click(screen.getByRole('button', { name: '以选中为中心' }));
+    expect(dimmedState(/^丙，/)).toBe('true');
+
+    // 点降权节点即把中心换成它：乙的 1 跳邻居是甲与丙
+    await userEvent.click(screen.getByRole('button', { name: /^乙，/ }));
+    expect(screen.getByText('以「乙」为中心')).toBeVisible();
+    expect(dimmedState(/^甲，/)).toBe('false');
+    expect(dimmedState(/^丙，/)).toBe('false');
+  });
+
+  it('无关系节点聚焦后只有自己是全亮，其余降权', async () => {
+    const lonely = makeCharacter(4, { name: '孤影' });
+    const client = makeClient({ getBoard: vi.fn(async () => makeBoard([jia, yi, lonely], chain)) });
+    renderWorkspace(client);
+
+    await userEvent.click(await screen.findByRole('button', { name: /^孤影，/ }));
+    await userEvent.click(screen.getByRole('button', { name: '以选中为中心' }));
+    expect(dimmedState(/^孤影，/)).toBe('false');
+    expect(dimmedState(/^甲，/)).toBe('true');
+    expect(dimmedState(/^乙，/)).toBe('true');
+  });
+
+  it('与标签过滤组合时取交集：过滤掉的节点不会因跳数回来', async () => {
+    const client = makeClient({ getBoard: vi.fn(async () => makeBoard([jia, yi, bing], chain)) });
+    const tagLoader = vi.fn(async () => ({
+      byCharacter: { [jia.id]: ['主角'], [yi.id]: ['主角'], [bing.id]: ['配角'] },
+      tags: ['主角', '配角']
+    }));
+    render(<CharacterWorkspace workId={workId} client={client} enabled tagLoader={tagLoader} />);
+
+    await screen.findByRole('button', { name: /^甲，/ });
+    await waitFor(() => expect(tagLoader).toHaveBeenCalledWith(workId, expect.any(Array)));
+    await userEvent.selectOptions(screen.getByLabelText('添加标签'), '主角');
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^丙，/ })).toBeNull());
+
+    await userEvent.click(screen.getByRole('button', { name: /^甲，/ }));
+    await userEvent.click(screen.getByRole('button', { name: '以选中为中心' }));
+    await userEvent.selectOptions(screen.getByLabelText('聚焦跳数'), '2');
+
+    // 丙在 2 跳内但被标签过滤，交集后仍不出现
+    expect(screen.queryByRole('button', { name: /^丙，/ })).toBeNull();
+    expect(dimmedState(/^甲，/)).toBe('false');
+    expect(dimmedState(/^乙，/)).toBe('false');
+  });
+});
+
+describe('CharacterWorkspace · 边聚合（卷 S4 D-8）', () => {
+  it('同一对节点的多条边聚合为一条并显示计数，展开保留类型与方向，再点收起', async () => {
+    const jia = makeCharacter(1, { name: '甲' });
+    const yi = makeCharacter(2, { name: '乙' });
+    const relations = [
+      makeRelation(1, jia.id, yi.id, { tag: '师徒', directed: true, color: '#ef4444' }),
+      makeRelation(2, yi.id, jia.id, { tag: '仇敌', directed: false, color: '#f97316' }),
+      makeRelation(3, jia.id, yi.id, { tag: '盟友', directed: true, color: '#22c55e', line_style: 'dashed' })
+    ];
+    const client = makeClient({ getBoard: vi.fn(async () => makeBoard([jia, yi], relations)) });
+    const view = renderWorkspace(client);
+    await screen.findByRole('button', { name: /^甲，/ });
+
+    const group = view.container.querySelector('[data-character-edge-group]')!;
+    expect(group).not.toBeNull();
+    expect(group.getAttribute('data-edge-count')).toBe('3');
+    expect(group.getAttribute('data-edge-expanded')).toBe('false');
+    expect(view.container.querySelectorAll('[data-character-relation]')).toHaveLength(0);
+    const badge = group.querySelector('.character-edge-count')!;
+    expect(badge.textContent).toContain('×3');
+    expect(badge.querySelector('title')!.textContent).toBe('3 条关系，点击展开');
+
+    fireEvent.click(badge);
+    await waitFor(() => expect(view.container.querySelectorAll('[data-character-relation]')).toHaveLength(3));
+    const expanded = view.container.querySelector('[data-character-edge-group]')!;
+    expect(expanded.getAttribute('data-edge-expanded')).toBe('true');
+    expect(expanded.querySelector('.character-edge-count title')!.textContent).toBe('3 条关系，点击收起');
+
+    // 展开态保留原始关系类型（标签/颜色/线型）与方向
+    const items = [...view.container.querySelectorAll('[data-character-relation]')];
+    expect(items.map((item) => item.querySelector('.character-edge-label text')!.textContent)).toEqual(['师徒', '仇敌', '盟友']);
+    const paths = items.map((item) => item.querySelector('path')!);
+    expect(paths[0]!.getAttribute('stroke')).toBe('#ef4444');
+    expect(paths[1]!.getAttribute('stroke')).toBe('#f97316');
+    expect(paths[2]!.getAttribute('stroke-dasharray')).toBe('8 6');
+    expect(paths[0]!.getAttribute('marker-end')).toMatch(/^url\(#character-arrow-/);
+    expect(paths[1]!.getAttribute('marker-end')).toBeNull();
+    expect(paths[2]!.getAttribute('marker-end')).toMatch(/^url\(#character-arrow-/);
+
+    fireEvent.click(expanded.querySelector('.character-edge-count')!);
+    await waitFor(() => expect(view.container.querySelector('[data-character-edge-group]')!.getAttribute('data-edge-expanded')).toBe('false'));
+    expect(view.container.querySelectorAll('[data-character-relation]')).toHaveLength(0);
+  });
+
+  it('单条关系仍按原有边渲染，不出现计数徽标', async () => {
+    const jia = makeCharacter(1, { name: '甲' });
+    const yi = makeCharacter(2, { name: '乙' });
+    const relations = [makeRelation(1, jia.id, yi.id, { tag: '同门' })];
+    const client = makeClient({ getBoard: vi.fn(async () => makeBoard([jia, yi], relations)) });
+    const view = renderWorkspace(client);
+    await screen.findByRole('button', { name: /^甲，/ });
+
+    expect(view.container.querySelectorAll('[data-character-relation]')).toHaveLength(1);
+    expect(view.container.querySelector('[data-character-edge-group]')).toBeNull();
+    expect(view.container.querySelector('.character-edge-count')).toBeNull();
   });
 });
