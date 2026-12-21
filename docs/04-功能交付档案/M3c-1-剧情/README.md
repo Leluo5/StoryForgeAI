@@ -16,7 +16,7 @@
 
 第一阶段为结构化 CRUD + 可视化与推衍联动；第二阶段（同里程碑内）补大纲 / 章节文本自动建树。
 
-不在本期：节点挂接章节与角色、真实外部模型接入、旧 Flask 数据迁移（留 M4）。其中「节点与正文段落关联」已单独出设计稿：[剧情节点与正文段落关联设计](../../01-产品与设计/剧情节点与正文段落关联设计.md)；**该能力已于 2026-12-17 随 M3c-8 T08 交付**（2026-12-20 口径复核）：迁移 `1761800002000-plot-node-text-anchors.ts` / `1762800001400-plot-node-text-anchor-source.ts`、`apps/api/src/plot/plot-anchor.controller.ts` 与 `plot-anchor-lifecycle.controller.ts`、前端 `apps/web/src/plot/plot-node-refs.tsx`。
+不在本期：节点挂接章节与角色、真实外部模型接入、旧 Flask 数据迁移（留 M4）。其中「节点与正文段落关联」已单独出设计稿：[剧情节点与正文段落关联设计](../../01-产品与设计/剧情-卷P2-结构与正文关联.md#part-p2-nodes)；**该能力已于 2026-12-17 随 M3c-8 T08 交付**（2026-12-20 口径复核）：迁移 `1761800002000-plot-node-text-anchors.ts` / `1762800001400-plot-node-text-anchor-source.ts`、`apps/api/src/plot/plot-anchor.controller.ts` 与 `plot-anchor-lifecycle.controller.ts`、前端 `apps/web/src/plot/plot-node-refs.tsx`。
 
 ## 二、篇章导航
 
