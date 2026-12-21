@@ -23,16 +23,12 @@ export const SEED_LIMITS: Record<SubgraphTaskType, number> = {
   duet: 2
 };
 
-/**
- * 任务类型 → 抽取策略（技术方案 §4.2）。
- * duet 的目标策略是 C（两焦点最短路径），但 C 尚未在 expander 落地：
- * 当前 duet 实际走 E 管线，故此处如实回报 'E'，避免 meta.strategy 声称未执行的策略（D-9 纠假）。
- */
+/** 任务类型 → 抽取策略（技术方案 §4.2）：duet 两焦点走成对最短路径（C） */
 export const STRATEGY_BY_TASK_TYPE: Record<SubgraphTaskType, SubgraphStrategy> = {
   scene_write: 'E',
   plot_derive: 'E',
   roleplay: 'B',
-  duet: 'E'
+  duet: 'C'
 };
 
 export interface SeedSelection {

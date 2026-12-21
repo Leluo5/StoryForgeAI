@@ -11,6 +11,7 @@ import {
   relationPriorityRank,
   type RelationTypeClass
 } from './relation-classification';
+import { endpointHardEdges, findShortestPairPath } from './pair-path';
 import type { SeedSelection } from './seed-selector';
 import type { SubgraphRelationSource, SubgraphSourceData } from './source-loader.service';
 
@@ -18,7 +19,8 @@ import type { SubgraphRelationSource, SubgraphSourceData } from './source-loader
 // 输入：T02 只读快照 + T03 种子选择；输出：节点/边草稿（不做预算截断与渲染，T06 负责）
 // 规则：
 // - 策略 E：种子诱导子图 + 种子 P0/P1 硬关系 1 跳；P2/P3 不因 1 跳自动入图（D02/D03）
-// - 2 跳：仅请求显式 two_hop=true，或 roleplay（B）在 1 跳硬边 <2 时（技术方案 §4.2）
+// - 策略 C（D-9）：两焦点 BFS 最短路径 + 两端各 ≤2 条 P0/P1 附加；无路径仅两点无边
+// - 2 跳：仅请求显式 two_hop=true，或 roleplay（B）在 1 跳硬边 <2 时（技术方案 §4.2）；C 由路径决定跳数
 // - 打分：typePriority×1000 + weight×10 + focus 5 + 标签加成×0.5（标签由 T05 接入）
 // - 同对节点同 relation_type 多边合并，保留分数最高/最长 label，其余进 merged_edges
 // - 自环丢弃；悬空关系（端点不在本作品）进 missing_relations / unresolved_targets
@@ -137,6 +139,11 @@ export function expandSubgraph(
   const nodeIds = [...seedIds];
   const included = new Set(seedIds);
 
+  // 策略 C：成对路径，不走 E 的泛化 1 跳（D-9）；不足两名种子按 E 处理（duet 选择器保证 0 或 2）
+  if (strategy === 'C' && seedIds.length >= 2) {
+    return expandPairPath(source, seedIds, focus);
+  }
+
   // 1) 种子诱导子图：两端都在种子的边全部入图，不受优先级限制（§4.1）
   for (const relation of source.relations) {
     if (relation.source_id === relation.target_id) continue;
@@ -164,6 +171,67 @@ export function expandSubgraph(
   }
 
   // 4) 收敛到最终节点集：两端都在图内才算边；自环已排除
+  return finalizeDraft(source, strategy, seedIds, nodeIds, collected, twoHopApplied);
+}
+
+/**
+ * 策略 C（成对路径，技术方案 §4.2）：
+ * a、b 两点最短路径 + 两端各 ≤2 条 P0/P1 附加；无路径时仅两点无边。
+ * 跳数由路径决定，不受 two_hop 影响（two_hop 只作用于 E/B）。
+ */
+function expandPairPath(
+  source: SubgraphSourceData,
+  seedIds: readonly string[],
+  focus: ReadonlySet<string>
+): SubgraphDraft {
+  const pair = findShortestPairPath(source, seedIds[0]!, seedIds[1]!);
+  const collected = new Map<string, CollectedRelation>();
+  const nodeIds: string[] = [];
+  const included = new Set<string>();
+
+  // 种子（a、b）固定在最前，截断时不会被删
+  for (const seedId of seedIds) {
+    if (included.has(seedId)) continue;
+    included.add(seedId);
+    nodeIds.push(seedId);
+  }
+  // 路径中间人按路径顺序追加，受 maxNodes 约束
+  for (const nodeId of pair.node_ids) {
+    if (included.has(nodeId) || nodeIds.length >= SUBGRAPH_MAX_NODES) continue;
+    included.add(nodeId);
+    nodeIds.push(nodeId);
+  }
+  for (const relation of pair.edges) collect(collected, source, relation, focus);
+
+  // 两端各最多 2 条 P0/P1 硬边：只补图外邻居，避免与路径边重复
+  for (const endpointId of seedIds.slice(0, 2)) {
+    for (const incident of endpointHardEdges(source, endpointId, included)) {
+      collect(collected, source, incident.relation, focus);
+      if (included.has(incident.other_id) || nodeIds.length >= SUBGRAPH_MAX_NODES) continue;
+      included.add(incident.other_id);
+      nodeIds.push(incident.other_id);
+    }
+  }
+
+  return finalizeDraft(
+    source,
+    'C',
+    seedIds,
+    nodeIds,
+    collected,
+    pair.connected && pair.edges.length >= 2
+  );
+}
+
+/** 收敛节点集、合并并行边、排序并收集悬空关系（C/E/B 共用） */
+function finalizeDraft(
+  source: SubgraphSourceData,
+  strategy: SubgraphStrategy,
+  seedIds: readonly string[],
+  nodeIds: string[],
+  collected: Map<string, CollectedRelation>,
+  twoHopApplied: boolean
+): SubgraphDraft {
   const nodeSet = new Set(nodeIds);
   const candidates = [...collected.values()].filter(
     (candidate) =>
@@ -176,7 +244,7 @@ export function expandSubgraph(
 
   return {
     strategy,
-    seed_ids: seedIds,
+    seed_ids: [...seedIds],
     node_ids: nodeIds,
     edges: merged.edges,
     merged_edge_ids: merged.merged_edge_ids,
