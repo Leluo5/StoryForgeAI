@@ -24,6 +24,7 @@ vi.mock('./knowledge-client', () => ({
     listTags: vi.fn(),
     listEntries: vi.fn(),
     fetchEntry: vi.fn(),
+    patchEntry: vi.fn(),
     exportKnowledge: vi.fn(),
     downloadExport: vi.fn(),
     batchDelete: vi.fn(),
@@ -48,6 +49,7 @@ vi.mock('./knowledge-client', () => ({
 const listTags = knowledgeClient.listTags as ReturnType<typeof vi.fn>;
 const listEntries = knowledgeClient.listEntries as ReturnType<typeof vi.fn>;
 const fetchEntry = knowledgeClient.fetchEntry as ReturnType<typeof vi.fn>;
+const patchEntry = knowledgeClient.patchEntry as ReturnType<typeof vi.fn>;
 const exportKnowledge = knowledgeClient.exportKnowledge as ReturnType<typeof vi.fn>;
 const downloadExport = knowledgeClient.downloadExport as ReturnType<typeof vi.fn>;
 const batchDelete = knowledgeClient.batchDelete as ReturnType<typeof vi.fn>;
@@ -909,6 +911,96 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
       const text = await blobText(blobs[0]!);
       expect(text).toContain('# 第一条');
       expect(text).toContain('# 第二条');
+    });
+  });
+
+  // ── 方案 C §3.4：详情可编辑（标题 / 标签 / 原文 / 结构化，脏切换三选一） ──
+  describe('详情编辑', () => {
+    it('编辑标题、标签与原文后保存，走 PATCH 并带乐观锁版本', async () => {
+      let savedTitle = '第一条';
+      let savedTags = ['世界观'];
+      let savedText = '正文';
+      fetchEntry.mockImplementation((id: string) => Promise.resolve({
+        ...detailResponse(id, id === 'e1' ? savedTitle : '第一条'),
+        tags: id === 'e1' ? savedTags : ['世界观'],
+        original_text: id === 'e1' ? savedText : '正文'
+      }));
+      patchEntry.mockImplementation(async (id: string, patch: Record<string, unknown>) => {
+        savedTitle = String(patch.title ?? savedTitle);
+        savedTags = (patch.tags as string[] | undefined) ?? savedTags;
+        savedText = String(patch.original_text ?? savedText);
+        return {
+          ...detailResponse(id, savedTitle),
+          tags: savedTags,
+          original_text: savedText,
+          structured: patch.structured ?? null,
+          version: 2
+        };
+      });
+      renderManager();
+      await userEvent.click(await screen.findByText('第一条'));
+      await userEvent.click(await screen.findByRole('button', { name: '编辑' }));
+
+      const title = screen.getByLabelText('条目标题');
+      await userEvent.clear(title);
+      await userEvent.type(title, '新标题');
+      const tags = screen.getByLabelText('条目标签');
+      await userEvent.clear(tags);
+      await userEvent.type(tags, '主线，伏笔');
+      const original = screen.getByLabelText('条目原文');
+      await userEvent.clear(original);
+      await userEvent.type(original, '新正文');
+
+      await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+      await waitFor(() => expect(patchEntry).toHaveBeenCalledWith('e1', expect.objectContaining({
+        title: '新标题',
+        tags: ['主线', '伏笔'],
+        original_text: '新正文',
+        expected_version: 1
+      })));
+      expect(await screen.findByText('已保存')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: '新标题' })).toBeInTheDocument();
+    });
+
+    it('结构化 JSON 非法时阻断保存并给出可读错误', async () => {
+      fetchEntry.mockResolvedValue({
+        ...detailResponse('e1', '第一条'),
+        structured: { entry_type: 'article', summary: '旧摘要', key_points: [] }
+      });
+      renderManager();
+      await userEvent.click(await screen.findByText('第一条'));
+      await userEvent.click(await screen.findByRole('button', { name: '编辑' }));
+
+      const structured = screen.getByLabelText('结构化内容（JSON）');
+      await userEvent.clear(structured);
+      await userEvent.type(structured, '{{bad');
+      await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('不是合法 JSON');
+      expect(patchEntry).not.toHaveBeenCalled();
+    });
+
+    it('有脏草稿时切换条目先确认；选择不保存才切换且不发 PATCH', async () => {
+      listEntries.mockResolvedValue(listResponse([
+        summary('e1', '第一条', 'article'),
+        summary('e2', '第二条', 'article')
+      ]));
+      fetchEntry.mockImplementation((id: string) => Promise.resolve(detailResponse(id, id === 'e2' ? '第二条' : '第一条')));
+      renderManager();
+      await screen.findByText('第二条');
+      await userEvent.click(screen.getByText('第一条'));
+      await userEvent.click(await screen.findByRole('button', { name: '编辑' }));
+      await userEvent.type(screen.getByLabelText('条目标题'), '改了一半');
+
+      await userEvent.click(screen.getByText('第二条'));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/切换后将丢失/)).toBeInTheDocument();
+
+      await userEvent.click(within(dialog).getByRole('button', { name: '不保存' }));
+      await waitFor(() => expect(fetchEntry).toHaveBeenLastCalledWith('e2'));
+      expect(patchEntry).not.toHaveBeenCalled();
+      expect(await screen.findByRole('heading', { name: '第二条' })).toBeInTheDocument();
     });
   });
 });

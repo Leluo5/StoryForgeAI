@@ -76,6 +76,12 @@ function renderToolbar(client: CharacterClient): void {
         filters={emptyFilters}
         dimensionOptions={dimensionOptions}
         onDimensionChange={() => {}}
+        tagOptions={[]}
+        onTagAdd={() => {}}
+        onTagRemove={() => {}}
+        onTagModeChange={() => {}}
+        onProtectNeighborsChange={() => {}}
+        onClearTags={() => {}}
         resultCount={0}
         busy={false}
         onOpenMapAi={() => {}}

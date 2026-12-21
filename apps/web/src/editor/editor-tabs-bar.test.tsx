@@ -108,4 +108,69 @@ describe('EditorTabsBar', () => {
     fireEvent.click(screen.getByLabelText('关闭 章节-c2'));
     await waitFor(() => expect(onFlushFailed).toHaveBeenCalledWith('close'));
   });
+
+  // ── 多页签快捷键（设计 §七） ──
+
+  function press(init: KeyboardEventInit): KeyboardEvent {
+    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+    fireEvent(window, event);
+    return event;
+  }
+
+  it('Ctrl+Tab 循环到下一项并 preventDefault', () => {
+    const { onActivate } = renderBar();
+    const event = press({ key: 'Tab', ctrlKey: true });
+    expect(onActivate).toHaveBeenCalledWith('c2');
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('Ctrl+Shift+Tab 反向循环', () => {
+    const { onActivate } = renderBar({ activeId: 'c2' });
+    press({ key: 'Tab', ctrlKey: true, shiftKey: true });
+    expect(onActivate).toHaveBeenCalledWith('c1');
+  });
+
+  it('Alt+2 直达第 2 个页签', () => {
+    const { onActivate } = renderBar();
+    const event = press({ key: '2', altKey: true });
+    expect(onActivate).toHaveBeenCalledWith('c2');
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('Alt+5 超出页签数时不切换但不下发浏览器', () => {
+    const { onActivate } = renderBar();
+    const event = press({ key: '5', altKey: true });
+    expect(onActivate).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('Ctrl+W 关闭当前页签；脏页签仍走确认', () => {
+    const { onClose } = renderBar();
+    const event = press({ key: 'w', ctrlKey: true });
+    expect(onClose).toHaveBeenCalledWith('c1');
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('Ctrl+T 触发 onNewTab', () => {
+    const onNewTab = vi.fn();
+    renderBar({ onNewTab });
+    const event = press({ key: 't', ctrlKey: true });
+    expect(onNewTab).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('普通字符输入不拦截、不触发页签动作', () => {
+    const { onActivate, onClose } = renderBar();
+    const event = press({ key: 'a' });
+    expect(onActivate).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('hotkeysEnabled=false 时不监听', () => {
+    const { onActivate } = renderBar({ hotkeysEnabled: false });
+    const event = press({ key: 'Tab', ctrlKey: true });
+    expect(onActivate).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+  });
 });
