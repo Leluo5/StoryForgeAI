@@ -1273,6 +1273,42 @@ export const knowledgeBatchFlagsResponseSchema = z
   .strict();
 export type KnowledgeBatchFlagsResponse = z.infer<typeof knowledgeBatchFlagsResponseSchema>;
 
+// ── 接口契约 §5.4 条目标签增量 ──
+// 单条：POST /knowledge/:id/tags，body { add, remove }；标签可传 slug 或展示名，服务端归一。
+// 只增删关联，不删除标签主数据；同批 add/remove 同名时 remove 生效（集合语义）。
+export const knowledgeEntryTagsPatchRequestSchema = z
+  .object({
+    add: z.array(knowledgeTagNameSchema).max(KNOWLEDGE_TAG_COUNT_MAX).default([]),
+    remove: z.array(knowledgeTagNameSchema).max(KNOWLEDGE_TAG_COUNT_MAX).default([])
+  })
+  .strict();
+export type KnowledgeEntryTagsPatchRequest = z.infer<typeof knowledgeEntryTagsPatchRequestSchema>;
+
+export const knowledgeEntryTagsPatchResponseSchema = z
+  .object({
+    tags: z.array(knowledgeTagNameSchema).max(KNOWLEDGE_TAG_COUNT_MAX)
+  })
+  .strict();
+export type KnowledgeEntryTagsPatchResponse = z.infer<typeof knowledgeEntryTagsPatchResponseSchema>;
+
+// 批量：POST /knowledge/batch/tags，body { entry_ids, add, remove }；
+// 逐条成功/拒绝，部分失败不整批回滚（与 batch flags 同口径）。
+export const knowledgeBatchTagsRequestSchema = knowledgeBatchBaseSchema
+  .extend({
+    add: z.array(knowledgeTagNameSchema).max(KNOWLEDGE_TAG_COUNT_MAX).default([]),
+    remove: z.array(knowledgeTagNameSchema).max(KNOWLEDGE_TAG_COUNT_MAX).default([])
+  })
+  .strict();
+export type KnowledgeBatchTagsRequest = z.infer<typeof knowledgeBatchTagsRequestSchema>;
+
+export const knowledgeBatchTagsResponseSchema = z
+  .object({
+    updated: z.array(id),
+    rejected: z.array(id)
+  })
+  .strict();
+export type KnowledgeBatchTagsResponse = z.infer<typeof knowledgeBatchTagsResponseSchema>;
+
 // 库摘要查询（可选作品库）
 export const knowledgeSummaryQuerySchema = z
   .object({

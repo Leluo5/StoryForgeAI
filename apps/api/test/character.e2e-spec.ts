@@ -854,15 +854,16 @@ describe('character endpoints (real PostgreSQL)', () => {
     });
   });
 
-  it('registers exactly 50 character-domain endpoints (9+8+8+4+4+7+4+4+2)', () => {
+  it('registers exactly 51 character-domain endpoints (10+8+8+4+4+7+4+4+2)', () => {
     const routes = registeredRoutes();
     const expected = [
-      // T21 角色（9）
+      // T21 角色（10，含右栏角色就地卡摘要）
       'GET /api/v1/works/:workId/characters/duplicates',
       'POST /api/v1/works/:workId/characters/random',
       'GET /api/v1/works/:workId/characters',
       'POST /api/v1/works/:workId/characters',
       'GET /api/v1/works/:workId/characters/:characterId',
+      'GET /api/v1/works/:workId/characters/:characterId/summary',
       'PATCH /api/v1/works/:workId/characters/:characterId',
       'POST /api/v1/works/:workId/characters/:characterId/archive',
       'POST /api/v1/works/:workId/characters/:characterId/restore',
@@ -917,7 +918,7 @@ describe('character endpoints (real PostgreSQL)', () => {
       'PUT /api/v1/works/:workId/plot-tree/nodes/:nodeId/owners',
       'DELETE /api/v1/works/:workId/plot-tree/nodes/:nodeId/owners/:characterId'
     ];
-    expect(expected).toHaveLength(50);
+    expect(expected).toHaveLength(51);
     const missing = expected.filter((route) => !routes.has(route));
     expect(missing).toEqual([]);
     const characterRoutes = [...routes].filter(

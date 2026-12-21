@@ -4,6 +4,7 @@ import {
   characterDossierSchema,
   characterRelationSchema,
   characterSchema,
+  characterSummaryResponseSchema,
   characterViewFiltersSchema,
   createCharacterRelationRequestSchema,
   createCharacterRequestSchema,
@@ -252,5 +253,47 @@ describe('character contracts', () => {
     expect(characterCardsQuerySchema.safeParse({ ids: ids(50) }).success).toBe(true);
     expect(characterCardsQuerySchema.safeParse({ ids: ids(51) }).success).toBe(false);
     expect(characterCardsQuerySchema.parse({ ids: uuid() }).variant).toBe('normal');
+  });
+
+  it('parses the right-rail character summary with one-hop relations and recent appearances', () => {
+    const sourceId = uuid();
+    const targetId = uuid();
+    const summary = {
+      character: character({ id: sourceId }),
+      relations: [
+        {
+          id: uuid(),
+          work_id: uuid(),
+          source_id: sourceId,
+          target_id: targetId,
+          type_id: uuid(),
+          directed: true,
+          label: '师徒',
+          reverse_label: '弟子',
+          color: '#123456',
+          line_style: 'solid',
+          tag: '核心',
+          origin: 'manual',
+          created_at: now,
+          updated_at: now
+        }
+      ],
+      recent_appearances: {
+        character_id: sourceId,
+        items: [
+          {
+            chapter_id: uuid(),
+            chapter_title: '第一章',
+            chapter_position: 1,
+            source: 'anchor',
+            seen_at: now
+          }
+        ]
+      }
+    };
+    expect(characterSummaryResponseSchema.safeParse(summary).success).toBe(true);
+    expect(
+      characterSummaryResponseSchema.safeParse({ ...summary, relations: 'nope' }).success
+    ).toBe(false);
   });
 });
