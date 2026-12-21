@@ -6,6 +6,7 @@ import type {
   KnowledgeEntryDetail,
   KnowledgeEntryFlag,
   KnowledgeEntryOutline,
+  KnowledgeEntryStructured,
   KnowledgeEntrySummary,
   KnowledgeEntryType,
   KnowledgeImportPreviewResponse,
@@ -16,6 +17,7 @@ import type {
 } from '@storyforge/contracts';
 import {
   KNOWLEDGE_TYPE_GROUPS,
+  knowledgeStructuredSchema,
   knowledgeTypeLabel,
   type KnowledgeTypeGroup
 } from '@storyforge/contracts';
@@ -374,7 +376,42 @@ interface DetailActions {
   onCancelReference: (ref: { refId: string; title: string }) => void;
 }
 
-function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJobs, actions, promoteNotice, onPromoted }: {
+/** 详情编辑草稿（方案 C §3.4「编辑保存」：标题/标签/原文/结构化，走既有 PATCH） */
+export interface DetailDraft {
+  entryId: string;
+  title: string;
+  tagsText: string;
+  originalText: string;
+  structuredText: string;
+}
+
+function structuredToText(structured: KnowledgeEntryDetail['structured']): string {
+  return structured ? JSON.stringify(structured, null, 2) : '';
+}
+
+export function toDetailDraft(detail: KnowledgeEntryDetail): DetailDraft {
+  return {
+    entryId: detail.id,
+    title: detail.title,
+    tagsText: detail.tags.join('，'),
+    originalText: detail.original_text,
+    structuredText: structuredToText(detail.structured)
+  };
+}
+
+/** 标签输入：逗号（中英文）或换行分隔，去空去重（保持输入顺序） */
+export function parseDraftTags(text: string): string[] {
+  return [...new Set(text.split(/[,，\n]/).map((tag) => tag.trim()).filter(Boolean))];
+}
+
+export function isDraftDirty(draft: DetailDraft, detail: KnowledgeEntryDetail): boolean {
+  return draft.title !== detail.title
+    || parseDraftTags(draft.tagsText).join('\n') !== detail.tags.join('\n')
+    || draft.originalText !== detail.original_text
+    || draft.structuredText !== structuredToText(detail.structured);
+}
+
+function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJobs, actions, promoteNotice, onPromoted, editing, draft, saving, saveError, saveNotice, onStartEdit, onCancelEdit, onDraftChange, onSave }: {
   detail: KnowledgeEntryDetail | null;
   loading: boolean;
   onClose: () => void;
@@ -386,6 +423,15 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJo
   promoteNotice: string | undefined;
   /** RA-4 T05：角色提升成功后刷新条目/角色状态 */
   onPromoted: (message: string) => void;
+  editing: boolean;
+  draft: DetailDraft | null;
+  saving: boolean;
+  saveError: string | undefined;
+  saveNotice: string | undefined;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
+  onDraftChange: (patch: Partial<DetailDraft>) => void;
+  onSave: () => void;
 }): JSX.Element {
   if (loading) {
     return (
@@ -404,11 +450,26 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJo
 
   const meta = TYPE_META[detail.entry_type];
   const referencedRefId = actions.referencedRefId;
+  const editDraft = editing ? draft : null;
   return (
     <aside className="kb-mgr__detail" aria-label="知识条目详情">
       <div className="kb-mgr__detail-head">
-        <h3 className="kb-mgr__detail-title">{detail.title}</h3>
-        <button type="button" className="kb-mgr__detail-close" aria-label="关闭详情" onClick={onClose}>✕</button>
+        {editDraft ? (
+          <input
+            className="kb-mgr__detail-title-input"
+            aria-label="条目标题"
+            value={editDraft.title}
+            onChange={(event) => onDraftChange({ title: event.target.value })}
+          />
+        ) : (
+          <h3 className="kb-mgr__detail-title">{detail.title}</h3>
+        )}
+        <div className="kb-mgr__detail-head-actions">
+          {editDraft ? null : (
+            <button type="button" className="kb-mgr__detail-edit" onClick={onStartEdit}>编辑</button>
+          )}
+          <button type="button" className="kb-mgr__detail-close" aria-label="关闭详情" onClick={onClose}>✕</button>
+        </div>
       </div>
       <div className="kb-mgr__detail-body">
         <div className="kb-mgr__meta-row">
@@ -420,88 +481,138 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJo
           {detail.pinned && <span className="kb-mgr__flag">📌 置顶</span>}
         </div>
 
-        {refsFeatureEnabled() && <DetailReferences detail={detail} />}
+        {!editDraft && saveNotice ? (
+          <p className="kb-mgr__editor-notice" role="status">{saveNotice}</p>
+        ) : null}
 
-        {/* W18 T04：服务端预览（仅在开关开启且服务端返回时渲染，前端不重算） */}
-        {detail.preview && detail.preview.lines.length > 0 && (
-          <DetailBlock title="预览">
-            <ul className="kb-mgr__detail-preview">
-              {detail.preview.lines.map((line, index) => (
-                <li key={`${index}-${line}`}>{line}</li>
-              ))}
-            </ul>
-            {detail.preview.badge && <span className="kb-mgr__card-badge">{detail.preview.badge}</span>}
-          </DetailBlock>
-        )}
-
-        <DetailBlock title="标签">
-          <TagChips tags={detail.tags} max={20} />
-        </DetailBlock>
-
-        <DetailBlock title="原文" defaultOpen={false}>
-          <p className="kb-mgr__field kb-mgr__field--secondary" style={{ maxHeight: 240, overflowY: 'auto' }}>
-            {detail.original_text || '（空）'}
-          </p>
-        </DetailBlock>
-
-        <DetailBlock title="结构化内容">
-          {detail.structure_status === 'failed' && (
-            <p className="kb-mgr__field kb-mgr__field--secondary" role="alert">
-              结构化处理失败，已降级为仅原文展示（原因见状态字段）。
-            </p>
-          )}
-          {detail.structured
-            ? (
-              <StructuredTemplate
-                entryType={detail.entry_type}
-                structured={detail.structured}
-                {...(detail.entry_type === 'novel'
-                  ? { novelPromote: { novelId: detail.id, onPromoted } }
-                  : {})}
+        {editDraft ? (
+          <div className="kb-mgr__detail-editor">
+            {saveError ? <p className="kb-mgr__editor-error" role="alert">{saveError}</p> : null}
+            {saveNotice ? <p className="kb-mgr__editor-notice" role="status">{saveNotice}</p> : null}
+            <label className="kb-mgr__editor-field">
+              标签
+              <input
+                aria-label="条目标签"
+                value={editDraft.tagsText}
+                onChange={(event) => onDraftChange({ tagsText: event.target.value })}
               />
-            )
-            : <p className="kb-mgr__field kb-mgr__field--secondary">尚无结构化内容，状态：{detail.structure_status}。</p>}
-        </DetailBlock>
+              <span className="kb-mgr__editor-hint">用逗号或换行分隔，最多 20 个</span>
+            </label>
+            <label className="kb-mgr__editor-field">
+              原文
+              <textarea
+                aria-label="条目原文"
+                rows={8}
+                value={editDraft.originalText}
+                onChange={(event) => onDraftChange({ originalText: event.target.value })}
+              />
+            </label>
+            <label className="kb-mgr__editor-field">
+              结构化内容
+              <textarea
+                aria-label="结构化内容（JSON）"
+                rows={12}
+                value={editDraft.structuredText}
+                onChange={(event) => onDraftChange({ structuredText: event.target.value })}
+              />
+              <span className="kb-mgr__editor-hint">按条目类型的结构化字段填写 JSON；保存前会按契约校验</span>
+            </label>
+          </div>
+        ) : (
+          <>
+            {refsFeatureEnabled() && <DetailReferences detail={detail} />}
 
-        {promoteNotice ? <p className="kb-mgr__promote-notice" role="status">{promoteNotice}</p> : null}
+            {/* W18 T04：服务端预览（仅在开关开启且服务端返回时渲染，前端不重算） */}
+            {detail.preview && detail.preview.lines.length > 0 && (
+              <DetailBlock title="预览">
+                <ul className="kb-mgr__detail-preview">
+                  {detail.preview.lines.map((line, index) => (
+                    <li key={`${index}-${line}`}>{line}</li>
+                  ))}
+                </ul>
+                {detail.preview.badge && <span className="kb-mgr__card-badge">{detail.preview.badge}</span>}
+              </DetailBlock>
+            )}
 
-        {detail.entry_type === 'novel' && detail.outline && <OutlineTree outline={detail.outline} />}
+            <DetailBlock title="标签">
+              <TagChips tags={detail.tags} max={20} />
+            </DetailBlock>
 
-        {/* 引用结果回显（成功 / 失败）*/}
-        {(actions.notice || actions.error) && (
-          <p
-            className={`kb-mgr__refer-feedback${actions.error ? ' kb-mgr__refer-feedback--error' : ''}`}
-            role={actions.error ? 'alert' : 'status'}
-          >
-            {actions.error ?? actions.notice}
-          </p>
+            <DetailBlock title="原文" defaultOpen={false}>
+              <p className="kb-mgr__field kb-mgr__field--secondary" style={{ maxHeight: 240, overflowY: 'auto' }}>
+                {detail.original_text || '（空）'}
+              </p>
+            </DetailBlock>
+
+            <DetailBlock title="结构化内容">
+              {detail.structure_status === 'failed' && (
+                <p className="kb-mgr__field kb-mgr__field--secondary" role="alert">
+                  结构化处理失败，已降级为仅原文展示（原因见状态字段）。
+                </p>
+              )}
+              {detail.structured
+                ? (
+                  <StructuredTemplate
+                    entryType={detail.entry_type}
+                    structured={detail.structured}
+                    {...(detail.entry_type === 'novel'
+                      ? { novelPromote: { novelId: detail.id, onPromoted } }
+                      : {})}
+                  />
+                )
+                : <p className="kb-mgr__field kb-mgr__field--secondary">尚无结构化内容，状态：{detail.structure_status}。</p>}
+            </DetailBlock>
+
+            {promoteNotice ? <p className="kb-mgr__promote-notice" role="status">{promoteNotice}</p> : null}
+
+            {detail.entry_type === 'novel' && detail.outline && <OutlineTree outline={detail.outline} />}
+
+            {/* 引用结果回显（成功 / 失败）*/}
+            {(actions.notice || actions.error) && (
+              <p
+                className={`kb-mgr__refer-feedback${actions.error ? ' kb-mgr__refer-feedback--error' : ''}`}
+                role={actions.error ? 'alert' : 'status'}
+              >
+                {actions.error ?? actions.notice}
+              </p>
+            )}
+          </>
         )}
       </div>
       <div className="kb-mgr__actions">
-        <Button variant="secondary" size="sm" onClick={() => onToggleFavorite(detail)}>
-          {detail.favorite ? '取消收藏' : '收藏'}
-        </Button>
-        <Button variant="secondary" size="sm" onClick={() => onOpenAgentJobs(detail.id)}>
-          AI 库务
-        </Button>
-        <Button variant="secondary" size="sm" onClick={actions.onExportMarkdown} loading={actions.exporting}>
-          导出 Markdown
-        </Button>
-        {referencedRefId ? (
+        {editDraft ? (
           <>
-            <Badge variant="accent">已引用</Badge>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => actions.onCancelReference({ refId: referencedRefId, title: detail.title })}
-            >
-              取消引用
-            </Button>
+            <Button variant="primary" size="sm" onClick={onSave} loading={saving}>保存</Button>
+            <Button variant="secondary" size="sm" onClick={onCancelEdit}>取消</Button>
           </>
         ) : (
-          <Button variant="primary" size="sm" onClick={() => actions.onReference(detail.id)} loading={actions.referring}>
-            引用到作品
-          </Button>
+          <>
+            <Button variant="secondary" size="sm" onClick={() => onToggleFavorite(detail)}>
+              {detail.favorite ? '取消收藏' : '收藏'}
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => onOpenAgentJobs(detail.id)}>
+              AI 库务
+            </Button>
+            <Button variant="secondary" size="sm" onClick={actions.onExportMarkdown} loading={actions.exporting}>
+              导出 Markdown
+            </Button>
+            {referencedRefId ? (
+              <>
+                <Badge variant="accent">已引用</Badge>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => actions.onCancelReference({ refId: referencedRefId, title: detail.title })}
+                >
+                  取消引用
+                </Button>
+              </>
+            ) : (
+              <Button variant="primary" size="sm" onClick={() => actions.onReference(detail.id)} loading={actions.referring}>
+                引用到作品
+              </Button>
+            )}
+          </>
         )}
       </div>
     </aside>
@@ -750,6 +861,13 @@ export function KnowledgeManager(): JSX.Element {
   // 详情「导出 Markdown」进度与提示
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState<string | undefined>(undefined);
+  // 详情编辑（方案 C §3.4 / 卷 C §3.4「所有结构化字段支持事后编辑」）：走既有 PATCH + CSRF
+  const [detailDraft, setDetailDraft] = useState<DetailDraft | null>(null);
+  const [draftSaving, setDraftSaving] = useState(false);
+  const [draftError, setDraftError] = useState<string | undefined>(undefined);
+  const [draftNotice, setDraftNotice] = useState<string | undefined>(undefined);
+  /** 有脏草稿时点击其他条目：挂起目标，先三选一（保存 / 不保存 / 取消） */
+  const [pendingEntryId, setPendingEntryId] = useState<string | null>(null);
 
   // 真实作品上下文：唯一来源是 URL `?work_id=`（方案 C §3.5「当前作品」库需已选中作品）。
   // 按钮可用性取决于 urlWorkId；数据请求的 work_id 仅在 work scope 时由 state.workId 携带。
@@ -913,6 +1031,119 @@ export function KnowledgeManager(): JSX.Element {
       // 静默失败，保持一致性由下次加载修正
     });
   }, []);
+
+  // ── 详情编辑（方案 C §3.4）：标题 / 标签 / 原文 / 结构化，保存走 PATCH（CsrfGuard）+ 乐观锁 ──
+
+  const handleStartEdit = useCallback(() => {
+    if (!state.detail) return;
+    setDetailDraft(toDetailDraft(state.detail));
+    setDraftError(undefined);
+    setDraftNotice(undefined);
+  }, [state.detail]);
+
+  const handleCancelEdit = useCallback(() => {
+    setDetailDraft(null);
+    setDraftError(undefined);
+    setDraftNotice(undefined);
+  }, []);
+
+  const handleDraftChange = useCallback((patch: Partial<DetailDraft>) => {
+    setDetailDraft((current) => (current ? { ...current, ...patch } : current));
+    setDraftNotice(undefined);
+  }, []);
+
+  const saveDetailDraft = useCallback(async (): Promise<boolean> => {
+    const current = detailDraft;
+    const detail = state.detail;
+    if (!current || !detail || current.entryId !== detail.id) return false;
+
+    let structured: KnowledgeEntryStructured | undefined;
+    if (current.structuredText.trim() !== '') {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(current.structuredText);
+      } catch {
+        setDraftError('结构化内容不是合法 JSON');
+        return false;
+      }
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        setDraftError('结构化内容必须是 JSON 对象');
+        return false;
+      }
+      const typed = 'entry_type' in parsed
+        ? parsed
+        : { ...(parsed as Record<string, unknown>), entry_type: detail.entry_type };
+      const result = knowledgeStructuredSchema.safeParse(typed);
+      if (!result.success) {
+        setDraftError(`结构化内容校验未通过：${result.error.issues[0]?.message ?? '字段不符'}`);
+        return false;
+      }
+      structured = result.data;
+    }
+
+    setDraftSaving(true);
+    setDraftError(undefined);
+    try {
+      const saved = await knowledgeClient.patchEntry(detail.id, {
+        title: current.title.trim(),
+        tags: parseDraftTags(current.tagsText),
+        original_text: current.originalText,
+        ...(structured !== undefined ? { structured } : {}),
+        expected_version: detail.version
+      });
+      dispatch({ type: 'DETAIL_LOADED', detail: saved });
+      setDetailDraft(null);
+      setDraftNotice('已保存');
+      setRefreshTick((tick) => tick + 1);
+      return true;
+    } catch (cause) {
+      setDraftError(knowledgeErrorMessage(cause));
+      return false;
+    } finally {
+      setDraftSaving(false);
+    }
+  }, [detailDraft, state.detail]);
+
+  const handleSelectEntry = useCallback((entryId: string) => {
+    if (entryId === selectedId) return;
+    if (detailDraft && state.detail && detailDraft.entryId === state.detail.id && isDraftDirty(detailDraft, state.detail)) {
+      setPendingEntryId(entryId);
+      return;
+    }
+    setDetailDraft(null);
+    setDraftError(undefined);
+    setDraftNotice(undefined);
+    setSelectedId(entryId);
+    setDetailCollapsed(false);
+  }, [detailDraft, selectedId, state.detail]);
+
+  const handleSaveAndSwitch = useCallback(async () => {
+    const next = pendingEntryId;
+    if (!next) return;
+    const saved = await saveDetailDraft();
+    if (!saved) return;
+    setPendingEntryId(null);
+    setDraftError(undefined);
+    setSelectedId(next);
+    setDetailCollapsed(false);
+  }, [pendingEntryId, saveDetailDraft]);
+
+  const handleDiscardAndSwitch = useCallback(() => {
+    const next = pendingEntryId;
+    setPendingEntryId(null);
+    setDetailDraft(null);
+    setDraftError(undefined);
+    setDraftNotice(undefined);
+    if (next) {
+      setSelectedId(next);
+      setDetailCollapsed(false);
+    }
+  }, [pendingEntryId]);
+
+  // 外部切换（删除 / 切库 / 深链）时丢弃不再属于当前条目的草稿
+  useEffect(() => {
+    setDetailDraft((current) => (current && current.entryId !== selectedId ? null : current));
+  }, [selectedId]);
 
   // RA-4 T05：角色提升成功后刷新详情与列表（小说快照 linked_character_id / 新档案状态），并跨刷新保留提示
   const handlePromoted = useCallback((message: string) => {
@@ -1746,7 +1977,7 @@ export function KnowledgeManager(): JSX.Element {
                       checked={checkedIds.has(item.id)}
                       density={effectiveDensity}
                       previewEnabled={previewEnabled}
-                      onSelect={() => { setSelectedId(item.id); setDetailCollapsed(false); }}
+                      onSelect={() => { handleSelectEntry(item.id); }}
                       onToggleCheck={() => {
                         setCheckedIds((prev) => {
                           const next = new Set(prev);
@@ -1816,6 +2047,15 @@ export function KnowledgeManager(): JSX.Element {
             }}
             promoteNotice={promoteNotice}
             onPromoted={handlePromoted}
+            editing={detailDraft !== null && state.detail !== null && detailDraft.entryId === state.detail.id}
+            draft={detailDraft}
+            saving={draftSaving}
+            saveError={draftError}
+            saveNotice={draftNotice}
+            onStartEdit={handleStartEdit}
+            onCancelEdit={handleCancelEdit}
+            onDraftChange={handleDraftChange}
+            onSave={() => { void saveDetailDraft(); }}
           />
         ) : (
           <button
@@ -1829,6 +2069,23 @@ export function KnowledgeManager(): JSX.Element {
           </button>
         )}
       </div>
+
+      {/* 未保存切换条目：保存 / 不保存 / 取消（方案 C §3.4 第 8 条） */}
+      <Modal
+        open={pendingEntryId !== null}
+        onClose={() => setPendingEntryId(null)}
+        title="未保存的修改"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setPendingEntryId(null)}>取消</Button>
+            <Button variant="secondary" size="sm" onClick={handleDiscardAndSwitch}>不保存</Button>
+            <Button variant="primary" size="sm" onClick={() => void handleSaveAndSwitch()} loading={draftSaving}>保存并切换</Button>
+          </>
+        }
+      >
+        <p>当前条目有未保存的修改，切换后将丢失。</p>
+        {draftError ? <p role="alert">{draftError}</p> : null}
+      </Modal>
     </main>
   );
 }

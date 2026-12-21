@@ -207,6 +207,40 @@
   color: var(--text-secondary, #666);
 }
 
+/* 卷 S2 §六：标签过滤控件（chip + 模式 + 硬邻居保护） */
+.character-tags {
+  flex-wrap: wrap;
+}
+
+.character-tags-label,
+.character-tags-empty {
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+}
+
+.character-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 8px;
+  font-size: 12px;
+  border-radius: 999px;
+  background: var(--brand-100, #e0e7ff);
+  color: var(--text-primary, #111);
+}
+
+.character-toolbar-group .character-tag-chip__remove {
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.character-tag-protect {
+  gap: 4px;
+}
+
 .character-status,
 .character-error,
 .character-notice {

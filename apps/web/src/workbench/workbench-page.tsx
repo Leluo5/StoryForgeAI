@@ -1503,6 +1503,25 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     navigate(chapterUrl(workId, targetChapterId), { replace: true });
   }
 
+  /** Ctrl/Cmd+T（多页签设计 §七）：打开章节选择器并在新页签打开 */
+  function openNewTabFromPicker(): void {
+    if (!tree) {
+      showToast('章节尚未加载，无法新建页签', { durationMs: 3000 });
+      return;
+    }
+    const input = window.prompt('新建页签：输入章节序号或标题');
+    if (!input) return;
+    const target = findJumpTarget(tree, input);
+    if (!target) {
+      showToast('没有找到匹配的章节');
+      return;
+    }
+    const result = editorTabs.open(target);
+    if (!result.ok && result.reason === 'limit_reached') {
+      showToast(`最多同时打开 ${editorTabs.MAX_TABS} 个页签`, { durationMs: 3000 });
+    }
+  }
+
   function makeAppCommandUi(): AppCommandUi {
     return {
       openTab: (tab) => switchTab(tab),
@@ -2398,6 +2417,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             }}
             titleOf={(tab) => tab.title}
             limitReached={editorTabs.tabs.length >= editorTabs.MAX_TABS}
+            onNewTab={openNewTabFromPicker}
+            hotkeysEnabled={currentTab === 'manuscript'}
             onFlushFailed={(reason) => {
               showToast(
                 reason === 'activate'

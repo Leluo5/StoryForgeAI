@@ -9,7 +9,8 @@ import {
   useCharacterStore,
   type CharacterBoardData,
   type CharacterFilters,
-  type CharacterPositionUpdate
+  type CharacterPositionUpdate,
+  type CharacterTagFilterContext
 } from './character-state';
 import { autoCharacterLayout, characterLayoutBounds, clampCharacterPosition } from './character-layout';
 import {
@@ -26,6 +27,12 @@ import { CharacterAnchorPanel } from './character-anchor-panel';
 import { CharacterMapAi } from './character-map-ai';
 import { readFeatureFlag } from '../editor/feature-flags';
 import { useFeatureSettingNumber } from '../settings/feature-settings-context';
+import {
+  characterTagLoader,
+  EMPTY_CHARACTER_TAG_INDEX,
+  type CharacterTagIndex,
+  type CharacterTagLoader
+} from './character-tags';
 
 const ZOOM_MIN = 0.25;
 /** 角色画布最大缩放：注册表 interface.character_zoom_max 的默认值，作者覆盖优先 */
@@ -37,6 +44,8 @@ interface ProviderProps {
   workId: string;
   enabled?: boolean;
   client?: CharacterClient;
+  /** 标签索引加载器（测试注入；缺省走真实知识库标签） */
+  tagLoader?: CharacterTagLoader;
   children: ReactNode;
 }
 
@@ -47,7 +56,7 @@ function clampZoom(value: number, zoomMax: number): number {
 }
 
 /** 角色版图状态容器：board 一次读全 + 筛选 + 批量布局提交 + 409 冲突提示（T33） */
-export function CharacterStoreProvider({ workId, enabled = true, client = characterClient, children }: ProviderProps): JSX.Element {
+export function CharacterStoreProvider({ workId, enabled = true, client = characterClient, tagLoader = characterTagLoader, children }: ProviderProps): JSX.Element {
   const [board, setBoard] = useState<CharacterBoardData | null>(null);
   const [views, setViews] = useState<CharacterView[]>([]);
   const [viewId, setViewIdState] = useState<string | null>(null);
@@ -56,6 +65,7 @@ export function CharacterStoreProvider({ workId, enabled = true, client = charac
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [filters, setFilters] = useState<CharacterFilters>({});
+  const [tagIndex, setTagIndex] = useState<CharacterTagIndex>(EMPTY_CHARACTER_TAG_INDEX);
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
   const [selectedRelationId, setSelectedRelationId] = useState<string | null>(null);
   const [lastLayoutSnapshot] = useState<CharacterPositionUpdate[] | null>(null);
@@ -94,6 +104,30 @@ export function CharacterStoreProvider({ workId, enabled = true, client = charac
     loadedRef.current = true;
     void reload();
   }, [enabled, reload]);
+
+  // 标签过滤数据（卷 S2 §六）：仅版图成员变化时重取，布局保存等不重复请求。
+  // 加载失败降级为空索引（控件提示暂无标签），不阻断版图。
+  const boardCharacters = board?.characters;
+  useEffect(() => {
+    if (!enabled || !boardCharacters || boardCharacters.length === 0) {
+      setTagIndex(EMPTY_CHARACTER_TAG_INDEX);
+      return;
+    }
+    let cancelled = false;
+    void tagLoader(workId, boardCharacters)
+      .then((index) => { if (!cancelled) setTagIndex(index); })
+      .catch(() => { if (!cancelled) setTagIndex(EMPTY_CHARACTER_TAG_INDEX); });
+    return () => { cancelled = true; };
+  }, [enabled, workId, boardCharacters, tagLoader]);
+
+  const tagContext = useMemo<CharacterTagFilterContext | undefined>(() => {
+    if (!board) return undefined;
+    return {
+      tagsByCharacter: tagIndex.byCharacter,
+      relations: board.relations,
+      relationTypes: board.relation_types
+    };
+  }, [board, tagIndex]);
 
   const setViewId = useCallback((next: string | null) => {
     viewIdRef.current = next;
@@ -151,8 +185,8 @@ export function CharacterStoreProvider({ workId, enabled = true, client = charac
   }, [client, workId]);
 
   const filterBoardCharacters = useCallback((): CharacterBoardResponse['characters'] => {
-    return board ? filterCharacters(board.characters, filters) : [];
-  }, [board, filters]);
+    return board ? filterCharacters(board.characters, filters, tagContext) : [];
+  }, [board, filters, tagContext]);
 
   const store = {
     workId,
@@ -165,6 +199,8 @@ export function CharacterStoreProvider({ workId, enabled = true, client = charac
     error,
     notice,
     filters,
+    tagIndex,
+    tagContext,
     selectedCharacterId,
     selectedRelationId,
     lastLayoutSnapshot,
@@ -243,8 +279,8 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
   const viewportRef = useRef<HTMLDivElement>(null);
 
   const filtered = useMemo<CharacterBoardResponse['characters']>(
-    () => (store.board ? filterCharacters(store.board.characters, store.filters) : []),
-    [store.board, store.filters]
+    () => (store.board ? filterCharacters(store.board.characters, store.filters, store.tagContext) : []),
+    [store.board, store.filters, store.tagContext]
   );
   const positions = useMemo(
     () => (store.board ? autoCharacterLayout(filtered, store.board.layout) : {}),
@@ -293,6 +329,34 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
     store.setFilters(next);
   }, [store]);
 
+  // 标签过滤（卷 S2 §六）：仅影响当前视图渲染，不写回视图筛选、不改契约
+  const handleTagAdd = useCallback((tag: string) => {
+    const current = store.filters.tags ?? [];
+    if (!tag || current.includes(tag)) return;
+    store.setFilters({ ...store.filters, tags: [...current, tag] });
+  }, [store]);
+
+  const handleTagRemove = useCallback((tag: string) => {
+    const next = (store.filters.tags ?? []).filter((item) => item !== tag);
+    store.setFilters({ ...store.filters, tags: next });
+  }, [store]);
+
+  const handleTagModeChange = useCallback((mode: 'any' | 'all') => {
+    store.setFilters({ ...store.filters, tag_mode: mode });
+  }, [store]);
+
+  const handleProtectNeighborsChange = useCallback((checked: boolean) => {
+    store.setFilters({ ...store.filters, protect_hard_neighbors: checked });
+  }, [store]);
+
+  const handleClearTags = useCallback(() => {
+    const next: CharacterFilters = { ...store.filters };
+    delete next.tags;
+    delete next.tag_mode;
+    delete next.protect_hard_neighbors;
+    store.setFilters(next);
+  }, [store]);
+
   const handleMove = useCallback((updates: CharacterPositionUpdate[]) => {
     void store.saveLayout(updates);
   }, [store]);
@@ -335,6 +399,12 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
         filters={store.filters}
         dimensionOptions={dimensionOptions}
         onDimensionChange={handleDimensionChange}
+        tagOptions={store.tagIndex.tags}
+        onTagAdd={handleTagAdd}
+        onTagRemove={handleTagRemove}
+        onTagModeChange={handleTagModeChange}
+        onProtectNeighborsChange={handleProtectNeighborsChange}
+        onClearTags={handleClearTags}
         resultCount={filtered.length}
         busy={store.busy}
         characters={store.board?.characters ?? []}
@@ -429,6 +499,8 @@ interface WorkspaceProps {
   workId: string;
   client?: CharacterClient;
   enabled?: boolean;
+  /** 标签索引加载器（测试注入；缺省走真实知识库标签） */
+  tagLoader?: CharacterTagLoader;
   /** 列表 Enter / 画布打开详情：接入右侧角色面板 */
   onOpenCharacter?: ((characterId: string) => void) | undefined;
   /** 归档完成后同步深链到该角色 */
@@ -438,9 +510,14 @@ interface WorkspaceProps {
 }
 
 /** 工作台中央「角色版图」页签内容（T32 壳子 → T33 画布 → T34 列表 → T38 归档视图） */
-export function CharacterWorkspace({ workId, client, enabled, onOpenCharacter, onArchiveRequest, chapters }: WorkspaceProps): JSX.Element {
+export function CharacterWorkspace({ workId, client, enabled, tagLoader, onOpenCharacter, onArchiveRequest, chapters }: WorkspaceProps): JSX.Element {
   return (
-    <CharacterStoreProvider workId={workId} client={client ?? characterClient} enabled={enabled ?? true}>
+    <CharacterStoreProvider
+      workId={workId}
+      client={client ?? characterClient}
+      enabled={enabled ?? true}
+      {...(tagLoader ? { tagLoader } : {})}
+    >
       <CharacterBoard onOpenCharacter={onOpenCharacter} onArchiveRequest={onArchiveRequest} chapters={chapters} />
     </CharacterStoreProvider>
   );

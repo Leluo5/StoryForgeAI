@@ -141,8 +141,8 @@ export function CharacterList({ onOpen, onRequestArchive }: CharacterListProps):
 
   // 与画布共享同一份筛选状态：只读 store.filters，不另建筛选状态
   const characters = useMemo(
-    () => (store.board ? filterCharacters(store.board.characters, store.filters) : []),
-    [store.board, store.filters]
+    () => (store.board ? filterCharacters(store.board.characters, store.filters, store.tagContext) : []),
+    [store.board, store.filters, store.tagContext]
   );
   const visibleIds = useMemo(() => new Set(characters.map((character) => character.id)), [characters]);
   // 关系表只展示两端角色都在筛选结果内的关系

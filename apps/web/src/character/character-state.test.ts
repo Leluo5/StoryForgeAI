@@ -77,6 +77,53 @@ describe('layout helpers', () => {
   });
 });
 
+describe('filterCharacters · 标签过滤（卷 S2 §六）', () => {
+  const tagsByCharacter = {
+    [characterIdA]: ['主角', '权谋'],
+    [characterIdB]: ['配角'],
+    [characterIdC]: ['反派']
+  };
+  const hardTypeId = 'tttttttt-tttt-4ttt-8ttt-tttttttttttt';
+  const softTypeId = 'ssssssss-ssss-4sss-8sss-ssssssssssss';
+  const context = {
+    tagsByCharacter,
+    relations: [
+      { source_id: characterIdA, target_id: characterIdB, type_id: hardTypeId },
+      { source_id: characterIdA, target_id: characterIdC, type_id: softTypeId }
+    ],
+    relationTypes: [
+      { id: hardTypeId, code: 'kinship_sibling' },
+      { id: softTypeId, code: 'other_acquaintance' }
+    ]
+  };
+
+  it('any：命中任一标签', () => {
+    const ids = filterCharacters(baseCharacters, { tags: ['主角', '反派'], protect_hard_neighbors: false }, context).map((c) => c.id);
+    expect(ids).toEqual([characterIdA, characterIdC]);
+  });
+
+  it('all：需包含全部标签', () => {
+    expect(filterCharacters(baseCharacters, { tags: ['主角', '权谋'], tag_mode: 'all', protect_hard_neighbors: false }, context).map((c) => c.id))
+      .toEqual([characterIdA]);
+    expect(filterCharacters(baseCharacters, { tags: ['主角', '反派'], tag_mode: 'all', protect_hard_neighbors: false }, context)).toHaveLength(0);
+  });
+
+  it('默认保留硬关系一跳邻居，关闭保护后仅剩命中节点', () => {
+    expect(filterCharacters(baseCharacters, { tags: ['主角'] }, context).map((c) => c.id))
+      .toEqual([characterIdA, characterIdB]);
+    expect(filterCharacters(baseCharacters, { tags: ['主角'], protect_hard_neighbors: false }, context).map((c) => c.id))
+      .toEqual([characterIdA]);
+  });
+
+  it('标签与六维筛选取交集', () => {
+    expect(filterCharacters(baseCharacters, { tags: ['主角'], faction: '邪派', protect_hard_neighbors: false }, context)).toHaveLength(0);
+  });
+
+  it('未选标签时不参与过滤', () => {
+    expect(filterCharacters(baseCharacters, { tags: [] }, context)).toHaveLength(3);
+  });
+});
+
 describe('characterErrorMessage', () => {
   it('translates 409 VERSION_CONFLICT to actionable Chinese', () => {
     expect(characterErrorMessage(new ApiError(409, 'CHARACTER_VERSION_CONFLICT', 'c', {}, 'r1'))).toContain('刷新');

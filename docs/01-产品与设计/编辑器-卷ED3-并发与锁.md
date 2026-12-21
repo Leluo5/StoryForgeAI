@@ -1020,6 +1020,8 @@ RETURNING *;
 | 1 | 本请求赢得消费权；继续做 accept 写正文或 dismiss 收尾 |
 | 0 | 读行：若已是同 action → 幂等回放；若不同 action → 409 ALREADY_CONSUMED |
 
+> **实现注记（2026-12-22 · D-3 B2）**：选区接受候选已按本节落地——`ai_tasks` 增 `consumed_at` / `consume_action`（迁移 `1762800003300`），`selection-task.service.ts` 在 `chapter → task` 锁序内执行 `UPDATE ... WHERE consumed_at IS NULL` CAS，成功才物化 `revision_set`；已消费同候选同 `base_version` 返回 200 回放。`consumed_by` 列未落，B2 范围仅两列。
+
 #### 2.3 Accept 与写正文的事务边界
 
 **必须在同一 DB 事务内**：

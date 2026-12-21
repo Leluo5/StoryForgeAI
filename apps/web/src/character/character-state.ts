@@ -8,6 +8,7 @@ import type {
 } from '@storyforge/contracts';
 import { ApiError } from '../api/client';
 import type { CharacterClient } from './character-client';
+import type { CharacterTagIndex } from './character-tags';
 
 export interface CharacterLayoutPosition {
   character_id: string;
@@ -29,6 +30,74 @@ export interface CharacterFilters {
   race?: string | null;
   occupation?: string | null;
   age_band?: string | null;
+  /** 图谱 UI 标签过滤（卷 S2 §六）：仅影响当前视图渲染，不写回视图筛选 */
+  tags?: string[];
+  /** any=包含任一（默认），all=包含全部 */
+  tag_mode?: CharacterTagMode;
+  /** 硬过滤时保留硬关系（血缘/师徒/宿敌等 P0/P1）一跳邻居，默认 true */
+  protect_hard_neighbors?: boolean;
+}
+
+export type CharacterTagMode = 'any' | 'all';
+
+/** 标签过滤所需的只读上下文（角色标签来自知识库档案，关系用于硬邻居保护） */
+export interface CharacterTagFilterContext {
+  tagsByCharacter: Record<string, string[]>;
+  relations: Array<Pick<CharacterRelation, 'source_id' | 'target_id' | 'type_id'>>;
+  relationTypes: Array<Pick<CharacterRelationType, 'id' | 'code'>>;
+}
+
+/** P0/P1 硬关系 code（与 apps/api/src/character/subgraph/relation-classification.ts 对齐） */
+const HARD_RELATION_CODES = new Set([
+  'kinship_father_child',
+  'kinship_mother_child',
+  'kinship_sibling',
+  'kinship_sister',
+  'kinship_spouse',
+  'kinship_grandparent',
+  'kinship_adoption',
+  'kinship_step',
+  'society_master_apprentice',
+  'emotion_admiration',
+  'emotion_lover',
+  'emotion_first_love',
+  'camp_hostile',
+  'camp_nemesis'
+]);
+
+function matchesTagFilter(nodeTags: readonly string[], selected: readonly string[], mode: CharacterTagMode): boolean {
+  if (mode === 'all') return selected.every((tag) => nodeTags.includes(tag));
+  return selected.some((tag) => nodeTags.includes(tag));
+}
+
+/**
+ * 计算标签命中集合；protect_hard_neighbors 时把命中角色的 P0/P1 一跳邻居一并保留
+ * （设计 §3.1 种子/硬邻居豁免的版图浏览等价实现）。
+ */
+function resolveTaggedCharacterIds(
+  characters: CharacterBoardResponse['characters'],
+  filters: CharacterFilters,
+  context: CharacterTagFilterContext | undefined
+): Set<string> | null {
+  const selected = filters.tags ?? [];
+  if (selected.length === 0) return null;
+  const mode = filters.tag_mode ?? 'any';
+  const tagsByCharacter = context?.tagsByCharacter ?? {};
+  const visible = new Set<string>();
+  for (const character of characters) {
+    if (matchesTagFilter(tagsByCharacter[character.id] ?? [], selected, mode)) visible.add(character.id);
+  }
+  if (filters.protect_hard_neighbors === false || !context) return visible;
+
+  const hardTypeIds = new Set(
+    context.relationTypes.filter((type) => HARD_RELATION_CODES.has(type.code)).map((type) => type.id)
+  );
+  for (const relation of context.relations) {
+    if (!hardTypeIds.has(relation.type_id)) continue;
+    if (visible.has(relation.source_id)) visible.add(relation.target_id);
+    if (visible.has(relation.target_id)) visible.add(relation.source_id);
+  }
+  return visible;
 }
 
 export interface CharacterBoardData {
@@ -77,6 +146,10 @@ export interface CharacterStore {
   error: string;
   notice: string;
   filters: CharacterFilters;
+  /** 角色 → 知识库标签索引（标签过滤控件候选项） */
+  tagIndex: CharacterTagIndex;
+  /** 标签过滤上下文（关系与类型用于硬邻居保护） */
+  tagContext: CharacterTagFilterContext | undefined;
   selectedCharacterId: string | null;
   selectedRelationId: string | null;
   lastLayoutSnapshot: CharacterPositionUpdate[] | null;
@@ -102,10 +175,13 @@ export function useCharacterStore(): CharacterStore {
 
 export function filterCharacters(
   characters: CharacterBoardResponse['characters'],
-  filters: CharacterFilters
+  filters: CharacterFilters,
+  tagContext?: CharacterTagFilterContext
 ): CharacterBoardResponse['characters'] {
   const keyword = (filters.keyword ?? '').trim().toLowerCase();
+  const taggedIds = resolveTaggedCharacterIds(characters, filters, tagContext);
   return characters.filter((character) => {
+    if (taggedIds && !taggedIds.has(character.id)) return false;
     if (keyword) {
       const haystack = [character.name, character.six_dim.country_region, character.six_dim.faith, character.six_dim.faction, character.six_dim.race, character.six_dim.occupation, character.six_dim.age_band]
         .filter((v): v is string => v != null)
