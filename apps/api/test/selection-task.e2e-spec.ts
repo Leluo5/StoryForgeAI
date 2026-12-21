@@ -416,6 +416,31 @@ describe('editor selection AI task flow (real PostgreSQL)', () => {
     expect(changeCount.n).toBe(1);
   });
 
+  // ── 8.1 并发接受（D-3 B1 锁序：章节 → 任务） ──
+
+  it('serializes concurrent accepts on the same chapter into a single write', async () => {
+    const taskId = await createTask(await payload());
+    const candidateId = await appendCandidate(taskId);
+    const base = (await readChapter()).version;
+
+    // 同候选同 base_version 并发接受：先到者持章节锁写正文，
+    // 后到者在章节锁上排队，解锁后命中「已消费 + 同 base_version」幂等回放。
+    const acceptUrl = `/api/v1/editor/selection-tasks/${taskId}/candidates/${candidateId}/accept`;
+    const [left, right] = await Promise.all([
+      post(acceptUrl, { base_version: base, idempotency_key: randomUUID() }),
+      post(acceptUrl, { base_version: base, idempotency_key: randomUUID() })
+    ]);
+
+    // 两侧都成功（无死锁、无 500），且回放同一修订集；正文只推进一个版本
+    expect([left.status, right.status]).toEqual([200, 200]);
+    expect(left.body.data.revision_set_id).toBe(right.body.data.revision_set_id);
+    expect(await readChapter()).toMatchObject({ version: base + 1 });
+    const [sets] = await dataSource.query(
+      'SELECT count(*)::int AS n FROM revision_sets WHERE actor_id = $1 AND ai_set = true', [taskId]
+    );
+    expect(sets.n).toBe(1);
+  });
+
   // ── 9. 拒绝零写入 ──
 
   it('rejects a candidate with 204 and performs zero writes', async () => {

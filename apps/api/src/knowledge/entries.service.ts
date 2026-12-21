@@ -30,6 +30,7 @@ import type {
   KnowledgeEntryVisibilityResponse,
   KnowledgeSearchQuery,
   KnowledgeSearchResponse,
+  KnowledgeTagRef,
   FeatureSettingValue
 } from '@storyforge/contracts';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
@@ -43,7 +44,7 @@ import { buildEntryFlags, buildEntryPreview } from './knowledge-preview';
 import { env } from '../config/env';
 import { normalizeTitleKey } from './knowledge.service';
 import { clearNovelCharacterLinks } from './novel-character-links';
-import { toTagDomainScope } from './tag-domain';
+import { toTagDomainScope, tagSlug } from './tag-domain';
 import { decodeCursor, encodeCursor, KNOWLEDGE_EXCERPT_MAX, KNOWLEDGE_TAG_COUNT_MAX } from '@storyforge/contracts';
 import {
   KNOWLEDGE_TYPE_DETECTION,
@@ -125,10 +126,11 @@ function hasOutline(outline: unknown): boolean {
 
 function toSummary(
   entity: KnowledgeEntryEntity,
-  tagNames: string[],
+  tagRefs: KnowledgeTagRef[],
   refWorkCount: number | undefined,
   previewEnabled: boolean
 ): KnowledgeEntrySummary {
+  const tagNames = tagRefs.map((tag) => tag.name);
   return {
     kind: 'entry',
     id: entity.id,
@@ -139,6 +141,8 @@ function toSummary(
     title: entity.title,
     excerpt: entity.original_text.slice(0, KNOWLEDGE_EXCERPT_MAX),
     tags: tagNames,
+    // D-5 C 标签双出参：与 tags 同序的标签引用
+    tag_refs: tagRefs,
     structure_status: entity.structure_status as KnowledgeEntrySummary['structure_status'],
     ...(entity.outline_status ? { outline_status: entity.outline_status as KnowledgeEntrySummary['outline_status'] } : {}),
     favorite: entity.favorite,
@@ -172,11 +176,11 @@ function toSummary(
 // 条目 → 详情（含原文 / 结构化 / 大纲 / 版本）
 function toDetail(
   entity: KnowledgeEntryEntity,
-  tagNames: string[],
+  tagRefs: KnowledgeTagRef[],
   refWorkCount: number | undefined,
   previewEnabled: boolean
 ): KnowledgeEntryDetail {
-  const base = toSummary(entity, tagNames, refWorkCount, previewEnabled);
+  const base = toSummary(entity, tagRefs, refWorkCount, previewEnabled);
   return {
     ...base,
     original_text: entity.original_text,
@@ -255,34 +259,87 @@ async function mustFindOwned(
   return entity;
 }
 
-// 读取条目标签名
-async function loadTagNames(manager: EntityManager, entryId: string): Promise<string[]> {
-  const rows = await manager.getRepository(KnowledgeEntryTagEntity).find({
-    where: { entry_id: entryId }
-  });
-  if (rows.length === 0) return [];
-  const tagIds = rows.map((r) => r.tag_id);
-  const tags = await manager.getRepository(KnowledgeTagEntity).find({ where: { id: In(tagIds) } });
-  return tags.map((t) => t.name).sort();
+// ───────────────────────── D-5 方案 C：标签双出参 ─────────────────────────
+// 标签解析统一复用 tag-domain.slug 规则：slug 为归一化稳定键（与迁移 name_key 一致）。
+
+export function toTagRef(tag: KnowledgeTagEntity): KnowledgeTagRef {
+  return {
+    slug: tag.slug,
+    name: tag.name,
+    scope: tag.scope === 'work' ? 'work' : 'author',
+    work_id: tag.work_id ?? null
+  };
 }
 
-// 确保标签存在并按名返回实体（按库名复用；同名同库不重复）
-async function ensureTags(
+// 与旧 `tags` 顺序一致：按 name 升序；同名双域标签再按 slug/scope/work_id 稳定排序
+function compareTagRef(a: KnowledgeTagRef, b: KnowledgeTagRef): number {
+  if (a.name !== b.name) return a.name < b.name ? -1 : 1;
+  if (a.slug !== b.slug) return a.slug < b.slug ? -1 : 1;
+  if (a.scope !== b.scope) return a.scope < b.scope ? -1 : 1;
+  const aw = a.work_id ?? '';
+  const bw = b.work_id ?? '';
+  return aw < bw ? -1 : aw > bw ? 1 : 0;
+}
+
+/**
+ * 批量读取条目标签引用（一次 entry_tags + 一次 tags 查询，避免 N+1）。
+ * 返回 Map：每个入参 entryId 均有值（无标签为 []）；同一条目内按 tag id 去重后排序。
+ */
+export async function loadTagRefsForEntries(
+  runner: DataSource | EntityManager,
+  entryIds: string[]
+): Promise<Map<string, KnowledgeTagRef[]>> {
+  const refs = new Map<string, KnowledgeTagRef[]>();
+  const ids = [...new Set(entryIds)];
+  for (const id of ids) refs.set(id, []);
+  if (ids.length === 0) return refs;
+
+  const links = await runner
+    .getRepository(KnowledgeEntryTagEntity)
+    .find({ where: { entry_id: In(ids) } });
+  if (links.length === 0) return refs;
+
+  const tagIds = [...new Set(links.map((link) => link.tag_id))];
+  const tags = await runner.getRepository(KnowledgeTagEntity).find({ where: { id: In(tagIds) } });
+  const tagById = new Map(tags.map((tag) => [tag.id, tag]));
+
+  const byEntry = new Map<string, Map<string, KnowledgeTagEntity>>();
+  for (const link of links) {
+    const tag = tagById.get(link.tag_id);
+    if (!tag) continue;
+    let entryTags = byEntry.get(link.entry_id);
+    if (!entryTags) {
+      entryTags = new Map();
+      byEntry.set(link.entry_id, entryTags);
+    }
+    if (!entryTags.has(tag.id)) entryTags.set(tag.id, tag);
+  }
+  for (const [entryId, entryTags] of byEntry) {
+    refs.set(entryId, [...entryTags.values()].map(toTagRef).sort(compareTagRef));
+  }
+  return refs;
+}
+
+// 解析输入标签 token：展示名与 slug 均按 tagSlug() 归一化后命中既有标签（slug 优先），
+// 未命中才以输入值作展示名新建；同一归一化 slug 在一次请求内只解析一次（首次出现优先）。
+async function resolveTags(
   manager: EntityManager,
   authorId: string,
   scope: 'global' | 'work',
   workId: string | null,
-  names: string[]
+  tokens: string[]
 ): Promise<KnowledgeTagEntity[]> {
   const tagRepo = manager.getRepository(KnowledgeTagEntity);
   const result: KnowledgeTagEntity[] = [];
-  for (const rawName of names) {
-    const name = rawName.trim();
-    if (!name) continue;
-    const nameKey = normalizeTitleKey(name);
+  const seen = new Set<string>();
+  for (const rawToken of tokens) {
+    const value = rawToken.trim();
+    if (!value) continue;
+    const slug = tagSlug(value);
+    if (!slug) continue;
     const where = scope === 'global'
-      ? { owner_id: authorId, scope: 'author' as const, slug: nameKey }
-      : { work_id: workId ?? '', scope: 'work' as const, slug: nameKey };
+      ? { owner_id: authorId, scope: 'author' as const, slug }
+      : { work_id: workId ?? '', scope: 'work' as const, slug };
     let tag = await tagRepo.findOneBy(where);
     if (!tag) {
       tag = tagRepo.create({
@@ -290,15 +347,17 @@ async function ensureTags(
         owner_id: authorId,
         scope: toTagDomainScope(scope),
         work_id: scope === 'work' ? (workId ?? '') : null,
-        slug: nameKey,
-        name
+        slug,
+        name: value
       });
-      await tagRepo.save(tag).catch((err: { code?: string }) => {
+      tag = await tagRepo.save(tag).catch((err: { code?: string }) => {
         // 并发同名：唯一索引冲突则重查
         if (err?.code === '23505') return tagRepo.findOneByOrFail(where);
         throw err;
       });
     }
+    if (seen.has(tag.id)) continue; // name 与 slug 指向同一标签：保留首次解析结果
+    seen.add(tag.id);
     result.push(tag);
   }
   return result;
@@ -312,33 +371,23 @@ async function replaceEntryTags(
   scope: 'global' | 'work',
   workId: string | null,
   names: string[]
-): Promise<string[]> {
+): Promise<KnowledgeTagRef[]> {
   const linkRepo = manager.getRepository(KnowledgeEntryTagEntity);
   await linkRepo.delete({ entry_id: entryId });
   if (names.length === 0) return [];
-  const tags = await ensureTags(manager, authorId, scope, workId, names);
+  const tags = await resolveTags(manager, authorId, scope, workId, names);
   for (const tag of tags) {
     await linkRepo.insert({ entry_id: entryId, tag_id: tag.id }).catch((err: { code?: string }) => {
       if (err?.code === '23505') return; // 已存在
       throw err;
     });
   }
-  return tags.map((t) => t.name).sort();
+  return tags.map(toTagRef).sort(compareTagRef);
 }
 
-// 接口契约 §5.4：标签可传 slug 或展示名，服务端按 slug 归一（同名同库复用）
-function normalizeTagInputs(values: string[]): Array<{ slug: string; name: string }> {
-  const seen = new Set<string>();
-  const result: Array<{ slug: string; name: string }> = [];
-  for (const raw of values) {
-    const name = raw.trim();
-    if (!name) continue;
-    const slug = normalizeTitleKey(name);
-    if (!slug || seen.has(slug)) continue;
-    seen.add(slug);
-    result.push({ slug, name });
-  }
-  return result;
+// 接口契约 §5.4：标签可传 slug 或展示名，统一走 tagSlug() 归一（与 D-5 方案 C 同口径）
+function normalizeTagSlug(value: string): string {
+  return tagSlug(value);
 }
 
 /**
@@ -356,53 +405,23 @@ async function applyIncrementalEntryTags(
 ): Promise<{ tags: string[]; changed: boolean }> {
   const tagRepo = manager.getRepository(KnowledgeTagEntity);
   const linkRepo = manager.getRepository(KnowledgeEntryTagEntity);
-  const removeSlugs = new Set(normalizeTagInputs(remove).map((item) => item.slug));
-  const addInputs = normalizeTagInputs(add).filter((item) => !removeSlugs.has(item.slug));
+
+  const removeSlugs = new Set(remove.map(normalizeTagSlug).filter(Boolean));
+  const addTokens = add
+    .map((token) => token.trim())
+    .filter((token) => token.length > 0 && !removeSlugs.has(normalizeTagSlug(token)));
+  const added = await resolveTags(manager, authorId, scope, workId, addTokens);
 
   const links = await linkRepo.find({ where: { entry_id: entryId } });
   const currentTags = links.length
     ? await tagRepo.find({ where: { id: In(links.map((link) => link.tag_id)) } })
     : [];
   const currentSlugs = new Set(currentTags.map((tag) => tag.slug));
-  const tagBySlug = new Map(currentTags.map((tag) => [tag.slug, tag]));
-
-  // 复用库内已有标签（slug 命中即复用；add 可传展示名）
-  const addSlugs = addInputs.map((item) => item.slug);
-  if (addSlugs.length > 0) {
-    const existing = await tagRepo.find({
-      where:
-        scope === 'global'
-          ? { owner_id: authorId, scope: 'author' as const, slug: In(addSlugs) }
-          : { work_id: workId ?? '', scope: 'work' as const, slug: In(addSlugs) }
-    });
-    for (const tag of existing) tagBySlug.set(tag.slug, tag);
-  }
-
-  // 仅 add 且库内不存在的标签才新建，避免 remove 语义产生孤儿标签
-  for (const input of addInputs) {
-    if (tagBySlug.has(input.slug)) continue;
-    const where =
-      scope === 'global'
-        ? { owner_id: authorId, scope: 'author' as const, slug: input.slug }
-        : { work_id: workId ?? '', scope: 'work' as const, slug: input.slug };
-    const created = tagRepo.create({
-      id: crypto.randomUUID(),
-      owner_id: authorId,
-      scope: toTagDomainScope(scope),
-      work_id: scope === 'work' ? (workId ?? '') : null,
-      slug: input.slug,
-      name: input.name
-    });
-    const saved = await tagRepo.save(created).catch(async (err: { code?: string }) => {
-      // 并发同名：唯一索引冲突则复用已有标签
-      if (err?.code === '23505') return tagRepo.findOneByOrFail(where);
-      throw err;
-    });
-    tagBySlug.set(input.slug, saved);
-  }
+  const tagBySlug = new Map<string, KnowledgeTagEntity>();
+  for (const tag of [...currentTags, ...added]) tagBySlug.set(tag.slug, tag);
 
   const desiredSlugs = new Set(currentSlugs);
-  for (const input of addInputs) desiredSlugs.add(input.slug);
+  for (const tag of added) desiredSlugs.add(tag.slug);
   for (const slug of removeSlugs) desiredSlugs.delete(slug);
 
   // 标签总数不超过契约上限（列表/详情 tags 数组 max 20，超限会让客户端解析失败）
@@ -429,8 +448,9 @@ async function applyIncrementalEntryTags(
     });
   }
 
+  const tagRefs = (await loadTagRefsForEntries(manager, [entryId])).get(entryId) ?? [];
   return {
-    tags: await loadTagNames(manager, entryId),
+    tags: tagRefs.map((tag) => tag.name),
     changed: toRemove.length > 0 || toInsert.length > 0
   };
 }
@@ -636,15 +656,25 @@ export class KnowledgeEntriesService {
         throw err;
       }
 
-      const tagNames = input.tags ?? [];
-      await replaceEntryTags(manager, entity.id, authorId, effectiveScope, workId, tagNames);
+      const tagRefs = await replaceEntryTags(
+        manager,
+        entity.id,
+        authorId,
+        effectiveScope,
+        workId,
+        input.tags ?? []
+      );
 
       // 初始 search_text
-      const finalTags = await loadTagNames(manager, entity.id);
-      entity.search_text = computeSearchText(title, finalTags, entity.structured, entity.original_text);
+      entity.search_text = computeSearchText(
+        title,
+        tagRefs.map((tag) => tag.name),
+        entity.structured,
+        entity.original_text
+      );
       await repo.save(entity);
 
-      return toDetail(entity, finalTags, undefined, previewEnabled);
+      return toDetail(entity, tagRefs, undefined, previewEnabled);
     });
   }
 
@@ -661,10 +691,10 @@ export class KnowledgeEntriesService {
       const entity = await mustFindOwned(manager, authorId, entryId, opts.scope);
       if (entity.deleted_at) throw new NotFoundException('Knowledge entry not found');
       const previewEnabled = await this.resolvePreviewEnabled(authorId, entity.work_id);
-      const tags = await loadTagNames(manager, entity.id);
+      const tagRefs = (await loadTagRefsForEntries(manager, [entity.id])).get(entity.id) ?? [];
       // T11：详情同样返回引用计数（0 时不输出字段）
       const refCounts = await this.countReferencesByEntryIds(authorId, [entity.id]);
-      return toDetail(entity, tags, refCounts.get(entity.id), previewEnabled);
+      return toDetail(entity, tagRefs, refCounts.get(entity.id), previewEnabled);
     });
   }
 
@@ -734,19 +764,24 @@ export class KnowledgeEntriesService {
         dirty = true;
       }
 
-      let tagNames = await loadTagNames(manager, entity.id);
+      let tagRefs = (await loadTagRefsForEntries(manager, [entity.id])).get(entity.id) ?? [];
       if (patch.tags !== undefined) {
-        tagNames = await replaceEntryTags(manager, entity.id, authorId, scope, workId, patch.tags);
+        tagRefs = await replaceEntryTags(manager, entity.id, authorId, scope, workId, patch.tags);
         dirty = true;
       }
 
       if (dirty) {
         entity.version += 1;
-        entity.search_text = computeSearchText(entity.title, tagNames, entity.structured, entity.original_text);
+        entity.search_text = computeSearchText(
+          entity.title,
+          tagRefs.map((tag) => tag.name),
+          entity.structured,
+          entity.original_text
+        );
         await repo.save(entity);
       }
 
-      return toDetail(entity, tagNames, undefined, previewEnabled);
+      return toDetail(entity, tagRefs, undefined, previewEnabled);
     });
   }
 
@@ -940,10 +975,13 @@ export class KnowledgeEntriesService {
       ? await this.countReferencesByEntryIds(authorId, page.map((entity) => entity.id))
       : new Map<string, number>();
 
+    // D-5 C：当前页标签一次批量读取（两次查询），生成 tags + tag_refs，避免 N+1。
+    const tagRefsByEntry = await loadTagRefsForEntries(this.dataSource, page.map((entity) => entity.id));
+
     const summaries: KnowledgeEntrySummary[] = [];
     for (const entity of page) {
-      const tags = await this.loadTagsForEntries(entity.id);
-      summaries.push(toSummary(entity, tags, refCounts.get(entity.id), previewEnabled));
+      const tagRefs = tagRefsByEntry.get(entity.id) ?? [];
+      summaries.push(toSummary(entity, tagRefs, refCounts.get(entity.id), previewEnabled));
     }
 
     const nextCursor = hasMore && page.length > 0
@@ -951,18 +989,6 @@ export class KnowledgeEntriesService {
       : null;
 
     return { items: summaries, total: summaries.length, next_cursor: nextCursor };
-  }
-
-  private async loadTagsForEntries(entryId: string): Promise<string[]> {
-    const rows = await this.dataSource.getRepository(KnowledgeEntryTagEntity).find({
-      where: { entry_id: entryId }
-    });
-    if (rows.length === 0) return [];
-    const tagIds = rows.map((r) => r.tag_id);
-    const tags = await this.dataSource.getRepository(KnowledgeTagEntity).find({
-      where: { id: In(tagIds) }
-    });
-    return tags.map((t) => t.name).sort();
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -1129,7 +1155,8 @@ export class KnowledgeEntriesService {
       }
 
       // 标签按目标域重建（作者域 ↔ 作品域），名称保持不变
-      const tagNames = await loadTagNames(manager, entity.id);
+      const currentRefs = (await loadTagRefsForEntries(manager, [entity.id])).get(entity.id) ?? [];
+      const tagNames = currentRefs.map((tag) => tag.name);
       const nextScope: 'global' | 'work' = input.visibility === 'work' ? 'work' : 'global';
       await replaceEntryTags(manager, entity.id, authorId, nextScope, targetWorkId, tagNames);
 
@@ -1245,8 +1272,13 @@ export class KnowledgeEntriesService {
   async refreshSearchText(authorId: string, entryId: string): Promise<{ ok: true }> {
     return this.dataSource.transaction(async (manager) => {
       const entity = await this.mustFindActive(manager, authorId, entryId);
-      const tagNames = await loadTagNames(manager, entity.id);
-      entity.search_text = computeSearchText(entity.title, tagNames, entity.structured, entity.original_text);
+      const tagRefs = (await loadTagRefsForEntries(manager, [entity.id])).get(entity.id) ?? [];
+      entity.search_text = computeSearchText(
+        entity.title,
+        tagRefs.map((tag) => tag.name),
+        entity.structured,
+        entity.original_text
+      );
       await manager.save(entity);
       return { ok: true };
     });

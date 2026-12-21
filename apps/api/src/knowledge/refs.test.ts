@@ -40,6 +40,23 @@ describe('KnowledgeRefsService · 引用', () => {
     expect(result[0]!.ref_status).toBe('active');
   });
 
+  it('引用创建与列表带 tag_refs（D-5 C 双出参）', async () => {
+    const g = await entries.createEntry(fixture.authorId, {
+      scope: 'global',
+      title: '带标签被引用条目',
+      text: '带标签被引用条目唯一正文。',
+      tags: ['被引']
+    });
+    const created = await refs.createRefs(fixture.authorId, fixture.workId, [g.id]);
+    expect(created[0]!.tag_refs).toEqual([
+      { slug: '被引', name: '被引', scope: 'author', work_id: null }
+    ]);
+    const listed = await refs.listRefs(fixture.authorId, fixture.workId);
+    expect(listed[0]!.tag_refs).toEqual([
+      { slug: '被引', name: '被引', scope: 'author', work_id: null }
+    ]);
+  });
+
   it('批量引用：跳过不存在的全局条目', async () => {
     const result = await refs.createRefs(fixture.authorId, fixture.workId, [
       '00000000-0000-0000-0000-000000000000'

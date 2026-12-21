@@ -23,7 +23,7 @@ export const SEED_LIMITS: Record<SubgraphTaskType, number> = {
   duet: 2
 };
 
-/** 任务类型 → 抽取策略（技术方案 §4.2） */
+/** 任务类型 → 抽取策略（技术方案 §4.2）：duet 两焦点走成对最短路径（C） */
 export const STRATEGY_BY_TASK_TYPE: Record<SubgraphTaskType, SubgraphStrategy> = {
   scene_write: 'E',
   plot_derive: 'E',

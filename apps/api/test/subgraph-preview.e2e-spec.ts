@@ -24,6 +24,11 @@ describe('subgraph preview (M3c-7 T07, real PostgreSQL)', () => {
   let focusId: string;
   let loverId: string;
   let enemyId: string;
+  // P2（ally）链路 a—中间人—b：E 不因 P2 入图，用于断言 meta.strategy 与实际执行一致
+  let p2LeftId: string;
+  let p2MiddleId: string;
+  let p2RightId: string;
+  let soloId: string;
   let switchedOriginal: boolean | null = null;
 
   beforeAll(async () => {
@@ -112,6 +117,13 @@ describe('subgraph preview (M3c-7 T07, real PostgreSQL)', () => {
     enemyId = await createCharacter('裴烬', { identity: '敌国暗探', personality: '阴鸷、多疑' });
     await createRelation(focusId, loverId, 'emotion_lover');
     await createRelation(focusId, enemyId, 'camp_nemesis');
+
+    p2LeftId = await createCharacter('苏合', { identity: '商队领队', personality: '圆滑' });
+    p2MiddleId = await createCharacter('周济', { identity: '驿站掌柜', personality: '热心' });
+    p2RightId = await createCharacter('白芨', { identity: '游医', personality: '寡言' });
+    await createRelation(p2LeftId, p2MiddleId, 'camp_ally');
+    await createRelation(p2MiddleId, p2RightId, 'camp_ally');
+    soloId = await createCharacter('孤鸿', { identity: '独行剑客', personality: '冷僻' });
   }
 
   async function createCharacter(
@@ -218,6 +230,37 @@ describe('subgraph preview (M3c-7 T07, real PostgreSQL)', () => {
     expect(scene.body.data.meta.budget).toBe(600);
   });
 
+  it('duet 的 meta.strategy 与实际执行一致：C 走 BFS 最短路径，P2 链路入图', async () => {
+    const response = await post(previewUrl(workId), {
+      task_type: 'duet',
+      focus_character_ids: [p2LeftId, p2RightId]
+    }).expect(200);
+    const data = response.body.data;
+
+    expect(data.meta.strategy).toBe('C');
+    expect(data.meta.seed_ids).toEqual([p2LeftId, p2RightId]);
+    // C：苏合—周济—白芨 的 P2 最短路径必须入图（3 点 2 边），meta 声称 C 与实际一致
+    expect(data.nodes.map((node: { name: string }) => node.name).sort()).toEqual(
+      ['苏合', '周济', '白芨'].sort()
+    );
+    expect(data.edges).toHaveLength(2);
+  });
+
+  it('duet 无路径时仅两点无边，meta.strategy 仍为 C（边界）', async () => {
+    const response = await post(previewUrl(workId), {
+      task_type: 'duet',
+      focus_character_ids: [p2LeftId, soloId]
+    }).expect(200);
+    const data = response.body.data;
+
+    expect(data.meta.strategy).toBe('C');
+    expect(data.nodes.map((node: { name: string }) => node.name).sort()).toEqual(
+      ['苏合', '孤鸿'].sort()
+    );
+    expect(data.edges).toEqual([]);
+    expect(data.meta.reasons).toEqual([]);
+  });
+
   it('跨作品返回 404，不泄露资源存在性（D11）', async () => {
     await post(previewUrl(otherAuthorWorkId), {
       task_type: 'scene_write',
@@ -236,6 +279,14 @@ describe('subgraph preview (M3c-7 T07, real PostgreSQL)', () => {
     expect(response.body.data.edges).toEqual([]);
     expect(response.body.data.rendered).toBe('');
     expect(response.body.data.meta.reasons).toEqual(['no_seed']);
+
+    // 边界：duet 只有一名焦点同样无种子
+    const oneFocus = await post(previewUrl(workId), {
+      task_type: 'duet',
+      focus_character_ids: [focusId]
+    }).expect(200);
+    expect(oneFocus.body.data.meta.seed_ids).toEqual([]);
+    expect(oneFocus.body.data.meta.reasons).toEqual(['no_seed']);
   });
 
   it('开关关闭返回空子图且不查图谱（D14）', async () => {

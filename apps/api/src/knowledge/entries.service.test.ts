@@ -343,6 +343,111 @@ describe('KnowledgeEntriesService · summary 库摘要（T21 补漏点2）', () 
 
 // ── R10：批量操作端点（07-变更任务规划 §R10） ──
 // 口径：跨作者/跨作品条目计入 rejected；部分失败不整批回滚；权限沿用条目级校验。
+describe('KnowledgeEntriesService · D-5 标签双出参', () => {
+  const authorRef = (name: string, slug = name) => ({
+    slug,
+    name,
+    scope: 'author' as const,
+    work_id: null
+  });
+
+  it('创建与详情：tags 保持展示名，tag_refs 带 slug/scope/work_id', async () => {
+    const created = await service.createEntry(
+      fixture.authorId,
+      createInput({ title: '双出参条目', text: '双出参详情唯一正文。', tags: ['世界观', 'Sci-Fi'] })
+    );
+    // tags 仍按旧口径：展示名数组、按 name 升序
+    expect(created.tags).toEqual(['Sci-Fi', '世界观']);
+    expect(created.tag_refs).toEqual([authorRef('Sci-Fi', 'scifi'), authorRef('世界观')]);
+    expect(created.tag_refs!.map((ref) => ref.name)).toEqual(created.tags);
+
+    const detail = await service.getEntry(fixture.authorId, created.id, { scope: 'global' });
+    expect(detail.tags).toEqual(created.tags);
+    expect(detail.tag_refs).toEqual(created.tag_refs);
+  });
+
+  it('列表：每条摘要都带 tag_refs，且与 tags 同序', async () => {
+    await service.createEntry(
+      fixture.authorId,
+      createInput({ title: '列表甲', text: '列表甲唯一正文。', tags: ['乙', '甲'] })
+    );
+    await service.createEntry(
+      fixture.authorId,
+      createInput({ title: '列表乙', text: '列表乙唯一正文。', tags: ['丙'] })
+    );
+    const page = await list('global');
+    expect(page.items).toHaveLength(2);
+    for (const item of page.items) {
+      expect(item.tag_refs!.map((ref) => ref.name)).toEqual(item.tags);
+      for (const ref of item.tag_refs!) {
+        expect(ref.scope).toBe('author');
+        expect(ref.work_id).toBeNull();
+      }
+    }
+    const first = page.items.find((item) => item.title === '列表甲')!;
+    expect(first.tag_refs).toEqual([authorRef('乙'), authorRef('甲')]);
+  });
+
+  it('输入兼容 slug：命中既有标签并复用展示名，不新建同名标签', async () => {
+    const created = await service.createEntry(
+      fixture.authorId,
+      createInput({ title: 'slug 输入源', text: 'slug 输入源唯一正文。', tags: ['Sci-Fi'] })
+    );
+    const slug = created.tag_refs![0]!.slug;
+    expect(slug).toBe('scifi');
+
+    const target = await service.createEntry(
+      fixture.authorId,
+      createInput({ title: 'slug 输入目标', text: 'slug 输入目标唯一正文。', tags: [] })
+    );
+    const updated = await service.updateEntry(fixture.authorId, target.id, {
+      tags: [slug],
+      expected_version: 1
+    });
+    expect(updated.tags).toEqual(['Sci-Fi']);
+    expect(updated.tag_refs).toEqual([authorRef('Sci-Fi', 'scifi')]);
+    const tagCount = await fixture.dataSource
+      .getRepository(KnowledgeTagEntity)
+      .count({ where: { owner_id: fixture.authorId } });
+    expect(tagCount).toBe(1);
+  });
+
+  it('同一请求同时给展示名与 slug：归一化后去重，只保留一条关联', async () => {
+    const created = await service.createEntry(
+      fixture.authorId,
+      createInput({
+        title: '去重条目',
+        text: '标签去重唯一正文。',
+        tags: ['Sci-Fi', 'scifi', 'Sci-Fi']
+      })
+    );
+    expect(created.tags).toEqual(['Sci-Fi']);
+    expect(created.tag_refs).toEqual([authorRef('Sci-Fi', 'scifi')]);
+    const tagCount = await fixture.dataSource
+      .getRepository(KnowledgeTagEntity)
+      .count({ where: { owner_id: fixture.authorId } });
+    expect(tagCount).toBe(1);
+    const linkCount = await fixture.dataSource
+      .getRepository(KnowledgeEntryTagEntity)
+      .count({ where: { entry_id: created.id } });
+    expect(linkCount).toBe(1);
+  });
+
+  it('作品域标签：tag_refs 的 scope=work 且带 work_id', async () => {
+    const created = await service.createEntry(fixture.authorId, {
+      scope: 'work',
+      work_id: fixture.workId,
+      title: '作品标签条目',
+      text: '作品域标签唯一正文。',
+      tags: ['本地标签']
+    });
+    expect(created.tags).toEqual(['本地标签']);
+    expect(created.tag_refs).toEqual([
+      { slug: '本地标签', name: '本地标签', scope: 'work', work_id: fixture.workId }
+    ]);
+  });
+});
+
 describe('KnowledgeEntriesService · R10 批量操作', () => {
   it('batchExport：本作者条目成功，跨作者条目 rejected', async () => {
     const mine = await service.createEntry(fixture.authorId, createInput({ title: '我的条目', text: '批量导出我的唯一正文。' }));

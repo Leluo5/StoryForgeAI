@@ -241,3 +241,29 @@ describe('KnowledgeSearchService · 作品库 CTE 合并全局引用', () => {
     ).rejects.toBeInstanceOf(Error);
   });
 });
+
+describe('KnowledgeSearchService · D-5 标签双出参', () => {
+  it('全局检索结果带 tag_refs，与 tags 同序', async () => {
+    await makeGlobal('带标签检索条目', '带标签检索正文内容。', { tags: ['伏笔', 'Sci-Fi'] });
+    const res = await search.search(fixture.authorId, { scope: 'global', keyword: '带标签检索' });
+    expect(res.items).toHaveLength(1);
+    const item = res.items[0]!;
+    expect(item.tags).toEqual(['Sci-Fi', '伏笔']);
+    expect(item.tag_refs).toEqual([
+      { slug: 'scifi', name: 'Sci-Fi', scope: 'author', work_id: null },
+      { slug: '伏笔', name: '伏笔', scope: 'author', work_id: null }
+    ]);
+    expect(item.tag_refs!.map((ref) => ref.name)).toEqual(item.tags);
+  });
+
+  it('作品库引用行同样带 tag_refs', async () => {
+    const global = await makeGlobal('被引用标签条目', '被引用标签正文内容。', { tags: ['引用标签'] });
+    await refs.createRefs(fixture.authorId, fixture.workId, [global.id]);
+    const res = await search.search(fixture.authorId, { scope: 'work', work_id: fixture.workId });
+    const item = res.items.find((i) => i.id === global.id)!;
+    expect(item.tags).toEqual(['引用标签']);
+    expect(item.tag_refs).toEqual([
+      { slug: '引用标签', name: '引用标签', scope: 'author', work_id: null }
+    ]);
+  });
+});
