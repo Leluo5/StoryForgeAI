@@ -24,9 +24,11 @@ import {
   knowledgeBatchDeleteRequestSchema,
   knowledgeBatchExportRequestSchema,
   knowledgeBatchFlagsRequestSchema,
+  knowledgeBatchTagsRequestSchema,
   knowledgeEntryCreateRequestSchema,
   knowledgeEntryPatchRequestSchema,
   knowledgeEntryPurgeRequestSchema,
+  knowledgeEntryTagsPatchRequestSchema,
   knowledgeEntryVisibilityRequestSchema,
   knowledgeFlagsRequestSchema,
   knowledgeRestructureRequestSchema,
@@ -37,9 +39,11 @@ import type {
   KnowledgeBatchDeleteRequest,
   KnowledgeBatchExportRequest,
   KnowledgeBatchFlagsRequest,
+  KnowledgeBatchTagsRequest,
   KnowledgeEntryCreateRequest,
   KnowledgeEntryPatchRequest,
   KnowledgeEntryPurgeRequest,
+  KnowledgeEntryTagsPatchRequest,
   KnowledgeEntryVisibilityRequest,
   KnowledgeFlagsRequest,
   KnowledgeRestructureRequest,
@@ -262,6 +266,42 @@ export class KnowledgeEntriesController {
     if (body.favorite !== undefined) flags.favorite = body.favorite;
     if (body.pinned !== undefined) flags.pinned = body.pinned;
     return ok(request, await this.entries.batchFlags(request.author.id, body.entry_ids, flags));
+  }
+
+  // ── 接口契约 §5.4 条目标签增量（集合语义：先并 add，再减 remove） ──
+  // `batch/tags` 必须先于 `:entryId/tags` 声明，避免静态段被参数段抢注。
+
+  @Post('batch/tags')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CsrfGuard)
+  async batchTags(
+    @Req() request: AuthenticatedRequest,
+    @Body(new ZodValidationPipe(knowledgeBatchTagsRequestSchema)) body: KnowledgeBatchTagsRequest
+  ) {
+    return ok(
+      request,
+      await this.entries.patchTagsBatch(request.author.id, body.entry_ids, {
+        add: body.add,
+        remove: body.remove
+      })
+    );
+  }
+
+  @Post(':entryId/tags')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CsrfGuard)
+  async patchTags(
+    @Req() request: AuthenticatedRequest,
+    @Param('entryId') entryId: string,
+    @Body(new ZodValidationPipe(knowledgeEntryTagsPatchRequestSchema)) body: KnowledgeEntryTagsPatchRequest
+  ) {
+    return ok(
+      request,
+      await this.entries.patchTags(request.author.id, entryId, {
+        add: body.add,
+        remove: body.remove
+      })
+    );
   }
 
   // ── M3c-5 T12 引用预检（删除前影响面） ──

@@ -29,6 +29,7 @@ function makeController(featureSettings: Partial<FeatureSettingsService> | null)
     characters,
     {} as never,
     {} as never,
+    {} as never,
     featureSettings as FeatureSettingsService | null
   );
 }

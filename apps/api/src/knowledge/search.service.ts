@@ -11,20 +11,20 @@ import {
   NotFoundException,
   UnprocessableEntityException
 } from '@nestjs/common';
-import { DataSource, In } from 'typeorm';
+import { DataSource } from 'typeorm';
 import type {
   KnowledgeEntrySummary,
   KnowledgeEntryType,
   KnowledgeRefStatus,
   KnowledgeSearchQuery,
   KnowledgeSearchResponse,
+  KnowledgeTagRef,
   KnowledgeTimeField
 } from '@storyforge/contracts';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
-import { KnowledgeEntryTagEntity } from '../database/knowledge-entry-tag.entity';
-import { KnowledgeTagEntity } from '../database/knowledge-tag.entity';
 import { KnowledgeWorkRefEntity } from '../database/knowledge-work-ref.entity';
 import { WorkEntity } from '../database/work.entity';
+import { loadTagRefsForEntries } from './entries.service';
 
 // 契约未定义 INVALID_SORT（F3 T18 完成标准要求 422），按 T12/T17 先例以本地常量补充
 const INVALID_SORT = 'INVALID_SORT';
@@ -106,13 +106,13 @@ export class KnowledgeSearchService {
       rows = await this.queryWork(authorId, query.work_id, query, timeField, sortBy, sortDir, limit);
     }
 
-    // 组装摘要（仅本页）
+    // 组装摘要（仅本页）；标签一次批量读取后生成 tags + tag_refs，避免 N+1
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
+    const tagRefsByEntry = await loadTagRefsForEntries(this.dataSource, page.map((row) => row.id));
     const items: KnowledgeEntrySummary[] = [];
     for (const row of page) {
-      const tags = await this.loadTagNames(row.id);
-      items.push(this.toSummary(row, tags));
+      items.push(this.toSummary(row, tagRefsByEntry.get(row.id) ?? []));
     }
 
     // total 全量计数（同一 WHERE；回收站计数由调用方决定）
@@ -446,7 +446,7 @@ export class KnowledgeSearchService {
     return new Date(v as string);
   }
 
-  private toSummary(row: SearchRow, tags: string[]): KnowledgeEntrySummary {
+  private toSummary(row: SearchRow, tagRefs: KnowledgeTagRef[]): KnowledgeEntrySummary {
     const summary: KnowledgeEntrySummary = {
       kind: row.kind,
       id: row.id,
@@ -454,7 +454,9 @@ export class KnowledgeSearchService {
       type_source: row.type_source as KnowledgeEntrySummary['type_source'],
       title: row.title,
       excerpt: row.excerpt,
-      tags,
+      tags: tagRefs.map((tag) => tag.name),
+      // D-5 C 标签双出参：与 tags 同序
+      tag_refs: tagRefs,
       structure_status: row.structure_status as KnowledgeEntrySummary['structure_status'],
       favorite: row.favorite,
       pinned: row.pinned,
@@ -469,19 +471,6 @@ export class KnowledgeSearchService {
       summary.outline_status = row.outline_status as KnowledgeEntrySummary['outline_status'];
     }
     return summary;
-  }
-
-  private async loadTagNames(entryId: string): Promise<string[]> {
-    const rows = await this.dataSource.getRepository(KnowledgeEntryTagEntity).find({
-      where: { entry_id: entryId }
-    });
-    if (!rows.length) return [];
-    const tagIds = rows.map((r) => r.tag_id);
-    // 用 In() 展开为独立参数（裸数组会被 pg 驱动序列化成 PG 数组字面量，uuid 列报错）
-    const tags = await this.dataSource.getRepository(KnowledgeTagEntity).find({
-      where: { id: In(tagIds) }
-    });
-    return tags.map((t) => t.name).sort();
   }
 
   // 游标编码：base64(updatedAt|id)

@@ -159,6 +159,34 @@ describe('knowledge endpoints (real PostgreSQL)', () => {
     expect(typeof d.content_hash).toBe('string');
   });
 
+  it('returns tag_refs alongside tags for detail and list (D-5 C)', async () => {
+    const entryId = await createEntry('标签双出参正文内容。', {
+      title: '标签双出参',
+      tags: ['世界观', 'Sci-Fi']
+    });
+    const expectedRefs = [
+      { slug: 'scifi', name: 'Sci-Fi', scope: 'author', work_id: null },
+      { slug: '世界观', name: '世界观', scope: 'author', work_id: null }
+    ];
+
+    const detail = await get(`${entriesUrl}/${entryId}`).expect(200);
+    expect(detail.body.data.tags).toEqual(['Sci-Fi', '世界观']);
+    expect(detail.body.data.tag_refs).toEqual(expectedRefs);
+
+    const list = await get(`${entriesUrl}?scope=global`).expect(200);
+    const item = list.body.data.items.find((i: { id: string }) => i.id === entryId);
+    expect(item.tags).toEqual(['Sci-Fi', '世界观']);
+    expect(item.tag_refs).toEqual(expectedRefs);
+
+    // 输入兼容 slug：复用既有标签展示名，不新建重复标签
+    await patch(`${entriesUrl}/${entryId}`, { tags: ['scifi'], expected_version: 1 }).expect(200);
+    const afterPatch = await get(`${entriesUrl}/${entryId}`).expect(200);
+    expect(afterPatch.body.data.tags).toEqual(['Sci-Fi']);
+    expect(afterPatch.body.data.tag_refs).toEqual([
+      { slug: 'scifi', name: 'Sci-Fi', scope: 'author', work_id: null }
+    ]);
+  });
+
   it('lists entries with search response shape and cursor', async () => {
     await createEntry('第一篇文章：机器学习基础。');
     await createEntry('第二篇文章：深度学习进阶。');
@@ -281,6 +309,73 @@ describe('knowledge endpoints (real PostgreSQL)', () => {
     await del(`/api/v1/knowledge/tags/${tagId}`).expect(200);
     const afterDelete = await get('/api/v1/knowledge/tags?scope=global').expect(200);
     expect(afterDelete.body.data.some((t: { id: string }) => t.id === tagId)).toBe(false);
+  });
+
+  // 接口契约 §5.4：条目标签增量（避免全量重写 tags）
+  it('patches entry tags incrementally and keeps untouched tags', async () => {
+    const entryId = await createEntry('标签增量正文。', { tags: ['原有标签'] });
+
+    const added = await post(`/api/v1/knowledge/${entryId}/tags`, {
+      add: ['新增标签']
+    }).expect(200);
+    expect([...added.body.data.tags].sort()).toEqual(['原有标签', '新增标签'].sort());
+
+    const detail = await get(`${entriesUrl}/${entryId}`).expect(200);
+    expect([...detail.body.data.tags].sort()).toEqual(['原有标签', '新增标签'].sort());
+
+    const removed = await post(`/api/v1/knowledge/${entryId}/tags`, {
+      remove: ['原有标签']
+    }).expect(200);
+    expect(removed.body.data.tags).toEqual(['新增标签']);
+
+    // 写操作缺 CSRF → 403
+    await request(app.getHttpServer())
+      .post(`/api/v1/knowledge/${entryId}/tags`)
+      .set('Cookie', [session.cookie, session.csrf])
+      .send({ add: ['无令牌'] })
+      .expect(403);
+  });
+
+  it('batch patches tags and reports rejected entries without rolling back the batch', async () => {
+    const mineId = await createEntry('批量标签我的正文。');
+    const [{ AuthorEntity }, { KnowledgeEntryEntity }] = await Promise.all([
+      import('../src/database/author.entity'),
+      import('../src/database/knowledge-entry.entity')
+    ]);
+    const otherAuthor = await dataSource.getRepository(AuthorEntity).save({
+      email: `tag-other-${randomUUID()}@example.com`,
+      display_name: 'Tag Other Author',
+      password_hash: 'x'
+    });
+    const otherEntryId = randomUUID();
+    await dataSource.getRepository(KnowledgeEntryEntity).save(
+      dataSource.getRepository(KnowledgeEntryEntity).create({
+        id: otherEntryId,
+        owner_id: otherAuthor.id,
+        library_scope: 'global',
+        work_id: null,
+        entry_type: 'setting',
+        type_source: 'manual',
+        title: '他人标签条目',
+        title_key: '他人标签条目',
+        original_text: '他人标签正文',
+        content_hash: '1'.repeat(64),
+        search_text: '',
+        structure_status: 'ready',
+        version: 1,
+        origin: 'manual'
+      })
+    );
+
+    const response = await post('/api/v1/knowledge/batch/tags', {
+      entry_ids: [mineId, otherEntryId],
+      add: ['批量标签']
+    }).expect(200);
+    expect(response.body.data.updated).toEqual([mineId]);
+    expect(response.body.data.rejected).toEqual([otherEntryId]);
+
+    const detail = await get(`${entriesUrl}/${mineId}`).expect(200);
+    expect(detail.body.data.tags).toEqual(['批量标签']);
   });
 
   it('T04 creates author and work domain tags with scope/work_id', async () => {

@@ -182,4 +182,89 @@ describe('chapter cast projection (RA-4 T07, real PostgreSQL)', () => {
     await get(castUrl(workId, otherChapterId)).expect(404);
     await get(castUrl(otherWorkId, chapterId)).expect(404);
   });
+
+  // 右栏角色就地卡（工作台壳层-卷UI1-右侧面板 §4.2）：
+  // 一次返回身份、关系一跳与最近出场；归属校验与其他角色端点同口径。
+  it('returns the right-rail summary with identity, one-hop relations and recent appearances', async () => {
+    const focusId = await createCharacter('林昭');
+    const allyId = await createCharacter('苏晚');
+    const rivalId = await createCharacter('裴烬');
+    await recordAppearance(workId, chapterId, focusId, 'anchor', 1);
+
+    const { CharacterRelationTypeEntity } = await import(
+      '../src/database/character-relation-type.entity'
+    );
+    const { CharacterRelationEntity } = await import('../src/database/character-relation.entity');
+    const typeRepo = dataSource.getRepository(CharacterRelationTypeEntity);
+    const relationType = await typeRepo.save(
+      typeRepo.create({
+        id: randomUUID(),
+        work_id: workId,
+        code: 'master',
+        label: '师徒',
+        group_key: 'social',
+        group_label: '社会',
+        directed: true,
+        reverse_label: '弟子'
+      })
+    );
+    const relationRepo = dataSource.getRepository(CharacterRelationEntity);
+    await relationRepo.save([
+      relationRepo.create({
+        id: randomUUID(),
+        work_id: workId,
+        source_id: focusId,
+        target_id: allyId,
+        type_id: relationType.id,
+        directed: true,
+        pair_key: `${focusId}:${allyId}`,
+        label: '挚友',
+        reverse_label: '挚友',
+        color: '#123456',
+        line_style: 'solid',
+        tag: '核心',
+        origin: 'manual'
+      }),
+      relationRepo.create({
+        id: randomUUID(),
+        work_id: workId,
+        source_id: rivalId,
+        target_id: focusId,
+        type_id: relationType.id,
+        directed: true,
+        pair_key: `${rivalId}:${focusId}`,
+        label: '宿敌',
+        reverse_label: '宿敌',
+        color: '#654321',
+        line_style: 'dashed',
+        tag: '冲突',
+        origin: 'manual'
+      })
+    ]);
+
+    const response = await get(
+      `/api/v1/works/${workId}/characters/${focusId}/summary`
+    ).expect(200);
+    const data = response.body.data;
+    expect(data.character.id).toBe(focusId);
+    expect(data.character.name).toBe('林昭');
+    expect(data.relations).toHaveLength(2);
+    expect(data.relations.map((relation: { tag: string }) => relation.tag).sort()).toEqual([
+      '冲突',
+      '核心'
+    ]);
+    expect(data.recent_appearances.character_id).toBe(focusId);
+    expect(data.recent_appearances.items).toHaveLength(1);
+    expect(data.recent_appearances.items[0].chapter_id).toBe(chapterId);
+    expect(data.recent_appearances.items[0].source).toBe('anchor');
+  });
+
+  it('rejects unauthenticated summary reads (401) and hides other works (404)', async () => {
+    const focusId = await createCharacter('林昭');
+    await request(app.getHttpServer())
+      .get(`/api/v1/works/${workId}/characters/${focusId}/summary`)
+      .expect(401);
+    await get(`/api/v1/works/${otherWorkId}/characters/${focusId}/summary`).expect(404);
+    await get(`/api/v1/works/${workId}/characters/${randomUUID()}/summary`).expect(404);
+  });
 });

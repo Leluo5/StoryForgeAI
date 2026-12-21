@@ -119,6 +119,12 @@ interface TagMeta {
 
 MVP 可仅用 `tags: string[]`；`tag_meta` 作为后续增强，不阻塞筛选与展示。
 
+> **实现状态（2026-12-21 · D-5 方案 C「标签双出参」）**：存量代码中 `tags` 实际存**展示名**且未做 slug 迁移，
+> 本期不改变 `tags` 口径；条目响应新增 `tag_refs: [{ slug, name, scope, work_id }]` 暴露 slug 与双域归属，
+> 前端按 slug/scope 渲染并处理同名双域标签，`tag_meta` 仍为后续增强。
+> 输入（录入 / 更新）兼容展示名与 slug：服务端按 `tagSlug()` 归一化后匹配既有标签，只传展示名的旧调用不变。
+> 接口细节见 [接口契约 §5.0 / §5.4](../02-技术与架构/接口契约.md)。
+
 #### 2.4 存储建议
 
 - `Tag` 表：作者级主数据。  
@@ -278,12 +284,16 @@ PATCH  /api/tags/:id                           # 更新
 POST   /api/tags/merge                         # { from_id, to_id }
 DELETE /api/tags/:id                           # 软删或禁用
 
-POST   /api/knowledge/:id/tags                 # 覆盖或增量 { add: [], remove: [] }
+POST   /api/knowledge/:id/tags                 # 增量 { add: [], remove: [] }
 POST   /api/knowledge/batch/tags               # 批量 { entry_ids, add, remove }
 POST   /api/knowledge/:id/tags/suggest         # 触发自动建议，返回建议列表
 ```
 
 条目读写接口中 `tags` 字段始终为 slug 数组；前端用 Tag 主数据做 name 映射。
+
+> **实现注记（2026-12-21 · D-5 方案 C）**：本期 `tags` 仍返回展示名数组（存量未迁移）；每个条目响应同时返回
+> `tag_refs`（`slug` / `name` / `scope` / `work_id`）作为主键口径，前端以 `tag_refs` 区分双域同名标签。
+> 输入兼容展示名与 slug，服务端按 `tagSlug()` 归一化匹配，同一请求内归一化结果相同的多项只保留一条关联。
 
 ---
 
@@ -759,11 +769,15 @@ GET  /api/knowledge/:id/tag-suggestions   # 读 cache，供 UI
 `add`/`remove` 为 **slug 或展示名**（服务端归一）。
 `data`: `{ tags: string[] }`（当前 slug 列表）
 
+> **落地（2026-12-21）**：`POST /api/v1/knowledge/:entryId/tags` 已实现；服务端按 `tagSlug()` 归一后只对 `knowledge_entry_tags` 做差量增删（集合语义 `(当前 ∪ add) \ remove`，同批 add/remove 同名时 remove 生效），不重置未提交标签；标签主数据同库同名复用，不新建重复标签。响应 `{ tags }`（展示名，与列表/详情 `tags` 字段同口径；列表/详情另按 D-5 方案 C 输出 `tag_refs`，本端点按本节契约保持 `{ tags }`）。
+
 ##### `POST /api/knowledge/batch/tags`
 
 ```json
 { "entry_ids": ["..."], "add": ["可引用"], "remove": [] }
 ```
+
+> **落地（2026-12-21）**：逐条执行，响应 `{ updated: string[], rejected: string[] }`；跨作者/不存在条目计入 `rejected`，部分失败不整批回滚（与 `entries/batch/flags` 同口径）。
 
 ---
 

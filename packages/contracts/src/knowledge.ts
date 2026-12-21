@@ -424,7 +424,24 @@ export type KnowledgeEntryOutline = z.infer<typeof knowledgeOutlineSchema>;
 // ───────────────────────────── 实体（§3.3） ─────────────────────────────
 
 const knowledgeTagNameSchema = z.string().trim().min(1).max(KNOWLEDGE_TAG_NAME_MAX);
+// D-5 方案 C（标签双出参）：输入侧仍为 string[]，兼容展示名与 slug。
+// 服务端统一按 tag-domain 的 tagSlug() 归一化后匹配既有标签（slug 命中优先于按输入新建）；
+// 同一请求内归一化结果相同的多项视为同一标签，按首次出现顺序解析且只保留一条关联，
+// 库内已有展示名不被输入值覆盖。因此只传展示名的旧调用行为不变。
 const knowledgeTagsSchema = z.array(knowledgeTagNameSchema).max(KNOWLEDGE_TAG_COUNT_MAX);
+
+// D-5 方案 C：条目响应保留 `tags: string[]`（展示名，旧调用方不变），另附 `tag_refs`
+// 明确标签主键口径：slug 为 tagSlug() 归一化后的稳定键，scope/work_id 用于区分双域同名标签。
+// tag_refs 与 tags 一一对应、同序（按 name 升序）；旧响应缺省该字段仍可解析。
+export const knowledgeTagRefSchema = z
+  .object({
+    slug: z.string().trim().min(1).max(KNOWLEDGE_TAG_NAME_MAX),
+    name: knowledgeTagNameSchema,
+    scope: z.enum(['author', 'work']),
+    work_id: id.nullable()
+  })
+  .strict();
+export type KnowledgeTagRef = z.infer<typeof knowledgeTagRefSchema>;
 
 // ── W18 T04 列表可扫读（知识库强化设计-P1P2 §三） ──
 // preview 由服务端按 11 类条目计算，前端只渲染；flags 为状态簇。
@@ -649,6 +666,8 @@ export const knowledgeEntrySummarySchema = z
     title: z.string().max(KNOWLEDGE_TITLE_MAX),
     excerpt: z.string().max(KNOWLEDGE_EXCERPT_MAX),
     tags: z.array(knowledgeTagNameSchema).max(KNOWLEDGE_TAG_COUNT_MAX),
+    // D-5 C 标签双出参：与 tags 同序的标签引用（slug/name/scope/work_id）
+    tag_refs: z.array(knowledgeTagRefSchema).max(KNOWLEDGE_TAG_COUNT_MAX).optional(),
     structure_status: knowledgeStructureStatusSchema,
     outline_status: knowledgeOutlineStatusSchema.optional(),
     favorite: z.boolean(),
@@ -745,6 +764,8 @@ export const knowledgeRefSchema = z
     title: z.string().max(KNOWLEDGE_TITLE_MAX),
     entry_type: knowledgeEntryTypeSchema,
     tags: z.array(knowledgeTagNameSchema).max(KNOWLEDGE_TAG_COUNT_MAX),
+    // D-5 C 标签双出参：与 tags 同序的标签引用（slug/name/scope/work_id）
+    tag_refs: z.array(knowledgeTagRefSchema).max(KNOWLEDGE_TAG_COUNT_MAX).optional(),
     excerpt: z.string().max(KNOWLEDGE_EXCERPT_MAX),
     status: knowledgeRefStatusSchema,
     favorite: z.boolean(),
@@ -1251,6 +1272,42 @@ export const knowledgeBatchFlagsResponseSchema = z
   })
   .strict();
 export type KnowledgeBatchFlagsResponse = z.infer<typeof knowledgeBatchFlagsResponseSchema>;
+
+// ── 接口契约 §5.4 条目标签增量 ──
+// 单条：POST /knowledge/:id/tags，body { add, remove }；标签可传 slug 或展示名，服务端归一。
+// 只增删关联，不删除标签主数据；同批 add/remove 同名时 remove 生效（集合语义）。
+export const knowledgeEntryTagsPatchRequestSchema = z
+  .object({
+    add: z.array(knowledgeTagNameSchema).max(KNOWLEDGE_TAG_COUNT_MAX).default([]),
+    remove: z.array(knowledgeTagNameSchema).max(KNOWLEDGE_TAG_COUNT_MAX).default([])
+  })
+  .strict();
+export type KnowledgeEntryTagsPatchRequest = z.infer<typeof knowledgeEntryTagsPatchRequestSchema>;
+
+export const knowledgeEntryTagsPatchResponseSchema = z
+  .object({
+    tags: z.array(knowledgeTagNameSchema).max(KNOWLEDGE_TAG_COUNT_MAX)
+  })
+  .strict();
+export type KnowledgeEntryTagsPatchResponse = z.infer<typeof knowledgeEntryTagsPatchResponseSchema>;
+
+// 批量：POST /knowledge/batch/tags，body { entry_ids, add, remove }；
+// 逐条成功/拒绝，部分失败不整批回滚（与 batch flags 同口径）。
+export const knowledgeBatchTagsRequestSchema = knowledgeBatchBaseSchema
+  .extend({
+    add: z.array(knowledgeTagNameSchema).max(KNOWLEDGE_TAG_COUNT_MAX).default([]),
+    remove: z.array(knowledgeTagNameSchema).max(KNOWLEDGE_TAG_COUNT_MAX).default([])
+  })
+  .strict();
+export type KnowledgeBatchTagsRequest = z.infer<typeof knowledgeBatchTagsRequestSchema>;
+
+export const knowledgeBatchTagsResponseSchema = z
+  .object({
+    updated: z.array(id),
+    rejected: z.array(id)
+  })
+  .strict();
+export type KnowledgeBatchTagsResponse = z.infer<typeof knowledgeBatchTagsResponseSchema>;
 
 // 库摘要查询（可选作品库）
 export const knowledgeSummaryQuerySchema = z

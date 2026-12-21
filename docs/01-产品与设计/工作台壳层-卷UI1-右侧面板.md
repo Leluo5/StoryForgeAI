@@ -290,6 +290,7 @@
 
 - 前端轻量索引：`GET /works/:workId/characters/index`（id、名称、别名、身份）。
 - 角色卡：`GET /works/:workId/characters/:id/summary`（关系一跳、最近出场）。
+  - **落地（2026-12-21）**：响应 `{ character, relations, recent_appearances }`；`relations` 为该角色在 `character_relations` 的双向一跳，`recent_appearances` 复用 `chapter_character_appearances`（最近 5 章，卷序 → 章序倒序）。只读端点，作品/角色归属校验失败返回 404。
 - 标记出场复用 M-Ed-4 的 `roleMarks`，不新增入口。
 
 #### 4.3 验收
