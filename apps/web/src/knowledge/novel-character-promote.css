@@ -1,0 +1,177 @@
+/*
+ * RA-4 T05 流程 A · 小说快照角色「提升为档案」样式
+ * 颜色/间距取自 design-tokens CSS 变量；与知识库详情面板既有视觉保持一致。
+ */
+
+.kb-promote-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2, 8px);
+}
+
+.kb-promote-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1, 4px);
+  padding: var(--sp-2, 8px);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: var(--radius-sm, 4px);
+}
+
+.kb-promote-row__name {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2, 8px);
+  margin: 0;
+}
+
+.kb-promote-row__badge {
+  padding: 0 var(--sp-1, 4px);
+  border: 1px solid var(--cyan-500, #0891b2);
+  border-radius: var(--radius-sm, 4px);
+  color: var(--cyan-500, #0891b2);
+  font-size: var(--fs-xs, 12px);
+}
+
+.kb-promote-row__desc,
+.kb-promote-row__rel {
+  margin: 0;
+  color: var(--text-secondary, #475569);
+  font-size: var(--fs-sm, 13px);
+}
+
+.kb-promote-row > .sf-btn {
+  align-self: flex-start;
+}
+
+.kb-promote-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  overflow: auto;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-primary, #fff);
+  box-shadow: 0 12px 32px rgb(15 23 42 / 24%);
+}
+
+.kb-promote-dialog__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2, 8px);
+  padding: var(--sp-3, 12px);
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+}
+
+.kb-promote-dialog__head h4 {
+  margin: 0;
+  font-size: var(--fs-md, 15px);
+}
+
+.kb-promote-dialog__close {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--text-secondary, #475569);
+}
+
+.kb-promote-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3, 12px);
+  padding: var(--sp-3, 12px);
+}
+
+.kb-promote-loading,
+.kb-promote-error {
+  margin: 0;
+  padding: var(--sp-3, 12px);
+}
+
+.kb-promote-error {
+  border: 1px solid var(--red-500, #dc2626);
+  border-radius: var(--radius-sm, 4px);
+  color: var(--red-600, #b91c1c);
+}
+
+.kb-promote-source,
+.kb-promote-hint,
+.kb-promote-mode {
+  margin: 0;
+  color: var(--text-secondary, #475569);
+  font-size: var(--fs-sm, 13px);
+}
+
+.kb-promote-linked {
+  margin: 0;
+  color: var(--cyan-500, #0891b2);
+  font-size: var(--fs-sm, 13px);
+}
+
+.kb-promote-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1, 4px);
+  font-size: var(--fs-sm, 13px);
+}
+
+.kb-promote-field input,
+.kb-promote-field textarea {
+  padding: var(--sp-1, 4px) var(--sp-2, 8px);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-primary, #fff);
+  color: inherit;
+  font: inherit;
+}
+
+.kb-promote-issues {
+  margin: 0;
+  padding-left: var(--sp-4, 16px);
+  color: var(--amber-600, #b45309);
+  font-size: var(--fs-sm, 13px);
+}
+
+.kb-promote-section-title {
+  margin: 0 0 var(--sp-1, 4px);
+  font-weight: 600;
+  font-size: var(--fs-sm, 13px);
+}
+
+.kb-promote-relationships ul,
+.kb-promote-candidates ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1, 4px);
+  margin: 0;
+  padding-left: var(--sp-4, 16px);
+  font-size: var(--fs-sm, 13px);
+}
+
+.kb-promote-candidates li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2, 8px);
+}
+
+.kb-promote-candidates li.is-active {
+  background: var(--bg-secondary, #f8fafc);
+}
+
+.kb-promote-candidate__name {
+  flex: 1 1 160px;
+}
+
+.kb-promote-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2, 8px);
+}

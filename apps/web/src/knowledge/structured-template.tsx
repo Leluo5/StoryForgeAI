@@ -12,6 +12,14 @@
 
 import type { JSX, ReactNode } from 'react';
 import type { KnowledgeEntryDetail, KnowledgeEntryType } from '@storyforge/contracts';
+import { NovelCharacterPromoteList, toNovelCharacterRows } from './novel-character-promote';
+
+/** 小说角色块的可选提升入口配置（仅知识库详情传入；entry-detail 等只读场景不传） */
+export interface NovelPromoteConfig {
+  novelId: string;
+  /** 提交成功后由调用方刷新条目/角色状态并提示 */
+  onPromoted: (message: string) => void;
+}
 
 export type StructuredRecord = Record<string, unknown>;
 
@@ -138,16 +146,33 @@ export function LegacyStructuredBlocks({ s }: { s: StructuredRecord }): JSX.Elem
  * 11 类结构化渲染：核心 5 类 + 扩展 6 类（P0 character/plot_template、P1 reference_work/technique、
  * P2 reader_feedback/timeline）。entryType 与结构化数据解耦传入，便于存量旧结构降级。
  */
-export function StructuredTemplate({ entryType, structured }: {
+export function StructuredTemplate({ entryType, structured, novelPromote }: {
   entryType: KnowledgeEntryType;
   structured: KnowledgeEntryDetail['structured'];
+  /** RA-4 T05：小说角色块的「提升为档案」入口（不传时保持只读渲染） */
+  novelPromote?: NovelPromoteConfig;
 }): JSX.Element {
   const s = asStructured(structured);
   if (!s) {
     return <p className="knowledge-empty" role="status">暂无结构化结果。</p>;
   }
   if (!asString(s[STRUCTURED_SIGNATURE[entryType]])) {
-    return <LegacyStructuredBlocks s={s} />;
+    // 存量/缺签名的 novel 仍走降级渲染，但角色快照可读时保留提升入口
+    const snapshotRows = entryType === 'novel' ? toNovelCharacterRows(s.characters) : [];
+    return (
+      <>
+        {novelPromote && snapshotRows.length > 0 ? (
+          <Block title={`角色（${snapshotRows.length}）`}>
+            <NovelCharacterPromoteList
+              novelId={novelPromote.novelId}
+              characters={snapshotRows}
+              onPromoted={novelPromote.onPromoted}
+            />
+          </Block>
+        ) : null}
+        <LegacyStructuredBlocks s={s} />
+      </>
+    );
   }
 
   switch (entryType) {
@@ -192,11 +217,7 @@ export function StructuredTemplate({ entryType, structured }: {
         />
       );
     case 'novel': {
-      const characters = asRecords(s.characters).map((c) => ({
-        name: asString(c.name) ?? '（未命名）',
-        description: asString(c.description) ?? '',
-        relationships: asStrings(c.relationships)
-      }));
+      const characters = toNovelCharacterRows(s.characters);
       const plotLines = asRecords(s.plot_lines).map((p) => ({
         type: asString(p.type),
         summary: asString(p.summary) ?? ''
@@ -205,13 +226,21 @@ export function StructuredTemplate({ entryType, structured }: {
         <>
           {characters.length > 0 && (
             <Block title={`角色（${characters.length}）`}>
-              {characters.map((c, i) => (
-                <div key={i} style={{ marginBottom: 8 }}>
-                  <p><strong>{c.name}</strong></p>
-                  {c.description && <p>{c.description}</p>}
-                  {c.relationships.length > 0 && <p>关系：{c.relationships.join('、')}</p>}
-                </div>
-              ))}
+              {novelPromote ? (
+                <NovelCharacterPromoteList
+                  novelId={novelPromote.novelId}
+                  characters={characters}
+                  onPromoted={novelPromote.onPromoted}
+                />
+              ) : (
+                characters.map((c, i) => (
+                  <div key={i} style={{ marginBottom: 8 }}>
+                    <p><strong>{c.name}</strong></p>
+                    {c.description && <p>{c.description}</p>}
+                    {c.relationships.length > 0 && <p>关系：{c.relationships.join('、')}</p>}
+                  </div>
+                ))
+              )}
             </Block>
           )}
           {plotLines.length > 0 && (
