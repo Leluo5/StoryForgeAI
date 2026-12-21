@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import { appearanceSourceSchema } from './character-temporal';
+import {
+  KNOWLEDGE_TAG_COUNT_MAX,
+  KNOWLEDGE_TAG_NAME_MAX,
+  knowledgeTagRefSchema
+} from './knowledge';
 
 // RA-4 T05 提升流程 A/B 与查重合并契约（技术方案 §3.1、§3.4；任务规划 T05）。
 // 流程 A：novel.characters[] 快照 → 知识库 character 条目，回写 linked_character_id / promoted_at。
@@ -37,8 +42,44 @@ export const characterPromotionOverridesSchema = z
 export type CharacterPromotionOverrides = z.infer<typeof characterPromotionOverridesSchema>;
 
 /**
+ * 标签写入域（卷 R2 第二部 §3.1 / §7）：
+ * - work_id：普通标签（theme / element / 用户手填）写入的作品域；null 表示作者域（全局库）。
+ * - entity_work_id：角色名 entity 标签写入的作品域；null 时跳过 entity 自动创建（作者域 entity 不串作品）。
+ * 省略时由服务端按来源 novel 的 library_scope / work_id 推导。
+ */
+export const characterPromotionTagScopeSchema = z
+  .object({
+    work_id: id.nullable().optional(),
+    entity_work_id: id.nullable().optional()
+  })
+  .strict();
+export type CharacterPromotionTagScope = z.infer<typeof characterPromotionTagScopeSchema>;
+
+/** 服务端解析后的标签域（响应回传，两域均为确定值） */
+export const characterPromotionResolvedTagScopeSchema = z
+  .object({
+    work_id: id.nullable(),
+    entity_work_id: id.nullable()
+  })
+  .strict();
+export type CharacterPromotionResolvedTagScope = z.infer<typeof characterPromotionResolvedTagScopeSchema>;
+
+// 入参兼容展示名与 slug：服务端统一按 tagSlug() 归一后解析域内既有标签，未命中才按输入值新建。
+const promotionTagsSchema = z
+  .array(z.string().trim().min(1).max(KNOWLEDGE_TAG_NAME_MAX))
+  .max(KNOWLEDGE_TAG_COUNT_MAX);
+// 响应是「档案既有标签 ∪ 本次携带」的并集，可能超过单次输入上限，故放宽到两倍。
+const promotionResponseTagsSchema = z
+  .array(z.string().trim().min(1).max(KNOWLEDGE_TAG_NAME_MAX))
+  .max(KNOWLEDGE_TAG_COUNT_MAX * 2);
+const promotionResponseTagRefsSchema = z
+  .array(knowledgeTagRefSchema)
+  .max(KNOWLEDGE_TAG_COUNT_MAX * 2);
+
+/**
  * 提升请求：name 或 character_index 二选一。
  * confirm=false 只返回「将创建的字段」预览与重名候选；confirm=true 才落库。
+ * tags 省略时由服务端按细则默认组装（角色名 entity → theme 白名单 → element 共现）。
  */
 export const promoteNovelCharacterRequestSchema = z
   .object({
@@ -47,6 +88,8 @@ export const promoteNovelCharacterRequestSchema = z
     mode: characterPromotionModeSchema.default('create'),
     existing_character_id: id.optional(),
     overrides: characterPromotionOverridesSchema.optional(),
+    tags: promotionTagsSchema.optional(),
+    tag_scope: characterPromotionTagScopeSchema.optional(),
     confirm: z.boolean().default(false)
   })
   .strict()
@@ -109,7 +152,12 @@ export const promoteNovelCharacterPreviewSchema = z.object({
   current_link: z
     .object({ character_id: id, promoted_at: timestamp.nullable() })
     .strict()
-    .nullable()
+    .nullable(),
+  // 标签携带（卷 R2 第二部 §7）：tags 为最终展示名，tag_refs 与 tags 同序并给出 slug/scope/work_id，
+  // 用于区分作品域与作者域同名标签；预览阶段同样回传「将写入」清单但不落库。
+  tags: promotionResponseTagsSchema,
+  tag_refs: promotionResponseTagRefsSchema,
+  tag_scope: characterPromotionResolvedTagScopeSchema
 });
 export type PromoteNovelCharacterPreview = z.infer<typeof promoteNovelCharacterPreviewSchema>;
 
@@ -119,7 +167,10 @@ export const promoteNovelCharacterResultSchema = z.object({
   character_index: z.number().int().nonnegative(),
   character_id: id,
   created: z.boolean(),
-  promoted_at: timestamp
+  promoted_at: timestamp,
+  tags: promotionResponseTagsSchema,
+  tag_refs: promotionResponseTagRefsSchema,
+  tag_scope: characterPromotionResolvedTagScopeSchema
 });
 export type PromoteNovelCharacterResult = z.infer<typeof promoteNovelCharacterResultSchema>;
 

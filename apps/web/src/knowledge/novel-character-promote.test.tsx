@@ -58,6 +58,9 @@ function previewFixture(overrides: Partial<PromoteNovelCharacterPreview> = {}): 
     missing_fields: ['identity', 'personality', 'background'],
     candidates: [],
     current_link: null,
+    tags: [],
+    tag_refs: [],
+    tag_scope: { work_id: null, entity_work_id: null },
     ...overrides
   };
 }
@@ -69,6 +72,9 @@ function promotedFixture(created = true): {
   character_id: string;
   created: boolean;
   promoted_at: string;
+  tags: string[];
+  tag_refs: [];
+  tag_scope: { work_id: null; entity_work_id: null };
 } {
   return {
     status: 'promoted',
@@ -76,7 +82,10 @@ function promotedFixture(created = true): {
     character_index: 0,
     character_id: CHARACTER_ID,
     created,
-    promoted_at: PROMOTED_AT
+    promoted_at: PROMOTED_AT,
+    tags: [],
+    tag_refs: [],
+    tag_scope: { work_id: null, entity_work_id: null }
   };
 }
 

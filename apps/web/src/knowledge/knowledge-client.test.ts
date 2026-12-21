@@ -242,7 +242,10 @@ describe('knowledgeClient 端点封装', () => {
       fields: { name: '林远', identity: '', personality: [], background: '青云城少年', relationships: [] },
       missing_fields: ['identity', 'personality', 'background'],
       candidates: [],
-      current_link: null
+      current_link: null,
+      tags: [],
+      tag_refs: [],
+      tag_scope: { work_id: null, entity_work_id: null }
     };
     mockApi(preview);
     const res = await knowledgeClient.promoteNovelCharacter(UUID, { character_index: 0, confirm: false });
@@ -260,7 +263,10 @@ describe('knowledgeClient 端点封装', () => {
       character_index: 0,
       character_id: UUID2,
       created: false,
-      promoted_at: TS
+      promoted_at: TS,
+      tags: [],
+      tag_refs: [],
+      tag_scope: { work_id: null, entity_work_id: null }
     });
     const res = await knowledgeClient.promoteNovelCharacter(UUID, {
       character_index: 0,
