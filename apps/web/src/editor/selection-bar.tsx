@@ -67,25 +67,18 @@ export function SelectionBar({ view, menu, coords, onDismiss, onMore }: Selectio
   // 滚动/缩放时收起，避免浮条与选区错位（§3.2 不重定位直接关）
   useEffect(() => {
     if (!visible) return;
-    // TEMP-DIAG：记录收起原因（定位 med2 1024 档，定位后移除）
-    const dismiss = (reason: string): void => {
-      const w = window as unknown as { __sfBar?: string[] };
-      (w.__sfBar ??= []).push(`dismiss:${reason}`);
-      onDismiss();
-    };
-    const close = (): void => dismiss('scroll');
-    const onResize = (): void => dismiss('resize');
+    const close = (): void => onDismiss();
     window.addEventListener('scroll', close, true);
-    window.addEventListener('resize', onResize);
+    window.addEventListener('resize', close);
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
-      dismiss('esc');
+      onDismiss();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', onResize);
+      window.removeEventListener('resize', close);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [visible, onDismiss]);

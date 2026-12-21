@@ -140,53 +140,12 @@ test.describe('M-Ed-2 AI 内联（T29）', () => {
 
     for (const size of [{ width: 1024, height: 768 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(size);
-      const barAfterResize = await page.getByRole('toolbar', { name: '划词快捷操作' }).count();
       // 每档重新建立选区，浮条才会重新出现
       await page.locator('.ProseMirror').click();
       await page.keyboard.press('Home');
       await page.keyboard.press('Shift+End');
-      // TEMP-DIAG（定位 1024 档浮条缺失）：记录聚焦/可编辑/选区/布局，定位后移除
-      const diag = await page.evaluate(() => {
-        const el = document.querySelector<HTMLElement>('.ProseMirror');
-        const sel = window.getSelection();
-        const wb = document.querySelector<HTMLElement>('.workbench');
-        const range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
-        const rect = range ? range.getBoundingClientRect() : null;
-        return {
-          width: window.innerWidth,
-          active: (document.activeElement as HTMLElement | null)?.className ?? null,
-          editable: el?.getAttribute('contenteditable') ?? null,
-          pmFocused: el ? el.classList.contains('ProseMirror-focused') : null,
-          selText: sel ? sel.toString() : null,
-          selRect: rect ? { top: Math.round(rect.top), left: Math.round(rect.left), w: Math.round(rect.width) } : null,
-          band: wb?.dataset.band ?? null,
-          leftMode: wb?.dataset.leftMode ?? null,
-          rightMode: wb?.dataset.rightMode ?? null,
-          barCount: document.querySelectorAll('[aria-label="划词快捷操作"]').length,
-          barFlag: document.querySelector<HTMLElement>('.role-mark-editor')?.dataset.diagBar ?? null,
-          barInfo: document.querySelector<HTMLElement>('.role-mark-editor')?.dataset.diagBarInfo ?? null,
-          menuFlag: document.querySelector<HTMLElement>('.role-mark-editor')?.dataset.diagMenu ?? null,
-          viewReadyFlag: document.querySelector<HTMLElement>('.role-mark-editor')?.dataset.diagViewReady ?? null,
-          trace: ((window as unknown as { __sfBar?: string[] }).__sfBar ?? []).slice(-25),
-          lifecycle: ((window as unknown as { __sfBar2?: string[] }).__sfBar2 ?? []).slice(-25)
-        };
-      });
-      console.log(`MED2-DIAG ${JSON.stringify({ size, barAfterResize, ...diag })}`);
       const bar = page.getByRole('toolbar', { name: '划词快捷操作' });
-      try {
-        await expect(bar).toBeVisible();
-      } catch (error) {
-        // TEMP-DIAG：超时后再取一次完整轨迹，捕获 report 之后的 dismiss（定位后移除）
-        const late = await page.evaluate(() => ({
-          trace: (window as unknown as { __sfBar?: string[] }).__sfBar ?? [],
-          lifecycle: (window as unknown as { __sfBar2?: string[] }).__sfBar2 ?? [],
-          scrollY: window.scrollY,
-          bodyH: document.body.scrollHeight,
-          innerH: window.innerHeight
-        }));
-        console.log(`MED2-DIAG-LATE ${JSON.stringify(late)}`);
-        throw error;
-      }
+      await expect(bar).toBeVisible();
       // W22：每个快捷动作带耗时档位徽标「中」，innerText 为「润色中扩写中缩写中改写中更多」；
       // 按按钮可访问名断言，避免把耗时徽标当成加载态文案。
       for (const label of [/润色/, /扩写/, /缩写/, /改写/]) {
