@@ -1028,6 +1028,10 @@ Fail-open：`code=0` 且 `items=[]` 或返回 stale 缓存，**不**用 5xx 打�
 ## 第四部　候选集与面板状态机 {#part-f3-candidates}
 
 > 源分册：`工作台推荐候选集与面板状态机.md`（N2 并入；原文快照见 `_archive/knowledge-cluster/2026-12-21-n2-F/`）
+> **状态：已实现（2026-12-21，面板与五级优先级部分）**：右栏五级优先级
+> ①生成中/错误提示 ②生成前确认条 ③用户显式打开的角色详情 ④智能推荐列表 ⑤空态占位
+> 由 `apps/web/src/workbench/layout/right-rail-priority.ts` 表达并接入 `workbench-page.tsx`；
+> ② 由 `generation-extras-bar.tsx` 承载（固定在列表上方 36–40px，不随滚动消失）；单测 `layout/right-rail-priority.test.ts`。
 
 ### 一、候选集裁库目标
 
@@ -1585,6 +1589,9 @@ meta: {
 ---
 
 ### 五、布局避让（与抽屉）
+
+> **状态：已实现（2026-12-21）**：TC-LAY-001~003 已可在 `tests/e2e/layout-avoidance.spec.ts` 直接执行
+> （1280 互斥让路与恢复、1100 窄屏非模态浮层且编辑器可输入、编辑器实宽 480 断言）。
 
 #### TC-LAY-001 互斥或让路
 

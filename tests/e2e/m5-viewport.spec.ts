@@ -22,10 +22,18 @@ test('M5 四档视口无横向溢出且编辑器/章节导航可达', async ({ p
       viewport: window.innerWidth
     }));
     expect(dimensions.content, `${viewport.width} 宽度出现横向溢出`).toBeLessThanOrEqual(dimensions.viewport);
-    if (viewport.width >= 768) {
+    if (viewport.width >= 1024) {
       await expect(page.locator('[data-chapter-tree]').first()).toBeVisible();
     } else {
-      await expect(page.getByRole('button', { name: '打开章节导航', exact: true })).toBeVisible();
+      // <1280 走布局引擎：编辑器硬下限 480 优先，左栏按 ② 收为仅图标条带（章节树改由浮层承载）
+      await expect(page.locator('.workbench-left')).toBeVisible();
+      await expect(page.getByRole('button', { name: '打开章节导航', exact: true })).toBeHidden();
+      const plan = await page.locator('.workbench').evaluate((node) => ({
+        left: node.getAttribute('data-left-mode'),
+        editorWidth: Number(node.getAttribute('data-editor-width') ?? 0)
+      }));
+      expect(plan.left).toBe('strip');
+      expect(plan.editorWidth).toBeGreaterThanOrEqual(480);
     }
   }
 

@@ -66,8 +66,10 @@
 /* 需求4：去掉导航栏滑动条 —— 隐藏纵向滚动条，但保留可滚动能力（内容超出仍可滚） */
 .workbench-left { scrollbar-width: none; }
 .workbench-left::-webkit-scrollbar { display: none; }
-/* 需求9：角色版图/剧情树/创作工具时隐藏左侧章节导航栏，彻底移除（配合 grid 列宽 0，消除 padding 残留窄缝） */
-.workbench-left.is-hidden { display: none; }
+/* 需求9：角色版图/剧情树/创作工具时隐藏左侧章节导航栏，彻底移除（配合 grid 列宽 0，消除 padding 残留窄缝）
+   布局引擎判定 ④ 左面板转 overlay 时同样移出文档流（内容改由「打开章节导航」浮层承载） */
+.workbench-left.is-hidden,
+.workbench-left.is-overlay { display: none; }
 /* 收起态（is-collapsed）：--left-width 44px 窄轨，清左右 padding 让按钮占满，仅显示图标、垂直居中 */
 .workbench-left.is-collapsed { padding: var(--sp-3) 0; }
 .workbench-left.is-collapsed .panel-collapse-toggle { justify-content: center; padding: 6px 0; margin-bottom: 0; }
@@ -221,30 +223,59 @@
 .workbench-dialog::backdrop { background: rgb(15 23 42 / 55%); }
 .left-dialog { margin: 0 auto 0 0; }
 .right-dialog { margin: 0 0 0 auto; }
-@media (max-width: 1023px) {
-  .workbench-grid { grid-template-columns: var(--left-width) minmax(0, 1fr); }
-  /* 需求9：窄屏下左侧栏隐藏（角色版图/剧情树/创作工具）时，display:none 的 left 不占 grid cell，
-     center 会落到列1（--left-width:0）被 padding 撑成窄条。改单列让中央区占满整行。 */
-  .workbench-grid:has(.workbench-left.is-hidden) { grid-template-columns: minmax(0, 1fr); }
-  .workbench-right { display: none; }
-  .right-trigger { display: inline-flex; }
+/* ── 布局引擎（跨面协议 §三 / 布局避让 §三）：三面形态由 workbench 根节点 data-* 驱动 ──
+   列宽仍走 --left-width / --right-width（引擎给数值）：并排=展开宽、条带=44/48、overlay/关闭=0。
+   左栏被隐藏或转 overlay 时不再占用 grid cell，中央区改占整行（消除 0 宽轨道把正文挤成窄条）。 */
+.workbench-grid:has(.workbench-left.is-hidden),
+.workbench-grid:has(.workbench-left.is-overlay) {
+  grid-template-columns: minmax(0, 1fr) var(--right-width);
 }
+/* 右栏转 overlay：文档流里的 rail 不渲染，内容由非模态浮层承载（不占宽、不冻结编辑器） */
+.workbench[data-right-mode='overlay'] .workbench-grid > .workbench-right { display: none; }
+.workbench-right.is-closed { display: none; }
+/* ① 右面板收为条带（40–48px）：只保留可点击展开的窄条与角标文字 */
+.workbench-right.is-strip { padding: 0; overflow: hidden; }
+.workbench-right.is-strip > *:not(.workbench-right-strip) { display: none; }
+.workbench-right-strip {
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  gap: var(--sp-2); width: 100%; min-height: 44px; height: 100%;
+  padding: var(--sp-2) 0; border: 0; background: transparent;
+  color: var(--text-secondary); font: inherit; font-size: var(--fs-small); cursor: pointer;
+}
+.workbench-right-strip:hover { background: var(--bg-hover); color: var(--text-primary); }
+.workbench-right-strip:focus-visible { box-shadow: 0 0 0 2px var(--brand-100); outline: none; }
+/* 窄屏右栏浮层（TC-LAY-002）：非模态 + 0.3 遮罩，不占文档流；Esc / 关闭按钮关闭。
+   遮罩只做视觉压暗（pointer-events: none），不拦截正文点击 —— 验收要求「编辑器仍可聚焦输入」 */
+.workbench-overlay-scrim {
+  position: fixed; inset: 0; z-index: 44; pointer-events: none;
+  background: rgb(15 23 42 / 30%);
+}
+.workbench-right.is-overlay-panel {
+  position: fixed; inset: 0 0 0 auto; z-index: 45;
+  max-width: 88vw; padding: var(--sp-3); overflow: auto;
+  background: var(--bg-secondary); border-left: 1px solid var(--border-color);
+  box-shadow: -8px 0 24px rgb(15 23 42 / 18%);
+}
+.workbench-overlay-title { margin: 0; font-size: var(--fs-h3); font-weight: var(--fw-semibold); }
+/* layoutMode 可选配置（布局避让 §3.2）：自动 / 并排 / 浮层，本机记忆 */
+.workbench-layout-mode {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: var(--fs-small); color: var(--text-secondary);
+}
+.workbench-layout-mode select {
+  min-height: 24px; padding: 0 2px;
+  color: var(--text-primary); background: var(--bg-primary);
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+  font: inherit; font-size: var(--fs-small);
+}
+/* 面板浮层触发按钮：只在引擎判定该侧为 overlay 时出现（窄屏/退让到 ③④） */
+.workbench[data-left-mode='overlay'] .left-trigger { display: inline-flex; }
+.workbench[data-right-overlay='true'] .right-trigger { display: inline-flex; }
 @media (max-width: 767px) {
   .workbench-header { padding: var(--sp-2); }
   .workbench-header h1 { width: 100%; font-size: var(--fs-h3); }
-  .workbench-grid { grid-template-columns: minmax(0, 1fr); }
-  .workbench-left { display: none; }
   .workbench-center { padding: var(--sp-3); }
   .ProseMirror { padding: var(--sp-4); }
-  .left-trigger { display: inline-flex; }
-}
-@media (min-width: 1024px) {
-  /* 桌面视图下左侧/右侧面板常驻侧栏，对应 dialog 隐藏；通知中心无常驻面板，保留显示 */
-  .left-dialog, .right-dialog { display: none; }
-  /* 需求9：角色版图/剧情树/创作工具时左侧章节导航栏 display:none，不占 grid cell；
-     但 grid-template-columns 仍保留 3 条轨道，center 会落入第 1 条 0 宽轨道被 padding 撑成窄条。
-     改为 center + right 两列，让中央区占满剩余宽度（窄屏单列覆盖见上方 max-width:1023px）。 */
-  .workbench-grid:has(.workbench-left.is-hidden) { grid-template-columns: minmax(0, 1fr) var(--right-width); }
 }
 
 /* ───────────── 焦点模式 / 打字机模式（T11/T12，§3.9 + D08/D09） ─────────────

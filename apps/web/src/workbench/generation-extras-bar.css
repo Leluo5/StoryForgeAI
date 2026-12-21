@@ -1,0 +1,32 @@
+/* 生成前确认条（右栏五级优先级 ②）：固定在推荐列表上方，不随列表滚动消失（布局避让 §五） */
+.generation-extras-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 36px;
+  max-height: 40px;
+  padding: var(--sp-1) var(--sp-2);
+  margin-bottom: var(--sp-2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+}
+
+.generation-extras-bar__count { flex: 1; min-width: 0; }
+
+.generation-extras-bar__clear {
+  flex: none;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.generation-extras-bar__clear:hover { background: var(--bg-hover); color: var(--text-primary); }
