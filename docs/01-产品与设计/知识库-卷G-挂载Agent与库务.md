@@ -1,6 +1,7 @@
 # 知识库 · 卷 G · 挂载 Agent 与库务
 
 > 版本：v1.0 · 状态：**N2 合并卷**（2026-12-21）  
+> 变更：2026-12-22（D-11=A / D-6）按七项决策回写——库务任务落独立 `knowledge_jobs` + `kb.*` 命名空间，**不扩 `ai_tasks.scope`**；「信任自动标」保留作者级 `trust_auto_tag`、默认 off，标注「已拍板、实现待排」。仅改文档，无迁移。  
 > 项目：StoryForgeAI  
 > 类型：产品 + 技术设计（卷 G · G1 单卷权威）  
 > 合并策略：**N2（有界）** — 本文件承载原「挂载 Agent 设计」全文；**ContextPort 不并入**（G2 独立专文）  
@@ -81,7 +82,7 @@
 | 语义 | 含义 | 主载体 |
 |------|------|--------|
 | **A. 上下文挂载** | Agent 读知识库 | `KnowledgeContextPort` |
-| **B. 领域 Agent** | 对库执行拆分/打标/关联等 | `KnowledgeJobPort` + `ai_tasks.scope=knowledge` |
+| **B. 领域 Agent** | 对库执行拆分/打标/关联等 | `KnowledgeJobPort` + 独立 `knowledge_jobs`（`kind=kb.*`，不占 `ai_tasks.scope`） |
 | **C. 配置挂载** | 工具绑定执行 Agent | M3b 工具注册表 `knowledge.*` |
 
 三者共享同一 Agent 注册与任务基座，不分裂真相源。
@@ -101,7 +102,7 @@
 ┌──────────────────────────┐                 ┌──────────────────────────┐
 │ KnowledgeContextPort       │                 │ KnowledgeJobPort          │
 │ 只读供料                   │                 │ 库务任务（建议/授权写入）  │
-│ 召回 · scope · 预算        │                 │ scope=knowledge           │
+│ 召回 · scope · 预算        │                 │ kb.* task                 │
 └────────────┬─────────────┘                 └────────────┬─────────────┘
              │ prompt 切片                                  │ suggestion / draft
              ▼                                              ▼
@@ -189,7 +190,7 @@ interface KnowledgeJobCreate {
 
 | 字段 | 约定 |
 |------|------|
-| `scope` | **`knowledge`**（与 plot / 写作任务区分） |
+| `scope` | **不适用**：库务任务落独立 `knowledge_jobs`（`kind=kb.*`），**不扩 `ai_tasks.scope` 枚举**（D-11=A，2026-12-22 拍板） |
 | `kind` / `tool_name` | 上表 KnowledgeJobKind |
 | `agent_id` | 工具绑定解析结果 |
 | 结果 | 不直写正文；写入 `result` JSON（structured 草案、tags 建议、links 建议、一致性报告） |
@@ -277,7 +278,7 @@ interface KnowledgeJobCreate {
 
 | 限制 | 默认 | 超限 |
 |------|------|------|
-| 同作者 `scope=knowledge` **running** | ≤ **3** | **429** `RATE_LIMITED` |
+| 同作者库务任务（`knowledge_jobs`）**running** | ≤ **3** | **429** `RATE_LIMITED` |
 | 同作者 **queued + running** | ≤ **20** | **429** |
 | 同作者创建 Job **次/分钟** | ≤ **30** | **429** |
 | 同作者涉及 **条目·次/小时**（Σ 批大小） | ≤ **500** | **429** |
@@ -321,6 +322,8 @@ interface KnowledgeJobCreate {
   → result.suggestions 始终可用
   → trust_auto_tag ? 自动 apply(merge_empty_only) : 仅缓存/弱提示
 ```
+
+> **状态（2026-12-22，D-6 已拍板）**：保留作者级 `trust_auto_tag`（默认 **off**），只作用于 `kb.auto_tag` 的自动 apply；任务级 `tag_mode` 仍管合并方式（缺省 `merge_empty_only`）；D29 不变。**实现待排**——当前代码无该项：`settings.knowledge.trust_auto_tag` 未注册为功能常量，Job 创建与 `apply` 消费均未读取该值，本节表格为口径而非既成实现。
 
 #### 3.6 Context HTTP 暴露（开放问题 4，已冻结）
 
@@ -366,10 +369,10 @@ ContextPort
 
 ### 五、数据与接口要点
 
-#### 5.1 任务 scope
+#### 5.1 任务 scope（D-11=A，2026-12-22 拍板）
 
-- 契约与实体：`ai_tasks.scope` 增加枚举值 **`knowledge`**（若尚未有）。  
-- 列表过滤：Agent 管理 / 任务中心可按 scope 筛。  
+- **不扩 `ai_tasks.scope` 枚举**：库务任务落独立 `knowledge_jobs` 表，用 `kind=kb.*` 命名空间与写作/剧情任务区分；`ai_tasks.scope` 保持现有 7 值（`chapter` / `plot` / `character` / `role_profile` / `workflow_run` / `character_map` / `editor`），**不新增迁移**。
+- 列表过滤：库务任务按 `knowledge_jobs.kind LIKE 'kb.%'`（或 `kind` 枚举）筛；若后续需要统一任务中心，用只读聚合视图，不改基表与 `scope` 枚举。
 - 消费字段与 M-Ed / M3a 一致处：库务结果「应用」走独立 apply API，不必复用正文 accept；但 **幂等与 ALREADY_CONSUMED 精神对齐**（同一 suggestion 不重复应用）。
 
 #### 5.2 API 契约（已挂接口契约）
@@ -400,7 +403,7 @@ ContextPort
 |------|------|--------|------|
 | **K-Agent-0** | 注册与配置 | `kb.type_detect` / `structure` / `auto_tag` 注册；Agent 管理「知识库」分组；绑定解析写入任务 | M3b |
 | **K-Agent-1** | 只读上下文 | ContextPort v1；对接 GenerationExtras + 子图；写作任务可选附带 referenceBlocks | 子图 Facade、推荐 extras |
-| **K-Agent-2** | 入库任务化 | `scope=knowledge` 任务；structure + auto_tag Worker；确认入库 / 应用标签；SSE 进度 | M3a、自动打标流程 |
+| **K-Agent-2** | 入库任务化 | `kb.*` 任务（`knowledge_jobs`）；structure + auto_tag Worker；确认入库 / 应用标签；SSE 进度 | M3a、自动打标流程 |
 | **K-Agent-3** | 关联与一致性 | `link_suggest`、`consistency_check`；详情页建议列表；只读报告 | 条目关联模型、正文信号（可与编辑器 W2 合流） |
 
 **建议实施顺序**：0 → 1 → 2 → 3。  
@@ -496,7 +499,7 @@ ContextPort
 |------|----------|
 | 知识库体系整合优化总览 | 决策表增加 Agent 挂载行；主线「用」指向本文 |
 | 知识库与角色图谱文档索引 | §2.x 增加本文；阅读路径补充 |
-| 接口契约 | **已补** §5.7（v1.3）：context / jobs / apply / dismiss / scope=knowledge；2026-12-20 增「契约已冻结、实现未开工」状态标注 |
+| 接口契约 | **已补** §5.7（v1.3）：context / jobs / apply / dismiss / `kb.*`；2026-12-20 增「契约已冻结、实现未开工」状态标注；2026-12-22 按 D-11=A 回写「不扩 `ai_tasks.scope`」实现注记 |
 | M3c-3 技术方案 | 2026-12-20 按 §7.1 裁决修订 D29 表述（保留原文历史行，标注「2026-12-20 口径调整」） |
 | M3b / M3c-3 档案 | 任务规划可挂 K-Agent 切片引用（可选） |
 
