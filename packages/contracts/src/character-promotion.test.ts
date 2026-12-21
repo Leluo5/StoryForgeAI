@@ -105,7 +105,10 @@ describe('提升预览 / 结果响应', () => {
       candidates: [
         { character_id: ENTRY_ID, title: '林远', name: '林远', matched_on: 'name' }
       ],
-      current_link: null
+      current_link: null,
+      tags: ['玄幻'],
+      tag_refs: [{ slug: '玄幻', name: '玄幻', scope: 'author', work_id: null }],
+      tag_scope: { work_id: null, entity_work_id: null }
     });
     expect(preview.missing_fields).toEqual(['identity', 'personality', 'background']);
     expect(preview.candidates[0]?.matched_on).toBe('name');
@@ -118,9 +121,88 @@ describe('提升预览 / 结果响应', () => {
       character_index: 0,
       character_id: ENTRY_ID,
       created: true,
-      promoted_at: '2026-12-12T08:00:00.000Z'
+      promoted_at: '2026-12-12T08:00:00.000Z',
+      tags: ['玄幻', '林远'],
+      tag_refs: [
+        { slug: '玄幻', name: '玄幻', scope: 'work', work_id: ENTRY_ID },
+        { slug: '林远', name: '林远', scope: 'work', work_id: ENTRY_ID }
+      ],
+      tag_scope: { work_id: ENTRY_ID, entity_work_id: ENTRY_ID }
     });
     expect(result.created).toBe(true);
+  });
+});
+
+describe('提升请求 / 响应 · 标签携带（D-4 卷 R2 第二部）', () => {
+  it('tags 可选、兼容展示名与 slug；tag_scope 两域可单独省略', () => {
+    const parsed = promoteNovelCharacterRequestSchema.parse({
+      name: '林远',
+      tags: ['玄幻', 'linyuan'],
+      tag_scope: { work_id: ENTRY_ID }
+    });
+    expect(parsed.tags).toEqual(['玄幻', 'linyuan']);
+    expect(parsed.tag_scope).toEqual({ work_id: ENTRY_ID });
+    // 不传 tags / tag_scope 时由服务端按细则默认组装与推导
+    const bare = promoteNovelCharacterRequestSchema.parse({ name: '林远' });
+    expect(bare.tags).toBeUndefined();
+    expect(bare.tag_scope).toBeUndefined();
+  });
+
+  it('拒绝未知域字段、空标签与超量标签', () => {
+    expect(() =>
+      promoteNovelCharacterRequestSchema.parse({ name: '林远', tag_scope: { author_id: ENTRY_ID } })
+    ).toThrow();
+    expect(() =>
+      promoteNovelCharacterRequestSchema.parse({ name: '林远', tags: [''] })
+    ).toThrow();
+    expect(() =>
+      promoteNovelCharacterRequestSchema.parse({
+        name: '林远',
+        tags: Array.from({ length: 21 }, (_, index) => `标签${index}`)
+      })
+    ).toThrow();
+  });
+
+  it('响应 tag_refs 可区分同 slug 的作者域与作品域标签', () => {
+    const preview = promoteNovelCharacterPreviewSchema.parse({
+      status: 'preview',
+      novel_id: NOVEL_ID,
+      character_index: 0,
+      snapshot: { name: '林远', description: '青云城少年' },
+      fields: {
+        name: '林远',
+        identity: '',
+        personality: [],
+        background: '青云城少年',
+        relationships: []
+      },
+      missing_fields: ['identity', 'personality', 'background'],
+      candidates: [],
+      current_link: null,
+      tags: ['玄幻', '玄幻'],
+      tag_refs: [
+        { slug: '玄幻', name: '玄幻', scope: 'author', work_id: null },
+        { slug: '玄幻', name: '玄幻', scope: 'work', work_id: ENTRY_ID }
+      ],
+      tag_scope: { work_id: ENTRY_ID, entity_work_id: null }
+    });
+    expect(preview.tag_refs.map((ref) => ref.scope)).toEqual(['author', 'work']);
+    expect(preview.tag_scope.entity_work_id).toBeNull();
+  });
+
+  it('响应缺 tag_scope / tag_refs 不可解析（服务端始终回传确定域）', () => {
+    expect(() =>
+      promoteNovelCharacterResultSchema.parse({
+        status: 'promoted',
+        novel_id: NOVEL_ID,
+        character_index: 0,
+        character_id: ENTRY_ID,
+        created: true,
+        promoted_at: '2026-12-12T08:00:00.000Z',
+        tags: [],
+        tag_refs: []
+      })
+    ).toThrow();
   });
 });
 
