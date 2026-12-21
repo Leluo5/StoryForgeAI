@@ -13,6 +13,22 @@ async function enableAiFlags(page: Page): Promise<void> {
   await page.addInitScript(() => {
     localStorage.setItem('editor.aiMenu', 'on');
     localStorage.setItem('editor.selectionBar', 'on');
+    // TEMP-DIAG（med2 定位用，随诊断分支一起丢弃）：记录原始 resize / scroll 事件
+    const host = window as unknown as { __sfEvents?: string[] };
+    host.__sfEvents = [];
+    const rec = (entry: string): void => {
+      const list = (host.__sfEvents ??= []);
+      list.push(`${Math.round(performance.now())} ${entry}`);
+      if (list.length > 200) list.shift();
+    };
+    window.addEventListener('resize', () => {
+      rec(`resize ${window.innerWidth}x${window.innerHeight} cw=${document.documentElement.clientWidth} docH=${document.body.scrollHeight}`);
+    }, true);
+    window.addEventListener('scroll', (event) => {
+      const target = event.target as HTMLElement | Document;
+      const name = target === document ? 'doc' : ((target as HTMLElement).className || (target as HTMLElement).tagName);
+      rec(`scroll ${name} top=${(target as HTMLElement).scrollTop ?? 0}`);
+    }, true);
   });
 }
 
@@ -173,7 +189,37 @@ test.describe('M-Ed-2 AI 内联（T29）', () => {
       await page.keyboard.press('Home');
       await page.keyboard.press('Shift+End');
       const bar = page.getByRole('toolbar', { name: '划词快捷操作' });
-      await expect(bar).toBeVisible();
+      try {
+        await expect(bar).toBeVisible();
+      } catch (error) {
+        // TEMP-DIAG（med2 定位用，随诊断分支一起丢弃）
+        const dump = await page.evaluate(() => {
+          const host = window as unknown as { __sfBar?: string[]; __sfEvents?: string[] };
+          const el = document.querySelector<HTMLElement>('.ProseMirror');
+          const host2 = document.querySelector<HTMLElement>('.role-mark-editor');
+          const sel = window.getSelection();
+          return {
+            size: `${window.innerWidth}x${window.innerHeight}`,
+            trace: host.__sfBar ?? [],
+            events: host.__sfEvents ?? [],
+            barInfo: host2?.dataset.diagBarInfo ?? null,
+            viewReady: host2?.dataset.diagViewReady ?? null,
+            menu: host2?.dataset.diagMenu ?? null,
+            active: (document.activeElement as HTMLElement | null)?.className ?? null,
+            editable: el?.getAttribute('contenteditable') ?? null,
+            selText: sel ? sel.toString().slice(0, 12) : null,
+            selEmpty: sel ? sel.isCollapsed : null,
+            docH: document.body.scrollHeight
+          };
+        });
+        console.log(`MED2-FAIL-DIAG ${JSON.stringify(dump)}`);
+        throw error;
+      }
+      // TEMP-DIAG：通过时也把事件轨迹打出来，用于确认是否发生过 dismiss
+      console.log(`MED2-OK-TRACE ${JSON.stringify(await page.evaluate(() => {
+        const host = window as unknown as { __sfBar?: string[]; __sfEvents?: string[] };
+        return { size: `${window.innerWidth}x${window.innerHeight}`, trace: host.__sfBar ?? [], events: host.__sfEvents ?? [] };
+      }))}`);
       // W22：每个快捷动作带耗时档位徽标「中」，innerText 为「润色中扩写中缩写中改写中更多」；
       // 按按钮可访问名断言，避免把耗时徽标当成加载态文案。
       for (const label of [/润色/, /扩写/, /缩写/, /改写/]) {

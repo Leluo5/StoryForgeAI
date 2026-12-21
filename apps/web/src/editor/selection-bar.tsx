@@ -69,10 +69,23 @@ export function SelectionBar({ view, menu, coords, onDismiss, onMore }: Selectio
   // 此时浮条与选区的相对位置没变；若照样收起，选区不变就不会再上报，浮条会永久缺失。
   useEffect(() => {
     if (!visible) return;
+    // TEMP-DIAG（med2 定位用，随诊断分支一起丢弃）
+    const diag = (entry: string): void => {
+      const w = window as unknown as { __sfBar?: string[] };
+      const list = (w.__sfBar ??= []);
+      list.push(`${Math.round(performance.now())} ${entry}`);
+      if (list.length > 200) list.shift();
+    };
     const shownAt = { width: window.innerWidth, height: window.innerHeight };
-    const close = (): void => onDismiss();
+    diag(`attach shown=${shownAt.width}x${shownAt.height} now=${window.innerWidth}x${window.innerHeight}`);
+    const close = (): void => {
+      diag(`dismiss:scroll now=${window.innerWidth}x${window.innerHeight}`);
+      onDismiss();
+    };
     const onResize = (): void => {
-      if (window.innerWidth === shownAt.width && window.innerHeight === shownAt.height) return;
+      const same = window.innerWidth === shownAt.width && window.innerHeight === shownAt.height;
+      diag(`resize now=${window.innerWidth}x${window.innerHeight} shown=${shownAt.width}x${shownAt.height} -> ${same ? 'ignore' : 'dismiss'}`);
+      if (same) return;
       onDismiss();
     };
     window.addEventListener('scroll', close, true);
