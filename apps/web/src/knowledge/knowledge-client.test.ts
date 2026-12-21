@@ -173,10 +173,10 @@ afterEach(() => {
 // ───────────────────────────── client：端点封装 ─────────────────────────────
 
 describe('knowledgeClient 端点封装', () => {
-  it('暴露 37 个端点方法', () => {
+  it('暴露 38 个端点方法', () => {
     const methods = [
       'fetchSummary', 'listEntries', 'createEntry', 'fetchEntry', 'patchEntry', 'removeEntry',
-      'restoreEntry', 'purgeEntry', 'restructureEntry', 'setEntryFlags',
+      'restoreEntry', 'purgeEntry', 'restructureEntry', 'setEntryFlags', 'promoteNovelCharacter',
       'listTags', 'createTag', 'renameTag', 'deleteTag',
       'listLinks', 'createLink', 'deleteLink',
       'listRefs', 'createRefs', 'removeRef', 'setRefFlags', 'copyRef',
@@ -230,6 +230,48 @@ describe('knowledgeClient 端点封装', () => {
     expect(path).toBe('/api/v1/knowledge/entries');
     expect(init?.method).toBe('POST');
     expect(JSON.parse(init?.body as string)).toMatchObject({ scope: 'global', text: '内容', entry_type: 'article', title: '标题' });
+  });
+
+  // RA-4 T05 流程 A：小说快照角色提升（预览 confirm=false / 提交 confirm=true 同一端点）
+  it('promoteNovelCharacter 预览：POST 小说角色提升端点，mode 由契约补默认 create', async () => {
+    const preview = {
+      status: 'preview',
+      novel_id: UUID,
+      character_index: 0,
+      snapshot: { name: '林远', description: '青云城少年' },
+      fields: { name: '林远', identity: '', personality: [], background: '青云城少年', relationships: [] },
+      missing_fields: ['identity', 'personality', 'background'],
+      candidates: [],
+      current_link: null
+    };
+    mockApi(preview);
+    const res = await knowledgeClient.promoteNovelCharacter(UUID, { character_index: 0, confirm: false });
+    expect(res).toEqual(preview);
+    const { path, init } = callAt(0);
+    expect(path).toBe(`/api/v1/knowledge/novels/${UUID}/characters/promote`);
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({ character_index: 0, mode: 'create', confirm: false });
+  });
+
+  it('promoteNovelCharacter 提交：confirm=true 透传 mode / existing_character_id / overrides', async () => {
+    mockApi({
+      status: 'promoted',
+      novel_id: UUID,
+      character_index: 0,
+      character_id: UUID2,
+      created: false,
+      promoted_at: TS
+    });
+    const res = await knowledgeClient.promoteNovelCharacter(UUID, {
+      character_index: 0,
+      mode: 'merge',
+      existing_character_id: UUID2,
+      overrides: { identity: '青云城少年' },
+      confirm: true
+    });
+    expect(res).toMatchObject({ status: 'promoted', created: false });
+    const body = JSON.parse(callAt(0).init?.body as string);
+    expect(body).toMatchObject({ mode: 'merge', existing_character_id: UUID2, confirm: true, overrides: { identity: '青云城少年' } });
   });
 
   it('fetchEntry 调用 GET /entries/:id', async () => {

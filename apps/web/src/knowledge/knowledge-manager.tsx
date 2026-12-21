@@ -335,7 +335,7 @@ interface DetailActions {
   onCancelReference: (ref: { refId: string; title: string }) => void;
 }
 
-function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJobs, actions }: {
+function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJobs, actions, promoteNotice, onPromoted }: {
   detail: KnowledgeEntryDetail | null;
   loading: boolean;
   onClose: () => void;
@@ -343,6 +343,10 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJo
   /** 接口契约 §5.7.2：以当前条目发起库务任务 */
   onOpenAgentJobs: (entryId: string) => void;
   actions: DetailActions;
+  /** RA-4 T05：角色提升成功提示（跨详情刷新保留） */
+  promoteNotice: string | undefined;
+  /** RA-4 T05：角色提升成功后刷新条目/角色状态 */
+  onPromoted: (message: string) => void;
 }): JSX.Element {
   if (loading) {
     return (
@@ -408,9 +412,19 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJo
             </p>
           )}
           {detail.structured
-            ? <StructuredTemplate entryType={detail.entry_type} structured={detail.structured} />
+            ? (
+              <StructuredTemplate
+                entryType={detail.entry_type}
+                structured={detail.structured}
+                {...(detail.entry_type === 'novel'
+                  ? { novelPromote: { novelId: detail.id, onPromoted } }
+                  : {})}
+              />
+            )
             : <p className="kb-mgr__field kb-mgr__field--secondary">尚无结构化内容，状态：{detail.structure_status}。</p>}
         </DetailBlock>
+
+        {promoteNotice ? <p className="kb-mgr__promote-notice" role="status">{promoteNotice}</p> : null}
 
         {detail.entry_type === 'novel' && detail.outline && <OutlineTree outline={detail.outline} />}
 
@@ -677,6 +691,8 @@ export function KnowledgeManager(): JSX.Element {
   const [referBusy, setReferBusy] = useState<string | undefined>(undefined);
   const [referenceNotice, setReferenceNotice] = useState<string | undefined>(undefined);
   const [referenceError, setReferenceError] = useState<string | undefined>(undefined);
+  // RA-4 T05：角色提升成功提示（详情刷新后仍保留，切换条目时清空）
+  const [promoteNotice, setPromoteNotice] = useState<string | undefined>(undefined);
   // 不在作品上下文时先选作品（作品列表来自 listWorks）
   const [workPickerOpen, setWorkPickerOpen] = useState(false);
   const [pendingReferEntryId, setPendingReferEntryId] = useState<string | undefined>(undefined);
@@ -829,6 +845,7 @@ export function KnowledgeManager(): JSX.Element {
     setReferenceNotice(undefined);
     setReferenceError(undefined);
     setExportError(undefined);
+    setPromoteNotice(undefined);
   }, [selectedId]);
 
   const handleScopeChange = useCallback((next: KnowledgeScope) => {
@@ -851,6 +868,12 @@ export function KnowledgeManager(): JSX.Element {
     knowledgeClient.setEntryFlags(detail.id, { favorite: !detail.favorite }).catch(() => {
       // 静默失败，保持一致性由下次加载修正
     });
+  }, []);
+
+  // RA-4 T05：角色提升成功后刷新详情与列表（小说快照 linked_character_id / 新档案状态），并跨刷新保留提示
+  const handlePromoted = useCallback((message: string) => {
+    setPromoteNotice(message);
+    setRefreshTick((tick) => tick + 1);
   }, []);
 
   // 库务任务（接口契约 §5.7.2）：条目来源为详情单条或勾选批量，工具与范围在面板内选择
@@ -1691,6 +1714,8 @@ export function KnowledgeManager(): JSX.Element {
               onReference: handleReference,
               onCancelReference: handleRequestCancelRef
             }}
+            promoteNotice={promoteNotice}
+            onPromoted={handlePromoted}
           />
         ) : (
           <button

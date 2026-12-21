@@ -231,6 +231,12 @@
   color: var(--text-secondary, #475569);
 }
 .kb-mgr__refer-feedback--error { color: var(--danger-600, #dc2626); }
+/* RA-4 T05：角色提升成功提示（详情刷新后保留） */
+.kb-mgr__promote-notice {
+  margin: var(--sp-2, 8px) 0 0;
+  font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1.5 var(--font-sans, sans-serif);
+  color: var(--cyan-600, #0e7490);
+}
 .kb-mgr__work-picker {
   display: flex;
   flex-direction: column;

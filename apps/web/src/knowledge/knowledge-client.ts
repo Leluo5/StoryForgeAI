@@ -100,7 +100,11 @@ import {
   knowledgeAgentJobCreateRequestSchema,
   knowledgeAgentJobCreateResponseSchema,
   knowledgeJobApplyRequestSchema,
-  knowledgeJobConsumeResponseSchema
+  knowledgeJobConsumeResponseSchema,
+  // RA-4 T05 流程 A：小说快照角色提升为档案（预览 / 提交同一端点）
+  promoteNovelCharacterRequestSchema,
+  promoteNovelCharacterPreviewSchema,
+  promoteNovelCharacterResultSchema
 } from '@storyforge/contracts';
 import type {
   KnowledgeEntrySummary,
@@ -177,7 +181,10 @@ import type {
   KnowledgeAgentJobCreateRequest,
   KnowledgeAgentJobCreateResponse,
   KnowledgeJobApplyRequest,
-  KnowledgeJobConsumeResponse
+  KnowledgeJobConsumeResponse,
+  PromoteNovelCharacterInput,
+  PromoteNovelCharacterPreview,
+  PromoteNovelCharacterResult
 } from '@storyforge/contracts';
 
 // 列表查询入参（允许省略带默认值的 time_field/limit，由 schema.parse 补默认）
@@ -490,6 +497,15 @@ export interface KnowledgeClient {
   purgeEntry(entryId: string): Promise<KnowledgePurgeResult>;
   restructureEntry(entryId: string, input?: KnowledgeRestructureRequest): Promise<{ job_id: string; status: KnowledgeJobStatus }>;
   setEntryFlags(entryId: string, flags: KnowledgeFlagsRequest): Promise<{ favorite: boolean; pinned: boolean }>;
+  /**
+   * RA-4 T05 流程 A：小说快照角色提升为知识库 character 档案。
+   * confirm=false 只返回将创建的字段、缺失项与重名候选（不落库）；
+   * confirm=true 落库并回写小说快照 linked_character_id / promoted_at。
+   */
+  promoteNovelCharacter(
+    novelId: string,
+    input: PromoteNovelCharacterInput
+  ): Promise<PromoteNovelCharacterPreview | PromoteNovelCharacterResult>;
 
   // R14：批量操作（方案 C 多选：导出 / 删除 / 收藏，逐条结果 + rejected）
   batchExport(input: KnowledgeBatchExportRequest): Promise<KnowledgeBatchExportResponse>;
@@ -615,6 +631,16 @@ export const knowledgeClient: KnowledgeClient = {
   async setEntryFlags(entryId, flags): Promise<{ favorite: boolean; pinned: boolean }> {
     const body = knowledgeFlagsRequestSchema.parse(flags);
     return apiRequest<{ favorite: boolean; pinned: boolean }>(`${root}/entries/${part(entryId)}/flags`, entryFlagsSchema, json('PUT', body));
+  },
+
+  // RA-4 T05 流程 A：预览（confirm=false）与提交（confirm=true）共用同一端点
+  async promoteNovelCharacter(novelId, input): Promise<PromoteNovelCharacterPreview | PromoteNovelCharacterResult> {
+    const body = promoteNovelCharacterRequestSchema.parse(input);
+    return apiRequest<PromoteNovelCharacterPreview | PromoteNovelCharacterResult>(
+      `${root}/novels/${part(novelId)}/characters/promote`,
+      promoteNovelCharacterPreviewSchema.or(promoteNovelCharacterResultSchema),
+      json('POST', body)
+    );
   },
 
   // R14：批量操作（方案 C §6.4 多选：导出 / 删除 / 收藏）

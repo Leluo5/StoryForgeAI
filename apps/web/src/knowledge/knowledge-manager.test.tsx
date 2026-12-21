@@ -190,6 +190,31 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
     expect(screen.getAllByText('1').length).toBeGreaterThan(0);
   });
 
+  // RA-4 T05：小说详情「角色」块为未建档角色提供提升入口，已建档不显示入口
+  it('小说详情角色块：未建档显示「提升为档案」，已建档只显示徽标', async () => {
+    listEntries.mockResolvedValue(listResponse([summary('n1', '拆文小说', 'novel')]));
+    fetchEntry.mockResolvedValue({
+      ...detailResponse('n1', '拆文小说'),
+      entry_type: 'novel',
+      structured: {
+        characters: [
+          { name: '林远', description: '青云城少年', relationships: [] },
+          { name: '苏清', description: '青云城少女', relationships: [], linked_character_id: 'c-1' }
+        ],
+        plot_lines: [],
+        narrative_style: [],
+        world_setting: '九州'
+      }
+    });
+
+    renderManager();
+    await userEvent.click(await screen.findByText('拆文小说'));
+
+    expect(await screen.findByRole('button', { name: '提升为档案：林远' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '提升为档案：苏清' })).toBeNull();
+    expect(screen.getByText('已建档')).toBeInTheDocument();
+  });
+
   it('切换排序触发服务端 time_field 变更', async () => {
     renderManager();
     await screen.findByText('第一条');
