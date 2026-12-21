@@ -104,6 +104,35 @@ async function createRelations(characterIds: string[], count: number): Promise<v
   await repo.save(entities);
 }
 
+/** 按关系类型 code 建一条关系（P2 链路用于区分 E 与 C 行为） */
+async function createRelationByCode(
+  sourceId: string,
+  targetId: string,
+  code: string
+): Promise<void> {
+  const type = await fixture.dataSource
+    .getRepository(CharacterRelationTypeEntity)
+    .findOneByOrFail({ work_id: fixture.workId, code });
+  const repo = fixture.dataSource.getRepository(CharacterRelationEntity);
+  await repo.save(
+    repo.create({
+      id: randomUUID(),
+      work_id: fixture.workId,
+      source_id: sourceId,
+      target_id: targetId,
+      type_id: type.id,
+      directed: type.directed,
+      pair_key: [sourceId, targetId].sort().join(':'),
+      label: type.label,
+      reverse_label: type.reverse_label,
+      color: '#888888',
+      line_style: 'solid',
+      tag: type.label,
+      origin: 'manual'
+    })
+  );
+}
+
 describe('SubgraphService · 开关与归属', () => {
   it('开关关闭返回空子图且不查图谱（D14）', async () => {
     env.AI_SUBGRAPH_INJECTION = false;
@@ -174,6 +203,42 @@ describe('SubgraphService · 无种子与 fail-open', () => {
     expect(result.meta.seed_ids).toEqual([appearingId]);
     expect(result.meta.reasons).toEqual([]);
     expect(result.rendered).toContain('角色000');
+  });
+});
+
+describe('SubgraphService · meta.strategy 与实际执行一致（D-9 纠假）', () => {
+  it('duet 在策略 C 落地前按 E 执行：P2 链路 a—中—b 不入图，meta.strategy=E', async () => {
+    const [left, middle, right] = await createCharacters(3);
+    await createRelationByCode(left!, middle!, 'camp_ally');
+    await createRelationByCode(middle!, right!, 'camp_ally');
+
+    const result = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({ task_type: 'duet', focus_character_ids: [left!, right!] })
+    );
+
+    expect(result.meta.strategy).toBe('E');
+    expect(result.meta.seed_ids).toEqual([left, right]);
+    // E 只扩 P0/P1 硬关系：P2 中间人不得入图（若真执行 C 最短路径，这里会是 3 点 2 边）
+    expect(result.nodes.map((node) => node.character_id).sort()).toEqual([left!, right!].sort());
+    expect(result.edges).toEqual([]);
+  });
+
+  it('scene_write（E）的 P2 邻居不入图，与 meta.strategy=E 一致', async () => {
+    const [seed, ally] = await createCharacters(2);
+    await createRelationByCode(seed!, ally!, 'camp_ally');
+
+    const result = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({ focus_character_ids: [seed!] })
+    );
+
+    expect(result.meta.strategy).toBe('E');
+    expect(result.meta.seed_ids).toEqual([seed]);
+    expect(result.nodes.map((node) => node.character_id)).toEqual([seed]);
+    expect(result.edges).toEqual([]);
   });
 });
 

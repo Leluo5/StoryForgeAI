@@ -217,7 +217,8 @@ describe('selectSeeds · duet', () => {
     const right = randomUUID();
     const source = makeSource({ characters: [left, right] });
     const selection = selectSeeds(source, request('duet', { focus: [left, right] }));
-    expect(selection.strategy).toBe('C');
+    // 策略 C 尚未落地：duet 实际按 E 管线执行，策略如实回报 E（D-9 纠假）
+    expect(selection.strategy).toBe('E');
     expect(selection.seed_ids).toEqual([left, right]);
 
     expect(selectSeeds(source, request('duet', { focus: [left] })).seed_ids).toEqual([]);
@@ -231,7 +232,7 @@ describe('selectSeeds · 策略与稳定性', () => {
       scene_write: 'E',
       plot_derive: 'E',
       roleplay: 'B',
-      duet: 'C'
+      duet: 'E'
     });
   });
 
