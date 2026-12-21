@@ -268,6 +268,108 @@
   gap: var(--sp-2, 8px);
 }
 
+/* ── 库务设置（D-6 信任自动标） ── */
+
+.kb-job__settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1, 4px);
+  padding: var(--sp-3, 12px);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-secondary, #fff);
+}
+
+.kb-job__settings-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2, 8px);
+}
+
+.kb-job__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2, 8px);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.kb-job__switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.kb-job__switch-track {
+  position: relative;
+  display: inline-block;
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--bg-tertiary, #eef2f7);
+  border: 1px solid var(--border-color, #e2e8f0);
+  transition: background 0.15s ease;
+}
+
+.kb-job__switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-tertiary, #94a3b8);
+  transition: transform 0.15s ease;
+}
+
+.kb-job__switch--on .kb-job__switch-track {
+  background: var(--kb-job-accent);
+  border-color: var(--kb-job-accent);
+}
+
+.kb-job__switch--on .kb-job__switch-thumb {
+  background: #fff;
+  transform: translateX(14px);
+}
+
+.kb-job__switch-label {
+  font-weight: var(--fw-medium, 500);
+}
+
+.kb-job__switch-state {
+  color: var(--text-tertiary, #94a3b8);
+  font: var(--fs-caption, 12px) / 1.4 var(--font-sans, sans-serif);
+}
+
+/* ── 自动应用结果（D-6 result.meta.auto_apply） ── */
+
+.kb-job__auto-apply {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2, 8px);
+  padding: var(--sp-2, 8px);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-tertiary, #eef2f7);
+  color: var(--text-secondary, #475569);
+  font: var(--fs-caption, 12px) / 1.5 var(--font-sans, sans-serif);
+}
+
+.kb-job__auto-apply p {
+  margin: 0;
+}
+
+.kb-job__auto-apply--failed {
+  border-color: var(--danger-400, #f87171);
+  background: var(--danger-50, #fef2f2);
+  color: var(--danger-600, #dc2626);
+}
+
 /* ── 消费动作 ── */
 
 .kb-job__actions {

@@ -191,8 +191,9 @@ afterEach(() => {
 // ───────────────────────────── client：端点封装 ─────────────────────────────
 
 describe('knowledgeClient 端点封装', () => {
-  it('暴露 38 个端点方法', () => {
+  it('暴露 40 个端点方法', () => {
     const methods = [
+      'fetchSettings', 'updateSettings',
       'fetchSummary', 'listEntries', 'createEntry', 'fetchEntry', 'patchEntry', 'removeEntry',
       'restoreEntry', 'purgeEntry', 'restructureEntry', 'setEntryFlags', 'promoteNovelCharacter',
       'listTags', 'createTag', 'renameTag', 'deleteTag',
@@ -207,6 +208,25 @@ describe('knowledgeClient 端点封装', () => {
     for (const m of methods) {
       expect(typeof (knowledgeClient as unknown as Record<string, unknown>)[m]).toBe('function');
     }
+  });
+
+  it('fetchSettings 调用 GET /settings 并解析 trust_auto_tag（D-6）', async () => {
+    mockApi({ trust_auto_tag: false });
+    const res = await knowledgeClient.fetchSettings();
+    expect(res).toEqual({ trust_auto_tag: false });
+    const { path, init } = callAt(0);
+    expect(path).toBe('/api/v1/knowledge/settings');
+    expect(init?.method ?? 'GET').toBe('GET');
+  });
+
+  it('updateSettings 调用 PUT /settings 且只提交 trust_auto_tag（D-6）', async () => {
+    mockApi({ trust_auto_tag: true });
+    const res = await knowledgeClient.updateSettings({ trust_auto_tag: true });
+    expect(res).toEqual({ trust_auto_tag: true });
+    const { path, init } = callAt(0);
+    expect(path).toBe('/api/v1/knowledge/settings');
+    expect(init?.method).toBe('PUT');
+    expect(JSON.parse(init?.body as string)).toEqual({ trust_auto_tag: true });
   });
 
   it('fetchSummary 调用 GET /summary 并解析', async () => {

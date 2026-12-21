@@ -42,7 +42,10 @@ vi.mock('./knowledge-client', () => ({
     createRefs: vi.fn(),
     removeRef: vi.fn(),
     listJobs: vi.fn(),
-    subscribeJobEvents: vi.fn()
+    subscribeJobEvents: vi.fn(),
+    // D-6 库务任务面板顶部「信任自动标」开关
+    fetchSettings: vi.fn(),
+    updateSettings: vi.fn()
   }
 }));
 
@@ -61,6 +64,7 @@ const createRefs = knowledgeClient.createRefs as ReturnType<typeof vi.fn>;
 const removeRef = knowledgeClient.removeRef as ReturnType<typeof vi.fn>;
 const listWorksMock = listWorks as ReturnType<typeof vi.fn>;
 const listJobs = knowledgeClient.listJobs as ReturnType<typeof vi.fn>;
+const fetchSettings = knowledgeClient.fetchSettings as ReturnType<typeof vi.fn>;
 
 function summary(id: string, title: string, type: KnowledgeEntrySummary['entry_type']): KnowledgeEntrySummary {
   return {
@@ -175,6 +179,8 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
     searchTags.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 50 });
     // 接口契约 §5.7.2：库务任务面板打开后拉取 kb.* 作业列表
     listJobs.mockResolvedValue({ items: [], total: 0, next_cursor: null });
+    // D-6：库务任务面板顶部「信任自动标」设置读取（默认 off）
+    fetchSettings.mockResolvedValue({ trust_auto_tag: false });
     // D-1 裁决 B：作品引用（引用分区 / 引用到作品 / 取消引用）与不在作品上下文时的作品选择
     listRefs.mockResolvedValue([]);
     createRefs.mockResolvedValue([]);

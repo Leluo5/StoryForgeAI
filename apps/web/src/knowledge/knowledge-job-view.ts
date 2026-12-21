@@ -15,6 +15,7 @@ import { ApiError } from '../api/client';
 import type {
   KnowledgeAgentJobKind,
   KnowledgeAgentJobResultMeta,
+  KnowledgeAutoApplyMeta,
   KnowledgeJob,
   KnowledgeJobApplyField,
   KnowledgeJobEvent,
@@ -181,6 +182,26 @@ export const AGENT_SOURCE_LABEL: Record<'request' | 'tool' | 'fallback', string>
   tool: '工具绑定',
   fallback: '系统兜底'
 };
+
+/**
+ * D-6 信任自动标侧车（`result.meta.auto_apply`）：仅作者开关 on 的 `kb.auto_tag` 成功后出现。
+ * 形状不合法（未知 status / 缺字段）时按不存在处理，不阻断结果展示。
+ */
+export function jobAutoApplyMeta(job: KnowledgeJob): KnowledgeAutoApplyMeta | null {
+  const meta = jobResultMeta(job);
+  const autoApply = meta?.auto_apply;
+  if (autoApply === undefined) return null;
+  if (autoApply.status !== 'applied' && autoApply.status !== 'failed') return null;
+  return autoApply;
+}
+
+/** 自动应用结论文案：applied 说明条数（只补空），failed 带原因 */
+export function jobAutoApplyText(autoApply: KnowledgeAutoApplyMeta): string {
+  if (autoApply.status === 'applied') {
+    return `已自动应用标签建议：本次为 ${autoApply.applied_count} 个条目补齐空标签（只补空，不覆盖已有）。`;
+  }
+  return `自动应用标签失败：${autoApply.error ?? '未知原因'}。任务结果仍可人工应用。`;
+}
 
 // ───────────────────────────── 错误文案 ─────────────────────────────
 

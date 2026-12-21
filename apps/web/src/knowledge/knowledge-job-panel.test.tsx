@@ -28,6 +28,8 @@ const subscribeJobEvents = vi.fn() as Mock;
 const createAgentJob = vi.fn() as Mock;
 const applyAgentJob = vi.fn() as Mock;
 const dismissAgentJob = vi.fn() as Mock;
+const fetchSettings = vi.fn() as Mock;
+const updateSettings = vi.fn() as Mock;
 
 vi.mock('./knowledge-client', () => ({
   knowledgeClient: {
@@ -36,7 +38,9 @@ vi.mock('./knowledge-client', () => ({
     subscribeJobEvents: (...args: unknown[]) => subscribeJobEvents(...args),
     createAgentJob: (...args: unknown[]) => createAgentJob(...args),
     applyAgentJob: (...args: unknown[]) => applyAgentJob(...args),
-    dismissAgentJob: (...args: unknown[]) => dismissAgentJob(...args)
+    dismissAgentJob: (...args: unknown[]) => dismissAgentJob(...args),
+    fetchSettings: (...args: unknown[]) => fetchSettings(...args),
+    updateSettings: (...args: unknown[]) => updateSettings(...args)
   }
 }));
 
@@ -100,6 +104,8 @@ beforeEach(() => {
   subscribeJobEvents.mockReturnValue({ close: vi.fn(), getState: () => 'open' });
   dismissAgentJob.mockResolvedValue(consumeResponse('dismiss'));
   applyAgentJob.mockResolvedValue(consumeResponse('accept', [{ entry_id: 'e1', fields: ['tags'] }]));
+  fetchSettings.mockResolvedValue({ trust_auto_tag: false });
+  updateSettings.mockImplementation(async (input: { trust_auto_tag: boolean }) => ({ trust_auto_tag: input.trust_auto_tag }));
 });
 
 describe('KnowledgeJobPanel · 列表与创建', () => {
@@ -413,6 +419,103 @@ describe('KnowledgeJobPanel · apply / dismiss', () => {
     expect(await screen.findByTestId('kb-job-consumed')).toHaveTextContent(/已采纳（已应用） · \d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
     expect(screen.queryByRole('button', { name: '应用选中字段' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '驳回建议' })).not.toBeInTheDocument();
+  });
+});
+
+describe('KnowledgeJobPanel · D-6 信任自动标', () => {
+  it('面板顶部提供信任自动标开关（默认 off）', async () => {
+    listJobs.mockResolvedValue({ items: [], total: 0, next_cursor: null });
+    renderPanel();
+    const toggle = await screen.findByRole('switch', { name: '信任自动标' });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(fetchSettings).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('任务成功后自动应用标签建议（只补空标签，不覆盖已有）')).toBeInTheDocument();
+  });
+
+  it('applied：展示自动补齐条数，已消费按只读展示且不出现 apply 入口', async () => {
+    await openJob(
+      jobFixture({
+        consumed_at: CONSUMED_AT,
+        consume_action: 'accept',
+        result: {
+          suggestions: [{ name: '世界观', confidence: 0.9 }],
+          new_tag_candidates: [],
+          meta: {
+            auto_apply: {
+              status: 'applied',
+              tag_mode: 'merge_empty_only',
+              applied_count: 2,
+              entry_ids: ['e1', 'e2']
+            }
+          }
+        }
+      })
+    );
+    const auto = await screen.findByTestId('kb-job-auto-apply');
+    expect(auto).toHaveTextContent('已自动应用标签建议：本次为 2 个条目补齐空标签（只补空，不覆盖已有）。');
+    expect(screen.getByTestId('kb-job-consumed')).toHaveTextContent(/已采纳（已自动应用） · \d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
+    expect(screen.queryByRole('button', { name: '应用选中字段' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '人工应用标签' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '驳回建议' })).not.toBeInTheDocument();
+  });
+
+  it('failed：展示自动应用错误，并提供人工 apply 入口（tags + merge_empty_only）', async () => {
+    const job = jobFixture({
+      result: {
+        suggestions: [{ name: '世界观', confidence: 0.9 }],
+        new_tag_candidates: [],
+        meta: {
+          auto_apply: {
+            status: 'failed',
+            tag_mode: 'merge_empty_only',
+            applied_count: 0,
+            entry_ids: ['e1'],
+            error: '标签写入失败'
+          }
+        }
+      }
+    });
+    listJobs.mockResolvedValue({ items: [job], total: 1, next_cursor: null });
+    getJob.mockResolvedValue(job);
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: '查看任务 自动打标' }));
+
+    expect(await screen.findByTestId('kb-job-auto-apply')).toHaveTextContent('自动应用标签失败：标签写入失败');
+    await user.click(screen.getByRole('button', { name: '人工应用标签' }));
+    await waitFor(() => {
+      expect(applyAgentJob).toHaveBeenCalledWith('job-1', { fields: ['tags'], tag_mode: 'merge_empty_only' });
+    });
+    expect(await screen.findByTestId('kb-job-consumed')).toHaveTextContent('已采纳（已应用）');
+    expect(screen.queryByRole('button', { name: '人工应用标签' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '应用选中字段' })).not.toBeInTheDocument();
+  });
+
+  it('failed 但任务已消费：只读展示，不重复提供人工 apply', async () => {
+    await openJob(
+      jobFixture({
+        consumed_at: CONSUMED_AT,
+        consume_action: 'accept',
+        result: {
+          suggestions: [],
+          new_tag_candidates: [],
+          meta: {
+            auto_apply: {
+              status: 'failed',
+              tag_mode: 'merge_empty_only',
+              applied_count: 0,
+              entry_ids: ['e1'],
+              error: '标签写入失败'
+            }
+          }
+        }
+      })
+    );
+    expect(await screen.findByTestId('kb-job-auto-apply')).toHaveTextContent('自动应用标签失败：标签写入失败');
+    expect(screen.getByTestId('kb-job-consumed')).toHaveTextContent('已采纳（已应用）');
+    expect(screen.queryByRole('button', { name: '人工应用标签' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '应用选中字段' })).not.toBeInTheDocument();
   });
 });
 
