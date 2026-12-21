@@ -356,11 +356,13 @@ describe('editor selection AI task flow (real PostgreSQL)', () => {
     expect(revisionSet.ai_set).toBe(true);
     expect(revisionSet.actor_id).toBe(taskId);
 
-    // ai_tasks.result_revision_set_id 回填
+    // ai_tasks.result_revision_set_id 回填 + D-3 B2 消费轴（CAS 抢占成功）
     const [task] = await dataSource.query(
-      'SELECT result_revision_set_id FROM ai_tasks WHERE id = $1', [taskId]
+      'SELECT result_revision_set_id, consumed_at, consume_action FROM ai_tasks WHERE id = $1', [taskId]
     );
     expect(task.result_revision_set_id).toBe(accept.body.data.revision_set_id);
+    expect(task.consumed_at).not.toBeNull();
+    expect(task.consume_action).toBe('accept');
 
     // 审计留痕：ai_revision_accepted（含 task_id / candidate_id，不含正文与生成文本）
     const audit = await get(`/api/v1/works/${ctx.workId}/audit-logs?action=ai_revision_accepted`).expect(200);
@@ -397,12 +399,24 @@ describe('editor selection AI task flow (real PostgreSQL)', () => {
     const first = await post(`/api/v1/editor/selection-tasks/${taskId}/candidates/${candidateId}/accept`,
       { base_version: base, idempotency_key: randomUUID() }).expect(200);
     const snapshot = await readChapter();
+    const [consumedAfterFirst] = await dataSource.query(
+      'SELECT consumed_at, consume_action FROM ai_tasks WHERE id = $1', [taskId]
+    );
+    expect(consumedAfterFirst.consume_action).toBe('accept');
 
     // 同候选 + 同 base_version 重复接受：返回首次结果，正文只写一次
     const second = await post(`/api/v1/editor/selection-tasks/${taskId}/candidates/${candidateId}/accept`,
       { base_version: base, idempotency_key: randomUUID() }).expect(200);
     expect(second.body.data).toEqual(first.body.data);
     expect(await readChapter()).toEqual(snapshot);
+
+    // 回放不重写消费轴：consumed_at 与首次一致
+    const [consumedAfterReplay] = await dataSource.query(
+      'SELECT consumed_at, consume_action FROM ai_tasks WHERE id = $1', [taskId]
+    );
+    expect(consumedAfterReplay.consume_action).toBe('accept');
+    expect(new Date(consumedAfterReplay.consumed_at).toISOString())
+      .toBe(new Date(consumedAfterFirst.consumed_at).toISOString());
 
     // 只物化一个修订集；选区接受走 revision 分支，不写 chapter_changes
     const [setCount] = await dataSource.query(
@@ -434,6 +448,40 @@ describe('editor selection AI task flow (real PostgreSQL)', () => {
     // 两侧都成功（无死锁、无 500），且回放同一修订集；正文只推进一个版本
     expect([left.status, right.status]).toEqual([200, 200]);
     expect(left.body.data.revision_set_id).toBe(right.body.data.revision_set_id);
+    expect(await readChapter()).toMatchObject({ version: base + 1 });
+    const [sets] = await dataSource.query(
+      'SELECT count(*)::int AS n FROM revision_sets WHERE actor_id = $1 AND ai_set = true', [taskId]
+    );
+    expect(sets.n).toBe(1);
+
+    // D-3 B2：并发只允许一次消费（consumed_at 只从 NULL 写成功一次）
+    const [task] = await dataSource.query(
+      'SELECT consumed_at, consume_action FROM ai_tasks WHERE id = $1', [taskId]
+    );
+    expect(task.consumed_at).not.toBeNull();
+    expect(task.consume_action).toBe('accept');
+  });
+
+  // ── 8.2 任务级单次消费（D-3 B2 CAS） ──
+
+  it('consumes a task only once even when different candidates race', async () => {
+    const taskId = await createTask(await payload());
+    const firstCandidate = await appendCandidate(taskId, 0);
+    const secondCandidate = await appendCandidate(taskId, 1);
+    const base = (await readChapter()).version;
+    const acceptUrl = (candidateId: string) =>
+      `/api/v1/editor/selection-tasks/${taskId}/candidates/${candidateId}/accept`;
+
+    // 两个不同候选并发接受：CAS 只允许一个成功；另一个 409，且不新增修订集/正文版本
+    const [left, right] = await Promise.all([
+      post(acceptUrl(firstCandidate), { base_version: base, idempotency_key: randomUUID() }),
+      post(acceptUrl(secondCandidate), { base_version: base, idempotency_key: randomUUID() })
+    ]);
+    const statuses = [left.status, right.status].sort();
+    expect(statuses).toEqual([200, 409]);
+    const rejected = left.status === 409 ? left : right;
+    expectBusinessCode(rejected, 'CANDIDATE_ALREADY_CONSUMED');
+
     expect(await readChapter()).toMatchObject({ version: base + 1 });
     const [sets] = await dataSource.query(
       'SELECT count(*)::int AS n FROM revision_sets WHERE actor_id = $1 AND ai_set = true', [taskId]

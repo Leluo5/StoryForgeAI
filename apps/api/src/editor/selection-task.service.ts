@@ -538,11 +538,13 @@ export class SelectionTaskService {
 
   /**
    * 接受候选（§四 接受事务）。
-   * 阶段一（事务内）：章节/任务悲观锁（章节先行）+ 状态与版本校验 + 候选归属校验 + 物化 revision_set + 回填 result_revision_set_id。
+   * 阶段一（事务内）：章节/任务悲观锁（章节先行）+ 状态与版本校验 + 候选归属校验
+   * + **CAS 抢占消费**（`UPDATE ... WHERE consumed_at IS NULL`）+ 物化 revision_set + 回填 result_revision_set_id。
    * 阶段二：复用 M2 resolveOperation 的 `ai_set && accept` 分支写正文（该方法内部自开事务，
    * 且对 opIndex 幂等——重复调用不会二次写正文）。
    * 阶段三：审计 ai_revision_accepted（detail 只记 task_id/mode/chars，不含正文与生成文本）。
-   * 幂等：同 candidate_id + base_version 重复接受返回首次结果（不二次写正文）。
+   * 幂等（D-3 B2）：`ai_tasks.consumed_at` 只允许 NULL → 非空一次；已消费的重复请求
+   * （同候选同 base_version）返回 200 回放，不再写 revision_set 或正文。
    */
   async acceptCandidate(
     authorId: string,
@@ -550,7 +552,7 @@ export class SelectionTaskService {
     candidateId: string,
     input: { base_version: number }
   ): Promise<{ revision_set_id: string; chapter_version: number }> {
-    // ── 阶段一：校验 + 物化 ──
+    // ── 阶段一：校验 + CAS 消费 + 物化 ──
     const phase1 = await this.dataSource.transaction(async (manager) => {
       // 锁序（D-3 B1，§四 接受事务）：先锁章节、再锁任务。
       // 章节定位信息来自任务行，故先无锁读任务取 work_id/chapter_id（只定位，不作状态判定），
@@ -574,28 +576,17 @@ export class SelectionTaskService {
         });
       }
 
-      // 候选消费判定（先于版本校验，否则版本已推进时会被误判为版本冲突）：
-      // - 同 candidate_id + 同 base_version → 幂等返回首次结果（§3.2 规则 3，不二次写正文）
-      // - 同 candidate_id + 不同 base_version（另一标签页已接受，正文已推进）→ 409 CANDIDATE_ALREADY_CONSUMED（规则 4）
-      const consumed = await this.findConsumedRevisionSet(manager, task, candidateId);
-      if (consumed && consumed.base_version !== input.base_version) {
-        throw businessError(409, SELECTION_ERROR.CANDIDATE_ALREADY_CONSUMED, {
-          candidate_id: candidateId,
-          revision_set_id: consumed.id,
-          consumed_base_version: consumed.base_version,
-          current_version: chapter.version
+      // 已消费判定（D-3 B2，先于版本校验，否则版本已推进时会被误判为版本冲突）：
+      // 消费态以 `ai_tasks.consumed_at` 为准，不再反查 revision_sets。
+      // - 同 candidate_id + 同 base_version → 200 回放（§1.3.2.1，不二次写正文）
+      // - 同 candidate_id + 不同 base_version → 409 CANDIDATE_ALREADY_CONSUMED
+      // - 不同候选或非 accept 消费 → 409 CANDIDATE_ALREADY_CONSUMED（任务级单次消费）
+      if (task.consumed_at) {
+        const consumed = await this.findConsumedRevisionSet(manager, task);
+        return this.replayConsumed({
+          task, set: consumed, candidateId, candidateText: candidate.text,
+          baseVersion: input.base_version, chapterVersion: chapter.version, workId, chapterId
         });
-      }
-      if (consumed) {
-        return {
-          revisionSetId: consumed.id,
-          chapterVersion: chapter.version,
-          workId,
-          chapterId,
-          mode: (task.input_summary.mode as string | undefined) ?? null,
-          chars: candidate.text.length,
-          reused: true
-        };
       }
 
       // 版本校验：不自动换版本重试（§5.5）
@@ -605,6 +596,20 @@ export class SelectionTaskService {
           base_version: input.base_version
         });
       }
+
+      // D-3 B2：CAS 抢占消费（chapter → task 锁序内仍保留 WHERE consumed_at IS NULL，
+      // 防御漏锁/未来并发路径；0 行表示已被其它请求消费 → 回放或 409）
+      const consumedAt = await this.casConsume(manager, task.id, 'accept');
+      if (!consumedAt) {
+        const current = await assertOwnedSelectionTask(manager, taskId, authorId);
+        const consumed = await this.findConsumedRevisionSet(manager, current);
+        return this.replayConsumed({
+          task: current, set: consumed, candidateId, candidateText: candidate.text,
+          baseVersion: input.base_version, chapterVersion: chapter.version, workId, chapterId
+        });
+      }
+      task.consumed_at = consumedAt;
+      task.consume_action = 'accept';
 
       // 物化修订集（惰性：只在接受时落地，避免为「看一下」付写库成本）
       const step = toStep(candidate.kind, candidate.from, candidate.to, candidate.text);
@@ -738,15 +743,95 @@ export class SelectionTaskService {
     return toCandidate(event);
   }
 
-  /** 反查该候选已物化的修订集（按 operations 内的 candidate_id 关联，不新增列） */
-  private async findConsumedRevisionSet(manager: EntityManager, task: AiTaskEntity, candidateId: string): Promise<RevisionSetEntity | null> {
-    const sets = await manager.getRepository(RevisionSetEntity)
-      .createQueryBuilder('rs')
-      .where('rs.actor_id = :taskId', { taskId: task.id })
-      .andWhere('rs.ai_set = true')
-      .getMany();
-    return sets.find((item) =>
-      item.operations.some((op) => (op as { candidate_id?: string }).candidate_id === candidateId)
-    ) ?? null;
+  /** 读取任务已消费的结果修订集（D-3 B2：只按 result_revision_set_id 定位，不反查 operations） */
+  private async findConsumedRevisionSet(
+    manager: EntityManager,
+    task: AiTaskEntity
+  ): Promise<RevisionSetEntity | null> {
+    if (!task.result_revision_set_id) return null;
+    return manager.getRepository(RevisionSetEntity).findOneBy({ id: task.result_revision_set_id });
+  }
+
+  /** 结果修订集物化时的候选 id（operation[0].candidate_id；旧数据缺失为 null） */
+  private consumedCandidateId(set: RevisionSetEntity | null): string | null {
+    const first = set?.operations[0] as { candidate_id?: string } | undefined;
+    return first?.candidate_id ?? null;
+  }
+
+  /**
+   * D-3 B2 消费 CAS：同一 ai_tasks 行的 consumed_at 只允许从 NULL 转换一次。
+   * 返回写入的 consumed_at；返回 null 表示 0 行命中（已被其它请求消费）。
+   * 调用方已在 chapter → task 锁序内，仍保留条件更新防御漏锁路径（卷 ED3 §2.3）。
+   */
+  private async casConsume(
+    manager: EntityManager,
+    taskId: string,
+    action: 'accept' | 'dismiss' | 'reject_via_panel'
+  ): Promise<Date | null> {
+    // 用 QueryBuilder 而非 raw query：PostgreSQL 的 UPDATE 返回值形态不一致，
+    // 且 UpdateResult.affected 是稳定的「本次是否赢得消费权」判据。
+    const consumedAt = new Date();
+    const result = await manager
+      .createQueryBuilder()
+      .update(AiTaskEntity)
+      .set({ consumed_at: consumedAt, consume_action: action })
+      .where('id = :taskId', { taskId })
+      .andWhere('consumed_at IS NULL')
+      .execute();
+    if (!result.affected) return null;
+    return consumedAt;
+  }
+
+  /**
+   * 已消费任务的重放/冲突裁决（§1.3.2.1）：
+   * - 同候选 + 同 base_version 且 consume_action=accept → 200 回放首次结果（不再写正文）
+   * - 同候选 + 不同 base_version → 409 CANDIDATE_ALREADY_CONSUMED（带首次基准版本）
+   * - 其它已消费（不同候选 / dismiss / reject_via_panel）→ 409 CANDIDATE_ALREADY_CONSUMED
+   */
+  private replayConsumed(params: {
+    task: AiTaskEntity;
+    set: RevisionSetEntity | null;
+    candidateId: string;
+    candidateText: string;
+    baseVersion: number;
+    chapterVersion: number;
+    workId: string;
+    chapterId: string;
+  }): {
+    revisionSetId: string;
+    chapterVersion: number;
+    workId: string;
+    chapterId: string;
+    mode: string | null;
+    chars: number;
+    reused: boolean;
+  } {
+    const { task, set, candidateId, candidateText, baseVersion, chapterVersion } = params;
+    if (task.consume_action === 'accept' && set && this.consumedCandidateId(set) === candidateId) {
+      if (set.base_version !== baseVersion) {
+        throw businessError(409, SELECTION_ERROR.CANDIDATE_ALREADY_CONSUMED, {
+          candidate_id: candidateId,
+          revision_set_id: set.id,
+          consumed_base_version: set.base_version,
+          current_version: chapterVersion
+        });
+      }
+      return {
+        revisionSetId: set.id,
+        chapterVersion,
+        workId: params.workId,
+        chapterId: params.chapterId,
+        mode: (task.input_summary.mode as string | undefined) ?? null,
+        chars: candidateText.length,
+        reused: true
+      };
+    }
+    throw businessError(409, SELECTION_ERROR.CANDIDATE_ALREADY_CONSUMED, {
+      candidate_id: candidateId,
+      task_id: task.id,
+      consume_action: task.consume_action,
+      revision_set_id: set?.id ?? task.result_revision_set_id,
+      current_version: chapterVersion
+    });
   }
 }

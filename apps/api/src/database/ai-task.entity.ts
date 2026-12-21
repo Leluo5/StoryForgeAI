@@ -34,6 +34,11 @@ export class AiTaskEntity {
   // 已尝试次数
   @Column({ type: 'integer', default: 0 }) attempts!: number;
   @Column({ type: 'uuid' }) created_by!: string;
+  // D-3 B2 消费轴（接口契约 §10.A.5）：非空表示结果已消费；未消费为 NULL
+  @Column({ type: 'timestamptz', nullable: true }) consumed_at!: Date | null;
+  // accept（写正文/结果）/ dismiss / reject_via_panel；未消费为 NULL
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  consume_action!: 'accept' | 'dismiss' | 'reject_via_panel' | null;
   @CreateDateColumn({ type: 'timestamptz' }) created_at!: Date;
   @UpdateDateColumn({ type: 'timestamptz' }) updated_at!: Date;
 }
