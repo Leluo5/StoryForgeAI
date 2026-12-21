@@ -273,6 +273,11 @@
   font: var(--fw-medium, 500) var(--fs-body, 14px) / 1 var(--font-sans, sans-serif);
   color: var(--kb-cyan);
 }
+/* 无作品上下文时的批量收录禁用说明（D-1 裁决 B 收尾） */
+.kb-mgr__batch-hint {
+  font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1.4 var(--font-sans, sans-serif);
+  color: var(--text-secondary, #4a5568);
+}
 .kb-mgr__cards {
   flex: 1;
   min-height: 0;

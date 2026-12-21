@@ -1,7 +1,7 @@
 // ============================================================================
 // M3c-3 知识库 · KnowledgeManager 组件测试（R14 方案 C 补强）
 // 覆盖：计数徽章、排序/时间范围服务端参数、标签云点击筛选、批量三操作（导出/删除/收藏）、
-//       关键词 300ms 防抖、筛选 URL 同步。
+//       关键词 300ms 防抖、筛选 URL 同步、D-1 裁决 B 的引用/引用分区与批量收录。
 // ============================================================================
 
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -11,6 +11,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { JSX } from 'react';
 import { KnowledgeManager } from './knowledge-manager';
 import { knowledgeClient } from './knowledge-client';
+import { ApiError } from '../api/client';
 import { listWorks } from '../works/writing-client';
 import type { KnowledgeEntrySummary, Work } from '@storyforge/contracts';
 
@@ -718,6 +719,122 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
       expect(cards).toHaveLength(2);
       expect(within(cards[0]!).queryByText('引用')).toBeNull();
       expect(within(cards[1]!).getByText('引用')).toBeInTheDocument();
+    });
+  });
+
+  // ── D-1 裁决 B 收尾：管理页批量「收录到当前作品」 ──
+  describe('D-1 裁决 B · 批量收录到当前作品', () => {
+    it('作品库勾选条目后批量收录，刷新引用页签与列表引用状态并提示', async () => {
+      listEntries.mockResolvedValue(listResponse([
+        summary('e1', '第一条', 'article'),
+        summary('e2', '第二条', 'novel')
+      ]));
+      createRefs.mockResolvedValue([
+        refSummary('r1', '第一条', 'article'),
+        refSummary('r2', '第二条', 'novel')
+      ]);
+      // 首次加载引用页签为空，收录后重取返回两条引用（验证刷新）
+      listRefs.mockResolvedValueOnce([]).mockResolvedValue([
+        refSummary('r1', '第一条', 'article'),
+        refSummary('r2', '第二条', 'novel')
+      ]);
+      renderManager('/knowledge?work_id=w1');
+      await screen.findByText('第二条');
+
+      await userEvent.click(screen.getByLabelText('选中 第一条'));
+      await userEvent.click(screen.getByLabelText('选中 第二条'));
+      await userEvent.click(screen.getByRole('button', { name: '收录到当前作品' }));
+
+      await waitFor(() => {
+        expect(createRefs).toHaveBeenCalledWith('w1', { entry_ids: ['e1', 'e2'] });
+      });
+      expect(await screen.findByText(/收录完成：成功 2 条/)).toBeInTheDocument();
+      // 全部成功后清空勾选
+      await waitFor(() => {
+        expect(screen.queryByRole('toolbar', { name: '批量操作' })).toBeNull();
+      });
+      // 引用页签已重取并展示新引用
+      await userEvent.click(screen.getByRole('tab', { name: /^引用/ }));
+      expect(await screen.findByText('共 2 条引用')).toBeInTheDocument();
+      expect(screen.getAllByTestId('kb-ref-card')).toHaveLength(2);
+    });
+
+    it('重复收录按服务端幂等结果计为成功，不报失败', async () => {
+      listEntries.mockResolvedValue(listResponse([summary('e1', '第一条', 'article')]));
+      // 已存在引用时服务端原样返回该引用行（不新建）
+      createRefs.mockResolvedValue([refSummary('r1', '第一条', 'article')]);
+      renderManager('/knowledge?work_id=w1');
+      await screen.findByText('第一条');
+
+      await userEvent.click(screen.getByLabelText('选中 第一条'));
+      await userEvent.click(screen.getByRole('button', { name: '收录到当前作品' }));
+
+      expect(await screen.findByText(/收录完成：成功 1 条/)).toBeInTheDocument();
+      expect(screen.queryByText(/未收录/)).toBeNull();
+      // 列表引用状态同步：详情回显「已引用」而非「引用到作品」
+      await userEvent.click(screen.getByText('第一条'));
+      expect(await screen.findByText('已引用')).toBeInTheDocument();
+    });
+
+    it('部分条目不可收录时按服务端返回给出可读提示并保留勾选', async () => {
+      listEntries.mockResolvedValue(listResponse([
+        summary('e1', '第一条', 'article'),
+        summary('e2', '第二条', 'novel')
+      ]));
+      // 服务端跳过不可引用的第一条，只返回第二条的引用行
+      createRefs.mockResolvedValue([refSummary('r2', '第二条', 'novel')]);
+      renderManager('/knowledge?work_id=w1');
+      await screen.findByText('第二条');
+
+      await userEvent.click(screen.getByLabelText('选中 第一条'));
+      await userEvent.click(screen.getByLabelText('选中 第二条'));
+      await userEvent.click(screen.getByRole('button', { name: '收录到当前作品' }));
+
+      expect(await screen.findByText(/收录完成：成功 1 条，未收录 1 条/)).toBeInTheDocument();
+      expect(screen.getByText('第一条：不可收录（可能已删除或为本作品私有）')).toBeInTheDocument();
+      // 未收录条目保留勾选，便于核对后重试
+      expect(screen.getByText('已选 1 条')).toBeInTheDocument();
+    });
+
+    it('全局库无作品上下文时禁用批量收录并说明原因', async () => {
+      renderManager();
+      await screen.findByText('第一条');
+      await userEvent.click(screen.getByLabelText('选中 第一条'));
+
+      expect(screen.getByRole('button', { name: '收录到当前作品' })).toBeDisabled();
+      expect(screen.getByTestId('kb-batch-ref-hint')).toHaveTextContent('全局库不关联作品');
+      expect(createRefs).not.toHaveBeenCalled();
+    });
+
+    it('引用行不参与勾选，批量收录只提交条目行', async () => {
+      listEntries.mockResolvedValue(listResponse([
+        summary('e1', '第一条', 'article'),
+        refSummary('r1', '同名设定', 'setting')
+      ]));
+      createRefs.mockResolvedValue([refSummary('r2', '第一条', 'article')]);
+      renderManager('/knowledge?work_id=w1');
+      await screen.findByText('同名设定');
+
+      expect(screen.getByLabelText('引用行不可勾选 同名设定')).toBeDisabled();
+
+      await userEvent.click(screen.getByLabelText('选中 第一条'));
+      await userEvent.click(screen.getByRole('button', { name: '收录到当前作品' }));
+
+      await waitFor(() => {
+        expect(createRefs).toHaveBeenCalledWith('w1', { entry_ids: ['e1'] });
+      });
+    });
+
+    it('收录请求失败时提示服务端错误文案，不静默失败', async () => {
+      createRefs.mockRejectedValue(new ApiError(404, 'NOT_FOUND', '作品不存在', undefined, 'req-1'));
+      renderManager('/knowledge?work_id=w1');
+      await screen.findByText('第一条');
+
+      await userEvent.click(screen.getByLabelText('选中 第一条'));
+      await userEvent.click(screen.getByRole('button', { name: '收录到当前作品' }));
+
+      expect(await screen.findByText(/未收录 1 条/)).toBeInTheDocument();
+      expect(screen.getByText(/作品不存在/)).toBeInTheDocument();
     });
   });
 
