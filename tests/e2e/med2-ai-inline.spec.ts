@@ -18,8 +18,8 @@ async function enableAiFlags(page: Page): Promise<void> {
 
 /**
  * 等视口稳定：innerWidth / innerHeight 连续 400ms 不变即视为落定（上限 3s）。
- * 用于 setViewportSize 之后——页面级滚动条出现/消失会再派发一次 resize，
- * 若在这之前就建选区，浮条会按 §3.2「缩放即收起」被清掉。
+ * 用于 setViewportSize / 页面重载之后——布局回流会补发多次 resize，
+ * 而浮条按 §3.2「缩放即收起」，在视口落定前建选区会被这次 resize 清掉。
  */
 async function waitForStableViewport(page: Page): Promise<void> {
   try {
@@ -164,12 +164,17 @@ test.describe('M-Ed-2 AI 内联（T29）', () => {
 
     for (const size of [{ width: 1024, height: 768 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(size);
-      // 测试前提修正：原用例在视口尚未落定时就建选区——页面滚动条出现/消失会再次派发 resize，
-      // 浮条按 §3.2「缩放即收起」被清掉。这里先等视口稳定（连续 400ms 不变，上限 3s）再建选区；
-      // 应用契约「新选区 → 浮条出现」不变，未改任何应用行为。
+      // 每档重载后重建选区。根因：点击 .ProseMirror 的空白区在 ProseMirror 里是 no-op
+      // （不清空选区、不派发事务），于是「重选同一段」得到的 from:to 与上一档完全一致，
+      // 视图不派发 update，插件就不会重新上报；叠加 setViewportSize 触发的 §3.2「缩放即收起」，
+      // 浮条便一直不出现。重载后选区从塌陷态开始，键盘扩选必然是一次真实变化。
+      await page.reload();
+      const editor = page.locator('.ProseMirror');
+      // 重载后首帧正文是只读（尚无 contenteditable 属性），等可编辑再交互
+      await expect(editor).toHaveAttribute('contenteditable', 'true');
       await waitForStableViewport(page);
-      // 每档重新建立选区，浮条才会重新出现
-      await page.locator('.ProseMirror').click();
+      // 点正文文本行（不是编辑器底部空白区），确保光标落进正文
+      await editor.locator('p').first().click();
       await page.keyboard.press('Home');
       await page.keyboard.press('Shift+End');
       const bar = page.getByRole('toolbar', { name: '划词快捷操作' });
