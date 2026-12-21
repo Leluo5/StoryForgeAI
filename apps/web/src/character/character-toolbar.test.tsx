@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CharacterToolbar } from './character-toolbar';
 import type { CharacterClient } from './character-client';
+import type { CharacterFilters } from './character-state';
 
 const WORK_ID = '11111111-1111-4111-8111-111111111111';
 const TARGET_ID = '22222222-2222-4222-8222-222222222222';
@@ -49,7 +50,18 @@ function makeClient(overrides: Partial<CharacterClient> = {}): CharacterClient {
   } as unknown as CharacterClient;
 }
 
-function renderToolbar(client: CharacterClient, onImported = vi.fn()) {
+interface TagProps {
+  filters?: CharacterFilters;
+  tagOptions?: string[];
+  onTagAdd?: (tag: string) => void;
+  onTagRemove?: (tag: string) => void;
+  onTagModeChange?: (mode: 'any' | 'all') => void;
+  onProtectNeighborsChange?: (checked: boolean) => void;
+  onClearTags?: () => void;
+  resultCount?: number;
+}
+
+function renderToolbar(client: CharacterClient, onImported = vi.fn(), tagProps: TagProps = {}) {
   render(
     <CharacterToolbar
       view="canvas"
@@ -64,10 +76,16 @@ function renderToolbar(client: CharacterClient, onImported = vi.fn()) {
       onReset={() => {}}
       keyword=""
       onKeyword={() => {}}
-      filters={emptyFilters}
+      filters={tagProps.filters ?? emptyFilters}
       dimensionOptions={dimensionOptions}
       onDimensionChange={() => {}}
-      resultCount={0}
+      tagOptions={tagProps.tagOptions ?? []}
+      onTagAdd={tagProps.onTagAdd ?? (() => {})}
+      onTagRemove={tagProps.onTagRemove ?? (() => {})}
+      onTagModeChange={tagProps.onTagModeChange ?? (() => {})}
+      onProtectNeighborsChange={tagProps.onProtectNeighborsChange ?? (() => {})}
+      onClearTags={tagProps.onClearTags ?? (() => {})}
+      resultCount={tagProps.resultCount ?? 0}
       busy={false}
       onOpenMapAi={() => {}}
     />
@@ -154,5 +172,68 @@ describe('CharacterToolbar · 导入导出（T41）', () => {
     const call = (client.commitImport as unknown as { mock: { calls: [string, Record<string, unknown>][] } }).mock.calls[0]![1];
     expect(call.mode).toBe('replace');
     expect(call.confirm_overwrite).toBe(true);
+  });
+});
+
+describe('CharacterToolbar · 标签过滤（卷 S2 §六）', () => {
+  it('候选来自标签索引，选择后回调 onTagAdd', async () => {
+    const onTagAdd = vi.fn();
+    renderToolbar(makeClient(), vi.fn(), { tagOptions: ['主角', '权谋'], onTagAdd });
+
+    const select = screen.getByLabelText('添加标签');
+    expect(select).toBeEnabled();
+    await userEvent.selectOptions(select, '主角');
+    expect(onTagAdd).toHaveBeenCalledWith('主角');
+  });
+
+  it('已选标签渲染 chip，可单个移除或一键清除', async () => {
+    const onTagRemove = vi.fn();
+    const onClearTags = vi.fn();
+    renderToolbar(makeClient(), vi.fn(), {
+      filters: { ...emptyFilters, tags: ['主角'] },
+      tagOptions: ['主角', '权谋'],
+      onTagRemove,
+      onClearTags,
+      resultCount: 1
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '移除标签 主角' }));
+    expect(onTagRemove).toHaveBeenCalledWith('主角');
+    await userEvent.click(screen.getByRole('button', { name: '清除' }));
+    expect(onClearTags).toHaveBeenCalledTimes(1);
+  });
+
+  it('模式切换与硬邻居保护开关回调', async () => {
+    const onTagModeChange = vi.fn();
+    const onProtectNeighborsChange = vi.fn();
+    renderToolbar(makeClient(), vi.fn(), {
+      filters: { ...emptyFilters, tags: ['主角'], tag_mode: 'any' },
+      tagOptions: ['主角'],
+      onTagModeChange,
+      onProtectNeighborsChange
+    });
+
+    await userEvent.selectOptions(screen.getByLabelText('标签匹配模式'), 'all');
+    expect(onTagModeChange).toHaveBeenCalledWith('all');
+
+    const protect = screen.getByRole('checkbox', { name: /始终显示硬关系邻居/ });
+    expect(protect).toBeChecked();
+    await userEvent.click(protect);
+    expect(onProtectNeighborsChange).toHaveBeenCalledWith(false);
+  });
+
+  it('无可过滤标签时禁用并说明', () => {
+    renderToolbar(makeClient());
+    expect(screen.getByLabelText('添加标签')).toBeDisabled();
+    expect(screen.getByText('暂无可过滤标签')).toBeTruthy();
+  });
+
+  it('命中 0 个节点时提示无匹配', () => {
+    renderToolbar(makeClient(), vi.fn(), {
+      filters: { ...emptyFilters, tags: ['主角'] },
+      tagOptions: ['主角'],
+      resultCount: 0
+    });
+    expect(screen.getByText('无匹配节点')).toBeTruthy();
   });
 });

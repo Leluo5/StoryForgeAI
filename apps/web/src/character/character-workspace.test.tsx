@@ -257,4 +257,26 @@ describe('CharacterWorkspace T33', () => {
     expect(alert.textContent).toContain('刷新');
     expect(client.updateLayout).toHaveBeenCalledTimes(1);
   });
+
+  it('标签过滤：选择标签后只保留命中节点，清除后恢复全图', async () => {
+    const c1 = makeCharacter(1, { name: '林墨' });
+    const c2 = makeCharacter(2, { name: '沈星河' });
+    const client = makeClient({ getBoard: vi.fn(async () => makeBoard([c1, c2])) });
+    const tagLoader = vi.fn(async () => ({
+      byCharacter: { [c1.id]: ['主角'], [c2.id]: ['配角'] },
+      tags: ['主角', '配角']
+    }));
+
+    render(<CharacterWorkspace workId={workId} client={client} enabled tagLoader={tagLoader} />);
+    expect(await screen.findByRole('button', { name: /林墨/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: /沈星河/ })).toBeVisible();
+    await waitFor(() => expect(tagLoader).toHaveBeenCalledWith(workId, expect.any(Array)));
+
+    await userEvent.selectOptions(screen.getByLabelText('添加标签'), '主角');
+    await waitFor(() => expect(screen.queryByRole('button', { name: /沈星河/ })).toBeNull());
+    expect(screen.getByRole('button', { name: /林墨/ })).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: '清除' }));
+    expect(await screen.findByRole('button', { name: /沈星河/ })).toBeVisible();
+  });
 });

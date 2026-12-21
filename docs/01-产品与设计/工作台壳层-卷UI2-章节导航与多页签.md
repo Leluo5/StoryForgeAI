@@ -550,6 +550,8 @@ type EditorTab = {
 
 **键位冲突**：`Ctrl+W` 在浏览器会关标签页，`Ctrl+Tab` 会切浏览器标签，`Ctrl+T` 会开新浏览器标签，均需 `preventDefault` 并提供关闭开关；`Alt+1..8` 在部分系统与窗口菜单冲突，需在设置页提示可改键。
 
+> **实现注记（2026-12-21）**：快捷键已落地于 `apps/web/src/editor/editor-tab-hotkeys.ts`（解析）与 `editor-tabs-bar.tsx`（监听）：`Ctrl/Cmd+Tab` / `Ctrl/Cmd+Shift+Tab` 循环、`Ctrl/Cmd+W` 关闭（脏页签仍走确认）、`Ctrl/Cmd+T` 打开章节选择器新建、`Alt+1..8` 直达；仅命中上述组合时 `preventDefault`，普通正文输入与输入法合成不拦截，`Alt+数字` 在输入控件内放行。证据：`editor-tab-hotkeys.test.ts` 6 例、`editor-tabs-bar.test.tsx` 8 例。本章「关闭开关」暂未提供（不新增运行态开关）；滚动/光标恢复仍未实现。
+
 ---
 
 ### 八、状态机

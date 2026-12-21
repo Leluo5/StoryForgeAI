@@ -40,6 +40,13 @@ interface Props {
   filters: CharacterFilters;
   dimensionOptions: Record<CharacterFilterDimension, CharacterDimensionOption[]>;
   onDimensionChange: (dim: CharacterFilterDimension, value: string) => void;
+  /** 标签过滤候选项（来自知识库档案标签；为空时控件禁用并说明） */
+  tagOptions: string[];
+  onTagAdd: (tag: string) => void;
+  onTagRemove: (tag: string) => void;
+  onTagModeChange: (mode: 'any' | 'all') => void;
+  onProtectNeighborsChange: (checked: boolean) => void;
+  onClearTags: () => void;
   resultCount: number;
   busy: boolean;
   /** 打开 AI 建图面板（M4-T8） */
@@ -331,6 +338,64 @@ export function CharacterToolbar(props: Props): JSX.Element {
           </label>
         ))}
         <span className="character-search-count" role="status">{props.resultCount} 个结果</span>
+      </div>
+      {/* 卷 S2 §六：图谱 UI 标签过滤（any/all + 硬邻居保护 + 清除） */}
+      <div className="character-toolbar-group character-tags" role="group" aria-label="标签过滤">
+        <span className="character-tags-label">标签过滤</span>
+        {(props.filters.tags ?? []).map((tag) => (
+          <span key={tag} className="character-tag-chip">
+            {tag}
+            <button
+              type="button"
+              className="character-tag-chip__remove"
+              aria-label={`移除标签 ${tag}`}
+              onClick={() => props.onTagRemove(tag)}
+            >
+              ×
+            </button>
+          </span>
+        ))}
+        <label htmlFor="character-tag-add">
+          添加标签
+          <select
+            id="character-tag-add"
+            aria-label="添加标签"
+            value=""
+            disabled={props.tagOptions.length === 0}
+            onChange={(event) => props.onTagAdd(event.target.value)}
+          >
+            <option value="">{props.tagOptions.length > 0 ? '选择标签…' : '暂无可过滤标签'}</option>
+            {props.tagOptions
+              .filter((tag) => !(props.filters.tags ?? []).includes(tag))
+              .map((tag) => <option key={tag} value={tag}>{tag}</option>)}
+          </select>
+        </label>
+        <label htmlFor="character-tag-mode">
+          模式
+          <select
+            id="character-tag-mode"
+            aria-label="标签匹配模式"
+            value={props.filters.tag_mode ?? 'any'}
+            onChange={(event) => props.onTagModeChange(event.target.value === 'all' ? 'all' : 'any')}
+          >
+            <option value="any">包含任一</option>
+            <option value="all">包含全部</option>
+          </select>
+        </label>
+        <label className="character-tag-protect">
+          <input
+            type="checkbox"
+            checked={props.filters.protect_hard_neighbors !== false}
+            onChange={(event) => props.onProtectNeighborsChange(event.target.checked)}
+          />
+          始终显示硬关系邻居
+        </label>
+        {(props.filters.tags ?? []).length > 0 ? (
+          <>
+            <button type="button" onClick={props.onClearTags}>清除</button>
+            {props.resultCount === 0 ? <span className="character-tags-empty" role="status">无匹配节点</span> : null}
+          </>
+        ) : null}
       </div>
     </div>
   );

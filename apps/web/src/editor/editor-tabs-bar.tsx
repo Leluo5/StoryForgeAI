@@ -10,8 +10,9 @@
 
 import { Button, Modal } from '@storyforge/ui';
 import type { EditorTabState } from '@storyforge/contracts';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DIRTY_CONFIRM_TEXT, MAX_TABS } from './editor-tabs';
+import { resolveEditorTabHotkey } from './editor-tab-hotkeys';
 
 export interface EditorTabsBarProps {
   tabs: EditorTabState[];
@@ -30,6 +31,10 @@ export interface EditorTabsBarProps {
   limitReached: boolean;
   /** 切换/关闭前 flush 失败或超时（D03）：外层提示用户并停留当前页签 */
   onFlushFailed?: (reason: 'activate' | 'close') => void;
+  /** Ctrl/Cmd+T：打开章节选择器（多页签设计 §七） */
+  onNewTab?: (() => void) | undefined;
+  /** 快捷键开关：仅多页签且位于写作页签时启用，避免在其他工作台页签误触 */
+  hotkeysEnabled?: boolean | undefined;
 }
 
 interface PendingClose {
@@ -38,6 +43,7 @@ interface PendingClose {
 }/** 页签栏：顶部横向页签条 */
 export function EditorTabsBar(props: EditorTabsBarProps) {
   const { tabs, activeId, onActivate, onClose, onCloseOthers, onCloseToRight, titleOf, limitReached, onFlushFailed } = props;
+  const { onNewTab, hotkeysEnabled = true } = props;
   const [menu, setMenu] = useState<{ x: number; y: number; tabId: string } | null>(null);
   const [confirm, setConfirm] = useState<PendingClose | null>(null);
 
@@ -65,6 +71,47 @@ export function EditorTabsBar(props: EditorTabsBarProps) {
     },
     [tabs, dirtyTabs, onClose, onCloseOthers, onCloseToRight, flushFailed]
   );
+
+  // 多页签快捷键（设计 §七）：Ctrl/Cmd+Tab 循环、Ctrl/Cmd+W 关闭、Ctrl/Cmd+T 新建、
+  // Alt+1..8 直达；仅命中上述组合时 preventDefault，普通正文输入原样放行。
+  useEffect(() => {
+    if (!hotkeysEnabled) return;
+    const activateTab = (tab: EditorTabState): void => {
+      if (tab.id === activeId) return;
+      void Promise.resolve(onActivate(tab.chapterId)).then((ok) => { if (!ok) flushFailed('activate'); });
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const action = resolveEditorTabHotkey(event);
+      if (!action) return;
+      if (action.kind === 'new') {
+        if (!onNewTab) return;
+        event.preventDefault();
+        onNewTab();
+        return;
+      }
+      if (action.kind === 'cycle') {
+        event.preventDefault();
+        if (tabs.length < 2) return;
+        const current = tabs.findIndex((tab) => tab.id === activeId);
+        const nextIndex = (Math.max(current, 0) + action.direction + tabs.length) % tabs.length;
+        const target = tabs[nextIndex];
+        if (target) activateTab(target);
+        return;
+      }
+      if (action.kind === 'jump') {
+        event.preventDefault();
+        const target = tabs[action.index];
+        if (target) activateTab(target);
+        return;
+      }
+      const activeTab = tabs.find((tab) => tab.id === activeId);
+      if (!activeTab) return;
+      event.preventDefault();
+      void handleClose(activeTab.id, 'close');
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [activeId, flushFailed, handleClose, hotkeysEnabled, onActivate, onNewTab, tabs]);
 
   const confirmClose = useCallback(async () => {
     if (!confirm) return;

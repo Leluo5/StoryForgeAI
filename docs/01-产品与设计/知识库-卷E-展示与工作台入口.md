@@ -175,6 +175,8 @@
 6. 类型专属行动区（见下）。  
 7. 底栏操作：保存 / 引用 / 导出。
 
+> **实现注记（2026-12-21）**：详情编辑已落地（`apps/web/src/knowledge/knowledge-manager.tsx`）——标题、标签、原文与结构化内容（JSON，按 `knowledgeStructuredSchema` 校验）统一走既有 `PATCH /knowledge/entries/:id`（CsrfGuard + `expected_version` 乐观锁）；编辑态提供保存 / 取消、行内错误与「已保存」回显；脏草稿切换条目弹「保存并切换 / 不保存 / 取消」。未新增契约字段、未新增运行态开关。关联区块、收藏/置顶占位、大纲拖拽与重新提取仍待补。
+
 #### 6.2 扩展类型详情要点（补全 C 原五类）
 
 | type | 详情重点 | 专属行动 |
