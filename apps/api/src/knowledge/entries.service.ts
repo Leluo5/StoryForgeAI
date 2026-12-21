@@ -13,15 +13,18 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  Optional
+  Optional,
+  UnprocessableEntityException
 } from '@nestjs/common';
 import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
 import { createHash } from 'node:crypto';
 import type {
+  KnowledgeBatchTagsResponse,
   KnowledgeEntryCreateRequest,
   KnowledgeEntryDetail,
   KnowledgeEntryPatchRequest,
   KnowledgeEntrySummary,
+  KnowledgeEntryTagsPatchResponse,
   KnowledgeEntryType,
   KnowledgeEntryVisibilityRequest,
   KnowledgeEntryVisibilityResponse,
@@ -42,7 +45,7 @@ import { env } from '../config/env';
 import { normalizeTitleKey } from './knowledge.service';
 import { clearNovelCharacterLinks } from './novel-character-links';
 import { toTagDomainScope, tagSlug } from './tag-domain';
-import { decodeCursor, encodeCursor, KNOWLEDGE_EXCERPT_MAX } from '@storyforge/contracts';
+import { decodeCursor, encodeCursor, KNOWLEDGE_EXCERPT_MAX, KNOWLEDGE_TAG_COUNT_MAX } from '@storyforge/contracts';
 import {
   KNOWLEDGE_TYPE_DETECTION,
   type KnowledgeTypeDetectionPort,
@@ -382,6 +385,76 @@ async function replaceEntryTags(
   return tags.map(toTagRef).sort(compareTagRef);
 }
 
+// 接口契约 §5.4：标签可传 slug 或展示名，统一走 tagSlug() 归一（与 D-5 方案 C 同口径）
+function normalizeTagSlug(value: string): string {
+  return tagSlug(value);
+}
+
+/**
+ * 增量修改条目标签：只对关联表做差量增删，不重置全部标签；标签主数据同库同名复用。
+ * 集合语义 `(当前 ∪ add) \ remove`，同批 add/remove 同名时 remove 生效。
+ */
+async function applyIncrementalEntryTags(
+  manager: EntityManager,
+  entryId: string,
+  authorId: string,
+  scope: 'global' | 'work',
+  workId: string | null,
+  add: string[],
+  remove: string[]
+): Promise<{ tags: string[]; changed: boolean }> {
+  const tagRepo = manager.getRepository(KnowledgeTagEntity);
+  const linkRepo = manager.getRepository(KnowledgeEntryTagEntity);
+
+  const removeSlugs = new Set(remove.map(normalizeTagSlug).filter(Boolean));
+  const addTokens = add
+    .map((token) => token.trim())
+    .filter((token) => token.length > 0 && !removeSlugs.has(normalizeTagSlug(token)));
+  const added = await resolveTags(manager, authorId, scope, workId, addTokens);
+
+  const links = await linkRepo.find({ where: { entry_id: entryId } });
+  const currentTags = links.length
+    ? await tagRepo.find({ where: { id: In(links.map((link) => link.tag_id)) } })
+    : [];
+  const currentSlugs = new Set(currentTags.map((tag) => tag.slug));
+  const tagBySlug = new Map<string, KnowledgeTagEntity>();
+  for (const tag of [...currentTags, ...added]) tagBySlug.set(tag.slug, tag);
+
+  const desiredSlugs = new Set(currentSlugs);
+  for (const tag of added) desiredSlugs.add(tag.slug);
+  for (const slug of removeSlugs) desiredSlugs.delete(slug);
+
+  // 标签总数不超过契约上限（列表/详情 tags 数组 max 20，超限会让客户端解析失败）
+  if (desiredSlugs.size > KNOWLEDGE_TAG_COUNT_MAX) {
+    throw new UnprocessableEntityException({
+      code: 'KNOWLEDGE_TAG_TOO_MANY',
+      message: `标签数量不能超过 ${KNOWLEDGE_TAG_COUNT_MAX} 个`,
+      max: KNOWLEDGE_TAG_COUNT_MAX
+    });
+  }
+
+  const toRemove = currentTags.filter((tag) => !desiredSlugs.has(tag.slug));
+  if (toRemove.length > 0) {
+    await linkRepo.delete({ entry_id: entryId, tag_id: In(toRemove.map((tag) => tag.id)) });
+  }
+
+  const toInsert = [...desiredSlugs].filter((slug) => !currentSlugs.has(slug));
+  for (const slug of toInsert) {
+    const tag = tagBySlug.get(slug);
+    if (!tag) continue;
+    await linkRepo.insert({ entry_id: entryId, tag_id: tag.id }).catch((err: { code?: string }) => {
+      if (err?.code === '23505') return;
+      throw err;
+    });
+  }
+
+  const tagRefs = (await loadTagRefsForEntries(manager, [entryId])).get(entryId) ?? [];
+  return {
+    tags: tagRefs.map((tag) => tag.name),
+    changed: toRemove.length > 0 || toInsert.length > 0
+  };
+}
+
 @Injectable()
 export class KnowledgeEntriesService {
   private readonly logger = new Logger(KnowledgeEntriesService.name);
@@ -710,6 +783,64 @@ export class KnowledgeEntriesService {
 
       return toDetail(entity, tagRefs, undefined, previewEnabled);
     });
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
+  // 接口契约 §5.4：条目标签增量（避免全量重写 tags）
+  // ═══════════════════════════════════════════════════════════════════
+
+  /**
+   * 单条增量：只增删关联，不覆盖其余标签。
+   * 归属校验复用条目级口径（global 校验 owner_id；work 校验作品归属），失败 404。
+   */
+  async patchTags(
+    authorId: string,
+    entryId: string,
+    input: { add: string[]; remove: string[] }
+  ): Promise<KnowledgeEntryTagsPatchResponse> {
+    return this.dataSource.transaction(async (manager) => {
+      const entity = await this.mustFindActive(manager, authorId, entryId);
+      if (entity.deleted_at) throw new NotFoundException('Knowledge entry not found');
+
+      const scope = entity.library_scope as 'global' | 'work';
+      const { tags, changed } = await applyIncrementalEntryTags(
+        manager,
+        entity.id,
+        authorId,
+        scope,
+        entity.work_id,
+        input.add,
+        input.remove
+      );
+
+      if (changed) {
+        entity.version += 1;
+        entity.search_text = computeSearchText(entity.title, tags, entity.structured, entity.original_text);
+        await manager.save(entity);
+      }
+
+      return { tags };
+    });
+  }
+
+  /**
+   * 批量增量：逐条成功/拒绝，部分失败不整批回滚（与 batch flags 同口径）。
+   */
+  async patchTagsBatch(
+    authorId: string,
+    entryIds: string[],
+    input: { add: string[]; remove: string[] }
+  ): Promise<KnowledgeBatchTagsResponse> {
+    const settled = await Promise.allSettled(
+      entryIds.map((entryId) => this.patchTags(authorId, entryId, input))
+    );
+    const updated: string[] = [];
+    const rejected: string[] = [];
+    settled.forEach((result, index) => {
+      if (result.status === 'fulfilled') updated.push(entryIds[index]!);
+      else rejected.push(entryIds[index]!);
+    });
+    return { updated, rejected };
   }
 
   // ═══════════════════════════════════════════════════════════════════

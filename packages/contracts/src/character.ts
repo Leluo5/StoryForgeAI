@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { characterRecentAppearancesSchema } from './character-temporal';
 
 // M3c-2 角色域契约：角色 / 别名 / 关系类型 / 关系 / 视图 / 成长线 / 头像
 // 字段对齐 F2 §2.2 与 §3.3，长度上限与数据库列保持一致
@@ -193,6 +194,21 @@ export const characterRelationSchema = z
     message: '无方向关系不允许反向称谓',
     path: ['reverse_label']
   });
+
+/**
+ * 右栏角色就地卡摘要（工作台壳层-卷UI1-右侧面板 §4.2）：
+ * `GET /works/:workId/characters/:characterId/summary` 一次返回
+ * 角色资料（含身份）、关系一跳与最近出场章，避免右栏为出卡再发多次请求。
+ * 关系与最近出场复用既有契约，不新增数据源（出场表 chapter_character_appearances）。
+ */
+export const characterSummaryResponseSchema = z
+  .object({
+    character: characterSchema,
+    relations: z.array(characterRelationSchema),
+    recent_appearances: characterRecentAppearancesSchema
+  })
+  .strict();
+export type CharacterSummaryResponse = z.infer<typeof characterSummaryResponseSchema>;
 
 export const characterViewFiltersSchema = z
   .object({

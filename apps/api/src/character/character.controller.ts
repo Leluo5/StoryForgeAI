@@ -32,6 +32,7 @@ import { CharacterGrowthEventEntity } from '../database/character-growth-event.e
 import { CharacterRelationEntity } from '../database/character-relation.entity';
 import type { FeatureSettingValue } from '@storyforge/contracts';
 import { CharacterService, type CreateCharacterInput, type UpdateCharacterInput } from './character.service';
+import { CharacterSummaryService } from './character-summary.service';
 import { SelectionIndexService } from '../selection/selection-index.service';
 import { FeatureSettingsService } from '../feature-settings/feature-settings.service';
 import {
@@ -67,6 +68,7 @@ export class CharacterController {
 
   constructor(
     @Inject(CharacterService) private readonly characters: CharacterService,
+    @Inject(CharacterSummaryService) private readonly summaries: CharacterSummaryService,
     @Inject(SelectionIndexService) private readonly selectionIndex: SelectionIndexService,
     @Inject(DataSource) private readonly dataSource: DataSource,
     /** W28 P1：角色列表默认条数 / 单次上限按请求作者生效值；缺省注入时回落到注册表默认（200 / 500） */
@@ -169,6 +171,19 @@ export class CharacterController {
   }
 
   // ── 单体 ──
+
+  /**
+   * 右栏角色就地卡摘要（工作台壳层-卷UI1-右侧面板 §4.2）：
+   * 身份 + 关系一跳 + 最近出场一次返回；只读，归属校验复用 character.get。
+   */
+  @Get('works/:workId/characters/:characterId/summary')
+  async summary(
+    @Req() request: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Param('characterId') characterId: string
+  ) {
+    return ok(request, await this.summaries.summary(request.author.id, workId, characterId));
+  }
 
   @Get('works/:workId/characters/:characterId')
   async detail(

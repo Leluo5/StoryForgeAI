@@ -284,7 +284,7 @@ PATCH  /api/tags/:id                           # 更新
 POST   /api/tags/merge                         # { from_id, to_id }
 DELETE /api/tags/:id                           # 软删或禁用
 
-POST   /api/knowledge/:id/tags                 # 覆盖或增量 { add: [], remove: [] }
+POST   /api/knowledge/:id/tags                 # 增量 { add: [], remove: [] }
 POST   /api/knowledge/batch/tags               # 批量 { entry_ids, add, remove }
 POST   /api/knowledge/:id/tags/suggest         # 触发自动建议，返回建议列表
 ```
@@ -769,11 +769,15 @@ GET  /api/knowledge/:id/tag-suggestions   # 读 cache，供 UI
 `add`/`remove` 为 **slug 或展示名**（服务端归一）。
 `data`: `{ tags: string[] }`（当前 slug 列表）
 
+> **落地（2026-12-21）**：`POST /api/v1/knowledge/:entryId/tags` 已实现；服务端按 `tagSlug()` 归一后只对 `knowledge_entry_tags` 做差量增删（集合语义 `(当前 ∪ add) \ remove`，同批 add/remove 同名时 remove 生效），不重置未提交标签；标签主数据同库同名复用，不新建重复标签。响应 `{ tags }`（展示名，与列表/详情 `tags` 字段同口径；列表/详情另按 D-5 方案 C 输出 `tag_refs`，本端点按本节契约保持 `{ tags }`）。
+
 ##### `POST /api/knowledge/batch/tags`
 
 ```json
 { "entry_ids": ["..."], "add": ["可引用"], "remove": [] }
 ```
+
+> **落地（2026-12-21）**：逐条执行，响应 `{ updated: string[], rejected: string[] }`；跨作者/不存在条目计入 `rejected`，部分失败不整批回滚（与 `entries/batch/flags` 同口径）。
 
 ---
 
