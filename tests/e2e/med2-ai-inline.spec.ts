@@ -173,7 +173,20 @@ test.describe('M-Ed-2 AI 内联（T29）', () => {
       });
       console.log(`MED2-DIAG ${JSON.stringify({ size, barAfterResize, ...diag })}`);
       const bar = page.getByRole('toolbar', { name: '划词快捷操作' });
-      await expect(bar).toBeVisible();
+      try {
+        await expect(bar).toBeVisible();
+      } catch (error) {
+        // TEMP-DIAG：超时后再取一次完整轨迹，捕获 report 之后的 dismiss（定位后移除）
+        const late = await page.evaluate(() => ({
+          trace: (window as unknown as { __sfBar?: string[] }).__sfBar ?? [],
+          lifecycle: (window as unknown as { __sfBar2?: string[] }).__sfBar2 ?? [],
+          scrollY: window.scrollY,
+          bodyH: document.body.scrollHeight,
+          innerH: window.innerHeight
+        }));
+        console.log(`MED2-DIAG-LATE ${JSON.stringify(late)}`);
+        throw error;
+      }
       // W22：每个快捷动作带耗时档位徽标「中」，innerText 为「润色中扩写中缩写中改写中更多」；
       // 按按钮可访问名断言，避免把耗时徽标当成加载态文案。
       for (const label of [/润色/, /扩写/, /缩写/, /改写/]) {
