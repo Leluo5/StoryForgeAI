@@ -29,6 +29,20 @@ async function enableAiFlags(page: Page): Promise<void> {
       const name = target === document ? 'doc' : ((target as HTMLElement).className || (target as HTMLElement).tagName);
       rec(`scroll ${name} top=${(target as HTMLElement).scrollTop ?? 0}`);
     }, true);
+    window.addEventListener('mousedown', (event) => {
+      const t = event.target as HTMLElement | null;
+      rec(`mousedown ${t?.className?.toString().slice(0, 40) ?? '?'} ${Math.round(event.clientX)},${Math.round(event.clientY)}`);
+    }, true);
+    window.addEventListener('keydown', (event) => {
+      rec(`keydown ${event.key} target=${(event.target as HTMLElement | null)?.className?.toString().slice(0, 40) ?? '?'}`);
+    }, true);
+    document.addEventListener('selectionchange', () => {
+      const sel = window.getSelection();
+      rec(`selectionchange len=${sel ? String(sel).length : 0} collapsed=${sel?.isCollapsed ?? '?'}`);
+    }, true);
+    window.addEventListener('focusin', (event) => {
+      rec(`focusin ${(event.target as HTMLElement | null)?.className?.toString().slice(0, 40) ?? '?'}`);
+    }, true);
   });
 }
 

@@ -544,6 +544,10 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
       createViewportPlugin()
     ];
     // 划词浮条（T27）：默认关；打开后插件只上报选区坐标
+    // TEMP-DIAG（med2 定位用，随诊断分支一起丢弃）
+    ((window as unknown as { __sfBar?: string[] }).__sfBar ??= []).push(
+      `${Math.round(performance.now())} mount sb=${String(selectionBarEnabled.current)} menu=${String(Boolean(menuDeps.current))} menuOn=${String(menuEnabled.current)}`
+    );
     if (selectionBarEnabled.current) {
       plugins.push(createSelectionBarPlugin({ onSelectionChange: setSelectionBarInfo }));
     }
@@ -637,6 +641,10 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
     // T08：首帧上报当前档位（L0），让状态栏在编辑器挂载后立即显示装饰控制区。
     queueMicrotask(() => onDecorationsTierChangeRef.current?.(tierRef.current.tier));
     return () => {
+      // TEMP-DIAG（med2 定位用，随诊断分支一起丢弃）
+      ((window as unknown as { __sfBar?: string[] }).__sfBar ??= []).push(
+        `${Math.round(performance.now())} unmount`
+      );
       stopFpsRef.current?.();
       stopFpsRef.current = undefined;
       window.clearInterval(tickTimerRef.current);

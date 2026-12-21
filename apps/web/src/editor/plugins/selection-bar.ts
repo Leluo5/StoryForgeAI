@@ -38,8 +38,10 @@ export function createSelectionBarPlugin({ onSelectionChange }: SelectionBarPlug
         if (list.length > 200) list.shift();
       };
 
+      diag('plugin:init');
       const report = (): void => {
         if (disposed) return;
+        diag(`plugin:update empty=${editorView.state.selection.empty}`);
         const { selection } = editorView.state;
         if (selection.empty) {
           diag(`empty last=${lastSignature === null ? 'null' : 'set'}`);
@@ -71,6 +73,7 @@ export function createSelectionBarPlugin({ onSelectionChange }: SelectionBarPlug
       return {
         update: report,
         destroy: () => {
+          diag('plugin:destroy');
           disposed = true;
           onSelectionChange(null);
         }
