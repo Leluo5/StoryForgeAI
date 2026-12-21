@@ -29,11 +29,20 @@ export function createSelectionBarPlugin({ onSelectionChange }: SelectionBarPlug
     view(editorView: EditorView) {
       let lastSignature: string | null = null;
       let disposed = false;
+      // TEMP-DIAG（med2 定位用，随修复一起移除）
+      const diag = (entry: string): void => {
+        if (typeof window === 'undefined') return;
+        const w = window as unknown as { __sfBar?: string[] };
+        const list = (w.__sfBar ??= []);
+        list.push(`${Math.round(performance.now())} ${entry}`);
+        if (list.length > 120) list.shift();
+      };
 
       const report = (): void => {
         if (disposed) return;
         const { selection } = editorView.state;
         if (selection.empty) {
+          diag(`empty last=${lastSignature === null ? 'null' : 'set'}`);
           if (lastSignature !== null) {
             lastSignature = null;
             onSelectionChange(null);
@@ -45,14 +54,16 @@ export function createSelectionBarPlugin({ onSelectionChange }: SelectionBarPlug
           const probe = Math.min(selection.to, Math.max(0, editorView.state.doc.content.size - 1));
           const at = editorView.coordsAtPos(probe);
           const signature = `${selection.from}:${selection.to}:${at.top}:${at.left}`;
-          if (signature === lastSignature) return;
+          if (signature === lastSignature) { diag(`dup:${signature}`); return; }
           lastSignature = signature;
+          diag(`report:${signature}`);
           onSelectionChange({
             from: selection.from,
             to: selection.to,
             coords: { top: at.top, bottom: at.bottom, left: at.left, right: at.right }
           });
-        } catch {
+        } catch (error) {
+          diag(`throw:${String(error).slice(0, 50)}`);
           // 视口尚未布局（隐藏页签/首帧）时静默跳过，下一次 update 再报
         }
       };

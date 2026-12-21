@@ -955,6 +955,7 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   return (
     <div
       className="role-mark-editor"
+      data-diag-bar-info={selectionBarInfo ? 'set' : 'null'}
       onMouseMove={paragraphHandleEnabled ? handleParagraphMouseMove : undefined}
       onMouseLeave={() => { if (!paragraphMenu) setParagraphHandle(null); }}
       onDragOver={(event) => { if (paragraphDragRef.current) event.preventDefault(); }}

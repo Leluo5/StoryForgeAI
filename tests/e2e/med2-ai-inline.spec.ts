@@ -173,7 +173,29 @@ test.describe('M-Ed-2 AI 内联（T29）', () => {
       await page.keyboard.press('Home');
       await page.keyboard.press('Shift+End');
       const bar = page.getByRole('toolbar', { name: '划词快捷操作' });
-      await expect(bar).toBeVisible();
+      try {
+        await expect(bar).toBeVisible();
+      } catch (error) {
+        // TEMP-DIAG（med2 定位用，随修复一起移除）
+        const dump = await page.evaluate(() => {
+          const host = window as unknown as { __sfBar?: string[] };
+          const el = document.querySelector<HTMLElement>('.ProseMirror');
+          const host2 = document.querySelector<HTMLElement>('.role-mark-editor');
+          const sel = window.getSelection();
+          return {
+            trace: host.__sfBar ?? [],
+            barInfo: host2?.dataset.diagBarInfo ?? null,
+            active: (document.activeElement as HTMLElement | null)?.className ?? null,
+            editable: el?.getAttribute('contenteditable') ?? null,
+            selText: sel ? sel.toString() : null,
+            selEmpty: sel ? sel.isCollapsed : null,
+            inner: `${window.innerWidth}x${window.innerHeight}`,
+            docH: document.body.scrollHeight
+          };
+        });
+        console.log(`MED2-FAIL-DIAG ${JSON.stringify(dump)}`);
+        throw error;
+      }
       // W22：每个快捷动作带耗时档位徽标「中」，innerText 为「润色中扩写中缩写中改写中更多」；
       // 按按钮可访问名断言，避免把耗时徽标当成加载态文案。
       for (const label of [/润色/, /扩写/, /缩写/, /改写/]) {
