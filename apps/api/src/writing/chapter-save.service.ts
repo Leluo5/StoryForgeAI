@@ -54,6 +54,7 @@ export class ChapterSaveService {
         throw new ConflictException({
           message: 'Chapter version conflict',
           details: {
+            subcode: 'VERSION_CONFLICT',
             server_version: chapter.version,
             server_document: chapter.document,
             server_content_hash: chapter.content_hash

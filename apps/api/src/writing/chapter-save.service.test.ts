@@ -57,7 +57,11 @@ describe('ChapterSaveService', () => {
   it('returns 409 with the current server document', async () => {
     await service.save(fixture.authorId, fixture.workId, fixture.chapterId, input('服务端'));
     await expect(service.save(fixture.authorId, fixture.workId, fixture.chapterId, input('本地')))
-      .rejects.toMatchObject({ status: 409, response: { details: { server_version: 1 } } });
+      .rejects.toMatchObject({
+        status: 409,
+        // 接口契约 §1.3.2：章节保存版本冲突的 409 子码固定为 VERSION_CONFLICT（客户端据此变基重试）
+        response: { details: { subcode: 'VERSION_CONFLICT', server_version: 1 } }
+      });
   });
 
   it('rolls back an invalid step without a document, version or change record', async () => {
