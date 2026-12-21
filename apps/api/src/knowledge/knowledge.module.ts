@@ -45,6 +45,9 @@ import { SubgraphService } from '../character/subgraph/subgraph.service';
 import { KnowledgeUploadsController } from './uploads.controller';
 import { KnowledgeJobsController } from './jobs.controller';
 import { KnowledgeJobsSseController } from './jobs-sse.controller';
+// D-6 作者级信任自动标设置（GET/PUT /knowledge/settings）
+import { KnowledgeSettingsController } from './knowledge-settings.controller';
+import { KnowledgeSettingsService } from './knowledge-settings.service';
 import { KnowledgePortabilityController } from './portability.controller';
 import { KnowledgeBackupController } from './backup.controller';
 import { KnowledgeToolsController } from './knowledge-tools.controller';
@@ -168,6 +171,8 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgeUploadsController,
     KnowledgeJobsController,
     KnowledgeJobsSseController,
+    // D-6：作者级信任自动标设置（只读写本人）
+    KnowledgeSettingsController,
     KnowledgePortabilityController,
     KnowledgeBackupController,
     KnowledgeToolsController,
@@ -209,6 +214,8 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgeAgentJobExecutor,
     // 接口契约 §5.7.5 库务 Job 消费（步 4）：apply 写 L0 / dismiss
     KnowledgeAgentJobConsumeService,
+    // D-6 作者级信任自动标设置（site_config.trust_auto_tag 列级读写 + 审计）
+    KnowledgeSettingsService,
     // KnowledgeJobService 的 queue 为裸接口类型（无 @Inject），DI 无法按类型解析接口，
     // 故用 useFactory 显式注入 DataSource + 队列 token + eventBus 实例。
     {

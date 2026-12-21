@@ -10,8 +10,12 @@ import {
   KnowledgeAgentJobExecutor,
   KnowledgeAgentJobRetrySignal
 } from './knowledge-agent-job.executor';
+import { KnowledgeAgentJobConsumeService } from './knowledge-agent-job.consume.service';
+import { KnowledgeSettingsService } from './knowledge-settings.service';
+import { AuditService } from '../revision/audit.service';
+import { KnowledgeEntriesService } from './entries.service';
+import { KnowledgeTagSuggestionService } from './tag-suggestion.service';
 import type { AgentService } from '../agent/agent.service';
-import type { KnowledgeTagSuggestionService } from './tag-suggestion.service';
 import type { KnowledgeContextService } from './knowledge-context.service';
 import type { KnowledgeStructureProvider } from './structure.provider';
 import type { KnowledgeTypeDetectionPort } from './knowledge-type-detection.port';
@@ -28,6 +32,8 @@ let detection: { detectType: ReturnType<typeof vi.fn> };
 let structure: { structure: ReturnType<typeof vi.fn> };
 let tagSuggestions: { runSuggestionForEntryDetailed: ReturnType<typeof vi.fn> };
 let contextPort: { assemble: ReturnType<typeof vi.fn> };
+let settings: { get: ReturnType<typeof vi.fn> };
+let consume: { apply: ReturnType<typeof vi.fn> };
 
 beforeEach(async () => {
   fixture = await createWritingFixture();
@@ -69,6 +75,9 @@ beforeEach(async () => {
       meta: { entry_ids: [], truncated: false, chars: 0, scope_used: 'global' }
     }))
   };
+  // D-6：默认 off，且自动 apply 默认走真实消费服务（写库 + 审计）
+  settings = { get: vi.fn(async () => ({ trust_auto_tag: false })) };
+  consume = { apply: vi.fn() };
 });
 
 afterEach(() => destroyWritingFixture(fixture));
@@ -79,6 +88,8 @@ function makeExecutor(overrides: Partial<{
   structureProvider: KnowledgeStructureProvider;
   tagService: KnowledgeTagSuggestionService;
   context: KnowledgeContextService;
+  settingsService: KnowledgeSettingsService;
+  consumeService: KnowledgeAgentJobConsumeService;
 }> = {}): KnowledgeAgentJobExecutor {
   const agents = overrides.agentService ?? ({
     ensureDefaultAgent: async () => fallbackAgent
@@ -90,7 +101,19 @@ function makeExecutor(overrides: Partial<{
     overrides.detectionPort ?? (detection as unknown as KnowledgeTypeDetectionPort),
     overrides.structureProvider ?? (structure as unknown as KnowledgeStructureProvider),
     overrides.tagService ?? (tagSuggestions as unknown as KnowledgeTagSuggestionService),
-    overrides.context ?? (contextPort as unknown as KnowledgeContextService)
+    overrides.context ?? (contextPort as unknown as KnowledgeContextService),
+    overrides.settingsService ?? (settings as unknown as KnowledgeSettingsService),
+    overrides.consumeService ?? (consume as unknown as KnowledgeAgentJobConsumeService)
+  );
+}
+
+/** D-6 自动 apply 需要真实消费链路（写标签 + 审计），与消费服务单测同源装配 */
+function makeRealConsume(): KnowledgeAgentJobConsumeService {
+  return new KnowledgeAgentJobConsumeService(
+    fixture.dataSource,
+    new KnowledgeTagSuggestionService(fixture.dataSource, jobs),
+    new KnowledgeEntriesService(fixture.dataSource),
+    new AuditService(fixture.dataSource)
   );
 }
 
@@ -272,6 +295,92 @@ describe('KnowledgeAgentJobExecutor · result 产物', () => {
     expect(findings.some((f) => f.level === 'P1' && f.message.includes('重复'))).toBe(true);
     const entry = await fixture.dataSource.getRepository(KnowledgeEntryEntity).findOneByOrFail({ id: missing.id });
     expect(entry.structured).toBeNull();
+  });
+});
+
+describe('KnowledgeAgentJobExecutor · D-6 信任自动标', () => {
+  it('默认 off：kb.auto_tag 成功只产建议，不自动写标签', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.auto_tag', [entry.id]);
+
+    await makeExecutor({ consumeService: makeRealConsume() }).execute(job, 0);
+
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.status).toBe('succeeded');
+    expect(saved.consumed_at).toBeNull();
+    expect((saved.result as Record<string, unknown>).meta).not.toHaveProperty('auto_apply');
+    const tags = await fixture.dataSource.query(
+      'SELECT 1 FROM knowledge_entry_tags WHERE entry_id = $1',
+      [entry.id]
+    );
+    expect(tags).toHaveLength(0);
+  });
+
+  it('on：kb.auto_tag 成功后自动 apply（merge_empty_only）并写审计', async () => {
+    settings.get.mockResolvedValue({ trust_auto_tag: true });
+    const entry = await createEntry();
+    const job = await startJob('kb.auto_tag', [entry.id]);
+
+    await makeExecutor({ consumeService: makeRealConsume() }).execute(job, 0);
+
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.status).toBe('succeeded');
+    expect(saved.consume_action).toBe('accept');
+    expect(saved.consumed_at).not.toBeNull();
+    expect((saved.result as Record<string, unknown>).meta).toMatchObject({
+      auto_apply: { status: 'applied', tag_mode: 'merge_empty_only', applied_count: 1, entry_ids: [entry.id] }
+    });
+
+    const rows = await fixture.dataSource.query<{ name: string }[]>(
+      `SELECT t.name FROM knowledge_entry_tags et JOIN knowledge_tags t ON t.id = et.tag_id WHERE et.entry_id = $1`,
+      [entry.id]
+    );
+    expect(rows.map((row) => row.name)).toEqual(['世界观']);
+
+    const audits = await fixture.dataSource.query<{ detail: Record<string, unknown> }[]>(
+      "SELECT detail FROM audit_logs WHERE action = 'knowledge_job_apply' AND target_id = $1",
+      [job.id]
+    );
+    expect(audits).toHaveLength(1);
+    expect(audits[0]!.detail).toMatchObject({
+      operator: 'system',
+      trust_auto_tag: true,
+      tag_mode: 'merge_empty_only',
+      applied_count: 1,
+      applied_entry_ids: [entry.id]
+    });
+  });
+
+  it('on 但自动 apply 失败：Job 仍 succeeded，失败原因记入 meta.auto_apply', async () => {
+    settings.get.mockResolvedValue({ trust_auto_tag: true });
+    consume.apply.mockRejectedValueOnce(new Error('tag write failed'));
+    const entry = await createEntry();
+    const job = await startJob('kb.auto_tag', [entry.id]);
+
+    await makeExecutor().execute(job, 0);
+
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.status).toBe('succeeded');
+    expect(saved.consume_action).toBeNull();
+    expect((saved.result as Record<string, unknown>).meta).toMatchObject({
+      auto_apply: { status: 'failed', tag_mode: 'merge_empty_only', applied_count: 0, error: 'tag write failed' }
+    });
+  });
+
+  it('on 但不扩散：kb.link_suggest 不触发自动 apply', async () => {
+    settings.get.mockResolvedValue({ trust_auto_tag: true });
+    const source = await createEntry({ title: '星海航道', original_text: '星海帝国以量子航道立国。' });
+    await createEntry({ title: '量子航道', original_text: '量子航道是星海帝国立国的根基。' });
+    const job = await startJob('kb.link_suggest', [source.id]);
+
+    await makeExecutor({ consumeService: makeRealConsume() }).execute(job, 0);
+
+    expect(consume.apply).not.toHaveBeenCalled();
+    const links = await fixture.dataSource.query(
+      'SELECT 1 FROM knowledge_entry_links WHERE source_entry_id = $1',
+      [source.id]
+    );
+    expect(links).toHaveLength(0);
   });
 });
 
