@@ -115,9 +115,48 @@ type TimeRange = 'today' | '7d' | '30d' | 'custom';
 
 // R14：批量操作逐条结果提示（成功/失败明细）
 interface BatchResultMessage {
-  action: 'favorite' | 'delete' | 'export';
+  action: 'favorite' | 'delete' | 'export' | 'reference';
   succeeded: number;
   failed: Array<{ id: string; message: string }>;
+}
+
+/** 批量收录的候选条目（仅条目行；引用行不参与勾选） */
+interface ReferenceCandidate {
+  id: string;
+  title: string;
+}
+
+/**
+ * 批量收录结果对齐（D-1 裁决 B 收尾：POST /works/:workId/knowledge/refs 的响应）。
+ * 服务端按请求顺序只返回成功收录的引用行（已存在的引用幂等复用，不可引用的条目静默跳过），
+ * 且摘要不带 entry_id，因此：数量一致时按位置一一对应；有条目被跳过时按标题做保序匹配，
+ * 从而区分「已收录」与「不可收录」，不静默失败。
+ */
+function matchCreatedRefs(
+  requested: ReferenceCandidate[],
+  created: KnowledgeEntrySummary[]
+): { matched: Array<{ entryId: string; refId: string }>; skipped: ReferenceCandidate[] } {
+  const refIdOf = (ref: KnowledgeEntrySummary): string => ref.ref_id ?? ref.id;
+  if (created.length === requested.length) {
+    const matched = requested.flatMap((entry, index) => {
+      const ref = created[index];
+      return ref ? [{ entryId: entry.id, refId: refIdOf(ref) }] : [];
+    });
+    return { matched, skipped: [] };
+  }
+  const matched: Array<{ entryId: string; refId: string }> = [];
+  const skipped: ReferenceCandidate[] = [];
+  let cursor = 0;
+  for (const entry of requested) {
+    const candidate = created[cursor];
+    if (candidate && candidate.title === entry.title) {
+      matched.push({ entryId: entry.id, refId: refIdOf(candidate) });
+      cursor += 1;
+    } else {
+      skipped.push(entry);
+    }
+  }
+  return { matched, skipped };
 }
 
 function isTimeRange(value: string | undefined): value is TimeRange {
@@ -471,6 +510,9 @@ function EntryCard({ item, selected, checked, density, previewEnabled, onSelect,
   const flags = previewEnabled && item.flags ? item.flags.slice(0, limits.flags) : [];
   const previewLines = previewEnabled && limits.preview && item.preview ? item.preview.lines : [];
   const badge = previewEnabled && limits.preview ? item.preview?.badge : undefined;
+  // D-1 裁决 B：作品库列表的引用行（kind='reference'）id 是引用行 id，不能作为条目 id 收录，
+  // 故不参与勾选；引用行的取消引用走「引用」页签。
+  const selectable = item.kind !== 'reference';
   return (
     <article
       className={`kb-mgr__card${selected ? ' kb-mgr__card--selected' : ''}${checked ? ' kb-mgr__card--checked' : ''}`}
@@ -486,7 +528,9 @@ function EntryCard({ item, selected, checked, density, previewEnabled, onSelect,
           checked={checked}
           onChange={onToggleCheck}
           onClick={(e) => e.stopPropagation()}
-          aria-label={`选中 ${item.title}`}
+          disabled={!selectable}
+          title={selectable ? undefined : '引用行不参与勾选，请在「引用」页签处理'}
+          aria-label={selectable ? `选中 ${item.title}` : `引用行不可勾选 ${item.title}`}
         />
         <TypeIcon type={item.entry_type} />
         <span className={`kb-mgr__card-title${density === 'comfortable' ? ' kb-mgr__card-title--wrap' : ''}`}>{item.title}</span>
@@ -624,7 +668,7 @@ export function KnowledgeManager(): JSX.Element {
   const [customFrom, setCustomFrom] = useState(() => (urlTimeRange === 'custom' ? urlTimeFrom : ''));
   const [customTo, setCustomTo] = useState(() => (urlTimeRange === 'custom' ? urlTimeTo : ''));
   // R14：批量收藏进度与逐条结果提示
-  const [batchBusy, setBatchBusy] = useState<false | 'favorite' | 'delete' | 'export'>(false);
+  const [batchBusy, setBatchBusy] = useState<false | 'favorite' | 'delete' | 'export' | 'reference'>(false);
   // M3c-5 T08：标签管理面板开关与标签云强制重取计数
   const [tagMgrOpen, setTagMgrOpen] = useState(false);
   const [tagCloudTick, setTagCloudTick] = useState(0);
@@ -1185,6 +1229,46 @@ export function KnowledgeManager(): JSX.Element {
     }
   }, [checkedIds, effectiveScope, workId, batchBusy]);
 
+  // ── 批量收录到当前作品（D-1 裁决 B 收尾：复用 POST /works/:workId/knowledge/refs，不新增端点） ──
+  const handleBatchReference = useCallback(async () => {
+    if (!workId || checkedIds.size === 0 || batchBusy) return;
+    // 仅条目行参与收录：引用行的 id 是引用行 id，不能当条目 id 提交
+    const requested: ReferenceCandidate[] = state.items
+      .filter((item) => item.kind !== 'reference' && checkedIds.has(item.id))
+      .map((item) => ({ id: item.id, title: item.title }));
+    if (requested.length === 0) return;
+    setBatchBusy('reference');
+    setBatchResult(undefined);
+    setReferenceNotice(undefined);
+    setReferenceError(undefined);
+    try {
+      const created = await knowledgeClient.createRefs(workId, { entry_ids: requested.map((item) => item.id) });
+      // 幂等：已存在的引用由服务端原样返回；不可引用的条目被服务端跳过（响应里没有）
+      const { matched, skipped } = matchCreatedRefs(requested, created);
+      if (matched.length > 0) {
+        setCreatedRefs((prev) => {
+          const next = { ...prev };
+          for (const pair of matched) next[pair.entryId] = pair.refId;
+          return next;
+        });
+      }
+      // 列表引用状态与「引用」页签同步刷新（引用行与计数由服务端返回）
+      setRefreshTick((tick) => tick + 1);
+      setRefsTick((tick) => tick + 1);
+      // 未收录的条目保留勾选，方便作者核对后重试或改选
+      setCheckedIds(new Set(skipped.map((item) => item.id)));
+      setBatchResult({
+        action: 'reference',
+        succeeded: matched.length,
+        failed: skipped.map((item) => ({ id: item.id, message: '不可收录（可能已删除或为本作品私有）' }))
+      });
+    } catch (cause) {
+      setBatchResult({ action: 'reference', succeeded: 0, failed: [{ id: '', message: knowledgeErrorMessage(cause) }] });
+    } finally {
+      setBatchBusy(false);
+    }
+  }, [checkedIds, workId, batchBusy, state.items]);
+
   const typeCounts = useMemo(() => {
     const counts = Object.fromEntries(ALL_TYPES.map((t) => [t, 0])) as Record<KnowledgeEntryType, number>;
     for (const item of state.items) counts[item.entry_type] += 1;
@@ -1557,6 +1641,20 @@ export function KnowledgeManager(): JSX.Element {
               {checkedIds.size > 0 && (
                 <div className="kb-mgr__batch" role="toolbar" aria-label="批量操作">
                   <span className="kb-mgr__batch-count">已选 {checkedIds.size} 条</span>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => { void handleBatchReference(); }}
+                    disabled={!workId || batchBusy !== false}
+                    title={workId ? '把勾选条目收录到当前作品的引用集' : '全局库没有当前作品，无法收录'}
+                  >
+                    {batchBusy === 'reference' ? '收录中…' : '收录到当前作品'}
+                  </Button>
+                  {!workId && (
+                    <span className="kb-mgr__batch-hint" data-testid="kb-batch-ref-hint">
+                      全局库不关联作品，请从作品工作台进入本页后再收录。
+                    </span>
+                  )}
                   <Button variant="secondary" size="sm" onClick={() => { void handleExport('selection'); }} disabled={batchBusy !== false}>
                     {batchBusy === 'export' ? '导出中…' : '导出选中'}
                   </Button>
@@ -1592,12 +1690,14 @@ export function KnowledgeManager(): JSX.Element {
                     {batchResult.action === 'favorite' && `收藏完成：成功 ${batchResult.succeeded} 条`}
                     {batchResult.action === 'delete' && `删除完成：成功 ${batchResult.succeeded} 条`}
                     {batchResult.action === 'export' && `导出完成：成功 ${batchResult.succeeded} 条`}
-                    {batchResult.failed.length > 0 && `，失败 ${batchResult.failed.length} 条`}
+                    {batchResult.action === 'reference' && `收录完成：成功 ${batchResult.succeeded} 条`}
+                    {batchResult.failed.length > 0 &&
+                      `${batchResult.action === 'reference' ? '，未收录' : '，失败'} ${batchResult.failed.length} 条`}
                   </p>
                   {batchResult.failed.length > 0 && (
                     <ul className="kb-mgr__batch-result-failed">
                       {batchResult.failed.map((f, i) => (
-                        <li key={`${f.id}-${i}`}>{f.id ? f.id : '请求'}: {f.message}</li>
+                        <li key={`${f.id}-${i}`}>{f.id ? (entryTitles[f.id] ?? f.id) : '请求'}：{f.message}</li>
                       ))}
                     </ul>
                   )}
