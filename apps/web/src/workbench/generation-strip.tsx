@@ -34,6 +34,8 @@ interface Props {
   activePanel: PanelKey;
   /** 进入生成面板（查看结果 / 展开错误 / 重试） */
   onOpenPanel: () => void;
+  /** 上报生成态（供右栏五级优先级 ① 排序；不影响条带自身渲染） */
+  onStateChange?: (state: 'generating' | 'error' | null) => void;
 }
 
 function isActiveStatus(status: AiTaskStatus): boolean {
@@ -55,7 +57,7 @@ function failureText(task: AiTask): string {
   return typeof value === 'string' && value.trim() ? value.trim() : '任务执行失败，可在生成面板重试。';
 }
 
-export function GenerationStrip({ workId, chapterId, activePanel, onOpenPanel }: Props) {
+export function GenerationStrip({ workId, chapterId, activePanel, onOpenPanel, onStateChange }: Props) {
   const enabled = activePanel !== 'ai' && Boolean(chapterId);
   const [tasks, setTasks] = useState<AiTask[]>([]);
   const [progress, setProgress] = useState<number | null>(null);
@@ -165,8 +167,17 @@ export function GenerationStrip({ workId, chapterId, activePanel, onOpenPanel }:
     );
   }, [tasks]);
 
-  if (!enabled) return null;
+  // 上报生成态（右栏五级优先级 ①）：生成中 / 失败未忽略 → 状态条；其余 null
+  const reportedState: 'generating' | 'error' | null = !enabled
+    ? null
+    : activeTask
+      ? 'generating'
+      : terminalTask && terminalTask.status === 'failed' && dismissedTaskId !== terminalTask.id ? 'error' : null;
+  useEffect(() => {
+    onStateChange?.(reportedState);
+  }, [reportedState, onStateChange]);
 
+  if (!enabled) return null;
   if (activeTask) {
     const elapsedMs = Math.max(0, now - Date.parse(activeTask.created_at));
     const elapsed = formatElapsed(elapsedMs);

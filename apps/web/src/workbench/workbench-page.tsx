@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type JSX, type MutableRefObject, type RefObject } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type JSX, type MutableRefObject } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { TextSelection } from 'prosemirror-state';
@@ -93,6 +93,18 @@ import {
   type PendingGroup
 } from './panel-model';
 import { isPanelHotkeyEnabled, resolvePanelHotkey, setPanelHotkeyEnabled } from './panel-hotkeys';
+import {
+  layoutBandOf,
+  planWorkbenchLayout,
+  readLayoutMode,
+  writeLayoutMode,
+  type LayoutMode,
+  type RightIntent
+} from './layout/layout-plan';
+import { useViewportWidth } from './layout/use-viewport-width';
+import { planRightRail } from './layout/right-rail-priority';
+import { GenerationExtrasBar } from './generation-extras-bar';
+import { generationExtrasStore } from './recommendation/generation-extras-store';
 import { useCommandPalette } from './use-command-palette';
 import {
   buildAppPaletteItems,
@@ -129,7 +141,6 @@ import { GenerationStrip } from './generation-strip';
 import { generationSelectionStore } from './generation-selection';
 import type { GenerationSelectionItem } from './generation-selection';
 import { buildKnowledgePack } from './knowledge-pack';
-import { generationExtrasStore } from './recommendation/generation-extras-store';
 import { RecommendationPanel } from './recommendation/recommendation-panel';
 import { AgentPanel } from '../agent/agent-panel';
 import { PlotWorkspace, PlotStoreProvider } from '../plot/plot-workspace';
@@ -292,7 +303,8 @@ interface WorkbenchChapterViewProps {
   generationSelection: { items: GenerationSelectionItem[]; rejected: GenerationSelectionItem[] };
   startGeneration: () => Promise<void>;
   handleRemoveSelection: (entryId: string) => void;
-  knowledgeDrawer: RefObject<KnowledgeDrawerHandle | null>;
+  /** 打开知识库抽屉（页面统一入口：记录抽屉打开态用于右栏让路） */
+  onOpenKnowledge: (entryId?: string) => void;
   /** 章节信息条（章名/字数）—— 树节点不含正文，用轻量 Chapter 摘要 */
   currentChapter: ChapterSummary | undefined;
   renameCurrentChapter: () => void;
@@ -344,7 +356,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     selectionDiscoverabilityEnabled, paragraphHandleEnabled, onOpenCharacter,
     plotTreeExists, setComposer, setAnchorComposer, setNodeRefs,
     injectionEnabled, generationSelection, startGeneration, handleRemoveSelection,
-    knowledgeDrawer, currentChapter, renameCurrentChapter, isFocus, isTypewriter, loaded,
+    onOpenKnowledge, currentChapter, renameCurrentChapter, isFocus, isTypewriter, loaded,
     voiceEnabled,
     hookChapterOptions,
     onOpenChapterOutline,
@@ -658,7 +670,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
       if (payload.id) onOpenCharacter(payload.id);
     },
     openKnowledgeEntry: (payload) => {
-      if (payload.id) knowledgeDrawer.current?.open(payload.id);
+      onOpenKnowledge(payload.id);
     },
     addKnowledgeToGeneration: (payload) => {
       const entry = selectionIndex?.knowledge.find((item) => item.id === payload.id);
@@ -682,7 +694,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
     selectionEntityEnabled,
     selectionIndex,
     onOpenCharacter,
-    knowledgeDrawer
+    onOpenKnowledge
   ]);
 
   // 未加载完成：显示加载态（EditorPane 需要 writer.document 有效才渲染）
@@ -699,7 +711,7 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
           selection={generationSelection.items}
           rejectedCount={generationSelection.rejected.length}
           onGenerate={startGeneration}
-          onOpenDrawer={() => knowledgeDrawer.current?.open()}
+          onOpenDrawer={() => onOpenKnowledge()}
           onClear={() => generationSelectionStore.dispatch({ type: 'CLEAR' })}
           onRemove={handleRemoveSelection}
           onGenerateStarted={() => undefined}
@@ -783,6 +795,8 @@ interface PanelState {
   panelWidths: Record<string, number>;
   panelScroll: Record<string, number>;
 }
+/** 固定壳占宽：ModuleLayout 左侧共享导航工具栏预留 64px（布局避让 §一「已占用宽度」） */
+const MODULE_SHELL_WIDTH = 64;
 const defaults: PanelState = {
   leftWidth: 264, rightWidth: 280, leftCollapsed: false, rightCollapsed: false,
   panelWidths: {}, panelScroll: {}
@@ -825,6 +839,17 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const [tree, setTree] = useState<TreeResponse>();
   const [error, setError] = useState('');
   const [panels, setPanels] = useState<PanelState>(() => readPanelState(workId));
+  // 布局避让：作者偏好的右栏布局模式（wb.right.layoutMode，缺省 auto）
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>(() => readLayoutMode());
+  // 知识库抽屉是否打开（互斥让路：抽屉打开时右栏临时收条带，关闭后按用户意图恢复）
+  const [knowledgeOpen, setKnowledgeOpen] = useState(false);
+  // 窄屏右栏浮层是否由用户显式打开（会话态，不持久化；避免窄屏首屏自动弹浮层）
+  const [rightOverlayOpen, setRightOverlayOpen] = useState(false);
+  // 用户显式展开右栏后钉住右侧，由左栏承担退让（跨面协议 §八 开放问题 1）
+  const [rightPinned, setRightPinned] = useState(false);
+  // 生成态条带（五级优先级 ①）由 GenerationStrip 上报，供右栏槽位排序使用
+  const [generationState, setGenerationState] = useState<'generating' | 'error' | null>(null);
+  const viewportWidth = useViewportWidth();
   const [clientId] = useState(() => crypto.randomUUID());
   const [exporting, setExporting] = useState(false);
   // W3 6e：导出预览弹窗
@@ -852,7 +877,6 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   // 页头「编辑模式切换」挂载点：state 承载，供 EditorPane 通过 context 拿到容器后 portal 富文本/Markdown 按钮
   const [modeSlotEl, setModeSlotEl] = useState<HTMLDivElement | null>(null);
   const leftDialog = useRef<HTMLDialogElement>(null);
-  const rightDialog = useRef<HTMLDialogElement>(null);
   const knowledgeDrawer = useRef<KnowledgeDrawerHandle>(null);
   const rightRailRef = useRef<HTMLElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -1297,6 +1321,93 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       : searchParams.get('tab') === 'tools' ? 'tools' : 'manuscript';
   // 角色深链：?tab=roles&panel=role&characterId=...；画布/列表打开详情与成长线跳转都写这里
   const currentCharacterId = searchParams.get('characterId');
+
+  // ───────────────── 布局避让：三面空间仲裁（跨面协议 §二 §三 + 布局避让 §三）─────────────────
+  // 意图 → 引擎：左栏是否隐藏（剧情/角色版图/创作工具）、右栏是否被知识库抽屉临时让路、窄屏浮层是否显式打开。
+  const leftNavHiddenForLayout = currentTab === 'plot' || currentTab === 'roles' || currentTab === 'tools';
+  const band = layoutBandOf(viewportWidth);
+  const rightIntent: RightIntent = panels.rightCollapsed
+    ? 'collapsed'
+    : knowledgeOpen && band === 'mid' ? 'strip' // 布局避让 §3.2：常规桌面抽屉打开 → 推荐收条带（TC-LAY-001）
+      : band === 'narrow' && !rightOverlayOpen ? 'collapsed' // 窄屏：浮层由用户显式打开，首屏不自动弹出
+        : 'expanded';
+  const layoutPlan = planWorkbenchLayout({
+    viewportWidth,
+    shellWidth: MODULE_SHELL_WIDTH,
+    left: leftNavHiddenForLayout ? 'hidden' : panels.leftCollapsed ? 'collapsed' : 'expanded',
+    right: rightIntent,
+    leftWidth: panels.leftWidth,
+    rightWidth: panels.rightWidth,
+    layoutMode,
+    focusMode: mode.isFocus,
+    pinned: rightPinned ? 'right' : null
+  });
+  // 窄屏右栏浮层：窄屏需用户显式打开；宽/常规断点由 layoutMode=overlay 直接生效（非模态，编辑器可继续输入）
+  const rightOverlayVisible = layoutPlan.right === 'overlay'
+    && !panels.rightCollapsed
+    && (rightOverlayOpen || band !== 'narrow');
+  // 右栏在本断点是否以浮层形态存在（收起时也成立）：决定「打开{面板}」入口是否可见
+  const rightOverlayCapable = layoutPlan.right === 'overlay' || (band === 'narrow' && layoutMode !== 'dock');
+  // 右栏五级优先级：① 生成态 ② 生成前确认条 ③ 角色详情 ④ 推荐 ⑤ 空态
+  const extrasState = useSyncExternalStore(generationExtrasStore.subscribe, generationExtrasStore.getState);
+  const rightRailPlan = planRightRail({
+    generating: generationState === 'generating',
+    failed: generationState === 'error',
+    extrasCount: extrasState.extras.extra_entry_ids.length + extrasState.extras.extra_focus_ids.length,
+    explicitCharacterId: currentCharacterId,
+    recommendAvailable: recommendEnabled,
+    requestedPanel: currentPanel
+  });
+  // 断点/让路变化后回收窄屏浮层与临时钉住，避免回到宽屏时残留浮层
+  useEffect(() => {
+    if (band !== 'narrow' && rightOverlayOpen) setRightOverlayOpen(false);
+    if (band === 'narrow' && rightPinned && layoutPlan.right === 'overlay') setRightPinned(false);
+  }, [band, rightOverlayOpen, rightPinned, layoutPlan.right]);
+  // 浮层关闭后把焦点归还触发按钮（与左右侧栏 dialog 一致）
+  function closeRightOverlay(): void {
+    setRightOverlayOpen(false);
+    updatePanels({ rightCollapsed: true });
+    const trigger = window.document.querySelector<HTMLElement>('.right-trigger');
+    trigger?.focus();
+  }
+  // 浮层 Esc：焦点通常在编辑器，需在 window 层消费（面板/浮层优先级高于编辑器）
+  useEffect(() => {
+    if (!rightOverlayVisible) return undefined;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      closeRightOverlay();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rightOverlayVisible]);
+  // 用户显式展开右栏：宽/常规断点直接并排（钉住右侧），窄屏打开非模态浮层
+  function openRightPanel(): void {
+    updatePanels({ rightCollapsed: false });
+    setRightPinned(true);
+    if (band === 'narrow') setRightOverlayOpen(true);
+  }
+  function toggleRightPanel(): void {
+    if (band === 'narrow') {
+      if (rightOverlayOpen) closeRightOverlay();
+      else openRightPanel();
+      return;
+    }
+    updatePanels({ rightCollapsed: !panels.rightCollapsed });
+  }
+  // 知识库抽屉：打开即记录（右栏临时让路），关闭后意图自动复原（TC-LAY-003）
+  function openKnowledgeDrawer(entryId?: string): void {
+    setKnowledgeOpen(true);
+    // 窄屏只保留一个浮层在最前（布局避让 §3.3）：抽屉打开时先收起右栏浮层
+    if (band === 'narrow' && rightOverlayOpen) setRightOverlayOpen(false);
+    if (entryId) knowledgeDrawer.current?.open(entryId);
+    else knowledgeDrawer.current?.open();
+  }
+  function changeLayoutMode(next: LayoutMode): void {
+    setLayoutMode(next);
+    writeLayoutMode(next);
+  }
   const characterChapters = tree?.chapters.map((chapter) => ({ id: chapter.id, title: chapter.title }));
   // M3c-6 T08：信息差地图的列顺序（卷序 → 章序）与跳章用，卷标题用于下拉展示
   const factChapters = useMemo(() => {
@@ -1351,6 +1462,12 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       if (!action) return;
       event.preventDefault();
       if (action === 'expand' || action === 'collapse') {
+        // 窄屏右栏是浮层：展开走浮层、折叠走关闭（不改变用户偏好以外的宽度）
+        if (band === 'narrow') {
+          if (action === 'expand') openRightPanel();
+          else closeRightOverlay();
+          return;
+        }
         updatePanels({ rightCollapsed: action === 'collapse' });
         return;
       }
@@ -1358,7 +1475,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hotkeysEnabled, currentPanel, panels, searchParams]);
+  }, [hotkeysEnabled, currentPanel, panels, searchParams, band, rightOverlayOpen]);
 
   // ─────────────────────── M3c-12 T04：命令面板接线（应用命令 / 编辑器桥接 / 章节动态项） ───────────────────────
   // 真源：02-技术方案 §5.2 §5.4 §六。`palette.enabled` 关闭时不监听、不渲染入口（回滚只需关开关）。
@@ -1390,8 +1507,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     return {
       openTab: (tab) => switchTab(tab),
       toggleLeftPanel: () => updatePanels({ leftCollapsed: !panels.leftCollapsed }),
-      toggleRightPanel: () => updatePanels({ rightCollapsed: !panels.rightCollapsed }),
-      openKnowledge: () => knowledgeDrawer.current?.open(),
+      toggleRightPanel: () => toggleRightPanel(),
+      openKnowledge: () => openKnowledgeDrawer(),
       openSettings: () => { navigate('/settings'); },
       toggleFocusMode: () => mode.toggleFocus(),
       openChapter: (targetChapterId) => openChapterFromPalette(targetChapterId)
@@ -1490,7 +1607,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
 
   useEffect(() => {
     const query = window.matchMedia('(min-width: 1024px)');
-    const close = () => { if (query.matches) { leftDialog.current?.close(); rightDialog.current?.close(); } };
+    const close = () => { if (query.matches) { leftDialog.current?.close(); } };
     query.addEventListener('change', close);
     return () => query.removeEventListener('change', close);
   }, []);
@@ -1934,8 +2051,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             enabled={recommendEnabled}
             context={{ sceneCharacterIds: [] }}
             contextVersion={recommendContextVersion}
-            onOpen={(entryId) => knowledgeDrawer.current?.open(entryId)}
-            onEnterContent={() => knowledgeDrawer.current?.open()}
+            onOpen={(entryId) => openKnowledgeDrawer(entryId)}
+            onEnterContent={() => openKnowledgeDrawer()}
           />
           : <p className="panel-hint">智能推荐未开启；可在设置里按作者开启灰度。</p>}
       </section>;
@@ -1952,7 +2069,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         onChanged={setCommentAnchors}
       />;
     } else if (currentPanel === 'knowledge') {
-      body = <KnowledgeSummaryPanel workId={workId} onOpenDrawer={() => knowledgeDrawer.current?.open()} />;
+      body = <KnowledgeSummaryPanel workId={workId} onOpenDrawer={() => openKnowledgeDrawer()} />;
     } else if (currentPanel === 'foreshadow') {
       body = <section role="tabpanel" aria-label="伏笔台账" className="plot-side">
         {foreshadowEnabled
@@ -2169,13 +2286,12 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   }
   // 需求9：访问角色版图 / 剧情树 / 创作工具（独立中央视图）时，自动隐藏写作工作台左侧章节导航栏，
   // 让这些功能获得整宽展示空间；回到写作页签时恢复。复用 leftCollapsed 的 0px 宽度机制，不改 DOM。
-  const leftNavHidden = currentTab === 'plot' || currentTab === 'roles' || currentTab === 'tools';
-  // 列宽：页签隐藏（角色版图/剧情树/创作工具）→ 0px + display:none 彻底移除；
-  // 手动收起（leftCollapsed）→ 保留 44px 窄轨放展开按钮（0px 会把按钮裁剪掉，无法再展开）；
-  // 展开态 → 用户拖动的实际宽度
+  const leftNavHidden = leftNavHiddenForLayout;
+  // 列宽由布局引擎（480px 硬下限 + ①→④ 退让）给出：并排取展开宽、条带取 44/48、overlay 与关闭为 0。
+  const leftStripped = layoutPlan.left === 'strip';
   const style = {
-    '--left-width': reading ? '0px' : leftNavHidden ? '0px' : panels.leftCollapsed ? '44px' : `${panels.leftWidth}px`,
-    '--right-width': reading ? '0px' : panels.rightCollapsed ? '0px' : `${panels.rightWidth}px`
+    '--left-width': reading ? '0px' : `${layoutPlan.leftFootprint}px`,
+    '--right-width': reading ? '0px' : `${layoutPlan.rightFootprint}px`
   } as CSSProperties;
 
   return <EditorModeSlotContext.Provider value={modeSlotEl}>
@@ -2183,7 +2299,12 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     enabled={currentTab === 'plot' || currentPanel === 'plot-version'
       || anchorComposer !== null || nodeRefs !== null}
     client={client.plot ?? plotClient}>
-    <div className={`workbench${mode.isFocus ? ' is-focus' : ''}${mode.isTypewriter ? ' is-typewriter' : ''}${reading ? ' is-reading' : ''}${paperThemeEnabled && editorTheme !== 'default' ? ` theme-${editorTheme}` : ''}`}>
+    <div className={`workbench${mode.isFocus ? ' is-focus' : ''}${mode.isTypewriter ? ' is-typewriter' : ''}${reading ? ' is-reading' : ''}${paperThemeEnabled && editorTheme !== 'default' ? ` theme-${editorTheme}` : ''}`}
+      data-band={layoutPlan.band}
+      data-left-mode={layoutPlan.left}
+      data-right-mode={layoutPlan.right}
+      data-right-overlay={rightOverlayCapable ? 'true' : 'false'}
+      data-editor-width={layoutPlan.editorWidth}>
       {reading ? (
         <button type="button" className="reading-exit" onClick={exitReading}>退出阅读（Esc）</button>
       ) : null}
@@ -2204,10 +2325,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         {writerView.readOnly && <Button variant="ghost" size="sm" onClick={() => writerApiRef.current?.takeover()}>接管写入</Button>}
         <Button variant="primary" size="sm" disabled={exporting} onClick={() => void downloadRecovery()}>{exporting ? '导出中' : '导出恢复数据'}</Button>
         <Button variant="ghost" size="sm" className="panel-trigger left-trigger" onClick={() => openDialog(leftDialog.current)}>打开章节导航</Button>
-        <Button variant="ghost" size="sm" className="panel-trigger knowledge-trigger" onClick={() => knowledgeDrawer.current?.open()}>知识库</Button>
+        <Button variant="ghost" size="sm" className="panel-trigger knowledge-trigger" onClick={() => openKnowledgeDrawer()}>知识库</Button>
         {wbLayoutEnabled ? <LayoutPresetBar state={layoutState} onApply={applyLayoutPreset}
           onSaveCurrent={saveLayoutPreset} onDelete={deleteLayoutPreset} /> : null}
-        <Button variant="primary" size="sm" className="panel-trigger right-trigger" onClick={() => openDialog(rightDialog.current)}>打开{PANEL_LABELS[currentPanel]}</Button>
+        <Button variant="primary" size="sm" className="panel-trigger right-trigger" onClick={openRightPanel}>打开{PANEL_LABELS[currentPanel]}</Button>
         {paletteEnabled ? (
           <Button variant="ghost" size="sm" title="打开命令面板（Ctrl/Cmd+K）" onClick={palette.openPalette}>命令面板</Button>
         ) : null}
@@ -2240,11 +2361,13 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     </header>
     {error && <p role="alert">{error}</p>}
     <div className="workbench-grid" style={style}>
-      {/* 需求9：角色版图/剧情树/创作工具时隐藏左侧章节导航栏（grid 列宽 0 + display:none 彻底移除，避免 padding 残留窄缝） */}
-      <aside className={`workbench-left${leftNavHidden ? ' is-hidden' : ''}${panels.leftCollapsed ? ' is-collapsed' : ''}`} aria-label="章节导航栏">
+      {/* 需求9：角色版图/剧情树/创作工具时隐藏左侧章节导航栏（grid 列宽 0 + display:none 彻底移除，避免 padding 残留窄缝）
+          布局引擎判定为 overlay 时同样移出文档流，改由「打开章节导航」浮层承载（④ 左面板转 overlay）；
+          ② 收为仅图标时只保留展开按钮，章节树不渲染 */}
+      <aside className={`workbench-left${leftNavHidden ? ' is-hidden' : ''}${leftStripped ? ' is-collapsed' : ''}${layoutPlan.left === 'overlay' ? ' is-overlay' : ''}`} aria-label="章节导航栏">
         {/* 折叠/展开按钮：与左侧共享导航工具栏的「展开/收起」同款样式（图标 + 文字 + 悬停底） */}
-        <PanelCollapseToggle collapsed={panels.leftCollapsed} onToggle={() => updatePanels({ leftCollapsed: !panels.leftCollapsed })} />
-        {!panels.leftCollapsed && navigationPanel}
+        <PanelCollapseToggle collapsed={leftStripped} onToggle={() => updatePanels({ leftCollapsed: !panels.leftCollapsed })} />
+        {!leftStripped && navigationPanel}
       </aside>
       <main className="workbench-center" aria-label="正文工作区"
         onDragOver={wbImportEnabled ? (event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); } : undefined}
@@ -2334,7 +2457,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             generationSelection={generationSelection}
             startGeneration={startGeneration}
             handleRemoveSelection={handleRemoveSelection}
-            knowledgeDrawer={knowledgeDrawer}
+            onOpenKnowledge={(entryId) => openKnowledgeDrawer(entryId)}
             currentChapter={currentChapter}
             renameCurrentChapter={renameCurrentChapter}
             isFocus={mode.isFocus}
@@ -2404,11 +2527,24 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           </section>
         </div>
       </main>
-      <aside className="workbench-right" aria-label="右侧面板栏" ref={rightRailRef}>
+      <aside className={`workbench-right${layoutPlan.right === 'strip' ? ' is-strip' : ''}${layoutPlan.right === 'closed' ? ' is-closed' : ''}`} aria-label="右侧面板栏" data-rail-body={rightRailPlan.body} ref={rightRailRef}>
         <div className="workbench-right-head">
-          <Button variant="ghost" size="sm" block onClick={() => updatePanels({ rightCollapsed: !panels.rightCollapsed })}>
-            {panels.rightCollapsed ? '展开右侧栏' : '折叠右侧栏'}
+          <Button variant="ghost" size="sm" block onClick={toggleRightPanel}>
+            {panels.rightCollapsed && layoutPlan.right !== 'strip' ? '展开右侧栏' : '折叠右侧栏'}
           </Button>
+          {/* 布局避让 §3.2：layoutMode 可选配置（auto 按空间自动 / dock 并排 / overlay 浮层），本机持久化 */}
+          <label className="workbench-layout-mode" title="右侧面板布局模式（本机记忆）">
+            <span>布局</span>
+            <select
+              aria-label="右侧面板布局模式"
+              value={layoutMode}
+              onChange={(event) => changeLayoutMode(event.target.value as LayoutMode)}
+            >
+              <option value="auto">自动</option>
+              <option value="dock">并排</option>
+              <option value="overlay">浮层</option>
+            </select>
+          </label>
           {/* W20 T07：面板快捷键默认开启，可随时关闭；输入框内不拦截 */}
           <button type="button" className="workbench-hotkey-toggle" aria-pressed={hotkeysEnabled}
             title="Ctrl+Alt+左/右切换面板，上/下展开或折叠右栏"
@@ -2420,15 +2556,28 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             面板快捷键：{hotkeysEnabled ? '开' : '关'}
           </button>
         </div>
-        {!panels.rightCollapsed && (
-          <GenerationStrip
-            workId={workId}
-            chapterId={chapterId}
-            activePanel={currentPanel}
-            onOpenPanel={() => switchPanel('ai')}
-          />
+        {/* 五级优先级 ①：生成态条带（生成中 / 失败提示） */}
+        <GenerationStrip
+          workId={workId}
+          chapterId={chapterId}
+          activePanel={currentPanel}
+          onOpenPanel={() => switchPanel('ai')}
+          onStateChange={setGenerationState}
+        />
+        {/* 五级优先级 ②：生成前确认条固定在列表上方 */}
+        {rightRailPlan.showExtras ? <GenerationExtrasBar /> : null}
+        {context('desktop')}
+        {/* ① 条带态：只保留可展开的窄条（内容仍在 DOM 内，CSS 隐藏，便于恢复时零重挂） */}
+        {layoutPlan.right === 'strip' && (
+          <button
+            type="button"
+            className="workbench-right-strip"
+            aria-label={`展开${PANEL_LABELS[currentPanel]}`}
+            onClick={() => { setKnowledgeOpen(false); knowledgeDrawer.current?.close(); openRightPanel(); }}
+          >
+            <span aria-hidden="true">{PANEL_LABELS[currentPanel].slice(0, 1)}</span>
+          </button>
         )}
-        {!panels.rightCollapsed && context('desktop')}
       </aside>
     </div>
     <dialog ref={leftDialog} className="workbench-dialog left-dialog" aria-labelledby="left-dialog-title" onClose={restoreDialogFocus}>
@@ -2436,14 +2585,32 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       <Button variant="ghost" size="sm" block onClick={() => leftDialog.current?.close()}>关闭章节导航</Button>
       {navigationPanel}
     </dialog>
-    <dialog ref={rightDialog} className="workbench-dialog right-dialog" aria-labelledby="right-dialog-title" onClose={restoreDialogFocus}>
-      <h2 id="right-dialog-title">{PANEL_LABELS[currentPanel]}</h2>
-      <Button variant="ghost" size="sm" block onClick={() => rightDialog.current?.close()}>关闭右侧面板</Button>
-      {context('dialog')}
-    </dialog>
+    {/* 窄屏右栏浮层（布局避让 §3.3 / TC-LAY-002）：非模态 + 0.3 遮罩，不占文档流，
+        编辑器保持可输入（打开时不抢焦点）；Esc 或点遮罩关闭并把焦点归还触发按钮 */}
+    {rightOverlayVisible ? (
+      <>
+        <div className="workbench-overlay-scrim" data-testid="right-overlay-scrim" aria-hidden="true" />
+        <aside
+          className="workbench-right is-overlay-panel"
+          role="dialog"
+          aria-label={PANEL_LABELS[currentPanel]}
+          style={{ width: `${Math.min(panels.rightWidth, Math.round(viewportWidth * 0.88))}px` }}
+          onKeyDown={(event) => { if (event.key === 'Escape') closeRightOverlay(); }}
+        >
+          <div className="workbench-right-head">
+            <h2 className="workbench-overlay-title">{PANEL_LABELS[currentPanel]}</h2>
+            <Button variant="ghost" size="sm" onClick={closeRightOverlay}>关闭右侧面板</Button>
+          </div>
+          <GenerationExtrasBar />
+          {context('overlay')}
+        </aside>
+      </>
+    ) : null}
     {/* 知识库抽屉（T29）：浮层覆盖，不改三栏宽度；关闭后焦点归还「知识库」触发按钮，正文编辑器保持挂载（D01） */}
     <KnowledgeDrawer ref={knowledgeDrawer} workId={workId}
       onClose={() => {
+        // 布局避让 §3.2：抽屉关闭即解除临时让路，右栏按用户上次意图恢复（TC-LAY-003）
+        setKnowledgeOpen(false);
         // 归还焦点到触发按钮（复用 returnFocus 机制，与左右侧栏 dialog 一致）
         const trigger = window.document.querySelector<HTMLElement>('.knowledge-trigger');
         trigger?.focus();

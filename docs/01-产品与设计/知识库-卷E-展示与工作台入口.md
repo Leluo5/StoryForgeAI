@@ -1014,6 +1014,9 @@ const COMPRESS_EXIT = 8;
 ## 第六部　推荐与抽屉布局避让 {#part-e4-layout}
 
 > 源分册：`工作台推荐与知识库抽屉布局避让.md`（N2 并入；原文快照见 `_archive/knowledge-cluster/2026-12-21-n2-E/`）
+> **状态：已实现（2026-12-21）**：480px 硬下限、①→④ 退让、常规桌面互斥让路（抽屉打开 → 推荐收条带，关闭后恢复）
+> 与 `layoutMode`（默认 `auto`，持久化 `wb.right.layoutMode`）由 `apps/web/src/workbench/layout/layout-plan.ts` 落地；
+> 五级优先级见 `layout/right-rail-priority.ts` + `workbench/generation-extras-bar.tsx`；验收 `tests/e2e/layout-avoidance.spec.ts`。
 
 ### 一、区域与默认尺寸
 

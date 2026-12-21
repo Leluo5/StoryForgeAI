@@ -1674,6 +1674,9 @@ M3c-2 roleMarks（已交付）
 ## 第五部　写作工作台跨面协议 {#part-ed0-cross}
 
 > 源分册：`写作工作台跨面协议.md`（N2；快照 `_archive/editor-cluster/2026-12-21-n2-ED0/`）
+> **状态：已实现（2026-12-21）**：H1 480px 硬下限、①→④ 分步退让、1440/1280 断点与 `wb.right.layoutMode` 由
+> `apps/web/src/workbench/layout/layout-plan.ts` 落地，渲染接入 `workbench-page.tsx`（根节点 `data-band` / `data-left-mode` /
+> `data-right-mode` / `data-editor-width`）；单测 `layout/layout-plan.test.ts`、`layout/workbench-layout-integration.test.tsx`。
 
 ### 一、术语与三个面
 
