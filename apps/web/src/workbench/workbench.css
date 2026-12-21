@@ -1,11 +1,4 @@
-/* 写作工作台是固定壳：页头不动、三面各自内部滚动。
-   height: 100vh 防止正文内容把文档撑高产生页面级滚动条——页面级滚动条出现/消失会改变
-   布局视口宽度并触发一次 resize，而浮条/装饰按「缩放即收起」处理（§3.2），会被这类
-   非用户缩放误伤（med2 1024 档实测：bodyH 805 > 768 后浮条被 resize 收起）。 */
-.workbench {
-  height: 100vh; display: flex; flex-direction: column;
-  background: var(--bg-primary); color: var(--text-primary);
-}
+.workbench { min-height: 100vh; display: flex; flex-direction: column; background: var(--bg-primary); color: var(--text-primary); }
 .workbench-header {
   padding: var(--sp-2) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2);
   background: var(--bg-secondary); border-bottom: 1px solid var(--border-color);
@@ -63,7 +56,7 @@
 }
 .workbench-grid {
   display: grid; grid-template-columns: var(--left-width) minmax(0, 1fr) var(--right-width);
-  flex: 1; min-height: 240px; overflow: hidden;
+  flex: 1; min-height: 480px; overflow: hidden;
 }
 .workbench-left, .workbench-right { min-width: 0; padding: var(--sp-3); overflow: auto; background: var(--bg-secondary); }
 .workbench-left { border-right: 1px solid var(--border-color); }

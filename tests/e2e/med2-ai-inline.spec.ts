@@ -140,6 +140,11 @@ test.describe('M-Ed-2 AI 内联（T29）', () => {
 
     for (const size of [{ width: 1024, height: 768 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(size);
+      // 视口变更可能分多帧落地（滚动条出现/消失会再次派发 resize）；先等两帧再建选区，
+      // 避免「选区刚建立 → 视口变化 → 浮条按 §3.2 收起」的竞态
+      await page.evaluate(() => new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }));
       // 每档重新建立选区，浮条才会重新出现
       await page.locator('.ProseMirror').click();
       await page.keyboard.press('Home');

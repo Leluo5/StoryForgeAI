@@ -67,9 +67,17 @@ export function SelectionBar({ view, menu, coords, onDismiss, onMore }: Selectio
   // 滚动/缩放时收起，避免浮条与选区错位（§3.2 不重定位直接关）
   useEffect(() => {
     if (!visible) return;
+    // 记录浮条出现时的窗口尺寸：滚动条/视觉视口抖动也会派发 resize，但那不是作者缩放，
+    // 不能据此收起（实测 1024 档页面出现滚动条后浮条即被误清掉）
+    const shownWidth = window.innerWidth;
+    const shownHeight = window.innerHeight;
     const close = (): void => onDismiss();
+    const onResize = (): void => {
+      if (window.innerWidth === shownWidth && window.innerHeight === shownHeight) return;
+      onDismiss();
+    };
     window.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
+    window.addEventListener('resize', onResize);
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
@@ -78,7 +86,7 @@ export function SelectionBar({ view, menu, coords, onDismiss, onMore }: Selectio
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', close);
+      window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [visible, onDismiss]);
