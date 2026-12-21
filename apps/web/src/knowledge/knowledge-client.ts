@@ -104,7 +104,9 @@ import {
   // RA-4 T05 流程 A：小说快照角色提升为档案（预览 / 提交同一端点）
   promoteNovelCharacterRequestSchema,
   promoteNovelCharacterPreviewSchema,
-  promoteNovelCharacterResultSchema
+  promoteNovelCharacterResultSchema,
+  // D-4 标签携带：响应 tags / tag_refs 一致性校验用的单次上限
+  KNOWLEDGE_TAG_COUNT_MAX
 } from '@storyforge/contracts';
 import type {
   KnowledgeEntrySummary,
@@ -184,11 +186,35 @@ import type {
   KnowledgeJobConsumeResponse,
   PromoteNovelCharacterInput,
   PromoteNovelCharacterPreview,
-  PromoteNovelCharacterResult
+  PromoteNovelCharacterResult,
+  KnowledgeTagRef
 } from '@storyforge/contracts';
 
 // 列表查询入参（允许省略带默认值的 time_field/limit，由 schema.parse 补默认）
 export type KnowledgeSearchQueryInput = z.input<typeof knowledgeSearchQuerySchema>;
+
+// ───────────────────── D-4 标签携带响应校验（卷 R2 第二部 §7） ─────────────────────
+
+/** 响应侧标签上限：档案既有标签 ∪ 本次携带的并集，契约放宽到单次输入上限的两倍 */
+export const PROMOTION_RESPONSE_TAG_MAX = KNOWLEDGE_TAG_COUNT_MAX * 2;
+
+/**
+ * 契约要求响应 `tag_refs` 与 `tags` 同序一一对应（同名片必须靠 `tag_refs` 的
+ * slug/scope/work_id 区分双域），不一致时返回可读文案，避免按错位数据渲染标签域。
+ */
+export function promotionTagRefIssue(
+  tags: readonly string[],
+  tagRefs: readonly KnowledgeTagRef[]
+): string | null {
+  if (tagRefs.length !== tags.length) {
+    return `服务端返回的标签引用数量不一致（标签 ${tags.length} 个 / 引用 ${tagRefs.length} 个），请刷新后重试。`;
+  }
+  const index = tagRefs.findIndex((ref, i) => ref.name !== tags[i]);
+  if (index >= 0) {
+    return `服务端返回的标签引用与标签不同序（第 ${index + 1} 项），请刷新后重试。`;
+  }
+  return null;
+}
 
 // ───────────────────────────── 基础 ─────────────────────────────
 
@@ -633,14 +659,33 @@ export const knowledgeClient: KnowledgeClient = {
     return apiRequest<{ favorite: boolean; pinned: boolean }>(`${root}/entries/${part(entryId)}/flags`, entryFlagsSchema, json('PUT', body));
   },
 
-  // RA-4 T05 流程 A：预览（confirm=false）与提交（confirm=true）共用同一端点
+  // RA-4 T05 流程 A：预览（confirm=false）与提交（confirm=true）共用同一端点。
+  // D-4：请求体由同一契约 schema 校验，tags（≤20，展示名/slug 兼容）与 tag_scope 随入参透传；
+  // 响应 tags / tag_refs 必须同序一一对应，不一致或超限时抛可读错误，不静默按错位数据处理。
   async promoteNovelCharacter(novelId, input): Promise<PromoteNovelCharacterPreview | PromoteNovelCharacterResult> {
     const body = promoteNovelCharacterRequestSchema.parse(input);
-    return apiRequest<PromoteNovelCharacterPreview | PromoteNovelCharacterResult>(
+    const raw = await apiRequest<unknown>(
       `${root}/novels/${part(novelId)}/characters/promote`,
-      promoteNovelCharacterPreviewSchema.or(promoteNovelCharacterResultSchema),
+      z.unknown(),
       json('POST', body)
     );
+    // 超限检查先于契约解析：schema 的长度上限报错文案对用户不可读
+    const rawTags = (raw as { tags?: unknown } | null)?.tags;
+    if (Array.isArray(rawTags) && rawTags.length > PROMOTION_RESPONSE_TAG_MAX) {
+      throw new ApiError(
+        502,
+        'PROMOTION_TAGS_OVER_LIMIT',
+        `服务端返回标签 ${rawTags.length} 个，超过上限 ${PROMOTION_RESPONSE_TAG_MAX}，请刷新后重试。`,
+        undefined,
+        ''
+      );
+    }
+    const result = promoteNovelCharacterPreviewSchema.or(promoteNovelCharacterResultSchema).parse(raw);
+    const issue = promotionTagRefIssue(result.tags, result.tag_refs);
+    if (issue !== null) {
+      throw new ApiError(502, 'PROMOTION_TAG_REFS_MISMATCH', issue, undefined, '');
+    }
+    return result;
   },
 
   // R14：批量操作（方案 C §6.4 多选：导出 / 删除 / 收藏）

@@ -123,7 +123,8 @@
 }
 
 .kb-promote-field input,
-.kb-promote-field textarea {
+.kb-promote-field textarea,
+.kb-promote-field select {
   padding: var(--sp-1, 4px) var(--sp-2, 8px);
   border: 1px solid var(--border-color, #e2e8f0);
   border-radius: var(--radius-sm, 4px);
@@ -174,4 +175,66 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--sp-2, 8px);
+}
+
+/* D-4 标签携带：将写入标签的分组、域徽标与手动新增 */
+.kb-promote-tags,
+.kb-promote-tag-scope {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1, 4px);
+}
+
+.kb-promote-tag-group__label {
+  margin: var(--sp-1, 4px) 0 0;
+  color: var(--text-secondary, #475569);
+  font-size: var(--fs-xs, 12px);
+}
+
+.kb-promote-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1, 4px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kb-promote-tag {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1, 4px);
+  padding: var(--sp-1, 4px) var(--sp-2, 8px);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: var(--radius-sm, 4px);
+  font-size: var(--fs-sm, 13px);
+}
+
+.kb-promote-tag__scope {
+  color: var(--text-secondary, #475569);
+  font-size: var(--fs-xs, 12px);
+}
+
+.kb-promote-tag__remove {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--text-secondary, #475569);
+  font-size: var(--fs-xs, 12px);
+}
+
+.kb-promote-tag-add {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2, 8px);
+}
+
+.kb-promote-tag-add input {
+  flex: 1 1 auto;
+  padding: var(--sp-1, 4px) var(--sp-2, 8px);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-primary, #fff);
+  color: inherit;
+  font: inherit;
 }
