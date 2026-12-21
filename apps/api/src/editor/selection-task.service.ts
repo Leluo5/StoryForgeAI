@@ -538,7 +538,7 @@ export class SelectionTaskService {
 
   /**
    * 接受候选（§四 接受事务）。
-   * 阶段一（事务内）：任务/章节悲观锁 + 状态与版本校验 + 候选归属校验 + 物化 revision_set + 回填 result_revision_set_id。
+   * 阶段一（事务内）：章节/任务悲观锁（章节先行）+ 状态与版本校验 + 候选归属校验 + 物化 revision_set + 回填 result_revision_set_id。
    * 阶段二：复用 M2 resolveOperation 的 `ai_set && accept` 分支写正文（该方法内部自开事务，
    * 且对 opIndex 幂等——重复调用不会二次写正文）。
    * 阶段三：审计 ai_revision_accepted（detail 只记 task_id/mode/chars，不含正文与生成文本）。
@@ -552,8 +552,12 @@ export class SelectionTaskService {
   ): Promise<{ revision_set_id: string; chapter_version: number }> {
     // ── 阶段一：校验 + 物化 ──
     const phase1 = await this.dataSource.transaction(async (manager) => {
+      // 锁序（D-3 B1，§四 接受事务）：先锁章节、再锁任务。
+      // 章节定位信息来自任务行，故先无锁读任务取 work_id/chapter_id（只定位，不作状态判定），
+      // 锁到章节后加锁重读任务；后续状态校验/候选归属/物化/回填一律基于加锁后的任务行。
+      const located = await assertOwnedSelectionTask(manager, taskId, authorId);
+      const chapter = await assertOwnedChapter(manager, located.work_id!, located.chapter_id!, authorId, true);
       const task = await assertOwnedSelectionTask(manager, taskId, authorId, true);
-      const chapter = await assertOwnedChapter(manager, task.work_id!, task.chapter_id!, authorId, true);
       const workId = task.work_id!;
       const chapterId = task.chapter_id!;
       await assertWorkWritable(manager, workId);
