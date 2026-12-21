@@ -56,6 +56,8 @@ test('TC-LAY-002 窄屏：推荐改浮层（遮罩 0.3），编辑器仍可聚�
   expect(await editorWidth(page)).toBeGreaterThanOrEqual(480);
 
   const editor = page.locator('.ProseMirror');
+  // 正文首帧是只读（contenteditable=false），此时点击不会聚焦；先等可编辑再交互
+  await expect(editor).toHaveAttribute('contenteditable', 'true');
   await editor.click();
   await expect(editor).toBeFocused();
 

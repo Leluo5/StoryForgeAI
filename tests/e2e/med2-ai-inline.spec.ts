@@ -140,10 +140,32 @@ test.describe('M-Ed-2 AI 内联（T29）', () => {
 
     for (const size of [{ width: 1024, height: 768 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(size);
+      const barAfterResize = await page.getByRole('toolbar', { name: '划词快捷操作' }).count();
       // 每档重新建立选区，浮条才会重新出现
       await page.locator('.ProseMirror').click();
       await page.keyboard.press('Home');
       await page.keyboard.press('Shift+End');
+      // TEMP-DIAG（定位 1024 档浮条缺失）：记录聚焦/可编辑/选区/布局，定位后移除
+      const diag = await page.evaluate(() => {
+        const el = document.querySelector<HTMLElement>('.ProseMirror');
+        const sel = window.getSelection();
+        const wb = document.querySelector<HTMLElement>('.workbench');
+        const range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+        const rect = range ? range.getBoundingClientRect() : null;
+        return {
+          width: window.innerWidth,
+          active: (document.activeElement as HTMLElement | null)?.className ?? null,
+          editable: el?.getAttribute('contenteditable') ?? null,
+          pmFocused: el ? el.classList.contains('ProseMirror-focused') : null,
+          selText: sel ? sel.toString() : null,
+          selRect: rect ? { top: Math.round(rect.top), left: Math.round(rect.left), w: Math.round(rect.width) } : null,
+          band: wb?.dataset.band ?? null,
+          leftMode: wb?.dataset.leftMode ?? null,
+          rightMode: wb?.dataset.rightMode ?? null,
+          barCount: document.querySelectorAll('[aria-label="划词快捷操作"]').length
+        };
+      });
+      console.log(`MED2-DIAG ${JSON.stringify({ size, barAfterResize, ...diag })}`);
       const bar = page.getByRole('toolbar', { name: '划词快捷操作' });
       await expect(bar).toBeVisible();
       // W22：每个快捷动作带耗时档位徽标「中」，innerText 为「润色中扩写中缩写中改写中更多」；
