@@ -5,6 +5,8 @@ import {
   knowledgeBatchDeleteRequestSchema,
   knowledgeBatchExportRequestSchema,
   knowledgeBatchFlagsRequestSchema,
+  knowledgeBatchTagsRequestSchema,
+  knowledgeEntryTagsPatchRequestSchema,
   knowledgeDetectTypeResponseSchema,
   knowledgeEntryDetailSchema,
   knowledgeEntryPatchRequestSchema,
@@ -376,3 +378,29 @@ describe('knowledge merge suggestion contract', () => {
   });
 });
 
+
+// 接口契约 §5.4：条目标签增量（add/remove）与批量上限
+describe('knowledge entry tag patch contracts', () => {
+  const entryId = crypto.randomUUID();
+
+  it('单条增量：add/remove 缺省为空数组，接受标签名并拒绝未知键', () => {
+    expect(knowledgeEntryTagsPatchRequestSchema.parse({})).toEqual({ add: [], remove: [] });
+    expect(
+      knowledgeEntryTagsPatchRequestSchema.parse({ add: ['玄幻'], remove: ['旧标签'] })
+    ).toEqual({ add: ['玄幻'], remove: ['旧标签'] });
+    expect(() => knowledgeEntryTagsPatchRequestSchema.parse({ add: [''] })).toThrow();
+    expect(() => knowledgeEntryTagsPatchRequestSchema.parse({ add: ['x'.repeat(41)] })).toThrow();
+    expect(() => knowledgeEntryTagsPatchRequestSchema.parse({ tags: ['x'] })).toThrow();
+  });
+
+  it('批量增量：entry_ids 1..200，超出上限拒绝', () => {
+    const ids = (count: number) => Array.from({ length: count }, () => crypto.randomUUID());
+    expect(
+      knowledgeBatchTagsRequestSchema.parse({ entry_ids: [entryId], add: ['玄幻'] }).add
+    ).toEqual(['玄幻']);
+    expect(() => knowledgeBatchTagsRequestSchema.parse({ entry_ids: [] })).toThrow();
+    expect(() =>
+      knowledgeBatchTagsRequestSchema.parse({ entry_ids: ids(KNOWLEDGE_BATCH_MAX + 1) })
+    ).toThrow();
+  });
+});

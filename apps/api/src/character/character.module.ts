@@ -45,6 +45,7 @@ import { CharacterAnchorController } from './character-anchor.controller';
 import { CharacterPortabilityController } from './character-portability.controller';
 import { CharacterTaskHandler } from './character-task.handler';
 import { CharacterService } from './character.service';
+import { CharacterSummaryService } from './character-summary.service';
 import { CharacterRelationService, CharacterRelationTypeService } from './character-relation.service';
 import { CharacterViewService } from './character-view.service';
 import { CharacterGrowthService } from './character-growth.service';
@@ -126,6 +127,8 @@ import { AiTaskModule } from '../ai/ai-task.module';
   ],
   providers: [
     CharacterService,
+    // 右栏角色就地卡摘要（身份 + 关系一跳 + 最近出场）
+    CharacterSummaryService,
     CharacterRelationTypeService,
     CharacterRelationService,
     CharacterViewService,

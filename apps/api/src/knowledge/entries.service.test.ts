@@ -3,7 +3,7 @@
 // 覆盖：创建默认类型识别/显式优先、content_hash 库级与作品级去重（409）、
 //       expected_version 乐观锁（409）、search_text 重算、软删/恢复/收藏/置顶、
 //       列表摘要不返回全文、详情按 library_scope 权限返回。
-import { NotFoundException } from '@nestjs/common';
+import { NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
 import { KnowledgeEntriesService } from './entries.service';
@@ -381,5 +381,144 @@ describe('KnowledgeEntriesService · R10 批量操作', () => {
     const detail = await service.getEntry(fixture.authorId, a.id, { scope: 'global' });
     expect(detail.favorite).toBe(true);
     expect(detail.pinned).toBe(true);
+  });
+});
+
+// 接口契约 §5.4：条目标签增量（add/remove），避免全量重写 tags
+describe('KnowledgeEntriesService · 条目标签增量（§5.4）', () => {
+  it('add/remove 只增删关联，保留未提交的既有标签', async () => {
+    const entry = await service.createEntry(
+      fixture.authorId,
+      createInput({ title: '增量标签', text: '增量标签唯一正文。', tags: ['原有'] })
+    );
+
+    const added = await service.patchTags(fixture.authorId, entry.id, {
+      add: ['新增'],
+      remove: []
+    });
+    expect(added.tags).toEqual(['原有', '新增'].sort());
+
+    const removed = await service.patchTags(fixture.authorId, entry.id, {
+      add: [],
+      remove: ['原有']
+    });
+    expect(removed.tags).toEqual(['新增']);
+
+    const detail = await service.getEntry(fixture.authorId, entry.id, { scope: 'global' });
+    expect(detail.tags).toEqual(['新增']);
+  });
+
+  it('重复 add 幂等：标签集合不变则不递增 version', async () => {
+    const entry = await service.createEntry(
+      fixture.authorId,
+      createInput({ title: '幂等标签', text: '幂等标签唯一正文。', tags: ['稳定'] })
+    );
+    const before = await service.getEntry(fixture.authorId, entry.id, { scope: 'global' });
+
+    const result = await service.patchTags(fixture.authorId, entry.id, {
+      add: ['稳定'],
+      remove: []
+    });
+    expect(result.tags).toEqual(['稳定']);
+    const after = await service.getEntry(fixture.authorId, entry.id, { scope: 'global' });
+    expect(after.version).toBe(before.version);
+  });
+
+  it('slug 与展示名归一：同库同名标签只保留一份', async () => {
+    const entry = await service.createEntry(
+      fixture.authorId,
+      createInput({ title: '归一标签', text: '归一标签唯一正文。', tags: [] })
+    );
+    const first = await service.patchTags(fixture.authorId, entry.id, {
+      add: ['世界观'],
+      remove: []
+    });
+    expect(first.tags).toEqual(['世界观']);
+
+    // 以归一后的 slug 再 add 同一标签：复用既有标签，不新建第二条
+    const second = await service.patchTags(fixture.authorId, entry.id, {
+      add: ['世界观'.normalize('NFKC').toLowerCase()],
+      remove: []
+    });
+    expect(second.tags).toEqual(['世界观']);
+    const tags = await fixture.dataSource.getRepository(KnowledgeTagEntity).find({
+      where: { owner_id: fixture.authorId, scope: 'author' }
+    });
+    expect(tags.filter((tag) => tag.slug === normalizeTitleKey('世界观'))).toHaveLength(1);
+  });
+
+  it('作品库条目使用作品域标签；跨作者 / 已删条目 404', async () => {
+    const workEntry = await service.createEntry(
+      fixture.authorId,
+      createInput({
+        scope: 'work',
+        work_id: fixture.workId,
+        title: '作品标签',
+        text: '作品标签唯一正文。',
+        tags: []
+      })
+    );
+    const result = await service.patchTags(fixture.authorId, workEntry.id, {
+      add: ['作品域'],
+      remove: []
+    });
+    expect(result.tags).toEqual(['作品域']);
+    const tag = await fixture.dataSource.getRepository(KnowledgeTagEntity).findOneByOrFail({
+      work_id: fixture.workId,
+      slug: normalizeTitleKey('作品域')
+    });
+    expect(tag.scope).toBe('work');
+
+    const foreign = await service.createEntry(
+      fixture.otherAuthorId,
+      createInput({ title: '他人标签条目', text: '他人标签唯一正文。' })
+    );
+    await expect(
+      service.patchTags(fixture.authorId, foreign.id, { add: ['越权'], remove: [] })
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    const trash = await service.createEntry(
+      fixture.authorId,
+      createInput({ title: '已删标签条目', text: '已删标签唯一正文。' })
+    );
+    await service.softDelete(fixture.authorId, trash.id);
+    await expect(
+      service.patchTags(fixture.authorId, trash.id, { add: ['已删'], remove: [] })
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('批量增量：成功与越权条目分别计入 updated / rejected', async () => {
+    const mine = await service.createEntry(
+      fixture.authorId,
+      createInput({ title: '批量标签我', text: '批量标签我的唯一正文。', tags: [] })
+    );
+    const other = await service.createEntry(
+      fixture.otherAuthorId,
+      createInput({ title: '批量标签他', text: '批量标签他的唯一正文。' })
+    );
+    const result = await service.patchTagsBatch(fixture.authorId, [mine.id, other.id], {
+      add: ['批注'],
+      remove: []
+    });
+    expect(result.updated).toEqual([mine.id]);
+    expect(result.rejected).toEqual([other.id]);
+  });
+});
+
+describe('KnowledgeEntriesService · 条目标签数量上限', () => {
+  it('增量 add 超过契约上限（20）→ 422，且不写入任何新关联', async () => {
+    const tags = Array.from({ length: 20 }, (_, index) => `标签${index + 1}`);
+    const entry = await service.createEntry(
+      fixture.authorId,
+      createInput({ title: '标签上限', text: '标签上限唯一正文。', tags })
+    );
+
+    await expect(
+      service.patchTags(fixture.authorId, entry.id, { add: ['第 21 个'], remove: [] })
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    const detail = await service.getEntry(fixture.authorId, entry.id, { scope: 'global' });
+    expect(detail.tags).toHaveLength(20);
+    expect(detail.tags).not.toContain('第 21 个');
   });
 });
