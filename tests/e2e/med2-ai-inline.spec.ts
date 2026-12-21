@@ -162,7 +162,12 @@ test.describe('M-Ed-2 AI 内联（T29）', () => {
           band: wb?.dataset.band ?? null,
           leftMode: wb?.dataset.leftMode ?? null,
           rightMode: wb?.dataset.rightMode ?? null,
-          barCount: document.querySelectorAll('[aria-label="划词快捷操作"]').length
+          barCount: document.querySelectorAll('[aria-label="划词快捷操作"]').length,
+          barFlag: document.querySelector<HTMLElement>('.role-mark-editor')?.dataset.diagBar ?? null,
+          barInfo: document.querySelector<HTMLElement>('.role-mark-editor')?.dataset.diagBarInfo ?? null,
+          menuFlag: document.querySelector<HTMLElement>('.role-mark-editor')?.dataset.diagMenu ?? null,
+          viewReadyFlag: document.querySelector<HTMLElement>('.role-mark-editor')?.dataset.diagViewReady ?? null,
+          trace: ((window as unknown as { __sfBar?: string[] }).__sfBar ?? []).slice(-25)
         };
       });
       console.log(`MED2-DIAG ${JSON.stringify({ size, barAfterResize, ...diag })}`);

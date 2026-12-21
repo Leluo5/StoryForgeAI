@@ -29,11 +29,20 @@ export function createSelectionBarPlugin({ onSelectionChange }: SelectionBarPlug
     view(editorView: EditorView) {
       let lastSignature: string | null = null;
       let disposed = false;
+      // TEMP-DIAG：浮条上报轨迹（定位 1024 档缺失，定位后移除）
+      const diag = (entry: string): void => {
+        if (typeof window === 'undefined') return;
+        const w = window as unknown as { __sfBar?: string[] };
+        const list = (w.__sfBar ??= []);
+        list.push(entry);
+        if (list.length > 80) list.shift();
+      };
 
       const report = (): void => {
         if (disposed) return;
         const { selection } = editorView.state;
         if (selection.empty) {
+          diag(`empty last=${lastSignature === null ? 'null' : 'set'}`);
           if (lastSignature !== null) {
             lastSignature = null;
             onSelectionChange(null);
@@ -45,14 +54,19 @@ export function createSelectionBarPlugin({ onSelectionChange }: SelectionBarPlug
           const probe = Math.min(selection.to, Math.max(0, editorView.state.doc.content.size - 1));
           const at = editorView.coordsAtPos(probe);
           const signature = `${selection.from}:${selection.to}:${at.top}:${at.left}`;
-          if (signature === lastSignature) return;
+          if (signature === lastSignature) {
+            diag(`dup:${signature}`);
+            return;
+          }
           lastSignature = signature;
+          diag(`report:${signature}`);
           onSelectionChange({
             from: selection.from,
             to: selection.to,
             coords: { top: at.top, bottom: at.bottom, left: at.left, right: at.right }
           });
-        } catch {
+        } catch (error) {
+          diag(`throw:${String(error).slice(0, 60)}`);
           // 视口尚未布局（隐藏页签/首帧）时静默跳过，下一次 update 再报
         }
       };
@@ -69,6 +83,10 @@ export function createSelectionBarPlugin({ onSelectionChange }: SelectionBarPlug
       handleDOMEvents: {
         // 编辑器失焦即收起；浮条自身 mousedown 已 preventDefault，不会触发这里
         blur: () => {
+          if (typeof window !== 'undefined') {
+            const w = window as unknown as { __sfBar?: string[] };
+            (w.__sfBar ??= []).push('blur');
+          }
           onSelectionChange(null);
           return false;
         }
