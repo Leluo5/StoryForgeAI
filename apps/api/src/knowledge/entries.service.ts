@@ -269,7 +269,7 @@ export function toTagRef(tag: KnowledgeTagEntity): KnowledgeTagRef {
 }
 
 // 与旧 `tags` 顺序一致：按 name 升序；同名双域标签再按 slug/scope/work_id 稳定排序
-function compareTagRef(a: KnowledgeTagRef, b: KnowledgeTagRef): number {
+export function compareTagRef(a: KnowledgeTagRef, b: KnowledgeTagRef): number {
   if (a.name !== b.name) return a.name < b.name ? -1 : 1;
   if (a.slug !== b.slug) return a.slug < b.slug ? -1 : 1;
   if (a.scope !== b.scope) return a.scope < b.scope ? -1 : 1;

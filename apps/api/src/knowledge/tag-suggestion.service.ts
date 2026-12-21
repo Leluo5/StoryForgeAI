@@ -35,7 +35,8 @@ import type {
 import { KNOWLEDGE_BATCH_MAX } from '@storyforge/contracts';
 import { KnowledgeEntriesService } from './entries.service';
 import { KnowledgeJobService, computeRequestFingerprint } from './jobs.processor';
-import { classifyTagCategory, tagSlug } from './tag-domain';
+import { tagSlug } from './tag-domain';
+import { ensureTags } from './tag-ensure';
 import { KNOWLEDGE_TAG_SUGGESTION_PROVIDER } from './tag-suggestion/tag-suggestion.port';
 import type { KnowledgeTagSuggestionProvider } from './tag-suggestion/tag-suggestion.provider';
 import {
@@ -259,7 +260,7 @@ export class KnowledgeTagSuggestionService {
     if (mode === 'replace') {
       await linkRepo.delete({ entry_id: entryId });
     }
-    const tags = await this.ensureTags(
+    const tags = await ensureTags(
       manager,
       authorId,
       entry.library_scope === 'work' ? 'work' : 'global',
@@ -601,7 +602,7 @@ export class KnowledgeTagSuggestionService {
     const names = prefillItems.map((item) => item.name);
 
     await this.dataSource.transaction(async (manager) => {
-      const tags = await this.ensureTags(
+      const tags = await ensureTags(
         manager,
         authorId,
         entry.library_scope === 'work' ? 'work' : 'global',
@@ -647,7 +648,7 @@ export class KnowledgeTagSuggestionService {
   ): Promise<void> {
     const entry = await manager.getRepository(KnowledgeEntryEntity).findOneBy({ id: entryId });
     if (!entry) return;
-    const tags = await this.ensureTags(
+    const tags = await ensureTags(
       manager,
       authorId,
       entry.library_scope === 'work' ? 'work' : 'global',
@@ -663,50 +664,6 @@ export class KnowledgeTagSuggestionService {
           throw err;
         });
     }
-  }
-
-  /** 确保标签存在并按名返回实体（与 entries.service 的 ensureTags 同口径） */
-  private async ensureTags(
-    manager: EntityManager,
-    authorId: string,
-    scope: 'global' | 'work',
-    workId: string | null,
-    names: string[]
-  ): Promise<KnowledgeTagEntity[]> {
-    const tagRepo = manager.getRepository(KnowledgeTagEntity);
-    const result: KnowledgeTagEntity[] = [];
-    const domain = scope === 'work' ? 'work' : 'author';
-    for (const rawName of names) {
-      const name = rawName.trim();
-      if (!name) continue;
-      const slug = tagSlug(name);
-      const where =
-        domain === 'author'
-          ? { owner_id: authorId, scope: 'author', slug }
-          : { work_id: workId ?? '', scope: 'work', slug };
-      let tag = await tagRepo.findOneBy(where);
-      if (!tag) {
-        tag = tagRepo.create({
-          id: randomUUID(),
-          owner_id: authorId,
-          scope: domain,
-          work_id: domain === 'work' ? (workId ?? '') : null,
-          slug,
-          name,
-          category: classifyTagCategory(name)
-        });
-        try {
-          await tagRepo.save(tag);
-        } catch (err) {
-          // 并发同名：唯一索引冲突则重查
-          if ((err as { code?: string })?.code !== '23505') throw err;
-          tag = await tagRepo.findOneBy(where);
-          if (!tag) throw new Error('标签并发创建后仍未找到');
-        }
-      }
-      result.push(tag);
-    }
-    return result;
   }
 
   /** 手动建议：生成 → 持久化（替换 pending）→ 组装响应 */
