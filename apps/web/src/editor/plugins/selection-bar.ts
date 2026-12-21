@@ -75,6 +75,7 @@ export function createSelectionBarPlugin({ onSelectionChange }: SelectionBarPlug
         update: report,
         destroy: () => {
           disposed = true;
+          diag('destroy');
           onSelectionChange(null);
         }
       };

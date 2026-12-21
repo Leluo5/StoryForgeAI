@@ -201,6 +201,12 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
   const selectionBarEnabled = useRef(selectionBar);
   selectionBarEnabled.current = selectionBar;
   const [selectionBarInfo, setSelectionBarInfo] = useState<SelectionBarInfo | null>(null);
+  // TEMP-DIAG：记录浮条状态变化（定位 med2 1024 档，定位后移除）
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const w = window as unknown as { __sfBar2?: string[] };
+    (w.__sfBar2 ??= []).push(`info:${selectionBarInfo ? 'set' : 'null'}`);
+  }, [selectionBarInfo]);
   // T04 联动：开关与回调经 ref 读取最新值，避免重建 EditorState / 插件。
   const linkageEnabledRef = useRef(linkageEnabled);
   linkageEnabledRef.current = linkageEnabled;
@@ -545,6 +551,8 @@ export const ProseMirrorEditor = forwardRef<ProseMirrorEditorHandle, ProseMirror
     ];
     // 划词浮条（T27）：默认关；打开后插件只上报选区坐标
     if (selectionBarEnabled.current) {
+      (window as unknown as { __sfBar2?: string[] }).__sfBar2 ??= [];
+      ((window as unknown as { __sfBar2: string[] }).__sfBar2).push('install');
       plugins.push(createSelectionBarPlugin({ onSelectionChange: setSelectionBarInfo }));
     }
     // 联动选区（T04，editor.linkage）：开关打开时上报选区上下文；关闭时不装，行为与当前一致（D12）
