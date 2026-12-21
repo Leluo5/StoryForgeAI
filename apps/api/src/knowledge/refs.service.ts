@@ -18,7 +18,8 @@ import type {
   KnowledgeEntryDetail,
   KnowledgeEntrySummary,
   KnowledgeRefOrigin,
-  KnowledgeRefStatus
+  KnowledgeRefStatus,
+  KnowledgeTagRef
 } from '@storyforge/contracts';
 import { knowledgeErrorCode } from '@storyforge/contracts';
 import { KnowledgeWorkRefEntity } from '../database/knowledge-work-ref.entity';
@@ -26,7 +27,7 @@ import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { KnowledgeTagEntity } from '../database/knowledge-tag.entity';
 import { KnowledgeEntryTagEntity } from '../database/knowledge-entry-tag.entity';
 import { WorkEntity } from '../database/work.entity';
-import { aggregateReferenceCounts, hashContent } from './entries.service';
+import { aggregateReferenceCounts, hashContent, loadTagRefsForEntries } from './entries.service';
 import { normalizeTitleKey } from './knowledge.service';
 
 // 有界结构化摘要（≤16 KB 近似：取 JSON 字符串前 16000 字符）
@@ -41,7 +42,11 @@ function computeRefStatus(
   return 'active';
 }
 
-function toRefSummary(ref: KnowledgeWorkRefEntity, entry: KnowledgeEntryEntity | null): KnowledgeEntrySummary {
+function toRefSummary(
+  ref: KnowledgeWorkRefEntity,
+  entry: KnowledgeEntryEntity | null,
+  tagRefs?: KnowledgeTagRef[]
+): KnowledgeEntrySummary {
   return {
     kind: 'reference',
     id: ref.id,
@@ -51,6 +56,8 @@ function toRefSummary(ref: KnowledgeWorkRefEntity, entry: KnowledgeEntryEntity |
     title: entry?.title ?? ref.snapshot_title,
     excerpt: entry ? entry.search_text.slice(0, 160) : ref.snapshot_excerpt,
     tags: (entry ? [] : ref.snapshot_tags) as string[],
+    // D-5 C 标签双出参：源条目存在时带出标签引用；快照失效（条目缺失）时无域信息，不输出
+    ...(tagRefs ? { tag_refs: tagRefs } : {}),
     structure_status: (entry?.structure_status ?? 'ready') as KnowledgeEntrySummary['structure_status'],
     favorite: ref.favorite,
     pinned: ref.pinned,
@@ -118,7 +125,7 @@ export class KnowledgeRefsService {
       if (!work || work.author_id !== authorId) throw new NotFoundException('Work not found or not owned');
 
       const repo = manager.getRepository(KnowledgeWorkRefEntity);
-      const results: KnowledgeEntrySummary[] = [];
+      const created: Array<{ ref: KnowledgeWorkRefEntity; entry: KnowledgeEntryEntity }> = [];
 
       for (const entryId of entryIds) {
         const entry = await this.findActiveGlobalEntry(manager, authorId, entryId);
@@ -156,9 +163,16 @@ export class KnowledgeRefsService {
             }
           }
         }
-        results.push(toRefSummary(ref, entry));
+        created.push({ ref, entry });
       }
-      return results;
+      // D-5 C：批量读取源条目标签引用（无 N+1）
+      const tagRefsByEntry = await loadTagRefsForEntries(
+        manager,
+        created.map((item) => item.entry.id)
+      );
+      return created.map((item) =>
+        toRefSummary(item.ref, item.entry, tagRefsByEntry.get(item.entry.id) ?? [])
+      );
     });
   }
 
@@ -227,14 +241,25 @@ export class KnowledgeRefsService {
         where,
         order: { updated_at: 'DESC' }
       });
-      const result: KnowledgeEntrySummary[] = [];
+      const pairs: Array<{ ref: KnowledgeWorkRefEntity; entry: KnowledgeEntryEntity | null }> = [];
       for (const ref of refs) {
         const entry = ref.entry_id
           ? await manager.getRepository(KnowledgeEntryEntity).findOneBy({ id: ref.entry_id })
           : null;
-        result.push(toRefSummary(ref, entry));
+        pairs.push({ ref, entry });
       }
-      return result;
+      // D-5 C：批量读取源条目标签引用（无 N+1）
+      const tagRefsByEntry = await loadTagRefsForEntries(
+        manager,
+        pairs.flatMap((pair) => (pair.entry ? [pair.entry.id] : []))
+      );
+      return pairs.map((pair) =>
+        toRefSummary(
+          pair.ref,
+          pair.entry,
+          pair.entry ? tagRefsByEntry.get(pair.entry.id) ?? [] : undefined
+        )
+      );
     });
   }
 
@@ -327,8 +352,9 @@ export class KnowledgeRefsService {
         await etRepo.save(et);
       }
 
-      // search_text
-      const tagNames = [...(await this.loadTagNamesForEntry(manager, entity.id))].sort();
+      // search_text（D-5 C：一并取 tag_refs 回传）
+      const tagRefs = (await loadTagRefsForEntries(manager, [entity.id])).get(entity.id) ?? [];
+      const tagNames = tagRefs.map((tag) => tag.name);
       entity.search_text = [entity.title, ...tagNames, entity.original_text.slice(0, 2000)].join(' ');
       await entryRepo.save(entity);
 
@@ -345,6 +371,7 @@ export class KnowledgeRefsService {
         title: entity.title,
         excerpt: entity.search_text.slice(0, 160),
         tags: tagNames,
+        tag_refs: tagRefs,
         structure_status: entity.structure_status as KnowledgeEntryDetail['structure_status'],
         outline_status: (entity.outline_status ?? undefined) as KnowledgeEntryDetail['outline_status'],
         favorite: entity.favorite,
@@ -359,14 +386,6 @@ export class KnowledgeRefsService {
         updated_at: entity.updated_at.toISOString()
       };
     });
-  }
-
-  private async loadTagNamesForEntry(manager: EntityManager, entryId: string): Promise<string[]> {
-    const rows = await manager.getRepository(KnowledgeEntryTagEntity).find({ where: { entry_id: entryId } });
-    const tagIds = rows.map((r) => r.tag_id);
-    if (!tagIds.length) return [];
-    const tags = await manager.getRepository(KnowledgeTagEntity).find({ where: { id: In(tagIds) } });
-    return tags.map((t) => t.name).sort();
   }
 
   // ───────────────────────────── 移除引用（幂等） ─────────────────────────────

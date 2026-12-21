@@ -54,6 +54,21 @@ describe('KnowledgeTrashService · 回收站列表', () => {
     expect(list.items[1]!.id).toBe(a.id);
   });
 
+  it('回收站摘要带 tag_refs（D-5 C 双出参）', async () => {
+    const a = await entries.createEntry(fixture.authorId, {
+      scope: 'global',
+      title: '回收站标签条目',
+      text: '回收站标签条目唯一正文。',
+      tags: ['回收']
+    });
+    await entries.softDelete(fixture.authorId, a.id);
+    const list = await trash.listTrash(fixture.authorId, 'global');
+    expect(list.items[0]!.tags).toEqual(['回收']);
+    expect(list.items[0]!.tag_refs).toEqual([
+      { slug: '回收', name: '回收', scope: 'author', work_id: null }
+    ]);
+  });
+
   it('常规列表默认排除回收站条目', async () => {
     const a = await makeGlobal('常规排除条目');
     await entries.softDelete(fixture.authorId, a.id);
