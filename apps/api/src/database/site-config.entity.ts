@@ -22,6 +22,9 @@ export class SiteConfigEntity {
   // W28 T02 功能设置覆盖值（只存 active 键的覆盖，未出现按注册表默认值）；
   // 由 FeatureSettingsService 列级 UPDATE 读写，站点设置整实体保存不得覆盖该列。
   @Column({ type: 'jsonb', default: () => "'{}'" }) feature_settings!: Record<string, unknown>;
+  // D-6 作者级信任自动标（默认 off）：仅作用于 kb.auto_tag 成功后的自动 apply（merge_empty_only）。
+  // 由 KnowledgeSettingsService 列级 UPDATE 读写，与功能设置/站点设置互不影响。
+  @Column({ type: 'boolean', default: false }) trust_auto_tag!: boolean;
   @CreateDateColumn({ type: 'timestamptz' }) created_at!: Date;
   @UpdateDateColumn({ type: 'timestamptz' }) updated_at!: Date;
 }
