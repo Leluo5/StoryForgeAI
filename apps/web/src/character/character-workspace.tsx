@@ -14,10 +14,16 @@ import {
 } from './character-state';
 import { autoCharacterLayout, characterLayoutBounds, clampCharacterPosition } from './character-layout';
 import {
+  DEFAULT_FOCUS_HOPS,
+  resolveEgoIds,
+  type CharacterFocusHops
+} from './character-graph';
+import {
   CharacterToolbar,
   CHARACTER_FILTER_DIMENSIONS,
   type CharacterDimensionOption,
   type CharacterFilterDimension,
+  type CharacterFocusControls,
   type CharacterViewMode
 } from './character-toolbar';
 import { CharacterCanvas } from './character-canvas';
@@ -276,6 +282,9 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
   const [viewMode, setViewMode] = useState<CharacterViewMode>('canvas');
   const [archiveFlow, setArchiveFlow] = useState<ArchiveFlow | null>(null);
   const [mapAiOpen, setMapAiOpen] = useState(false);
+  // 卷 S4 · D-8 ego 聚焦：纯界面状态（不写回视图筛选、不加运行态开关）
+  const [focusCenterId, setFocusCenterId] = useState<string | null>(null);
+  const [focusHops, setFocusHops] = useState<CharacterFocusHops>(DEFAULT_FOCUS_HOPS);
   const viewportRef = useRef<HTMLDivElement>(null);
 
   const filtered = useMemo<CharacterBoardResponse['characters']>(
@@ -286,6 +295,35 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
     () => (store.board ? autoCharacterLayout(filtered, store.board.layout) : {}),
     [store.board, filtered]
   );
+  // ego 邻域只在标签/关键词/六维过滤后的节点集上扩散：组合时以交集为准
+  const egoIds = useMemo(
+    () => (store.board ? resolveEgoIds(filtered, store.board.relations, focusCenterId, focusHops) : null),
+    [store.board, filtered, focusCenterId, focusHops]
+  );
+  // 中心被过滤掉或角色消失时退出聚焦，避免停留在「中心不在图内」的空图
+  useEffect(() => {
+    if (focusCenterId && !filtered.some((character) => character.id === focusCenterId)) {
+      setFocusCenterId(null);
+    }
+  }, [filtered, focusCenterId]);
+  const focusCenterName = useMemo(
+    () => (focusCenterId
+      ? store.board?.characters.find((character) => character.id === focusCenterId)?.name ?? null
+      : null),
+    [focusCenterId, store.board]
+  );
+  const focusControls = useMemo<CharacterFocusControls>(() => ({
+    centerName: focusCenterName,
+    hops: focusHops,
+    canFocus: Boolean(store.selectedCharacterId),
+    onToggle: () => setFocusCenterId((current) => (current ? null : store.selectedCharacterId)),
+    onHopsChange: setFocusHops
+  }), [focusCenterName, focusHops, store.selectedCharacterId]);
+  const handleSelectCharacter = useCallback((characterId: string) => {
+    store.selectCharacter(characterId);
+    // 聚焦中点击其它角色 = 切换焦点节点
+    setFocusCenterId((current) => (current ? characterId : current));
+  }, [store]);
   const dimensionOptions = useMemo(
     () => deriveDimensionOptions(store.board?.characters ?? []),
     [store.board]
@@ -363,9 +401,9 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
 
   const handleOpenCharacter = useCallback((characterId: string) => {
     // T34 仅占位：选中由 store 承担，详情面板留给 T35
-    store.selectCharacter(characterId);
+    handleSelectCharacter(characterId);
     props.onOpenCharacter?.(characterId);
-  }, [store, props.onOpenCharacter]);
+  }, [handleSelectCharacter, props.onOpenCharacter]);
 
   // 归档确认（T38）：先归档拿影响摘要与扫描作业，再在弹层展示关系 / 成长事件影响、扫描进度与命中段落
   const handleArchiveRequest = useCallback(async (characterId: string) => {
@@ -405,6 +443,7 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
         onTagModeChange={handleTagModeChange}
         onProtectNeighborsChange={handleProtectNeighborsChange}
         onClearTags={handleClearTags}
+        focus={focusControls}
         resultCount={filtered.length}
         busy={store.busy}
         characters={store.board?.characters ?? []}
@@ -454,7 +493,9 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
               pan={pan}
               selectedCharacterId={store.selectedCharacterId}
               selectedRelationId={store.selectedRelationId}
-              onSelectCharacter={store.selectCharacter}
+              egoIds={egoIds}
+              focusedCharacterId={focusCenterId}
+              onSelectCharacter={handleSelectCharacter}
               onSelectRelation={store.selectRelation}
               onMove={handleMove}
               onZoom={handleZoom}

@@ -3,6 +3,7 @@ import { characterImportFileSchema, type CharacterBoardResponse } from '@storyfo
 import type { CharacterClient } from './character-client';
 import { CharacterCreateTools } from './character-create-panel';
 import { characterErrorMessage, type CharacterFilters } from './character-state';
+import type { CharacterFocusHops } from './character-graph';
 import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 
 export type CharacterFilterDimension = 'country_region' | 'faith' | 'faction' | 'race' | 'occupation' | 'age_band';
@@ -22,6 +23,17 @@ export const CHARACTER_FILTER_DIMENSIONS: { key: CharacterFilterDimension; label
 ];
 
 export type CharacterViewMode = 'canvas' | 'list' | 'archive';
+
+/** ego 聚焦控件（卷 S4 · D-8）：进入/退出与跳数，纯界面状态，不写回视图筛选 */
+export interface CharacterFocusControls {
+  /** 当前聚焦中心名；null = 未聚焦（全图） */
+  centerName: string | null;
+  hops: CharacterFocusHops;
+  /** 当前是否有选中角色可作为聚焦中心 */
+  canFocus: boolean;
+  onToggle: () => void;
+  onHopsChange: (hops: CharacterFocusHops) => void;
+}
 
 interface Props {
   view: CharacterViewMode;
@@ -47,6 +59,8 @@ interface Props {
   onTagModeChange: (mode: 'any' | 'all') => void;
   onProtectNeighborsChange: (checked: boolean) => void;
   onClearTags: () => void;
+  /** ego 聚焦控件；缺省不渲染（列表/归档视图与旧调用方不受影响） */
+  focus?: CharacterFocusControls | undefined;
   resultCount: number;
   busy: boolean;
   /** 打开 AI 建图面板（M4-T8） */
@@ -397,6 +411,35 @@ export function CharacterToolbar(props: Props): JSX.Element {
           </>
         ) : null}
       </div>
+      {/* 卷 S4 · D-8：ego 聚焦（以选中为中心 / 退出恢复全图 / 1–2 跳） */}
+      {props.focus ? (
+        <div className="character-toolbar-group character-focus" role="group" aria-label="ego 聚焦">
+          <span className="character-focus-label">聚焦</span>
+          {props.focus.centerName ? (
+            <>
+              <span className="character-focus-center" role="status">以「{props.focus.centerName}」为中心</span>
+              <button type="button" onClick={props.focus.onToggle}>退出聚焦</button>
+            </>
+          ) : (
+            <button type="button" disabled={!props.focus.canFocus} onClick={props.focus.onToggle}>
+              以选中为中心
+            </button>
+          )}
+          <label htmlFor="character-focus-hops">
+            跳数
+            <select
+              id="character-focus-hops"
+              aria-label="聚焦跳数"
+              value={props.focus.hops}
+              disabled={!props.focus.centerName}
+              onChange={(event) => props.focus?.onHopsChange(event.target.value === '2' ? 2 : 1)}
+            >
+              <option value={1}>1 跳</option>
+              <option value={2}>2 跳</option>
+            </select>
+          </label>
+        </div>
+      ) : null}
     </div>
   );
 }
