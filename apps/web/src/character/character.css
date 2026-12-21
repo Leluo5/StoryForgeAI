@@ -241,6 +241,21 @@
   gap: 4px;
 }
 
+/* 卷 S4 · D-8：ego 聚焦控件 */
+.character-focus {
+  flex-wrap: wrap;
+}
+
+.character-focus-label,
+.character-focus-center {
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+}
+
+.character-focus-center {
+  color: var(--text-primary, #111);
+}
+
 .character-status,
 .character-error,
 .character-notice {
@@ -326,6 +341,46 @@
 .character-edge-label text {
   font-size: 10px;
   fill: var(--text-secondary, #666);
+}
+
+/* 卷 S4 · D-8 边聚合：折叠态为一条中性色可视边 + 计数徽标，点击展开/收起 */
+.character-edge--aggregate {
+  stroke-width: 2.5;
+}
+
+.character-edge-group {
+  transition: opacity 0.15s ease;
+}
+
+.character-edge-count {
+  cursor: pointer;
+}
+
+.character-edge-count rect {
+  fill: var(--surface, #fff);
+  stroke: var(--brand-500, #4f46e5);
+  stroke-width: 1;
+}
+
+.character-edge-count text {
+  font-size: 10px;
+  font-weight: 600;
+  fill: var(--brand-600, #4338ca);
+}
+
+/* ego 聚焦降权：非邻域节点/边降透明但仍可点击（点击即切换焦点节点） */
+.character-card.is-dimmed {
+  opacity: 0.28;
+  filter: grayscale(0.6);
+}
+
+.character-card.is-focus-center {
+  box-shadow: 0 0 0 2px var(--brand-500, #4f46e5), 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+.character-edge-group.is-dimmed,
+[data-character-relation].is-dimmed {
+  opacity: 0.15;
 }
 
 .character-card.is-dragging {
