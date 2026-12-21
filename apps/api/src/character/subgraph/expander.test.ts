@@ -136,7 +136,7 @@ describe('expandSubgraph · 策略 E 诱导 + 硬关系 1 跳', () => {
     const draft = expandSubgraph(
       source,
       request('duet', { focus: [left, right] }),
-      seeds('C', [left, right])
+      seeds('E', [left, right])
     );
     expect(draft.node_ids).toEqual([left, right]);
     expect(draft.edges.map((edge) => edge.id)).toEqual(['r1']);
