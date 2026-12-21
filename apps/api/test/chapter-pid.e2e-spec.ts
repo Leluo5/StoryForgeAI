@@ -177,6 +177,28 @@ describe('chapter pid and content hash (real PostgreSQL)', () => {
     expect(response.body.error.details.duplicated_pids).toEqual([pid]);
   });
 
+  it('reports 409 with details.subcode=VERSION_CONFLICT on a stale base_version', async () => {
+    await post(`/api/v1/works/${workId}/chapters/${chapterId}/changes`, {
+      change_id: randomUUID(),
+      client_id: randomUUID(),
+      sequence: 1,
+      base_version: 0,
+      operations: [insertTextStep('甲')]
+    }).expect(200);
+
+    const stale = await post(`/api/v1/works/${workId}/chapters/${chapterId}/changes`, {
+      change_id: randomUUID(),
+      client_id: randomUUID(),
+      sequence: 2,
+      base_version: 0,
+      operations: [insertTextStep('乙')]
+    }).expect(409);
+
+    // 接口契约 §1.3.2：冲突子码稳定字符串，客户端据此分支（VERSION_CONFLICT → 变基重试）
+    expect(stale.body.error.details).toMatchObject({ subcode: 'VERSION_CONFLICT', server_version: 1 });
+    expect(stale.body.error.details.server_document).toMatchObject({ type: 'doc' });
+  });
+
   it('reads legacy snapshots without pids and restores pids on rollback', async () => {
     await post(`/api/v1/works/${workId}/chapters/${chapterId}/changes`, {
       change_id: randomUUID(),

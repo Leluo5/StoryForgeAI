@@ -5,12 +5,16 @@ import {
   knowledgeBatchDeleteRequestSchema,
   knowledgeBatchExportRequestSchema,
   knowledgeBatchFlagsRequestSchema,
+  knowledgeBatchTagsRequestSchema,
+  knowledgeEntryTagsPatchRequestSchema,
   knowledgeDetectTypeResponseSchema,
+  knowledgeEntryCreateRequestSchema,
   knowledgeEntryDetailSchema,
   knowledgeEntryPatchRequestSchema,
   knowledgeEntryPreviewSchema,
   knowledgeEntrySummarySchema,
   knowledgeEntryTypeSchema,
+  knowledgeRefSchema,
   knowledgeMergeSuggestionListQuerySchema,
   knowledgeMergeSuggestionListResponseSchema,
   knowledgeMergeSuggestionScanRequestSchema,
@@ -339,6 +343,91 @@ describe('knowledge entry preview / flags', () => {
   });
 });
 
+// D-5 方案 C：标签双出参（tags 保持展示名 + tag_refs 暴露 slug/scope/work_id）
+describe('knowledge entry tag_refs（D-5 C 双出参）', () => {
+  const baseSummary = {
+    kind: 'entry' as const,
+    id: '00000000-0000-0000-0000-000000000001',
+    entry_type: 'article' as const,
+    title: '条目',
+    excerpt: '摘要',
+    tags: ['玄幻'],
+    structure_status: 'ready' as const,
+    favorite: false,
+    pinned: false,
+    created_at: '2026-12-16T00:00:00.000Z',
+    updated_at: '2026-12-16T00:00:00.000Z'
+  };
+  const authorRef = { slug: '玄幻', name: '玄幻', scope: 'author' as const, work_id: null };
+
+  it('摘要携带 tag_refs，tags 仍为展示名数组', () => {
+    const parsed = knowledgeEntrySummarySchema.parse({ ...baseSummary, tag_refs: [authorRef] });
+    expect(parsed.tags).toEqual(['玄幻']);
+    expect(parsed.tag_refs).toEqual([authorRef]);
+  });
+
+  it('旧响应不带 tag_refs 仍可解析（向后兼容）', () => {
+    expect(() => knowledgeEntrySummarySchema.parse(baseSummary)).not.toThrow();
+  });
+
+  it('详情继承 tag_refs；作品域标签带 work_id', () => {
+    const workRef = { slug: '伏笔', name: '伏笔', scope: 'work' as const, work_id: '00000000-0000-0000-0000-000000000009' };
+    const detail = knowledgeEntryDetailSchema.parse({
+      ...baseSummary,
+      tag_refs: [authorRef, workRef],
+      original_text: '正文',
+      structured: null,
+      outline: null,
+      version: 1,
+      content_hash: 'h'
+    });
+    expect(detail.tag_refs?.[1]).toEqual(workRef);
+  });
+
+  it('tag_refs 校验：scope 枚举、slug/name 非空、未知键拒绝、上限 20', () => {
+    expect(() =>
+      knowledgeEntrySummarySchema.parse({ ...baseSummary, tag_refs: [{ ...authorRef, scope: 'global' }] })
+    ).toThrow();
+    expect(() =>
+      knowledgeEntrySummarySchema.parse({ ...baseSummary, tag_refs: [{ ...authorRef, slug: '' }] })
+    ).toThrow();
+    expect(() =>
+      knowledgeEntrySummarySchema.parse({ ...baseSummary, tag_refs: [{ ...authorRef, extra: true }] })
+    ).toThrow();
+    expect(() =>
+      knowledgeEntrySummarySchema.parse({ ...baseSummary, tag_refs: Array.from({ length: 21 }, () => authorRef) })
+    ).toThrow();
+  });
+
+  it('输入侧兼容展示名与 slug（现有只传 name 的调用不破坏）', () => {
+    const byName = knowledgeEntryCreateRequestSchema.parse({ scope: 'global', text: '正文', tags: ['玄幻'] });
+    expect(byName.tags).toEqual(['玄幻']);
+    // slug 与展示名同为 string[] 输入，服务端按 tagSlug() 归一化解析
+    const bySlug = knowledgeEntryCreateRequestSchema.parse({ scope: 'global', text: '正文', tags: ['幻想'] });
+    expect(bySlug.tags).toEqual(['幻想']);
+    expect(() =>
+      knowledgeEntryCreateRequestSchema.parse({ scope: 'global', text: '正文', tags: [1] })
+    ).toThrow();
+    expect(knowledgeEntryPatchRequestSchema.parse({ tags: ['xuanhuan'] }).tags).toEqual(['xuanhuan']);
+  });
+
+  it('knowledgeRef 响应同样可选携带 tag_refs', () => {
+    const ref = {
+      id: '00000000-0000-0000-0000-000000000002',
+      title: '引用条目',
+      entry_type: 'article' as const,
+      tags: ['玄幻'],
+      tag_refs: [authorRef],
+      excerpt: '摘要',
+      status: 'active' as const,
+      favorite: false,
+      pinned: false,
+      created_at: '2026-12-16T00:00:00.000Z'
+    };
+    expect(knowledgeRefSchema.parse(ref).tag_refs).toEqual([authorRef]);
+  });
+});
+
 // W18 T01：合并建议契约（知识库强化设计-P1P2 §2.2）
 describe('knowledge merge suggestion contract', () => {
   const suggestion = {
@@ -376,3 +465,29 @@ describe('knowledge merge suggestion contract', () => {
   });
 });
 
+
+// 接口契约 §5.4：条目标签增量（add/remove）与批量上限
+describe('knowledge entry tag patch contracts', () => {
+  const entryId = crypto.randomUUID();
+
+  it('单条增量：add/remove 缺省为空数组，接受标签名并拒绝未知键', () => {
+    expect(knowledgeEntryTagsPatchRequestSchema.parse({})).toEqual({ add: [], remove: [] });
+    expect(
+      knowledgeEntryTagsPatchRequestSchema.parse({ add: ['玄幻'], remove: ['旧标签'] })
+    ).toEqual({ add: ['玄幻'], remove: ['旧标签'] });
+    expect(() => knowledgeEntryTagsPatchRequestSchema.parse({ add: [''] })).toThrow();
+    expect(() => knowledgeEntryTagsPatchRequestSchema.parse({ add: ['x'.repeat(41)] })).toThrow();
+    expect(() => knowledgeEntryTagsPatchRequestSchema.parse({ tags: ['x'] })).toThrow();
+  });
+
+  it('批量增量：entry_ids 1..200，超出上限拒绝', () => {
+    const ids = (count: number) => Array.from({ length: count }, () => crypto.randomUUID());
+    expect(
+      knowledgeBatchTagsRequestSchema.parse({ entry_ids: [entryId], add: ['玄幻'] }).add
+    ).toEqual(['玄幻']);
+    expect(() => knowledgeBatchTagsRequestSchema.parse({ entry_ids: [] })).toThrow();
+    expect(() =>
+      knowledgeBatchTagsRequestSchema.parse({ entry_ids: ids(KNOWLEDGE_BATCH_MAX + 1) })
+    ).toThrow();
+  });
+});

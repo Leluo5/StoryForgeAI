@@ -23,10 +23,10 @@ import { KnowledgeEntryTagEntity } from '../database/knowledge-entry-tag.entity'
 import { KnowledgeEntryLinkEntity } from '../database/knowledge-entry-link.entity';
 import { KnowledgeEntryEmbeddingEntity } from '../database/knowledge-entry-embedding.entity';
 import { KnowledgeJobEntity } from '../database/knowledge-job.entity';
-import { KnowledgeTagEntity } from '../database/knowledge-tag.entity';
 import { KnowledgeWorkRefEntity } from '../database/knowledge-work-ref.entity';
 import { WorkEntity } from '../database/work.entity';
 import { clearNovelCharacterLinks } from './novel-character-links';
+import { loadTagRefsForEntries } from './entries.service';
 
 // 契约未定义 CONFIRM_REQUIRED（F3 T17 完成标准要求 422），按 T12 先例以本地常量补充
 const CONFIRM_REQUIRED = 'CONFIRM_REQUIRED';
@@ -66,8 +66,14 @@ export class KnowledgeTrashService {
     qb.orderBy('k.deleted_at', 'DESC').addOrderBy('k.id', 'DESC');
 
     const entities = await qb.getMany();
+    // D-5 C：回收站一页标签一次批量读取，生成 tags + tag_refs（无 N+1）
+    const tagRefsByEntry = await loadTagRefsForEntries(
+      this.dataSource,
+      entities.map((entity) => entity.id)
+    );
     const items: KnowledgeEntrySummary[] = [];
     for (const entity of entities) {
+      const tagRefs = tagRefsByEntry.get(entity.id) ?? [];
       items.push({
         kind: 'entry',
         id: entity.id,
@@ -75,7 +81,8 @@ export class KnowledgeTrashService {
         type_source: entity.type_source as KnowledgeEntrySummary['type_source'],
         title: entity.title,
         excerpt: entity.original_text.slice(0, 160),
-        tags: await this.loadTagNames(entity.id),
+        tags: tagRefs.map((tag) => tag.name),
+        tag_refs: tagRefs,
         structure_status: entity.structure_status as KnowledgeEntrySummary['structure_status'],
         ...(entity.outline_status ? { outline_status: entity.outline_status as KnowledgeEntrySummary['outline_status'] } : {}),
         favorite: entity.favorite,
@@ -214,17 +221,5 @@ export class KnowledgeTrashService {
       if (!work || work.author_id !== authorId) throw new NotFoundException('Knowledge entry not found');
     }
     return entity;
-  }
-
-  private async loadTagNames(entryId: string): Promise<string[]> {
-    const rows = await this.dataSource.getRepository(KnowledgeEntryTagEntity).find({
-      where: { entry_id: entryId }
-    });
-    if (!rows.length) return [];
-    const tagIds = rows.map((r) => r.tag_id);
-    const tags = await this.dataSource.getRepository(KnowledgeTagEntity).find({
-      where: { id: In(tagIds) }
-    });
-    return tags.map((t) => t.name).sort();
   }
 }

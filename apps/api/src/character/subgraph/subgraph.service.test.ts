@@ -104,6 +104,37 @@ async function createRelations(characterIds: string[], count: number): Promise<v
   await repo.save(entities);
 }
 
+/** 按关系类型 code 建一条关系（P2 链路用于区分 E 与 C 行为），返回关系 id */
+async function createRelationByCode(
+  sourceId: string,
+  targetId: string,
+  code: string
+): Promise<string> {
+  const type = await fixture.dataSource
+    .getRepository(CharacterRelationTypeEntity)
+    .findOneByOrFail({ work_id: fixture.workId, code });
+  const repo = fixture.dataSource.getRepository(CharacterRelationEntity);
+  const id = randomUUID();
+  await repo.save(
+    repo.create({
+      id,
+      work_id: fixture.workId,
+      source_id: sourceId,
+      target_id: targetId,
+      type_id: type.id,
+      directed: type.directed,
+      pair_key: [sourceId, targetId].sort().join(':'),
+      label: type.label,
+      reverse_label: type.reverse_label,
+      color: '#888888',
+      line_style: 'solid',
+      tag: type.label,
+      origin: 'manual'
+    })
+  );
+  return id;
+}
+
 describe('SubgraphService · 开关与归属', () => {
   it('开关关闭返回空子图且不查图谱（D14）', async () => {
     env.AI_SUBGRAPH_INJECTION = false;
@@ -174,6 +205,59 @@ describe('SubgraphService · 无种子与 fail-open', () => {
     expect(result.meta.seed_ids).toEqual([appearingId]);
     expect(result.meta.reasons).toEqual([]);
     expect(result.rendered).toContain('角色000');
+  });
+});
+
+describe('SubgraphService · meta.strategy 与实际执行一致（D-9）', () => {
+  it('duet 按 C 执行 BFS 最短路径：P2 链路 a—中—b 入图，meta.strategy=C', async () => {
+    const [left, middle, right] = await createCharacters(3);
+    const firstEdgeId = await createRelationByCode(left!, middle!, 'camp_ally');
+    const secondEdgeId = await createRelationByCode(middle!, right!, 'camp_ally');
+
+    const result = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({ task_type: 'duet', focus_character_ids: [left!, right!] })
+    );
+
+    expect(result.meta.strategy).toBe('C');
+    expect(result.meta.seed_ids).toEqual([left, right]);
+    // C 走最短路径：P2 中间人必须入图（3 点 2 边）
+    expect(result.nodes.map((node) => node.character_id).sort()).toEqual(
+      [left!, middle!, right!].sort()
+    );
+    expect(result.edges.map((edge) => edge.id).sort()).toEqual([firstEdgeId, secondEdgeId].sort());
+  });
+
+  it('duet 无路径时仅两点无边，meta.strategy 仍为 C', async () => {
+    const [left, right] = await createCharacters(2);
+
+    const result = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({ task_type: 'duet', focus_character_ids: [left!, right!] })
+    );
+
+    expect(result.meta.strategy).toBe('C');
+    expect(result.nodes.map((node) => node.character_id)).toEqual([left, right]);
+    expect(result.edges).toEqual([]);
+    expect(result.meta.reasons).toEqual([]);
+  });
+
+  it('scene_write（E）的 P2 邻居不入图，与 meta.strategy=E 一致', async () => {
+    const [seed, ally] = await createCharacters(2);
+    await createRelationByCode(seed!, ally!, 'camp_ally');
+
+    const result = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({ focus_character_ids: [seed!] })
+    );
+
+    expect(result.meta.strategy).toBe('E');
+    expect(result.meta.seed_ids).toEqual([seed]);
+    expect(result.nodes.map((node) => node.character_id)).toEqual([seed]);
+    expect(result.edges).toEqual([]);
   });
 });
 
