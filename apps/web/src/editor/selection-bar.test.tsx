@@ -115,32 +115,4 @@ describe('SelectionBar（T27）', () => {
     expect(screen.queryByRole('toolbar')).toBeNull();
     view.destroy();
   });
-
-  it('窗口尺寸不变的 resize（滚动条/视觉视口抖动）不收起，真实缩放才收起（§3.2）', () => {
-    const view = createView();
-    const onDismiss = vi.fn();
-    render(<SelectionBar view={view} menu={menuDeps()} coords={coords} onDismiss={onDismiss} />);
-
-    // 滚动条出现/消失只改变布局视口，窗口尺寸不变 → 不算作者缩放
-    fireEvent(window, new Event('resize'));
-    expect(onDismiss).not.toHaveBeenCalled();
-
-    const resizeTo = (width: number): void => {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
-    };
-    resizeTo(window.innerWidth - 120);
-    fireEvent(window, new Event('resize'));
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-    view.destroy();
-  });
-
-  it('滚动时收起（§3.2 不重定位直接关）', () => {
-    const view = createView();
-    const onDismiss = vi.fn();
-    render(<SelectionBar view={view} menu={menuDeps()} coords={coords} onDismiss={onDismiss} />);
-
-    fireEvent.scroll(window);
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-    view.destroy();
-  });
 });

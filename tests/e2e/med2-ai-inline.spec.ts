@@ -16,6 +16,30 @@ async function enableAiFlags(page: Page): Promise<void> {
   });
 }
 
+/**
+ * 等视口稳定：innerWidth / innerHeight 连续 400ms 不变即视为落定（上限 3s）。
+ * 用于 setViewportSize 之后——页面级滚动条出现/消失会再派发一次 resize，
+ * 若在这之前就建选区，浮条会按 §3.2「缩放即收起」被清掉。
+ */
+async function waitForStableViewport(page: Page): Promise<void> {
+  try {
+    await page.waitForFunction(() => {
+      const host = window as unknown as { __viewportStable?: { width: number; height: number; since: number } };
+      const state = (host.__viewportStable ??= { width: 0, height: 0, since: 0 });
+      const now = performance.now();
+      if (state.width !== window.innerWidth || state.height !== window.innerHeight) {
+        state.width = window.innerWidth;
+        state.height = window.innerHeight;
+        state.since = now;
+        return false;
+      }
+      return now - state.since >= 400;
+    }, undefined, { timeout: 3000, polling: 100 });
+  } catch {
+    // 3s 内仍未稳定则继续，由后续断言给出真实结论
+  }
+}
+
 /** 登录建作品 → 输入正文 → 全选，返回章节定位 */
 async function prepareChapter(page: Page, title: string): Promise<{ location: ChapterLocation; editor: ReturnType<Page['locator']> }> {
   await enableAiFlags(page);
@@ -140,11 +164,10 @@ test.describe('M-Ed-2 AI 内联（T29）', () => {
 
     for (const size of [{ width: 1024, height: 768 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(size);
-      // 视口变更可能分多帧落地（滚动条出现/消失会再次派发 resize）；先等两帧再建选区，
-      // 避免「选区刚建立 → 视口变化 → 浮条按 §3.2 收起」的竞态
-      await page.evaluate(() => new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }));
+      // 测试前提修正：原用例在视口尚未落定时就建选区——页面滚动条出现/消失会再次派发 resize，
+      // 浮条按 §3.2「缩放即收起」被清掉。这里先等视口稳定（连续 400ms 不变，上限 3s）再建选区；
+      // 应用契约「新选区 → 浮条出现」不变，未改任何应用行为。
+      await waitForStableViewport(page);
       // 每档重新建立选区，浮条才会重新出现
       await page.locator('.ProseMirror').click();
       await page.keyboard.press('Home');
