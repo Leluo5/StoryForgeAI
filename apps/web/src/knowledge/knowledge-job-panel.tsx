@@ -39,6 +39,8 @@ import {
   isJobActive,
   isKnowledgeAgentJobKind,
   jobAfterEvent,
+  jobAutoApplyMeta,
+  jobAutoApplyText,
   jobProgressPercent,
   jobProgressText,
   jobResultMeta,
@@ -47,6 +49,7 @@ import {
   kindLabelOf,
   knowledgeJobErrorMessage
 } from './knowledge-job-view';
+import { TrustAutoTagSwitch } from './trust-auto-tag-switch';
 import './knowledge-job-panel.css';
 
 export interface KnowledgeJobPanelProps {
@@ -428,15 +431,16 @@ export function KnowledgeJobPanel({
   }, [kind, entryIds, scope, workId, overLimit, loadJobs]);
 
   // ── 应用 ──
-  const handleApply = useCallback(async () => {
-    if (selected === null || fields.length === 0) return;
+  /** 统一消费入口：人工勾选与「自动应用失败 → 人工应用标签」共用（字段与 tag_mode 由调用方给定） */
+  const consumeWith = useCallback(async (applyFields: KnowledgeJobApplyField[], mode: KnowledgeJobTagMode) => {
+    if (selected === null || applyFields.length === 0) return;
     setApplying(true);
     setActionError(null);
     setActionNotice(null);
     try {
       const response = await knowledgeClient.applyAgentJob(selected.id, {
-        fields,
-        ...(fields.includes('tags') ? { tag_mode: tagMode } : {})
+        fields: applyFields,
+        ...(applyFields.includes('tags') ? { tag_mode: mode } : {})
       });
       const next: KnowledgeJob = {
         ...selected,
@@ -453,7 +457,15 @@ export function KnowledgeJobPanel({
     } finally {
       setApplying(false);
     }
-  }, [selected, fields, tagMode, entryTitles, onChanged, refreshJob]);
+  }, [selected, entryTitles, onChanged, refreshJob]);
+
+  const handleApply = useCallback(() => {
+    if (fields.length === 0) return;
+    return consumeWith(fields, tagMode);
+  }, [consumeWith, fields, tagMode]);
+
+  /** D-6 自动应用失败：与后端自动 apply 同口径（仅 tags、merge_empty_only），由作者显式触发 */
+  const handleManualApplyTags = useCallback(() => consumeWith(['tags'], 'merge_empty_only'), [consumeWith]);
 
   // ── 驳回（二次确认后执行） ──
   const handleDismiss = useCallback(async () => {
@@ -490,6 +502,8 @@ export function KnowledgeJobPanel({
   if (view === 'list') {
     return (
       <section className="kb-job" aria-label="库务任务">
+        {/* D-6 作者级「信任自动标」设置：放在库务任务面板顶部（不新开页面 / 路由） */}
+        <TrustAutoTagSwitch />
         <section className="kb-job__create" aria-label="创建库务任务">
           <div className="kb-job__create-row">
             <label className="kb-job__field">
@@ -578,6 +592,8 @@ export function KnowledgeJobPanel({
   const job = selected;
   const canConsume = job !== null && job.status === 'succeeded' && job.consumed_at === null;
   const consistencyOnly = job !== null && job.kind === 'kb.consistency_check';
+  /** D-6：`result.meta.auto_apply` 存在时展示自动应用结论（applied 条数 / failed 原因） */
+  const autoApply = job !== null ? jobAutoApplyMeta(job) : null;
 
   return (
     <section className="kb-job" aria-label="库务任务详情">
@@ -634,10 +650,38 @@ export function KnowledgeJobPanel({
           {/* 成功：结果（按 kind） */}
           {job.status === 'succeeded' && <JobResult job={job} {...(entryTitles ? { entryTitles } : {})} />}
 
+          {/* D-6 信任自动标：applied 显示补齐条数；failed 显示原因并提供人工 apply 入口 */}
+          {job.status === 'succeeded' && autoApply !== null && (
+            <div
+              className={`kb-job__auto-apply${autoApply.status === 'failed' ? ' kb-job__auto-apply--failed' : ''}`}
+              role={autoApply.status === 'failed' ? 'alert' : 'status'}
+              data-testid="kb-job-auto-apply"
+            >
+              <p>{jobAutoApplyText(autoApply)}</p>
+              {autoApply.status === 'failed' && canConsume && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => { void handleManualApplyTags(); }}
+                  loading={applying}
+                  disabled={dismissing}
+                >
+                  人工应用标签
+                </Button>
+              )}
+            </div>
+          )}
+
           {/* 已消费：只读，展示 accept / dismiss 与时间 */}
           {job.consumed_at !== null && job.consumed_at !== undefined && (
             <p className="kb-job__consumed" role="status" data-testid="kb-job-consumed">
-              已{job.consume_action === 'dismiss' ? '驳回' : '采纳（已应用）'} · {formatDateTime(job.consumed_at)}
+              {`已${
+                job.consume_action === 'dismiss'
+                  ? '驳回'
+                  : autoApply?.status === 'applied'
+                    ? '采纳（已自动应用）'
+                    : '采纳（已应用）'
+              } · ${formatDateTime(job.consumed_at)}`}
             </p>
           )}
 

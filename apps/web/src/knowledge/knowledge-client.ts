@@ -106,7 +106,10 @@ import {
   promoteNovelCharacterPreviewSchema,
   promoteNovelCharacterResultSchema,
   // D-4 标签携带：响应 tags / tag_refs 一致性校验用的单次上限
-  KNOWLEDGE_TAG_COUNT_MAX
+  KNOWLEDGE_TAG_COUNT_MAX,
+  // D-6 作者级「信任自动标」设置（GET/PUT /knowledge/settings）
+  knowledgeSettingsSchema,
+  updateKnowledgeSettingsRequestSchema
 } from '@storyforge/contracts';
 import type {
   KnowledgeEntrySummary,
@@ -187,7 +190,9 @@ import type {
   PromoteNovelCharacterInput,
   PromoteNovelCharacterPreview,
   PromoteNovelCharacterResult,
-  KnowledgeTagRef
+  KnowledgeTagRef,
+  KnowledgeSettings,
+  UpdateKnowledgeSettingsRequest
 } from '@storyforge/contracts';
 
 // 列表查询入参（允许省略带默认值的 time_field/limit，由 schema.parse 补默认）
@@ -510,6 +515,10 @@ function subscribeJobEvents(jobId: string, options: KnowledgeJobSubscribeOptions
 // ───────────────────────────── 客户端接口 ─────────────────────────────
 
 export interface KnowledgeClient {
+  // D-6 作者级「信任自动标」设置（默认 off；只读写本人）
+  fetchSettings(): Promise<KnowledgeSettings>;
+  updateSettings(input: UpdateKnowledgeSettingsRequest): Promise<KnowledgeSettings>;
+
   // §6.1 条目（entries）
   fetchSummary(query?: KnowledgeSummaryQuery): Promise<KnowledgeLibrarySummary>;
   listEntries(query: KnowledgeSearchQueryInput): Promise<KnowledgeSearchResponse>;
@@ -602,6 +611,16 @@ export interface KnowledgeClient {
 }
 
 export const knowledgeClient: KnowledgeClient = {
+  // ── D-6 设置（作者偏好，非运行态开关；PUT 由 apiRequest 自动带 x-csrf-token） ──
+  async fetchSettings(): Promise<KnowledgeSettings> {
+    return apiRequest<KnowledgeSettings>(`${root}/settings`, knowledgeSettingsSchema, { method: 'GET' });
+  },
+
+  async updateSettings(input): Promise<KnowledgeSettings> {
+    const body = updateKnowledgeSettingsRequestSchema.parse(input);
+    return apiRequest<KnowledgeSettings>(`${root}/settings`, knowledgeSettingsSchema, json('PUT', body));
+  },
+
   // ── 条目 ──
   async fetchSummary(query): Promise<KnowledgeLibrarySummary> {
     const parsed = knowledgeSummaryQuerySchema.parse(query ?? {});

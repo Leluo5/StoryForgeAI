@@ -32,7 +32,7 @@
 | 人工 tags | 永不被自动路径覆盖/删除 |
 | 提示词正文 | 见第四部；实现以代码/常量导出为准时以代码为准 |
 
-> **状态（2026-12-22，D-6 已交付）**：作者级 `trust_auto_tag` 默认 **off**；只作用于 `kb.auto_tag` 的自动 apply；任务级 `tag_mode` 仍管合并方式（缺省 `merge_empty_only`）；D29 不变。已落地：设置读写 `GET/PUT /api/v1/knowledge/settings`，存储 `site_config.trust_auto_tag`（迁移 `1762800003400`），Job 成功后 on 时自动 apply 一次并写审计（`operator=system` / `trust_auto_tag=true` / `applied_count`），失败不阻断 Job（记 `result.meta.auto_apply`）。不扩到 `kb.link_suggest` / `kb.consistency_check`，不是运行态开关；本次不含前端面板（接口与字段见卷 G §3.5）。
+> **状态（2026-12-22，D-6 前后端均已交付）**：作者级 `trust_auto_tag` 默认 **off**；只作用于 `kb.auto_tag` 的自动 apply；任务级 `tag_mode` 仍管合并方式（缺省 `merge_empty_only`）；D29 不变。已落地：设置读写 `GET/PUT /api/v1/knowledge/settings`，存储 `site_config.trust_auto_tag`（迁移 `1762800003400`），Job 成功后 on 时自动 apply 一次并写审计（`operator=system` / `trust_auto_tag=true` / `applied_count`），失败不阻断 Job（记 `result.meta.auto_apply`）。不扩到 `kb.link_suggest` / `kb.consistency_check`，不是运行态开关。前端（2026-12-22）：库务任务面板顶部「信任自动标」开关 + 任务详情自动应用结果展示（见卷 G §3.5 与本文第六部实现注记）。
 
 ### 冲突裁决
 
@@ -683,7 +683,7 @@ GET  /api/knowledge/:id/tag-suggestions   # 读 cache，供 UI
 | `POST .../tags/suggest` | 否（除非显式 `apply_prefill`） | 「重新建议标签」 |
 | 批量导入 | 受 `auto_tag` 与 **信任自动标** 共同约束 | `auto_tag:true` 只保证跑建议任务；写库仍看信任开关 |
 
-**信任自动标**（作者级，默认 **off**）：见 [挂载 Agent 设计 §3.5](./知识库-卷G-挂载Agent与库务.md)。与接口契约 §5.7.5 一致。**2026-12-22（D-6）已交付**：仅作用于 `kb.auto_tag` 自动 apply（`tag_mode=merge_empty_only`），设置读写走 `GET/PUT /api/v1/knowledge/settings`，存储 `site_config.trust_auto_tag`；默认 off 时保持人工 apply。
+**信任自动标**（作者级，默认 **off**）：见 [挂载 Agent 设计 §3.5](./知识库-卷G-挂载Agent与库务.md)。与接口契约 §5.7.5 一致。**2026-12-22（D-6）已交付**：仅作用于 `kb.auto_tag` 自动 apply（`tag_mode=merge_empty_only`），设置读写走 `GET/PUT /api/v1/knowledge/settings`，存储 `site_config.trust_auto_tag`；默认 off 时保持人工 apply。**前端（2026-12-22）**：开关落在知识库管理中心「AI 库务任务」面板顶部（默认 off，带加载 / 保存 / 失败重试），任务详情按 `result.meta.auto_apply` 展示 applied 条数或 failed 原因（failed 提供人工 apply 入口）；已自动消费仍只读展示。
 
 ---
 
@@ -1322,6 +1322,14 @@ Fail-open：打标失败不得阻塞入库与结构化流程。
 ## 第六部　前端组件与类型汇总 {#part-d5-frontend}
 
 > 源分册：`知识库标签前端组件与类型汇总.md`（N2 并入；原文快照见 `_archive/knowledge-cluster/2026-12-21-n2-D/`）
+
+> **实现注记（2026-12-22 · D-6 前端）**：信任自动标开关落在既有知识库管理中心「AI 库务任务」面板顶部，不新开页面 / 路由。
+> 组件 `apps/web/src/knowledge/trust-auto-tag-switch.tsx`：读 `GET /api/v1/knowledge/settings`（`data.trust_auto_tag`，缺省 `false`），
+> 写 `PUT /api/v1/knowledge/settings`（body `{ trust_auto_tag: boolean }`，`apiRequest` 自动带 `x-csrf-token`），
+> 带加载中禁用、保存中禁用、保存失败回滚并「重试」；文案为「任务成功后自动应用标签建议（只补空标签，不覆盖已有）」+ 默认关闭说明。
+> 自动应用结果由 `knowledge-job-panel.tsx` 按 `result.meta.auto_apply` 展示（`knowledge-job-view.ts#jobAutoApplyMeta` | `#jobAutoApplyText`）：
+> applied 显示补齐条数；failed 显示 `error` 并提供「人工应用标签」（`fields=["tags"]`、`tag_mode=merge_empty_only`）；
+> `consume_action="accept"` 的已自动消费任务仍按只读展示，不重复弹 apply。
 
 ### 一、组件树
 

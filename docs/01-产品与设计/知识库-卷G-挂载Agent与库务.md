@@ -1,7 +1,7 @@
 # 知识库 · 卷 G · 挂载 Agent 与库务
 
 > 版本：v1.0 · 状态：**N2 合并卷**（2026-12-21）  
-> 变更：2026-12-22（D-11=A / D-6）按七项决策回写——库务任务落独立 `knowledge_jobs` + `kb.*` 命名空间，**不扩 `ai_tasks.scope`**；「信任自动标」作者级 `trust_auto_tag`（默认 off）**已交付**：`GET/PUT /api/v1/knowledge/settings` + `site_config.trust_auto_tag`（迁移 `1762800003400`），仅 `kb.auto_tag` 自动 apply。仅前端面板另派，本次未做。  
+> 变更：2026-12-22（D-11=A / D-6）按七项决策回写——库务任务落独立 `knowledge_jobs` + `kb.*` 命名空间，**不扩 `ai_tasks.scope`**；「信任自动标」作者级 `trust_auto_tag`（默认 off）**已交付**：`GET/PUT /api/v1/knowledge/settings` + `site_config.trust_auto_tag`（迁移 `1762800003400`），仅 `kb.auto_tag` 自动 apply；**前端面板已交付（2026-12-22）**：库务任务面板顶部开关 + `result.meta.auto_apply` 展示（见 §3.5）。  
 > 项目：StoryForgeAI  
 > 类型：产品 + 技术设计（卷 G · G1 单卷权威）  
 > 合并策略：**N2（有界）** — 本文件承载原「挂载 Agent 设计」全文；**ContextPort 不并入**（G2 独立专文）  
@@ -323,9 +323,9 @@ interface KnowledgeJobCreate {
   → trust_auto_tag ? 自动 apply(merge_empty_only) : 仅缓存/弱提示
 ```
 
-> **状态（2026-12-22，D-6 已交付）**：作者级 `trust_auto_tag`（默认 **off**），只作用于 `kb.auto_tag` 的自动 apply；任务级 `tag_mode` 仍管合并方式（缺省 `merge_empty_only`）；D29 不变。实现：契约端点 `GET/PUT /api/v1/knowledge/settings`（`SessionGuard`，写 `CsrfGuard`，只读写本人），存储 `site_config.trust_auto_tag`（迁移 `1762800003400`，无记录读为 `false` 且不落库），`KnowledgeAgentJobExecutor` 在 `kb.auto_tag` 成功后读取并自动 apply（`fields=["tags"]`、`tag_mode=merge_empty_only`），失败不阻断 Job 并回写 `result.meta.auto_apply`。**本次不含前端面板**（`apps/web` 另派）。
+> **状态（2026-12-22，D-6 前后端均已交付）**：作者级 `trust_auto_tag`（默认 **off**），只作用于 `kb.auto_tag` 的自动 apply；任务级 `tag_mode` 仍管合并方式（缺省 `merge_empty_only`）；D29 不变。实现：契约端点 `GET/PUT /api/v1/knowledge/settings`（`SessionGuard`，写 `CsrfGuard`，只读写本人），存储 `site_config.trust_auto_tag`（迁移 `1762800003400`，无记录读为 `false` 且不落库），`KnowledgeAgentJobExecutor` 在 `kb.auto_tag` 成功后读取并自动 apply（`fields=["tags"]`、`tag_mode=merge_empty_only`），失败不阻断 Job 并回写 `result.meta.auto_apply`。**前端（2026-12-22）**：`apps/web` 知识库管理中心「AI 库务任务」面板顶部新增「信任自动标」开关（默认 off；读写 `GET/PUT /api/v1/knowledge/settings`，带加载 / 保存 / 失败重试），任务详情按 `result.meta.auto_apply` 展示 applied 补齐条数或 failed 原因（failed 提供「人工应用标签」入口，`tag_mode=merge_empty_only`），已自动消费（`consume_action="accept"`）仍按只读展示、不重复弹 apply；未新开页面 / 路由。
 
-**接口与字段（前端待接，2026-12-22）**
+**接口与字段（前端已接，2026-12-22）**
 
 | 用途 | 接口 | 字段 |
 | --- | --- | --- |
@@ -457,7 +457,7 @@ ContextPort
 | K-Agent-2 完成标准 | 上述 | 异步 Job + 进度；完成后待审或 apply 写 structured/tags；失败可重试且原文不丢 |
 | K-Agent-3 完成标准 | 上述 | 关联建议仅在 apply 建边；一致性报告含 `level` 与 `entry_id`（知识条目无章节定位，`chapter_id` 省略） |
 | D29 | 执行前复核 | 角色 Agent 不执行；回落系统兜底并回写任务 `agent_id` |
-| 边界 | 不新增运行态开关 | 信任自动标默认 off；D-6（2026-12-22）已补作者级开关与 `kb.auto_tag` 自动 apply（本步之外增量，见 §3.5）；**步 4 前端已交付（2026-12-20）**：`apps/web` 知识库管理中心「库务任务」面板承接创建 / 进度 / 结果 / apply / dismiss，未新开独立页面与路由 |
+| 边界 | 不新增运行态开关 | 信任自动标默认 off；D-6（2026-12-22）已补作者级开关与 `kb.auto_tag` 自动 apply（本步之外增量，见 §3.5）；**步 4 前端已交付（2026-12-20）**：`apps/web` 知识库管理中心「库务任务」面板承接创建 / 进度 / 结果 / apply / dismiss，未新开独立页面与路由；**D-6 前端已交付（2026-12-22）**：面板顶部「信任自动标」开关（默认 off，设置读写 + 失败重试）与 `result.meta.auto_apply` 状态展示（failed 提供人工 apply 入口） |
 
 ---
 
