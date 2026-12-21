@@ -28,6 +28,7 @@ describe('subgraph preview (M3c-7 T07, real PostgreSQL)', () => {
   let p2LeftId: string;
   let p2MiddleId: string;
   let p2RightId: string;
+  let soloId: string;
   let switchedOriginal: boolean | null = null;
 
   beforeAll(async () => {
@@ -122,6 +123,7 @@ describe('subgraph preview (M3c-7 T07, real PostgreSQL)', () => {
     p2RightId = await createCharacter('白芨', { identity: '游医', personality: '寡言' });
     await createRelation(p2LeftId, p2MiddleId, 'camp_ally');
     await createRelation(p2MiddleId, p2RightId, 'camp_ally');
+    soloId = await createCharacter('孤鸿', { identity: '独行剑客', personality: '冷僻' });
   }
 
   async function createCharacter(
@@ -192,13 +194,12 @@ describe('subgraph preview (M3c-7 T07, real PostgreSQL)', () => {
       .expect(401);
   });
 
-  it('四种任务类型均返回完整结构，策略分别为 E/E/B/E（duet 暂按 E 执行）', async () => {
+  it('四种任务类型均返回完整结构，策略分别为 E/E/B/C', async () => {
     const cases: Array<{ task: string; strategy: string; focus: string[] }> = [
       { task: 'scene_write', strategy: 'E', focus: [focusId] },
       { task: 'plot_derive', strategy: 'E', focus: [focusId] },
       { task: 'roleplay', strategy: 'B', focus: [focusId] },
-      // 策略 C 尚未落地：duet 实际走 E 管线，meta.strategy 如实回报 E（D-9 纠假）
-      { task: 'duet', strategy: 'E', focus: [focusId, loverId] }
+      { task: 'duet', strategy: 'C', focus: [focusId, loverId] }
     ];
 
     for (const item of cases) {
@@ -229,19 +230,35 @@ describe('subgraph preview (M3c-7 T07, real PostgreSQL)', () => {
     expect(scene.body.data.meta.budget).toBe(600);
   });
 
-  it('duet 的 meta.strategy 与实际执行一致：C 未落地时按 E（P2 链路不入图）', async () => {
+  it('duet 的 meta.strategy 与实际执行一致：C 走 BFS 最短路径，P2 链路入图', async () => {
     const response = await post(previewUrl(workId), {
       task_type: 'duet',
       focus_character_ids: [p2LeftId, p2RightId]
     }).expect(200);
     const data = response.body.data;
 
-    expect(data.meta.strategy).toBe('E');
+    expect(data.meta.strategy).toBe('C');
     expect(data.meta.seed_ids).toEqual([p2LeftId, p2RightId]);
-    // E 只把 P0/P1 硬关系做 1 跳：P2 链路 a—中间人—b 必须原样留在图外；
-    // 若 meta 声称 C，这里应出现最短路径上的「周济」。
-    expect(data.nodes.map((node: { name: string }) => node.name).sort()).toEqual(['苏合', '白芨'].sort());
+    // C：苏合—周济—白芨 的 P2 最短路径必须入图（3 点 2 边），meta 声称 C 与实际一致
+    expect(data.nodes.map((node: { name: string }) => node.name).sort()).toEqual(
+      ['苏合', '周济', '白芨'].sort()
+    );
+    expect(data.edges).toHaveLength(2);
+  });
+
+  it('duet 无路径时仅两点无边，meta.strategy 仍为 C（边界）', async () => {
+    const response = await post(previewUrl(workId), {
+      task_type: 'duet',
+      focus_character_ids: [p2LeftId, soloId]
+    }).expect(200);
+    const data = response.body.data;
+
+    expect(data.meta.strategy).toBe('C');
+    expect(data.nodes.map((node: { name: string }) => node.name).sort()).toEqual(
+      ['苏合', '孤鸿'].sort()
+    );
     expect(data.edges).toEqual([]);
+    expect(data.meta.reasons).toEqual([]);
   });
 
   it('跨作品返回 404，不泄露资源存在性（D11）', async () => {
