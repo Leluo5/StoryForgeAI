@@ -1,6 +1,6 @@
 # ContextPort 服务端自调机制
 
-> 版本：v1.4 · 状态：设计探讨定稿（2026-12-17）；**步 1 最小闭环已落地（2026-12-20，见 §十一）；步 2 库务 Job 创建已交付（见 §11.5）；步 4 执行与消费已交付（见 §11.7）；P0-3 章节生成接入 + 作者级 429 已交付（2026-12-22，见 §十二）**；**逻辑卷 G · G2 必读**（2026-12-21；N2 后仍独立，不并入 [卷 G](./知识库-卷G-挂载Agent与库务.md)）  
+> 版本：v1.5 · 状态：设计探讨定稿（2026-12-17）；**步 1 最小闭环已落地（2026-12-20，见 §十一）；步 2 库务 Job 创建已交付（见 §11.5）；步 4 执行与消费已交付（见 §11.7）；P0-3 章节生成接入 + 作者级 429 已交付（2026-12-22，见 §十二）；分层软召回 A–E 已接入参考素材检索（2026-12-22，见 §12.6）**；**逻辑卷 G · G2 必读**（2026-12-21；N2 后仍独立，不并入 [卷 G](./知识库-卷G-挂载Agent与库务.md)）  
 > 项目：StoryForgeAI  
 > 类型：编排 / 运行时机制  
 > 关联：  
@@ -345,7 +345,7 @@ writing | ai-task/     → Handler 只依赖 Port 接口
 
 ### 12.4 本步不做
 
-不新增数据库表 / 迁移；不新增运行态开关；不改 provider 装配与 `AI_MODEL_PROVIDER` 行为；不接 Context 短 TTL 缓存与 SSE `knowledge_meta` 侧车；不改 `docs/04`、`docs/05`。
+不新增数据库表 / 迁移；不新增运行态开关（P0-3 本步；§12.6 的分层软召回属后续批次，另新增 `KNOWLEDGE_RECALL_LAYERED`）；不改 provider 装配与 `AI_MODEL_PROVIDER` 行为；不接 Context 短 TTL 缓存与 SSE `knowledge_meta` 侧车；不改 `docs/04`、`docs/05`。
 
 ### 12.5 验证证据（2026-12-22，本地真实 PostgreSQL 17 + pgvector 0.8 / Redis 7）
 
@@ -357,5 +357,23 @@ writing | ai-task/     → Handler 只依赖 Port 接口
 | 生成链路单测 | `apps/api/src/ai/ai-task.processor.test.ts`（+4，共 20） | 开启态经 ContextPort 组装（作者/作品/点选条目透传、`include_subgraph=false`）、关闭态不调用且无 `knowledge_*` 查询、ContextPort 抛错 fail-open 仍 succeeded、`partial_errors` 不污染提示 |
 | 生成链路 e2e | `apps/api/test/knowledge-context-generation.e2e-spec.ts`（3） | 真实 DI 装配下章节生成走 ContextPort 并回写快照、关闭态不调 ContextPort 且无知识库查询、连续请求 429（含 `Retry-After`）后窗口恢复 |
 | 回归 | `test/knowledge-context.e2e-spec.ts`（9）、`test/ai-task.e2e-spec.ts`（10）、`test/selection-task.e2e-spec.ts`（13）、`src/knowledge/knowledge-agent-job.executor.test.ts`（14）、`src/knowledge/knowledge-injection.test.ts`（14） | 既有 ContextPort / 任务 / 选区用例全绿 |
+
+### 12.6 分层软召回 A–E（2026-12-22 已接入检索）
+
+参考素材的 `retrieve` 来源改由 `KnowledgeRecallService`（`apps/api/src/knowledge/knowledge-recall.service.ts`）按
+[卷 F §3.2](./知识库-卷F-工作台智能推荐.md#part-f3-candidates) 五档取数，`extra` / `pin` 仍是更高优先级的硬来源。
+
+| 项 | 实现 |
+| --- | --- |
+| 五档 | A work 标签交（≤`workTagLimit`，默认 40）/ B work 近 30 天（≤20）/ C work 可引用·核心设定（≤15）/ D global 标签交（≤20）/ E global 近 14 天（≤10） |
+| 取数 | 一条 SQL `UNION ALL`，每档独立 `ORDER BY updated_at DESC, id` + `LIMIT`；标签命中 / 可引用各用一次 CTE 聚合 → **单次调用 1 条 SQL**，不按行回查 |
+| 去重 | 按 `id`，主档位取最小字母；`tiers` 保留全部命中层，`reason` 取主档位原因码 |
+| 分数 | 层基础分 A 0.80 / C 0.65 / B 0.50 / D 0.40 / E 0.25 + 标签命中（每个 0.05，最多 3）+ 近 7 天 0.05，夹在 0–1 |
+| 排序 | `reference_blocks` 按分数降序（`planKnowledgeInjection` 的 `priority` 字段），手动来源（`extra` / `pin`）仍优先 |
+| 配额 | `maxCandidates`（80）/ `workTagLimit`（40）/ `preferWorkRatio`（0.7，work 保底 56 条）/ `includeGlobal`（true）；env 可覆盖，无新增表 |
+| 无信号 | 无 `query_text` 且无标签时不跑 A–E，只取置顶（与 §5.7.1 既有口径一致） |
+| 隔离 | work pool = 本人本作品私有 ∪ 本作品 refs；global pool = 本人 `library_scope='global'` 且 `visibility='global'`；角色类条目排除 |
+| 开关 | `KNOWLEDGE_RECALL_LAYERED`（`RUNTIME_FLAG_BINDINGS` service-only，默认 `false`）；关闭态走原单档 SQL，行为与改造前一致；按作者 / 作品白名单灰度，回滚只需吊销该键 + reload |
+| 验证 | 契约 `packages/contracts/src/knowledge-recall.test.ts`（16）；服务 `apps/api/src/knowledge/knowledge-recall.service.test.ts`（18）；映射 `knowledge-context.service.test.ts`（+5）与 `knowledge-injection.test.ts`（+1） |
 
 

@@ -13,6 +13,7 @@ import { CharacterRelationEntity } from '../../database/character-relation.entit
 import { CharacterRelationTypeEntity } from '../../database/character-relation-type.entity';
 import { ChapterCharacterAppearanceEntity } from '../../database/chapter-character-appearance.entity';
 import { normalizeName } from '../character-candidate.normalize';
+import { WorkService } from '../../writing/work.service';
 import { SubgraphService } from './subgraph.service';
 import { SubgraphSourceLoader } from './source-loader.service';
 
@@ -47,6 +48,7 @@ function request(overrides: Partial<SubgraphRequest> = {}): SubgraphRequest {
     focus_character_ids: [],
     scene_node_ids: [],
     two_hop: false,
+    faction_names: [],
     ...overrides
   };
 }
@@ -102,6 +104,36 @@ async function createRelations(characterIds: string[], count: number): Promise<v
     });
   });
   await repo.save(entities);
+}
+
+/** 创建带阵营的角色（策略 D 用例；faction 直接落 characters.faction，零迁移） */
+async function createFactionCharacter(
+  name: string,
+  faction: string | null,
+  options?: { workId?: string; archived?: boolean }
+): Promise<string> {
+  const repo = fixture.dataSource.getRepository(CharacterEntity);
+  const saved = await repo.save(
+    repo.create({
+      id: randomUUID(),
+      work_id: options?.workId ?? fixture.workId,
+      name,
+      name_key: normalizeName(name),
+      personality: '',
+      experience: '',
+      attributes: [],
+      status: options?.archived ? 'archived' : 'active',
+      origin: 'manual',
+      version: 1,
+      profile_mode: 'detached',
+      source_character_id: null,
+      profile_overrides: {},
+      faction,
+      archived_at: options?.archived ? new Date() : null,
+      merged_into_id: null
+    })
+  );
+  return saved.id;
 }
 
 /** 按关系类型 code 建一条关系（P2 链路用于区分 E 与 C 行为），返回关系 id */
@@ -258,6 +290,105 @@ describe('SubgraphService · meta.strategy 与实际执行一致（D-9）', () =
     expect(result.meta.seed_ids).toEqual([seed]);
     expect(result.nodes.map((node) => node.character_id)).toEqual([seed]);
     expect(result.edges).toEqual([]);
+  });
+});
+
+describe('SubgraphService · 策略 D 阵营切片（D-9）', () => {
+  it('faction_names 非空即走 D：种子为同阵营成员，只保留成员集内部边，meta 一致', async () => {
+    const memberA = await createFactionCharacter('Alpha', '青云宗');
+    const memberB = await createFactionCharacter('Beta', '青云宗');
+    const outsider = await createFactionCharacter('Gamma', '天机阁');
+    const innerEdge = await createRelationByCode(memberA, memberB, 'kinship_sibling');
+    await createRelationByCode(memberA, outsider, 'kinship_sibling');
+
+    const result = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({ task_type: 'scene_write', faction_names: ['青云宗'] })
+    );
+
+    expect(result.meta.strategy).toBe('D');
+    expect(result.meta.seed_ids).toEqual([memberA, memberB]);
+    expect(result.nodes.map((node) => node.character_id)).toEqual([memberA, memberB]);
+    expect(result.nodes.every((node) => node.is_seed)).toBe(true);
+    expect(result.edges.map((edge) => edge.id)).toEqual([innerEdge]);
+    expect(result.meta.node_count).toBe(result.nodes.length);
+    expect(result.meta.edge_count).toBe(result.edges.length);
+    expect(result.meta.reasons).toEqual([]);
+  });
+
+  it('faction_names 为空不触发 D，scene_write 仍按 E 执行（A/B/C/E 回归）', async () => {
+    const memberA = await createFactionCharacter('Alpha', '青云宗');
+    const memberB = await createFactionCharacter('Beta', '青云宗');
+    await createRelationByCode(memberA, memberB, 'kinship_sibling');
+
+    const result = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({ task_type: 'scene_write', focus_character_ids: [memberA] })
+    );
+
+    expect(result.meta.strategy).toBe('E');
+    expect(result.meta.seed_ids).toEqual([memberA]);
+  });
+
+  it('无匹配阵营返回 no_seed，strategy 如实为 D', async () => {
+    await createFactionCharacter('Alpha', '青云宗');
+
+    const result = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({ faction_names: ['血刀门'] })
+    );
+
+    expect(result.meta.strategy).toBe('D');
+    expect(result.meta.seed_ids).toEqual([]);
+    expect(result.nodes).toEqual([]);
+    expect(result.meta.reasons).toEqual(['no_seed']);
+  });
+
+  it('跨作品隔离：同阵营角色只取当前作品，归档成员不入种子（D11）', async () => {
+    const otherWorkId = (
+      await new WorkService(fixture.dataSource).create(fixture.authorId, {
+        title: '另一部作品',
+        description: ''
+      })
+    ).work.id;
+    const memberA = await createFactionCharacter('Alpha', '青云宗');
+    const archived = await createFactionCharacter('Beta', '青云宗', { archived: true });
+    await createFactionCharacter('Gamma', '青云宗', { workId: otherWorkId });
+
+    const result = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({ faction_names: ['青云宗'] })
+    );
+
+    expect(result.meta.strategy).toBe('D');
+    expect(result.meta.seed_ids).toEqual([memberA]);
+    expect(result.meta.seed_ids).not.toContain(archived);
+  });
+
+  it('成员超过 maxNodes 时种子按稳定顺序截断为 8 名', async () => {
+    const names = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota'];
+    const idByName = new Map<string, string>();
+    for (const name of names) idByName.set(name, await createFactionCharacter(name, '青云宗'));
+
+    const result = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({ faction_names: ['青云宗'] })
+    );
+
+    // 快照按 name_key、id 稳定排序：取前 8 名成员，第 9 名（Zeta）被截断
+    const expected = [...names]
+      .sort((left, right) => left.localeCompare(right))
+      .slice(0, SUBGRAPH_MAX_NODES)
+      .map((name) => idByName.get(name));
+    expect(result.meta.strategy).toBe('D');
+    expect(result.meta.seed_ids).toHaveLength(SUBGRAPH_MAX_NODES);
+    expect(result.meta.seed_ids).toEqual(expected);
+    expect(result.nodes).toHaveLength(SUBGRAPH_MAX_NODES);
   });
 });
 

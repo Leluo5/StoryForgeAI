@@ -101,6 +101,8 @@ export const RUNTIME_FLAG_BINDINGS = [
   { envKey: 'KNOWLEDGE_PREVIEW', webFlag: 'knowledge.preview', kind: 'dual' },
   { envKey: 'KNOWLEDGE_MERGE_SUGGESTIONS', webFlag: null, kind: 'service-only' },
   { envKey: 'KNOWLEDGE_WORK_PRIVATE', webFlag: null, kind: 'service-only' },
+  // 检索分层软召回 A–E（卷 F §3.2）：只影响 ContextPort 取数分层，无前端同名入口
+  { envKey: 'KNOWLEDGE_RECALL_LAYERED', webFlag: null, kind: 'service-only' },
   // ── 正文批注与引用（敏感，含作者/作品白名单语义） ──
   { envKey: 'ANNOTATION_LAYER', webFlag: 'editor.annotationLayer', kind: 'dual', sensitive: true },
   // ── 角色强化（RA 系列，敏感：真实模型调用 / 合并写路径） ──

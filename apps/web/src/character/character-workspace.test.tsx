@@ -1,7 +1,7 @@
-import { createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { CharacterBoardResponse } from '@storyforge/contracts';
+import type { CharacterBoardResponse, CharacterMapTask } from '@storyforge/contracts';
 import { ApiError } from '../api/client';
 import type { CharacterClient } from './character-client';
 import { CharacterWorkspace } from './character-workspace';
@@ -78,6 +78,28 @@ function makeClient(overrides: Partial<CharacterClient> = {}): CharacterClient {
     updateLayout: vi.fn(async () => ({ updated: 0 }))
   };
   return { ...base, ...overrides } as unknown as CharacterClient;
+}
+
+function makeMapTask(status: CharacterMapTask['status']): CharacterMapTask {
+  return {
+    id: uid(9000),
+    work_id: workId,
+    chapter_id: null,
+    scope: 'character_map',
+    tool: 'character_map_generate',
+    agent_id: null,
+    input_summary: {},
+    base_version: 0,
+    status,
+    event_seq: 0,
+    result_revision_set_id: null,
+    error: null,
+    attempts: 0,
+    summary: null,
+    created_by: uid(9001),
+    created_at: '2026-12-19T00:00:00Z',
+    updated_at: '2026-12-19T00:00:00Z'
+  };
 }
 
 function renderWorkspace(client: CharacterClient) {
@@ -424,5 +446,124 @@ describe('CharacterWorkspace · 边聚合（卷 S4 D-8）', () => {
     expect(view.container.querySelectorAll('[data-character-relation]')).toHaveLength(1);
     expect(view.container.querySelector('[data-character-edge-group]')).toBeNull();
     expect(view.container.querySelector('.character-edge-count')).toBeNull();
+  });
+});
+
+describe('CharacterWorkspace · 实时更新（卷 S3 前端落地）', () => {
+  function renderRealtime(client: CharacterClient) {
+    return render(<CharacterWorkspace workId={workId} client={client} enabled realtimeIntervalMs={0} />);
+  }
+
+  it('ego 聚焦与增量新增节点组合：新邻居按当前跳数决定降权', async () => {
+    const jia = makeCharacter(1, { name: '甲' });
+    const yi = makeCharacter(2, { name: '乙' });
+    const bing = makeCharacter(3, { name: '丙' });
+    const getBoard = vi.fn()
+      .mockResolvedValueOnce(makeBoard([jia, yi], [makeRelation(1, jia.id, yi.id)]))
+      .mockResolvedValue(makeBoard(
+        [jia, yi, bing],
+        [makeRelation(1, jia.id, yi.id), makeRelation(2, yi.id, bing.id)]
+      ));
+    renderRealtime(makeClient({ getBoard }));
+
+    await userEvent.click(await screen.findByRole('button', { name: /^甲，/ }));
+    await userEvent.click(screen.getByRole('button', { name: '以选中为中心' }));
+
+    act(() => { window.dispatchEvent(new Event('online')); });
+    await screen.findByRole('button', { name: /^丙，/ });
+    expect(screen.getByRole('button', { name: /^丙，/ }).getAttribute('data-character-dimmed')).toBe('true');
+
+    await userEvent.selectOptions(screen.getByLabelText('聚焦跳数'), '2');
+    expect(screen.getByRole('button', { name: /^丙，/ }).getAttribute('data-character-dimmed')).toBe('false');
+  });
+
+  it('边聚合与增量新增关系组合：同对节点计数随增量更新', async () => {
+    const jia = makeCharacter(1, { name: '甲' });
+    const yi = makeCharacter(2, { name: '乙' });
+    const first = makeRelation(1, jia.id, yi.id, { tag: '师徒' });
+    const second = makeRelation(2, yi.id, jia.id, { tag: '仇敌' });
+    const getBoard = vi.fn()
+      .mockResolvedValueOnce(makeBoard([jia, yi], [first]))
+      .mockResolvedValue(makeBoard([jia, yi], [first, second]));
+    const view = renderRealtime(makeClient({ getBoard }));
+
+    await screen.findByRole('button', { name: /^甲，/ });
+    // 单条关系不聚合
+    expect(view.container.querySelector('[data-character-edge-group]')).toBeNull();
+
+    act(() => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-character-edge-group]')?.getAttribute('data-edge-count')).toBe('2');
+    });
+    expect(view.container.querySelector('.character-edge-count')?.textContent).toContain('×2');
+  });
+
+  it('标签过滤与增量新增节点组合：未命中标签的新节点过滤期间隐藏，清除后出现', async () => {
+    const jia = makeCharacter(1, { name: '甲' });
+    const yi = makeCharacter(2, { name: '乙' });
+    const ding = makeCharacter(4, { name: '丁' });
+    const getBoard = vi.fn()
+      .mockResolvedValueOnce(makeBoard([jia, yi]))
+      .mockResolvedValue(makeBoard([jia, yi, ding], [makeRelation(1, jia.id, ding.id)]));
+    const tagLoader = vi.fn(async () => ({
+      byCharacter: { [jia.id]: ['主角'], [yi.id]: ['主角'] },
+      tags: ['主角']
+    }));
+    render(
+      <CharacterWorkspace workId={workId} client={makeClient({ getBoard })} enabled tagLoader={tagLoader} realtimeIntervalMs={0} />
+    );
+
+    await screen.findByRole('button', { name: /^甲，/ });
+    await waitFor(() => expect(tagLoader).toHaveBeenCalled());
+    await userEvent.selectOptions(screen.getByLabelText('添加标签'), '主角');
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^丁，/ })).toBeNull());
+
+    act(() => { window.dispatchEvent(new Event('online')); });
+    // 新 board 应用后 tagLoader 会带新成员集合重取，借此确认增量已落地
+    await waitFor(() => expect(tagLoader).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('button', { name: /^丁，/ })).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: '清除' }));
+    expect(await screen.findByRole('button', { name: /^丁，/ })).toBeVisible();
+  });
+
+  it('后台轮询按间隔增量补齐新增角色', async () => {
+    const jia = makeCharacter(1, { name: '甲' });
+    const yi = makeCharacter(2, { name: '乙' });
+    const getBoard = vi.fn()
+      .mockResolvedValueOnce(makeBoard([jia]))
+      .mockResolvedValue(makeBoard([jia, yi], [makeRelation(1, jia.id, yi.id)]));
+    render(<CharacterWorkspace workId={workId} client={makeClient({ getBoard })} enabled realtimeIntervalMs={20} />);
+
+    expect(await screen.findByRole('button', { name: /^甲，/ })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /^乙，/ })).toBeVisible();
+    expect(getBoard.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('AI 建图完成后增量更新关系，不重拉视图列表', async () => {
+    localStorage.setItem('character.map', '1');
+    try {
+      const jia = makeCharacter(1, { name: '甲' });
+      const yi = makeCharacter(2, { name: '乙' });
+      const getBoard = vi.fn()
+        .mockResolvedValueOnce(makeBoard([jia, yi]))
+        .mockResolvedValue(makeBoard([jia, yi], [makeRelation(1, jia.id, yi.id, { tag: '同门' })]));
+      const client = makeClient({
+        getBoard,
+        generateCharacterMap: vi.fn(async () => ({ aiTaskId: uid(9000) })),
+        getCharacterMapTask: vi.fn(async () => makeMapTask('succeeded'))
+      });
+      const view = renderRealtime(client);
+
+      await screen.findByRole('button', { name: /^甲，/ });
+      await userEvent.click(screen.getByRole('button', { name: 'AI 建图' }));
+      await userEvent.click(screen.getByRole('button', { name: '开始建图' }));
+
+      await waitFor(() => expect(view.container.querySelectorAll('[data-character-relation]')).toHaveLength(1));
+      expect(client.listViews).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('AI 建图完成，版图已同步')).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem('character.map');
+    }
   });
 });

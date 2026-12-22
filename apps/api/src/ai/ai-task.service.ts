@@ -144,7 +144,13 @@ function parseSubgraphRequest(summary: Record<string, unknown> | null | undefine
   // 输入形态不合法（非 uuid 等）时按无种子处理，不阻断任务创建（D07）
   return parsed.success
     ? parsed.data
-    : { task_type: 'scene_write', focus_character_ids: [], scene_node_ids: [], two_hop: false };
+    : {
+        task_type: 'scene_write',
+        focus_character_ids: [],
+        scene_node_ids: [],
+        two_hop: false,
+        faction_names: []
+      };
 }
 
 /** 宽松解析 id 数组：非数组/非字符串元素一律跳过 */

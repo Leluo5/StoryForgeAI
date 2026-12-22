@@ -146,6 +146,32 @@ describe('planKnowledgeInjection · 预算与优先级', () => {
     expect(injection.dropped_entry_ids).toContain('recommend');
   });
 
+  it('优先级：同源推荐条目按分层召回分数（priority）倒序，同分再按 updated_at', () => {
+    const lowScore = candidate({
+      entry_id: 'low',
+      title: 'B 层',
+      source: 'recommend',
+      priority: 0.5,
+      updated_at: new Date('2026-12-01T00:00:00.000Z')
+    });
+    const highScore = candidate({
+      entry_id: 'high',
+      title: 'A 层',
+      source: 'recommend',
+      priority: 0.9,
+      updated_at: new Date('2026-01-01T00:00:00.000Z')
+    });
+    const tieNewer = candidate({
+      entry_id: 'tie-newer',
+      title: '同分较新',
+      source: 'recommend',
+      priority: 0.5,
+      updated_at: new Date('2026-12-02T00:00:00.000Z')
+    });
+    const injection = planKnowledgeInjection([lowScore, highScore, tieNewer]);
+    expect(injection.refs.map((ref) => ref.entry_id)).toEqual(['high', 'tie-newer', 'low']);
+  });
+
   it('已删除条目只进 dropped，不进入 refs', () => {
     const deletedId = randomUUID();
     const injection = planKnowledgeInjection([

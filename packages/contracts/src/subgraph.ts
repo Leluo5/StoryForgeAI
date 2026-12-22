@@ -35,6 +35,19 @@ export const SUBGRAPH_DEFAULT_BUDGET: Record<SubgraphTaskType, SubgraphBudget> =
 export const SUBGRAPH_MAX_NODES = 8;
 export const SUBGRAPH_MAX_EDGES = 12;
 
+/** 阵营切片（策略 D）单次请求可指定的阵营名上限（D-9：复用 characters.faction，零迁移） */
+export const SUBGRAPH_FACTION_NAME_LIMIT = 3;
+
+/**
+ * 阵营名列表（策略 D 种子来源）：作品域标记，去空白、去重、非空，最多 3 个。
+ * 缺省空数组 = 不启用策略 D，A/B/C/E 行为不变；非空即显式优先于任务类型映射。
+ */
+const subgraphFactionNamesSchema = z
+  .array(z.string().trim().min(1).max(80))
+  .max(SUBGRAPH_FACTION_NAME_LIMIT)
+  .transform((names) => [...new Set(names)])
+  .default([]);
+
 /** 任务上下文快照版本（技术方案 §7.2）：input_summary.subgraph.version */
 export const SUBGRAPH_CONTEXT_VERSION = 1;
 
@@ -92,6 +105,8 @@ export const subgraphRequestSchema = z
     scene_node_ids: z.array(id).max(50).default([]),
     budget: subgraphBudgetSchema.optional(),
     two_hop: z.boolean().default(false),
+    // 阵营切片（策略 D）：非空即走 D，显式优先于任务类型映射；空数组不改变 A/B/C/E
+    faction_names: subgraphFactionNamesSchema,
     // 标签过滤：缺省即不启用（mode=none），不写默认对象以保持请求形状稳定
     tag_filter: subgraphTagFilterSchema.optional()
   })
@@ -158,8 +173,8 @@ export const subgraphTagHitSchema = z
   .strict();
 export type SubgraphTagHit = z.infer<typeof subgraphTagHitSchema>;
 
-/** 构建策略：E 为默认混合，A/B/C 为降级/特例（技术方案 §4.2） */
-export const subgraphStrategySchema = z.enum(['A', 'B', 'C', 'E']);
+/** 构建策略：E 为默认混合，A/B/C 为降级/特例，D 为阵营切片（技术方案 §4.2、D-9） */
+export const subgraphStrategySchema = z.enum(['A', 'B', 'C', 'D', 'E']);
 export type SubgraphStrategy = z.infer<typeof subgraphStrategySchema>;
 
 /**

@@ -4,7 +4,7 @@
 //       关键词 300ms 防抖、筛选 URL 同步、D-1 裁决 B 的引用/引用分区与批量收录。
 // ============================================================================
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -506,7 +506,7 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
       listEntries.mockResolvedValue(listResponse([previewItem]));
       renderManager();
       await screen.findByText('第一条');
-      expect(screen.queryByRole('group', { name: '列表密度' })).toBeNull();
+      expect(screen.queryByRole('radiogroup', { name: '列表密度' })).toBeNull();
       expect(screen.queryByText('摘要行一')).toBeNull();
       expect(screen.getByText('✓ 已结构化')).toBeInTheDocument();
     });
@@ -516,7 +516,7 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
       listEntries.mockResolvedValue(listResponse([previewItem]));
       renderManager();
       await screen.findByText('第一条');
-      expect(screen.getByRole('group', { name: '列表密度' })).toBeInTheDocument();
+      expect(screen.getByRole('radiogroup', { name: '列表密度' })).toBeInTheDocument();
       expect(screen.getByText('摘要行一')).toBeInTheDocument();
       expect(screen.getByText('核心观点')).toBeInTheDocument();
       expect(screen.getByText('已引用')).toBeInTheDocument();
@@ -530,7 +530,7 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
       listEntries.mockResolvedValue(listResponse([previewItem]));
       renderManager();
       await screen.findByText('第一条');
-      await userEvent.click(screen.getByRole('button', { name: '紧凑' }));
+      await userEvent.click(screen.getByRole('radio', { name: '紧凑' }));
       expect(screen.queryByText('摘要行一')).toBeNull();
       expect(localStorage.getItem('kb.list.density')).toBe('compact');
       expect(document.querySelector('.kb-mgr__cards--compact')).not.toBeNull();
@@ -541,7 +541,7 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
       listEntries.mockResolvedValue(listResponse([previewItem]));
       renderManager();
       await screen.findByText('第一条');
-      await userEvent.click(screen.getByRole('button', { name: '仅标题' }));
+      await userEvent.click(screen.getByRole('radio', { name: '仅标题' }));
       expect(screen.queryByText('摘要行一')).toBeNull();
       expect(screen.queryByText('已引用')).toBeNull();
       expect(document.querySelector('.kb-mgr__card-meta')).toBeNull();
@@ -555,8 +555,8 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
       listEntries.mockResolvedValue(listResponse([previewItem]));
       renderManager();
       await screen.findByText('第一条');
-      const compact = screen.getByRole('button', { name: '紧凑' });
-      expect(compact.getAttribute('aria-pressed')).toBe('true');
+      const compact = screen.getByRole('radio', { name: '紧凑' });
+      expect(compact.getAttribute('aria-checked')).toBe('true');
       expect(document.querySelector('.kb-mgr__cards--compact')).not.toBeNull();
     });
 
@@ -1007,6 +1007,78 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
       await waitFor(() => expect(fetchEntry).toHaveBeenLastCalledWith('e2'));
       expect(patchEntry).not.toHaveBeenCalled();
       expect(await screen.findByRole('heading', { name: '第二条' })).toBeInTheDocument();
+    });
+  });
+
+  // ── P1-14：密度 / 粘性头状态机（知识库密度与粘性详情头交互 §2.2 / §2.6） ──
+  describe('粘性详情头状态机', () => {
+    function setScrollTop(element: HTMLElement, value: number): void {
+      Object.defineProperty(element, 'scrollTop', { configurable: true, writable: true, value });
+    }
+
+    async function openFirstDetail(): Promise<{ detail: HTMLElement; head: HTMLElement }> {
+      renderManager();
+      await screen.findByText('第一条');
+      await userEvent.click(screen.getByText('第一条'));
+      await screen.findByRole('heading', { name: '第一条' });
+      const detail = screen.getByLabelText('知识条目详情');
+      const head = detail.querySelector<HTMLElement>('.kb-mgr__detail-head')!;
+      return { detail, head };
+    }
+
+    it('按滚动位置切换展开/压缩，迟滞区间不抖动，压缩头仍在右栏内', async () => {
+      const { detail, head } = await openFirstDetail();
+      expect(head.getAttribute('data-sticky-state')).toBe('expanded');
+
+      setScrollTop(detail, 120);
+      fireEvent.scroll(detail);
+      expect(head.getAttribute('data-sticky-state')).toBe('compressed');
+      expect(head.className).toContain('kb-mgr__detail-head--compressed');
+      // 压缩头只在右栏内滚动，不越界遮挡列表工具栏与筛选
+      expect(detail.contains(head)).toBe(true);
+      expect(screen.getByLabelText('列表关键词')).toBeVisible();
+
+      // 8–48 之间保持当前态（迟滞），避免临界闪烁
+      setScrollTop(detail, 24);
+      fireEvent.scroll(detail);
+      expect(head.getAttribute('data-sticky-state')).toBe('compressed');
+
+      setScrollTop(detail, 4);
+      fireEvent.scroll(detail);
+      expect(head.getAttribute('data-sticky-state')).toBe('expanded');
+    });
+
+    it('切换条目回到顶部并恢复展开态', async () => {
+      listEntries.mockResolvedValue(listResponse([
+        summary('e1', '第一条', 'article'),
+        summary('e2', '第二条', 'article')
+      ]));
+      fetchEntry.mockImplementation((id: string) => Promise.resolve(detailResponse(id, id === 'e2' ? '第二条' : '第一条')));
+      const { detail, head } = await openFirstDetail();
+
+      setScrollTop(detail, 200);
+      fireEvent.scroll(detail);
+      expect(head.getAttribute('data-sticky-state')).toBe('compressed');
+
+      await userEvent.click(screen.getByText('第二条'));
+      await screen.findByRole('heading', { name: '第二条' });
+      expect(head.getAttribute('data-sticky-state')).toBe('expanded');
+      expect(detail.scrollTop).toBe(0);
+    });
+
+    it('编辑标题时保持展开，滚动也不压缩', async () => {
+      const { detail, head } = await openFirstDetail();
+      setScrollTop(detail, 200);
+      fireEvent.scroll(detail);
+      expect(head.getAttribute('data-sticky-state')).toBe('compressed');
+
+      await userEvent.click(screen.getByRole('button', { name: '编辑' }));
+      expect(head.getAttribute('data-sticky-state')).toBe('expanded');
+      expect(screen.getByLabelText('条目标题')).toBeVisible();
+
+      setScrollTop(detail, 200);
+      fireEvent.scroll(detail);
+      expect(head.getAttribute('data-sticky-state')).toBe('expanded');
     });
   });
 });

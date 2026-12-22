@@ -48,6 +48,14 @@ import { CharacterService } from './character.service';
 import { CharacterSummaryService } from './character-summary.service';
 import { CharacterRelationService, CharacterRelationTypeService } from './character-relation.service';
 import { CharacterViewService } from './character-view.service';
+import {
+  CHARACTER_GRAPH_REDIS,
+  CharacterGraphEventBus,
+  createCharacterGraphRedis
+} from './character-graph.events';
+import { CharacterGraphSseService } from './character-graph.sse';
+import { env } from '../config/env';
+import type Redis from 'ioredis';
 import { CharacterGrowthService } from './character-growth.service';
 import { CharacterArcService } from './character-arc.service';
 import { CharacterAvatarService } from './character-avatar.service';
@@ -132,6 +140,17 @@ import { AiTaskModule } from '../ai/ai-task.module';
     CharacterRelationTypeService,
     CharacterRelationService,
     CharacterViewService,
+    // P1-10 角色版图实时更新：GraphChangeEvent 发布端（Redis Stream）+ 图 SSE
+    {
+      provide: CHARACTER_GRAPH_REDIS,
+      useFactory: (): Redis => createCharacterGraphRedis(env.REDIS_URL)
+    },
+    {
+      provide: CharacterGraphEventBus,
+      useFactory: (redis: Redis) => new CharacterGraphEventBus(redis, true),
+      inject: [CHARACTER_GRAPH_REDIS]
+    },
+    CharacterGraphSseService,
     CharacterGrowthService,
     CharacterArcService,
     CharacterAvatarService,

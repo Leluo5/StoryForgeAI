@@ -12,16 +12,19 @@ import {
   Put,
   Query,
   Req,
+  Res,
   UseGuards
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
 import {
   addCharacterViewMembersRequestSchema,
+  characterGraphEventsQuerySchema,
   createCharacterViewRequestSchema,
   updateCharacterViewLayoutRequestSchema,
   updateCharacterViewRequestSchema
 } from '@storyforge/contracts';
-import type { CharacterViewFilters } from '@storyforge/contracts';
+import type { CharacterGraphEventsQuery, CharacterViewFilters } from '@storyforge/contracts';
 import { SessionGuard } from '../auth/session.guard';
 import { CsrfGuard } from '../auth/csrf.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -31,6 +34,7 @@ import {
   type LayoutUpsertInput,
   type ViewUpdateInput
 } from './character-view.service';
+import { CharacterGraphSseService } from './character-graph.sse';
 
 type CreateViewRequest = z.infer<typeof createCharacterViewRequestSchema>;
 type UpdateViewRequest = z.infer<typeof updateCharacterViewRequestSchema>;
@@ -44,7 +48,10 @@ type UpdateLayoutRequest = z.infer<typeof updateCharacterViewLayoutRequestSchema
 @Controller()
 @UseGuards(SessionGuard)
 export class CharacterViewController {
-  constructor(@Inject(CharacterViewService) private readonly views: CharacterViewService) {}
+  constructor(
+    @Inject(CharacterViewService) private readonly views: CharacterViewService,
+    @Inject(CharacterGraphSseService) private readonly graphEvents: CharacterGraphSseService
+  ) {}
 
   @Get('works/:workId/character-views')
   async list(@Req() request: AuthenticatedRequest, @Param('workId') workId: string) {
@@ -173,6 +180,30 @@ export class CharacterViewController {
         group_key: type.group_key
       })),
       layout
+    });
+  }
+
+  /**
+   * P1-10 角色版图变更事件 SSE。
+   * 帧口径与 ai-task / knowledge job 一致：event:/id:/data: + 15s 心跳；
+   * Last-Event-ID 或 since_seq 重放，超出保留窗口回 resync。
+   */
+  @Get('works/:workId/character-views/:viewId/events')
+  async events(
+    @Req() request: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Param('viewId') viewId: string,
+    @Query(new ZodValidationPipe(characterGraphEventsQuerySchema)) query: CharacterGraphEventsQuery,
+    @Res() response: Response
+  ): Promise<void> {
+    await this.graphEvents.handleEvents({
+      authorId: request.author.id,
+      workId,
+      viewId,
+      request,
+      response,
+      lastEventId: (request.headers['last-event-id'] as string | undefined) ?? null,
+      sinceSeq: query.since_seq ?? null
     });
   }
 

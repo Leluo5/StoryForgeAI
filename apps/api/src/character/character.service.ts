@@ -47,8 +47,27 @@ import { CharacterAnchorService } from './character-anchor.service';
 import { CharacterArchiveScanService } from './character-scan.service';
 import { CharacterProfileResolver } from './character-profile.resolver';
 import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
+import { CharacterGraphEventBus } from './character-graph.events';
 
 const ALIAS_MAX = 10;
+
+/** 版图 six_dim 可见列（事件触发判定用） */
+const BOARD_DIM_KEYS = [
+  'country_region',
+  'faith',
+  'faction',
+  'race',
+  'occupation',
+  'age_band'
+] as const;
+
+/** 别名集合等价判定（与 upsertAliases 同口径：trim + 去空 + 去重 + 截断上限） */
+function sameAliasSet(before: Set<string>, after: string[]): boolean {
+  const unique = new Set(after.map((alias) => alias.trim()).filter(Boolean).slice(0, ALIAS_MAX));
+  if (unique.size !== before.size) return false;
+  for (const alias of unique) if (!before.has(alias)) return false;
+  return true;
+}
 
 // linked 创建时写入 profile_overrides 的覆盖键（§6.2，与契约 characterProfileOverrideKeySchema 对齐）
 const PROFILE_OVERRIDE_KEYS: readonly CharacterProfileOverrideKey[] = [
@@ -198,7 +217,11 @@ export class CharacterService {
     /** 批次 4：CHARACTER_PROFILE_LINKING 运行态判定；缺省注入（单测直接 new）时回落 env 直读 */
     @Optional()
     @Inject(RuntimeFlagsService)
-    private readonly runtimeFlags: RuntimeFlagsService | null = null
+    private readonly runtimeFlags: RuntimeFlagsService | null = null,
+    /** P1-10：版图变更事件发布端；缺省注入（单测直接 new）时不发布事件 */
+    @Optional()
+    @Inject(CharacterGraphEventBus)
+    private readonly graphEvents: CharacterGraphEventBus | null = null
   ) {
     this.profileResolver = new CharacterProfileResolver(this.dataSource, this.runtimeFlags);
   }
@@ -419,6 +442,19 @@ export class CharacterService {
       : {};
   }
 
+  /**
+   * P1-10：版图可见六维签名（board 的 six_dim 口径：linked 覆盖 > 现有列）。
+   * 仅用于「无可见变更不推事件」判定，不参与业务读取。
+   */
+  private boardDimsSignature(character: CharacterEntity): string {
+    const overrides = this.plainRecord(character.profile_overrides);
+    return BOARD_DIM_KEYS.map((key) => {
+      const override = overrides[key];
+      const value = override === null || typeof override === 'string' ? override : character[key];
+      return value === null || value === undefined ? '' : String(value);
+    }).join('\u001f');
+  }
+
   // ─────────────────── 角色 CRUD ───────────────────
 
   async create(authorId: string, workId: string, input: CreateCharacterInput): Promise<Character> {
@@ -501,6 +537,14 @@ export class CharacterService {
       where: { character_id: created.id },
       order: { created_at: 'ASC' }
     });
+    // P1-10：新角色进入版图（作品级事件，view_id=null）
+    await this.graphEvents?.publish({
+      workId,
+      type: 'node_upsert',
+      characterId: created.id,
+      source: 'character',
+      reason: 'character_created'
+    });
     const [result] = await this.withProfileSource(authorId, workId, [{ entity: created, aliases }]);
     return result!;
   }
@@ -545,6 +589,19 @@ export class CharacterService {
       const character = await this.requireCharacter(manager, workId, characterId);
       this.assertWriteable(character);
       this.assertVersion(input.expected_version, character.version, 'CHARACTER_VERSION_CONFLICT');
+
+      // P1-10：写入前快照（用于「无可见变更不推事件」）
+      const beforeName = character.name;
+      const beforeDims = this.boardDimsSignature(character);
+      const beforeAliases = input.aliases !== undefined
+        ? new Set(
+            (
+              await manager
+                .getRepository(CharacterAliasEntity)
+                .find({ where: { character_id: characterId } })
+            ).map((alias) => alias.alias)
+          )
+        : null;
 
       const linked = character.profile_mode === 'linked';
       const overrides: Record<string, unknown> = this.plainRecord(character.profile_overrides);
@@ -618,13 +675,38 @@ export class CharacterService {
         workId,
         manager
       );
-      return updated;
+      return { entity: updated, beforeName, beforeDims, beforeAliases };
     });
     const aliases = await this.dataSource.getRepository(CharacterAliasEntity).find({
-      where: { character_id: saved.id },
+      where: { character_id: saved.entity.id },
       order: { created_at: 'ASC' }
     });
-    const [mapped] = await this.withProfileSource(authorId, workId, [{ entity: saved, aliases }]);
+    const [mapped] = await this.withProfileSource(authorId, workId, [{ entity: saved.entity, aliases }]);
+
+    // P1-10：只发「版图可见」变更；仅改 personality/experience 等非版图字段不推
+    const nameChanged = saved.beforeName !== saved.entity.name;
+    const aliasesChanged = saved.beforeAliases !== null
+      && !sameAliasSet(saved.beforeAliases, input.aliases ?? []);
+    const dimsChanged = saved.beforeDims !== this.boardDimsSignature(saved.entity);
+    if (dimsChanged) {
+      await this.graphEvents?.publish({
+        workId,
+        type: 'node_upsert',
+        characterId: saved.entity.id,
+        source: 'character',
+        reason: 'character_updated'
+      });
+    }
+    if (nameChanged || aliasesChanged) {
+      // 改名 / 别名变化会影响关系 target 对齐（卷 S3 §3.3）
+      await this.graphEvents?.publish({
+        workId,
+        type: 'alias_change',
+        characterId: saved.entity.id,
+        source: 'character',
+        reason: nameChanged ? 'character_renamed' : 'character_aliases_changed'
+      });
+    }
     return mapped!;
   }
 
@@ -1028,6 +1110,20 @@ export class CharacterService {
         avatar_left: true
       };
     });
+    // P1-10：合并会移除来源节点并把关系/别名转入目标（边集合整体变化 → edge_rebuild）
+    await this.graphEvents?.publish({
+      workId,
+      type: 'node_remove',
+      characterId: sourceId,
+      source: 'character',
+      reason: 'character_merged'
+    });
+    await this.graphEvents?.publish({
+      workId,
+      type: 'edge_rebuild',
+      source: 'character',
+      reason: 'character_merged'
+    });
     return result;
   }
 
@@ -1107,6 +1203,17 @@ export class CharacterService {
     // 事务提交后异步扫描，不阻塞归档响应
     if (outcome.scanToRun && this.scans) {
       void this.scans.runBatches(authorId, workId, outcome.scanToRun).catch(() => undefined);
+    }
+
+    // P1-10：归档 = 版图移除节点（幂等重复归档 changed=false 不推）
+    if (outcome.changed) {
+      await this.graphEvents?.publish({
+        workId,
+        type: 'node_remove',
+        characterId,
+        source: 'character',
+        reason: 'character_archived'
+      });
     }
 
     const character = await this.get(authorId, workId, characterId);
@@ -1193,6 +1300,17 @@ export class CharacterService {
 
     if (outcome.changed && this.anchors) {
       await this.anchors.markAnchorsRestored(authorId, workId, characterId);
+    }
+
+    // P1-10：恢复 = 节点重新进入版图（已 active 的幂等恢复不推）
+    if (outcome.changed) {
+      await this.graphEvents?.publish({
+        workId,
+        type: 'node_upsert',
+        characterId,
+        source: 'character',
+        reason: 'character_restored'
+      });
     }
 
     const character = await this.get(authorId, workId, characterId);

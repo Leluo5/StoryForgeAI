@@ -29,6 +29,8 @@ import {
 } from '@storyforge/contracts';
 import { WorkEntity } from '../database/work.entity';
 import { env } from '../config/env';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
+import { KnowledgeRecallService } from './knowledge-recall.service';
 import {
   KNOWLEDGE_CONTEXT_RATE_LIMITER,
   KNOWLEDGE_CONTEXT_RATE_WINDOW_SECONDS,
@@ -83,6 +85,8 @@ export interface KnowledgeContextServiceOptions {
   rateLimitPerMinute?: number;
   /** 固定窗口秒数，缺省 60；测试注入更短窗口验证恢复路径 */
   rateLimitWindowSeconds?: number;
+  /** 分层软召回 A–E 开关覆盖（测试用）；缺省按运行态开关 / env KNOWLEDGE_RECALL_LAYERED */
+  layeredRecall?: boolean;
 }
 
 /**
@@ -126,21 +130,31 @@ export class KnowledgeContextService {
   private readonly timeoutMs: number;
   private readonly rateLimitPerMinute: number;
   private readonly rateLimitWindowSeconds: number;
+  private readonly recall: KnowledgeRecallService;
 
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(KNOWLEDGE_SUBGRAPH_PORT) private readonly subgraph: KnowledgeSubgraphPort,
-    options: KnowledgeContextServiceOptions = {},
+    private readonly options: KnowledgeContextServiceOptions = {},
     /** 作者级限流 Redis 客户端（KnowledgeModule 装配；缺省/不可达时降级放行） */
     @Optional()
     @Inject(KNOWLEDGE_CONTEXT_RATE_LIMITER)
-    private readonly rateLimiter: Redis | null = null
+    private readonly rateLimiter: Redis | null = null,
+    /** 分层软召回 A–E（缺省按 DataSource 现建，保持单测直接 new 的可用性） */
+    @Optional()
+    @Inject(KnowledgeRecallService)
+    recall: KnowledgeRecallService | null = null,
+    /** 运行态开关（KNOWLEDGE_RECALL_LAYERED）；缺省回落 env */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
   ) {
     this.timeoutMs = options.timeoutMs ?? KNOWLEDGE_CONTEXT_TIMEOUT_MS;
     this.rateLimitPerMinute = resolveKnowledgeContextRateLimit(
       options.rateLimitPerMinute ?? env.KNOWLEDGE_CONTEXT_RATE_LIMIT_PER_MINUTE
     );
     this.rateLimitWindowSeconds = options.rateLimitWindowSeconds ?? KNOWLEDGE_CONTEXT_RATE_WINDOW_SECONDS;
+    this.recall = recall ?? new KnowledgeRecallService(dataSource);
   }
 
   /**
@@ -277,25 +291,100 @@ export class KnowledgeContextService {
       excluded.add(entry.id);
     }
 
-    // 2) pinned + retrieve：同一 SQL 取回，pinned 优先、标签命中次之、更新时间兜底
-    const retrieved = await this.withDeadline(
-      this.retrieve(authorId, workId, scope, request, budget, excluded),
-      deadline
-    ).catch((error: unknown) => {
-      partialErrors.push(error instanceof ContextTimeoutError ? 'retrieve_timeout' : 'retrieve_error');
-      return { rows: [] as RetrieveRow[], truncated: false };
-    });
-    for (const row of retrieved.rows) {
-      const source: KnowledgeContextReferenceSource = row.pinned ? 'pin' : 'retrieve';
-      candidates.push({
-        entry_id: row.id,
-        title: row.title,
-        entry_type: row.entry_type,
-        original_text: row.original_text,
-        updated_at: row.updated_at,
-        source: source === 'pin' ? 'manual' : 'recommend'
+    // 2) 置顶 + 召回：分层软召回开启时 A–E 五档取数（每层带原因与分数），关闭时沿用单档 SQL
+    const layered = await this.resolveLayeredRecall(authorId, workId);
+    let retrievedTruncated = false;
+    if (layered) {
+      const pinned = await this.withDeadline(
+        this.retrievePinned(authorId, workId, scope, budget, excluded),
+        deadline
+      ).catch((error: unknown) => {
+        partialErrors.push(error instanceof ContextTimeoutError ? 'retrieve_timeout' : 'retrieve_error');
+        return { rows: [] as RetrieveRow[], truncated: false };
       });
-      sources.set(row.id, source);
+      for (const row of pinned.rows) {
+        candidates.push({
+          entry_id: row.id,
+          title: row.title,
+          entry_type: row.entry_type,
+          original_text: row.original_text,
+          updated_at: row.updated_at,
+          source: 'manual'
+        });
+        sources.set(row.id, 'pin');
+        excluded.add(row.id);
+      }
+      retrievedTruncated = retrievedTruncated || pinned.truncated;
+
+      // 无 query/标签时不跑 A–E：避免「近 30 天更新」把整库带进上下文（不制造噪声）
+      const contextTags = this.contextTags(request);
+      const hasQuery = (request.query_text?.trim() ?? '').length > 0;
+      if (contextTags.length > 0 || hasQuery) {
+        const recall = await this.withDeadline(
+          this.recall.recall({
+            authorId,
+            workId,
+            scope,
+            tags: contextTags,
+            excluded: [...excluded],
+            // A–E 参数可由 env 覆盖（卷 F §3.4），未配置时用契约默认值
+            options: {
+              maxCandidates: env.KNOWLEDGE_RECALL_MAX_CANDIDATES,
+              workTagLimit: env.KNOWLEDGE_RECALL_WORK_TAG_LIMIT,
+              preferWorkRatio: env.KNOWLEDGE_RECALL_PREFER_WORK_RATIO,
+              includeGlobal: env.KNOWLEDGE_RECALL_INCLUDE_GLOBAL
+            }
+          }),
+          deadline
+        ).catch((error: unknown) => {
+          partialErrors.push(error instanceof ContextTimeoutError ? 'retrieve_timeout' : 'retrieve_error');
+          return null;
+        });
+        if (recall) {
+          for (const hit of recall.hits) {
+            candidates.push({
+              entry_id: hit.id,
+              title: hit.title,
+              entry_type: hit.entry_type,
+              original_text: hit.original_text,
+              updated_at: new Date(hit.updated_at),
+              source: 'recommend',
+              // 分层分数进入注入排序（同源 recommend 之间高分优先），仅内部使用、不进 Prompt
+              priority: hit.score
+            });
+            sources.set(hit.id, 'retrieve');
+          }
+          retrievedTruncated = retrievedTruncated || recall.meta.truncated;
+          this.logger.debug(
+            `ContextPort 分层召回：work=${workId ?? '-'} scope=${scope} ` +
+              `A=${recall.meta.tiers.A} B=${recall.meta.tiers.B} C=${recall.meta.tiers.C} ` +
+              `D=${recall.meta.tiers.D} E=${recall.meta.tiers.E} selected=${recall.hits.length} ` +
+              `truncated=${recall.meta.truncated}`
+          );
+        }
+      }
+    } else {
+      const retrieved = await this.withDeadline(
+        this.retrieve(authorId, workId, scope, request, budget, excluded),
+        deadline
+      ).catch((error: unknown) => {
+        partialErrors.push(error instanceof ContextTimeoutError ? 'retrieve_timeout' : 'retrieve_error');
+        return { rows: [] as RetrieveRow[], truncated: false };
+      });
+      for (const row of retrieved.rows) {
+        const source: KnowledgeContextReferenceSource = row.pinned ? 'pin' : 'retrieve';
+        candidates.push({
+          entry_id: row.id,
+          title: row.title,
+          entry_type: row.entry_type,
+          original_text: row.original_text,
+          updated_at: row.updated_at,
+          source: source === 'pin' ? 'manual' : 'recommend'
+        });
+        sources.set(row.id, source);
+        excluded.add(row.id);
+      }
+      retrievedTruncated = retrieved.truncated;
     }
 
     const planned = planKnowledgeInjection(candidates, {
@@ -320,8 +409,52 @@ export class KnowledgeContextService {
 
     return {
       blocks,
-      truncatedByBudget: planned.dropped_entry_ids.length > 0 || excerptTruncated || retrieved.truncated
+      truncatedByBudget: planned.dropped_entry_ids.length > 0 || excerptTruncated || retrievedTruncated
     };
+  }
+
+  /** 上下文标签：`tag_filter.tags ∪ extra_context_tags`（A/D 层输入） */
+  private contextTags(request: KnowledgeContextRequest): string[] {
+    return [...new Set([...(request.tag_filter?.tags ?? []), ...request.extra_context_tags])];
+  }
+
+  /**
+   * 分层软召回开关：显式选项 > 运行态开关（按作者/作品）> env。
+   * 关闭态与改造前完全一致（单档 SQL、无额外查询）。
+   */
+  private async resolveLayeredRecall(authorId: string, workId: string | null): Promise<boolean> {
+    if (this.options.layeredRecall !== undefined) return this.options.layeredRecall;
+    if (this.runtimeFlags) {
+      return this.runtimeFlags.isEnabled('KNOWLEDGE_RECALL_LAYERED', {
+        authorId,
+        ...(workId ? { workId } : {})
+      });
+    }
+    return env.KNOWLEDGE_RECALL_LAYERED;
+  }
+
+  /** 置顶条目（硬召回）：不受分层开关影响，始终不进 A–E 去重池 */
+  private async retrievePinned(
+    authorId: string,
+    workId: string | null,
+    scope: KnowledgeContextScope,
+    budget: { maxChars: number; maxEntries: number },
+    excluded: Set<string>
+  ): Promise<{ rows: RetrieveRow[]; truncated: boolean }> {
+    const limit = budget.maxEntries * 3;
+    const rows = (await this.dataSource.query(
+      `SELECT e.id, e.title, e.entry_type, e.original_text, e.updated_at, e.pinned, 0::int AS tag_hits
+         FROM knowledge_entries e
+        WHERE e.deleted_at IS NULL
+          AND ${this.scopeSql(scope)}
+          AND e.entry_type <> 'character'
+          AND e.pinned = true
+          AND e.id <> ALL($3::uuid[])
+        ORDER BY e.updated_at DESC, e.id ASC
+        LIMIT $4`,
+      [authorId, workId, [...excluded], limit]
+    )) as RetrieveRow[];
+    return { rows, truncated: rows.length >= limit };
   }
 
   /**
@@ -452,6 +585,8 @@ export class KnowledgeContextService {
       focus_character_ids: focusIds.slice(0, 8),
       scene_node_ids: [],
       two_hop: false,
+      // 知识库上下文通道不指定阵营：策略仍按任务类型映射（策略 D 由预览/任务请求显式触发）
+      faction_names: [],
       ...(combinedTags.length > 0 || request.tag_filter
         ? {
             tag_filter: {

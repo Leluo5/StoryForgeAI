@@ -27,6 +27,7 @@ import { AgentModule } from '../agent/agent.module';
 import { RevisionModule } from '../revision/revision.module';
 import { FeatureSettingsModule } from '../feature-settings/feature-settings.module';
 import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 
 // ── 新知识库模块（T21-T26） ──
 // Controller
@@ -42,6 +43,7 @@ import { KnowledgeInjectionController } from './knowledge-injection.controller';
 // 知识上下文 ContextPort（接口契约 §5.7.1，步 1 最小闭环）
 import { KnowledgeContextController } from './knowledge-context.controller';
 import { KNOWLEDGE_SUBGRAPH_PORT, KnowledgeContextService, type KnowledgeSubgraphPort } from './knowledge-context.service';
+import { KnowledgeRecallService } from './knowledge-recall.service';
 import {
   KNOWLEDGE_CONTEXT_RATE_LIMITER,
   createKnowledgeContextRateLimiterClient
@@ -207,10 +209,20 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
       useFactory: (
         dataSource: DataSource,
         subgraph: KnowledgeSubgraphPort,
-        rateLimiter: Redis
-      ) => new KnowledgeContextService(dataSource, subgraph, {}, rateLimiter),
-      inject: [DataSource, KNOWLEDGE_SUBGRAPH_PORT, KNOWLEDGE_CONTEXT_RATE_LIMITER]
+        rateLimiter: Redis,
+        recall: KnowledgeRecallService,
+        runtimeFlags: RuntimeFlagsService
+      ) => new KnowledgeContextService(dataSource, subgraph, {}, rateLimiter, recall, runtimeFlags),
+      inject: [
+        DataSource,
+        KNOWLEDGE_SUBGRAPH_PORT,
+        KNOWLEDGE_CONTEXT_RATE_LIMITER,
+        KnowledgeRecallService,
+        RuntimeFlagsService
+      ]
     },
+    // 检索分层软召回 A–E（卷 F §3.2）：ContextPort 单条 SQL 五档取数
+    KnowledgeRecallService,
     // P0-3：ContextPort 作者级固定窗口限流（Redis；不可达时降级放行）
     {
       provide: KNOWLEDGE_CONTEXT_RATE_LIMITER,

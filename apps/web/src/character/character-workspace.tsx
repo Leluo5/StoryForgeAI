@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
-import type { CharacterBoardResponse, CharacterView } from '@storyforge/contracts';
+import type {
+  CharacterBoardResponse,
+  CharacterGraphChangeEvent as CharacterGraphSseEvent,
+  CharacterView
+} from '@storyforge/contracts';
 import { characterClient, type CharacterClient } from './character-client';
 import {
   CharacterStoreContext,
@@ -10,6 +14,7 @@ import {
   type CharacterBoardData,
   type CharacterFilters,
   type CharacterPositionUpdate,
+  type CharacterRealtimeState,
   type CharacterTagFilterContext
 } from './character-state';
 import { autoCharacterLayout, characterLayoutBounds, clampCharacterPosition } from './character-layout';
@@ -18,6 +23,18 @@ import {
   resolveEgoIds,
   type CharacterFocusHops
 } from './character-graph';
+import {
+  characterBoardSignature,
+  characterBoardVersion,
+  mergeBoardSnapshot,
+  toGraphChangeEvents,
+  type CharacterGraphChangeEvent
+} from './character-realtime';
+import {
+  subscribeCharacterGraphEvents,
+  toNormalizedGraphEvent,
+  type CharacterGraphEventStream
+} from './character-sse';
 import {
   CharacterToolbar,
   CHARACTER_FILTER_DIMENSIONS,
@@ -45,6 +62,14 @@ const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 2;
 const ZOOM_STEP = 0.1;
 const DEFAULT_PAN = { x: 40, y: 40 };
+/** 版图后台增量同步间隔：SSE 不可用时的轮询兜底 */
+const DEFAULT_REALTIME_INTERVAL_MS = 30_000;
+/** SSE 连续失败次数达到阈值后回落轮询（EventSource 自带重试，两次足矣） */
+const SSE_MAX_FAILURES = 2;
+/** 轮询期间尝试恢复 SSE 的间隔 */
+const SSE_PROBE_INTERVAL_MS = 30_000;
+/** 一批图事件合并为一次 board 拉取（避免逐帧请求） */
+const SSE_FLUSH_DELAY_MS = 60;
 
 interface ProviderProps {
   workId: string;
@@ -52,6 +77,8 @@ interface ProviderProps {
   client?: CharacterClient;
   /** 标签索引加载器（测试注入；缺省走真实知识库标签） */
   tagLoader?: CharacterTagLoader;
+  /** 后台增量同步间隔（毫秒）；0 关闭轮询，在线/可见性恢复仍会补齐 */
+  realtimeIntervalMs?: number;
   children: ReactNode;
 }
 
@@ -62,7 +89,14 @@ function clampZoom(value: number, zoomMax: number): number {
 }
 
 /** 角色版图状态容器：board 一次读全 + 筛选 + 批量布局提交 + 409 冲突提示（T33） */
-export function CharacterStoreProvider({ workId, enabled = true, client = characterClient, tagLoader = characterTagLoader, children }: ProviderProps): JSX.Element {
+export function CharacterStoreProvider({
+  workId,
+  enabled = true,
+  client = characterClient,
+  tagLoader = characterTagLoader,
+  realtimeIntervalMs = DEFAULT_REALTIME_INTERVAL_MS,
+  children
+}: ProviderProps): JSX.Element {
   const [board, setBoard] = useState<CharacterBoardData | null>(null);
   const [views, setViews] = useState<CharacterView[]>([]);
   const [viewId, setViewIdState] = useState<string | null>(null);
@@ -75,16 +109,65 @@ export function CharacterStoreProvider({ workId, enabled = true, client = charac
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
   const [selectedRelationId, setSelectedRelationId] = useState<string | null>(null);
   const [lastLayoutSnapshot] = useState<CharacterPositionUpdate[] | null>(null);
+  // 卷 S3 前端落地：SSE 推送（主）+ 轮询（降级）、增量同步状态与领域事件
+  const [realtime, setRealtime] = useState<CharacterRealtimeState>({
+    status: 'idle',
+    transport: 'idle',
+    lastSyncedAt: null,
+    version: null
+  });
+  const [graphEvents, setGraphEvents] = useState<CharacterGraphChangeEvent[]>([]);
 
   const viewIdRef = useRef<string | null>(null);
   viewIdRef.current = viewId;
   const loadedRef = useRef(false);
+  /** 已应用的最新版图（异步合并以 ref 为准，避免闭包拿到旧 board） */
+  const boardRef = useRef<CharacterBoardData | null>(null);
+  /** 同步令牌：并发轮询/切视图/拖拽保存时只接受最后一次请求的结果 */
+  const syncSeqRef = useRef(0);
+  const busyRef = useRef(false);
+  const offlineRef = useRef(typeof navigator !== 'undefined' && navigator.onLine === false);
+  /** SSE 订阅与游标（lastSeq 用于 since_seq 重连补齐） */
+  const sseRef = useRef<CharacterGraphEventStream | null>(null);
+  const sseFailuresRef = useRef(0);
+  const lastSeqRef = useRef(0);
+  /** 一批领域事件与合并刷新定时器 */
+  const eventQueueRef = useRef<CharacterGraphChangeEvent[]>([]);
+  const flushTimerRef = useRef<number | null>(null);
+  const refreshPendingRef = useRef(false);
+  const transportRef = useRef<CharacterRealtimeState['transport']>('idle');
 
+  const commitBoard = useCallback((next: CharacterBoardData | null) => {
+    boardRef.current = next;
+    setBoard(next);
+  }, []);
+
+  const setTransport = useCallback((next: CharacterRealtimeState['transport']) => {
+    transportRef.current = next;
+    setRealtime((current) => (current.transport === next ? current : { ...current, transport: next }));
+  }, []);
+
+  const markSynced = useCallback((nextBoard: CharacterBoardData) => {
+    const signature = characterBoardSignature(nextBoard);
+    setRealtime((current) => ({
+      status: offlineRef.current ? 'offline' : 'live',
+      transport: current.transport,
+      lastSyncedAt: Date.now(),
+      version: characterBoardVersion(signature)
+    }));
+  }, []);
+
+  /** 全量替换（首次进入 / 切视图 / 显式刷新）：不产生领域事件，避免把整图当成一次变更 */
   const fetchBoard = useCallback(async (targetViewId: string) => {
+    const token = ++syncSeqRef.current;
     const response = await client.getBoard(workId, targetViewId);
-    setBoard(toBoardData(response));
+    if (token !== syncSeqRef.current) return;
+    const next = toBoardData(response);
+    commitBoard(next);
     setViewIdState(targetViewId);
-  }, [client, workId]);
+    setGraphEvents([]);
+    markSynced(next);
+  }, [client, workId, commitBoard, markSynced]);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -94,22 +177,230 @@ export function CharacterStoreProvider({ workId, enabled = true, client = charac
       setViews(allViews);
       const target = viewIdRef.current ?? allViews.find((view) => view.is_default)?.id ?? allViews[0]?.id ?? null;
       if (!target) {
-        setBoard(null);
+        commitBoard(null);
+        setGraphEvents([]);
+        setRealtime((current) => ({ status: 'live', transport: current.transport, lastSyncedAt: Date.now(), version: null }));
         return;
       }
       await fetchBoard(target);
     } catch (cause) {
       setError(characterErrorMessage(cause));
+      setRealtime((current) => ({ ...current, status: offlineRef.current ? 'offline' : 'error' }));
     } finally {
       setLoading(false);
     }
-  }, [client, workId, fetchBoard]);
+  }, [client, workId, fetchBoard, commitBoard]);
 
   useEffect(() => {
     if (!enabled || loadedRef.current) return;
     loadedRef.current = true;
     void reload();
   }, [enabled, reload]);
+
+  /**
+   * 增量补齐（卷 S3 §6）：拉取当前视图 board 后按 id 合并，未变化对象保留引用；
+   * 签名一致即短路（重复事件幂等）。返回是否发生变更，供 AI 建图完成提示使用。
+   */
+  const refreshBoard = useCallback(async (): Promise<boolean> => {
+    const targetViewId = viewIdRef.current;
+    if (!targetViewId || busyRef.current) return false;
+    const token = ++syncSeqRef.current;
+    setRealtime((current) => (current.status === 'offline' ? current : { ...current, status: 'syncing' }));
+    try {
+      const response = await client.getBoard(workId, targetViewId);
+      if (token !== syncSeqRef.current) return false;
+      const next = toBoardData(response);
+      const { board: merged, diff } = mergeBoardSnapshot(boardRef.current, next);
+      if (diff.changed) {
+        commitBoard(merged);
+        // SSE 通道下领域事件以帧为准（按 seq 去重保序）；轮询/手动刷新才由 diff 派生
+        if (transportRef.current !== 'sse') {
+          const events = toGraphChangeEvents(diff, workId);
+          if (events.length > 0) setGraphEvents(events);
+        }
+      }
+      markSynced(merged);
+      return diff.changed;
+    } catch {
+      if (token !== syncSeqRef.current) return false;
+      setRealtime((current) => ({ ...current, status: offlineRef.current ? 'offline' : 'error' }));
+      return false;
+    }
+  }, [client, workId, commitBoard, markSynced]);
+
+  /** 关闭当前 SSE；主动关闭不触发通道回落 */
+  const closeSse = useCallback(() => {
+    const current = sseRef.current;
+    sseRef.current = null;
+    current?.close();
+  }, []);
+
+  const clearFlushTimer = useCallback(() => {
+    if (flushTimerRef.current === null) return;
+    window.clearTimeout(flushTimerRef.current);
+    flushTimerRef.current = null;
+  }, []);
+
+  /** 一批图事件 → 一次 board 拉取；拖拽保存期间顺延，避免覆盖乐观布局 */
+  const scheduleGraphRefresh = useCallback(() => {
+    const flush = (): void => {
+      flushTimerRef.current = null;
+      const pending = eventQueueRef.current;
+      eventQueueRef.current = [];
+      const shouldRefresh = refreshPendingRef.current;
+      refreshPendingRef.current = false;
+      if (pending.length > 0) setGraphEvents(pending);
+      if (!shouldRefresh) return;
+      if (busyRef.current) {
+        refreshPendingRef.current = true;
+        flushTimerRef.current = window.setTimeout(flush, 250);
+        return;
+      }
+      void refreshBoard();
+    };
+    refreshPendingRef.current = true;
+    if (flushTimerRef.current !== null) return;
+    flushTimerRef.current = window.setTimeout(flush, SSE_FLUSH_DELAY_MS);
+  }, [refreshBoard]);
+
+  /**
+   * SSE 帧处理：按 seq 去重后归一为领域事件，批量触发 board 增量合并。
+   * snapshot（连接基线）/resync（重放窗口失效）只推进游标并重拉 board：
+   * 重拉结果已包含该 seq 之前的全部变更，因此随后到达的重放帧会被去重。
+   */
+  const handleSseEvent = useCallback((event: CharacterGraphSseEvent) => {
+    sseFailuresRef.current = 0;
+    setTransport('sse');
+    if (event.type === 'snapshot' || event.type === 'resync') {
+      if (event.type === 'resync') eventQueueRef.current = [];
+      lastSeqRef.current = Math.max(lastSeqRef.current, event.seq);
+      scheduleGraphRefresh();
+      return;
+    }
+    if (event.seq <= lastSeqRef.current) return;
+    lastSeqRef.current = event.seq;
+    const normalized = toNormalizedGraphEvent(event, workId);
+    if (normalized) eventQueueRef.current.push(normalized);
+    scheduleGraphRefresh();
+  }, [workId, scheduleGraphRefresh, setTransport]);
+
+  /** 建立/重建 SSE：手动重连用 since_seq=lastSeq，EventSource 自动重连则带 Last-Event-ID */
+  const openSse = useCallback(() => {
+    const targetViewId = viewIdRef.current;
+    if (!enabled || !targetViewId) return;
+    if (typeof EventSource === 'undefined') {
+      setTransport('polling');
+      return;
+    }
+    closeSse();
+    sseFailuresRef.current = 0;
+    const since = lastSeqRef.current;
+    const stream = subscribeCharacterGraphEvents(workId, targetViewId, {
+      ...(since > 0 ? { sinceSeq: since } : {}),
+      onEvent: handleSseEvent,
+      onStateChange: (state) => {
+        if (state === 'open') {
+          sseFailuresRef.current = 0;
+          setTransport('sse');
+        } else if (state === 'closed' && sseRef.current === stream) {
+          setTransport('polling');
+        }
+      },
+      onError: () => {
+        if (sseRef.current !== stream) return;
+        sseFailuresRef.current += 1;
+        if (sseFailuresRef.current >= SSE_MAX_FAILURES) {
+          closeSse();
+          setTransport('polling');
+        }
+      }
+    });
+    sseRef.current = stream;
+  }, [enabled, workId, closeSse, handleSseEvent, setTransport]);
+
+  // 订阅生命周期：进入版图/切视图建连，离开/切走关闭；切视图重置游标与待合并事件
+  useEffect(() => {
+    if (!enabled) {
+      closeSse();
+      return;
+    }
+    if (!viewId) return;
+    lastSeqRef.current = 0;
+    eventQueueRef.current = [];
+    refreshPendingRef.current = false;
+    clearFlushTimer();
+    closeSse();
+    sseFailuresRef.current = 0;
+    if (typeof EventSource === 'undefined') {
+      setTransport('polling');
+      return;
+    }
+    setTransport('idle');
+    openSse();
+    return () => { closeSse(); };
+  }, [enabled, viewId, openSse, closeSse, clearFlushTimer, setTransport]);
+
+  // 在线/离线：断线只标记状态并关流；恢复后立即补齐并用最后 seq 重连
+  useEffect(() => {
+    if (!enabled) return;
+    const handleOnline = () => {
+      offlineRef.current = false;
+      setRealtime((current) => (current.status === 'offline' ? { ...current, status: 'syncing' } : current));
+      if (transportRef.current === 'polling') void refreshBoard();
+      openSse();
+    };
+    const handleOffline = () => {
+      offlineRef.current = true;
+      setRealtime((current) => ({ ...current, status: 'offline' }));
+      closeSse();
+      setTransport('polling');
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [enabled, refreshBoard, openSse, closeSse, setTransport]);
+
+  // 标签页重新可见：轮询通道先补齐，非 idle 的 SSE 用最后 seq 重连
+  useEffect(() => {
+    if (!enabled) return;
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible' || offlineRef.current) return;
+      if (transportRef.current === 'polling') void refreshBoard();
+      if (transportRef.current !== 'idle') openSse();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [enabled, refreshBoard, openSse]);
+
+  // 轮询仅在 SSE 不可用/连续失败时运行（降级兜底）
+  useEffect(() => {
+    if (!enabled || realtime.transport !== 'polling' || realtimeIntervalMs <= 0) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && !offlineRef.current && !busyRef.current) {
+        void refreshBoard();
+      }
+    }, realtimeIntervalMs);
+    return () => window.clearInterval(timer);
+  }, [enabled, realtime.transport, realtimeIntervalMs, refreshBoard]);
+
+  // 轮询期间定期探测 SSE，恢复后自动切回
+  useEffect(() => {
+    if (!enabled || realtime.transport !== 'polling' || typeof EventSource === 'undefined') return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && !offlineRef.current) openSse();
+    }, SSE_PROBE_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [enabled, realtime.transport, openSse]);
+
+  // 卸载：关闭连接、清定时器，并让在途请求的结果失效
+  useEffect(() => () => {
+    syncSeqRef.current += 1;
+    closeSse();
+    clearFlushTimer();
+  }, [closeSse, clearFlushTimer]);
 
   // 标签过滤数据（卷 S2 §六）：仅版图成员变化时重取，布局保存等不重复请求。
   // 加载失败降级为空索引（控件提示暂无标签），不阻断版图。
@@ -138,18 +429,27 @@ export function CharacterStoreProvider({ workId, enabled = true, client = charac
   const setViewId = useCallback((next: string | null) => {
     viewIdRef.current = next;
     setViewIdState(next);
-    if (!next) return;
+    if (!next) {
+      syncSeqRef.current += 1;
+      commitBoard(null);
+      setGraphEvents([]);
+      setRealtime((current) => ({ status: 'live', transport: current.transport, lastSyncedAt: null, version: null }));
+      return;
+    }
     setLoading(true);
     setError('');
-    client.getBoard(workId, next)
-      .then((response) => setBoard(toBoardData(response)))
+    void fetchBoard(next)
       .catch((cause) => setError(characterErrorMessage(cause)))
       .finally(() => setLoading(false));
-  }, [client, workId]);
+  }, [fetchBoard, commitBoard]);
 
   const saveLayout = useCallback(async (updates: CharacterPositionUpdate[]): Promise<boolean> => {
-    if (updates.length === 0 || !viewIdRef.current) return false;
+    const targetViewId = viewIdRef.current;
+    if (updates.length === 0 || !targetViewId) return false;
     setBusy(true);
+    busyRef.current = true;
+    // 使在途轮询失效：避免旧坐标响应覆盖拖拽后的乐观更新
+    syncSeqRef.current += 1;
     setError('');
     try {
       const positions = updates.map((update) => ({
@@ -158,37 +458,41 @@ export function CharacterStoreProvider({ workId, enabled = true, client = charac
         y: clampCharacterPosition(update.y),
         arranged: true as const
       }));
-      await client.updateLayout(workId, viewIdRef.current, positions);
-      setBoard((prev) => {
-        if (!prev) return prev;
+      await client.updateLayout(workId, targetViewId, positions);
+      const current = boardRef.current;
+      // 保存期间切换了视图：不回写到新视图的 board
+      if (current && viewIdRef.current === targetViewId) {
         const byId = new Map(updates.map((update) => [update.character_id, update]));
-        const nextLayout = prev.layout.map((entry) => {
+        const nextLayout = current.layout.map((entry) => {
           const update = byId.get(entry.character_id);
           return update
             ? { ...entry, x: clampCharacterPosition(update.x), y: clampCharacterPosition(update.y), arranged: true }
             : entry;
         });
         for (const update of updates) {
-          if (!prev.layout.some((entry) => entry.character_id === update.character_id)) {
+          if (!current.layout.some((entry) => entry.character_id === update.character_id)) {
             nextLayout.push({
               character_id: update.character_id,
               x: clampCharacterPosition(update.x),
               y: clampCharacterPosition(update.y),
               arranged: true,
-              sort_index: prev.layout.length
+              sort_index: current.layout.length
             });
           }
         }
-        return { ...prev, layout: nextLayout };
-      });
+        const nextBoard = { ...current, layout: nextLayout };
+        commitBoard(nextBoard);
+        markSynced(nextBoard);
+      }
       return true;
     } catch (cause) {
       setError(characterErrorMessage(cause));
       return false;
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
-  }, [client, workId]);
+  }, [client, workId, commitBoard, markSynced]);
 
   const filterBoardCharacters = useCallback((): CharacterBoardResponse['characters'] => {
     return board ? filterCharacters(board.characters, filters, tagContext) : [];
@@ -204,6 +508,8 @@ export function CharacterStoreProvider({ workId, enabled = true, client = charac
     busy,
     error,
     notice,
+    realtime,
+    graphEvents,
     filters,
     tagIndex,
     tagContext,
@@ -223,6 +529,7 @@ export function CharacterStoreProvider({ workId, enabled = true, client = charac
     },
     setViewId,
     reload,
+    refreshBoard,
     filterBoardCharacters,
     saveLayout
   };
@@ -462,14 +769,28 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
           client={store.client}
           onClose={() => setMapAiOpen(false)}
           onCompleted={() => {
-            store.setNotice('AI 建图完成，版图已刷新');
-            return store.reload();
+            store.setNotice('AI 建图完成，版图已同步');
+            return store.refreshBoard().then(() => undefined);
           }}
         />
       ) : null}
       {store.loading ? <p className="character-status" role="status">正在加载角色版图…</p> : null}
       {store.error ? <p className="character-error" role="alert">{store.error}</p> : null}
       {store.notice ? <p className="character-notice" role="status">{store.notice}</p> : null}
+      {store.realtime.status === 'offline' ? (
+        <p className="character-status" role="status" data-realtime-status="offline">
+          网络已断开，角色版图自动同步暂停，恢复后将自动补齐
+        </p>
+      ) : store.realtime.status === 'error' ? (
+        <p className="character-status" role="status" data-realtime-status="error">
+          角色版图自动同步失败，将按间隔自动重试
+        </p>
+      ) : null}
+      {store.realtime.transport === 'polling' && store.realtime.status !== 'offline' ? (
+        <p className="character-status" role="status" data-realtime-transport="polling">
+          实时推送暂不可用，已自动切换为轮询同步
+        </p>
+      ) : null}
       <div className="character-viewport" ref={viewportRef}>
         {viewMode === 'archive' ? (
           <CharacterArchiveView
@@ -542,6 +863,8 @@ interface WorkspaceProps {
   enabled?: boolean;
   /** 标签索引加载器（测试注入；缺省走真实知识库标签） */
   tagLoader?: CharacterTagLoader;
+  /** 后台增量同步间隔（毫秒）；0 关闭轮询，在线/可见性恢复仍会补齐 */
+  realtimeIntervalMs?: number;
   /** 列表 Enter / 画布打开详情：接入右侧角色面板 */
   onOpenCharacter?: ((characterId: string) => void) | undefined;
   /** 归档完成后同步深链到该角色 */
@@ -551,13 +874,14 @@ interface WorkspaceProps {
 }
 
 /** 工作台中央「角色版图」页签内容（T32 壳子 → T33 画布 → T34 列表 → T38 归档视图） */
-export function CharacterWorkspace({ workId, client, enabled, tagLoader, onOpenCharacter, onArchiveRequest, chapters }: WorkspaceProps): JSX.Element {
+export function CharacterWorkspace({ workId, client, enabled, tagLoader, realtimeIntervalMs, onOpenCharacter, onArchiveRequest, chapters }: WorkspaceProps): JSX.Element {
   return (
     <CharacterStoreProvider
       workId={workId}
       client={client ?? characterClient}
       enabled={enabled ?? true}
       {...(tagLoader ? { tagLoader } : {})}
+      {...(realtimeIntervalMs !== undefined ? { realtimeIntervalMs } : {})}
     >
       <CharacterBoard onOpenCharacter={onOpenCharacter} onArchiveRequest={onArchiveRequest} chapters={chapters} />
     </CharacterStoreProvider>
