@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChapterEntity } from '../database/chapter.entity';
 import { RevisionSetEntity } from '../database/revision-set.entity';
 import { AuditLogEntity } from '../database/audit-log.entity';
@@ -148,5 +148,28 @@ describe('RevisionService', () => {
     // M3a D4：接受 AI 修订 → 正文真正写入 + 版本递增（M2 手工修订仅标记状态，不写正文）
     expect(after.version).toBe(1);
     expect(JSON.stringify(after.document)).toContain('AI 续写后的正文');
+  });
+
+  it('schedules comment anchor reconcile after accepting an AI revision that writes the body', async () => {
+    const scheduleChapterReconcile = vi.fn();
+    const withComments = new RevisionService(
+      fixture.dataSource,
+      new AuditService(fixture.dataSource),
+      undefined,
+      { scheduleChapterReconcile } as never
+    );
+    const chapter = await fixture.dataSource.getRepository(ChapterEntity).findOneByOrFail({ id: fixture.chapterId });
+    const candidate = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: '接受后的正文' }] }]
+    };
+    const steps = replaceDocumentOperations(chapter.document, candidate);
+    const created = await withComments.createRevisionSet(fixture.authorId, fixture.workId, fixture.chapterId, {
+      actor_type: 'ai', base_version: 0, operations: steps
+    });
+
+    await withComments.resolveOperation(fixture.authorId, fixture.workId, created.revision_set.id, 0, 'accept');
+
+    expect(scheduleChapterReconcile).toHaveBeenCalledWith(fixture.workId, fixture.chapterId, fixture.authorId);
   });
 });
