@@ -101,6 +101,10 @@ const envSchema = z.object({
   // 建图模型名可选覆盖；未配置时复用 AI_OPENAI_MODEL。
   CHARACTER_MAP_OPENAI_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   // ── M3c-5 知识库增强开关 ──
+  // KNOWLEDGE_CONTEXT_RATE_LIMIT_PER_MINUTE：ContextPort 作者级固定窗口限流（次/分钟，P0-3）。
+  // 默认 30（接口契约 §5.7.1「预览刷取过频」落地口径）；0 = 关闭（测试/排障用）。
+  // 仅在 KNOWLEDGE_INJECTION 开启的调用路径上生效（关闭态不调 ContextPort，零查询）。
+  KNOWLEDGE_CONTEXT_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().nonnegative().max(6000).default(30),
   // KNOWLEDGE_TAG_V2：双域标签新端点（POST 分域 / PATCH 治理 / merge）。
   // 生产默认关闭（按 02 §7 灰度）；测试环境默认开启以便覆盖新端点，旧端点行为不受开关影响。
   KNOWLEDGE_TAG_V2: z.preprocess(

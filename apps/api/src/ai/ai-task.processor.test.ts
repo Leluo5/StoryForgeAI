@@ -15,6 +15,7 @@ import { AiTaskEventEntity } from '../database/ai-task-event.entity';
 import { RevisionSetEntity } from '../database/revision-set.entity';
 import { CharacterMapTaskHandler } from '../character/character-map.handler';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
+import { KnowledgeContextService } from '../knowledge/knowledge-context.service';
 
 let fixture: WritingFixture;
 let processor: AiTaskProcessor;
@@ -99,6 +100,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await destroyWritingFixture(fixture);
 });
 
@@ -253,6 +255,99 @@ describe('AiTaskProcessor', () => {
       dropped_entry_ids: [],
       total_chars: 0
     });
+  });
+
+  it('assembles knowledge through ContextPort when KNOWLEDGE_INJECTION is on (P0-3)', async () => {
+    const entryId = await seedKnowledgeEntry('article', '来源条目', '由 ContextPort 组装的知识条目。');
+    const task = await createQueuedTask('continue', { entry_ids: [entryId] });
+    const assembleSpy = vi.spyOn(KnowledgeContextService.prototype, 'resolveForGeneration');
+    const model = new MockAiModelProvider();
+    const generateSpy = vi.spyOn(model, 'generate');
+    processor = new AiTaskProcessor(fixture.dataSource, {
+      record: vi.fn(async () => ({ id: randomUUID() }))
+    } as never, model, makeMapper(), new AiTaskEventBus());
+
+    await processor.process(makeJob(task.id, 0));
+
+    // ContextPort 被调用一次：作者 / 作品 / 点选条目原样透传，不重复构建子图（§7.2）
+    expect(assembleSpy).toHaveBeenCalledTimes(1);
+    const [authorId, workId, request] = assembleSpy.mock.calls[0]!;
+    expect(authorId).toBe(fixture.authorId);
+    expect(workId).toBe(fixture.workId);
+    expect(request.extra_entry_ids).toEqual([entryId]);
+    expect(request.include_subgraph).toBe(false);
+
+    const contextArg = generateSpy.mock.calls[0]?.[0];
+    expect(contextArg?.knowledgePromptBlock).toContain('《来源条目》');
+    expect(contextArg?.knowledgePromptBlock).toContain('【参考素材】');
+  });
+
+  it('does not touch ContextPort when KNOWLEDGE_INJECTION is off (关闭态零查询)', async () => {
+    const env = (await import('../config/env')).env as { KNOWLEDGE_INJECTION: boolean };
+    const original = env.KNOWLEDGE_INJECTION;
+    env.KNOWLEDGE_INJECTION = false;
+    try {
+      const task = await createQueuedTask('continue');
+      const assembleSpy = vi.spyOn(KnowledgeContextService.prototype, 'resolveForGeneration');
+      const querySpy = vi.spyOn(fixture.dataSource, 'query');
+      const model = new MockAiModelProvider();
+      processor = new AiTaskProcessor(fixture.dataSource, {
+        record: vi.fn(async () => ({ id: randomUUID() }))
+      } as never, model, makeMapper(), new AiTaskEventBus());
+
+      await processor.process(makeJob(task.id, 0));
+
+      expect(assembleSpy).not.toHaveBeenCalled();
+      const knowledgeQueries = querySpy.mock.calls.filter(([sql]) => String(sql).includes('knowledge_'));
+      expect(knowledgeQueries).toEqual([]);
+    } finally {
+      env.KNOWLEDGE_INJECTION = original;
+    }
+  });
+
+  it('fail-open: a ContextPort error yields an empty injection and the task still succeeds (P0-3)', async () => {
+    const entryId = await seedKnowledgeEntry('article', '故障条目', 'ContextPort 故障时不应阻断。');
+    const task = await createQueuedTask('continue', { entry_ids: [entryId] });
+    vi.spyOn(KnowledgeContextService.prototype, 'assemble').mockRejectedValueOnce(new Error('context down'));
+    const model = new MockAiModelProvider();
+    const generateSpy = vi.spyOn(model, 'generate');
+    processor = new AiTaskProcessor(fixture.dataSource, {
+      record: vi.fn(async () => ({ id: randomUUID() }))
+    } as never, model, makeMapper(), new AiTaskEventBus());
+
+    await processor.process(makeJob(task.id, 0));
+
+    const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
+    expect(stored.status).toBe('succeeded');
+    expect(generateSpy.mock.calls[0]?.[0]?.knowledgePromptBlock).toBe('');
+    const succeeded = (
+      await fixture.dataSource.getRepository(AiTaskEventEntity).findBy({ task_id: task.id })
+    ).find((e) => e.type === 'succeeded')!;
+    expect((succeeded.payload.knowledge_injection as { included_entry_ids: string[] }).included_entry_ids).toEqual([]);
+  });
+
+  it('keeps partial_errors out of the prompt while still injecting references (P0-3)', async () => {
+    const entryId = await seedKnowledgeEntry('article', '软失败条目', '软失败不影响注入。');
+    const task = await createQueuedTask('continue', { entry_ids: [entryId] });
+    vi.spyOn(KnowledgeContextService.prototype, 'resolveForGeneration').mockResolvedValueOnce({
+      subgraph_block: null,
+      reference_blocks: [
+        { entry_id: entryId, title: '软失败条目', type: 'article', snippet: '软失败不影响注入。', source: 'extra' }
+      ],
+      meta: { entry_ids: [entryId], truncated: true, chars: 12, scope_used: 'work_then_global', partial_errors: ['subgraph_timeout'] }
+    });
+    const model = new MockAiModelProvider();
+    const generateSpy = vi.spyOn(model, 'generate');
+    processor = new AiTaskProcessor(fixture.dataSource, {
+      record: vi.fn(async () => ({ id: randomUUID() }))
+    } as never, model, makeMapper(), new AiTaskEventBus());
+
+    await processor.process(makeJob(task.id, 0));
+
+    const contextArg = generateSpy.mock.calls[0]?.[0];
+    expect(contextArg?.knowledgePromptBlock).toContain('《软失败条目》');
+    expect(contextArg?.knowledgePromptBlock).not.toContain('subgraph_timeout');
+    expect(contextArg?.subgraphPromptBlock).toBe('');
   });
 
   it('passes input_summary.subgraph.rendered to the provider as subgraphPromptBlock (M3c-7 T08)', async () => {
