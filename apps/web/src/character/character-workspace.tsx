@@ -48,6 +48,7 @@ import { CharacterList } from './character-list';
 import { CharacterArchiveView } from './character-archive-view';
 import { CharacterAnchorPanel } from './character-anchor-panel';
 import { CharacterMapAi } from './character-map-ai';
+import { CharacterSubgraphPreview } from './character-subgraph-preview';
 import { readFeatureFlag } from '../editor/feature-flags';
 import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 import {
@@ -589,6 +590,8 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
   const [viewMode, setViewMode] = useState<CharacterViewMode>('canvas');
   const [archiveFlow, setArchiveFlow] = useState<ArchiveFlow | null>(null);
   const [mapAiOpen, setMapAiOpen] = useState(false);
+  // M3c-7：子图预览（只读，阵营切片多选 → 策略 D）
+  const [subgraphOpen, setSubgraphOpen] = useState(false);
   // 卷 S4 · D-8 ego 聚焦：纯界面状态（不写回视图筛选、不加运行态开关）
   const [focusCenterId, setFocusCenterId] = useState<string | null>(null);
   const [focusHops, setFocusHops] = useState<CharacterFocusHops>(DEFAULT_FOCUS_HOPS);
@@ -758,6 +761,7 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
         onCreated={() => void store.reload()}
         onOpenMapAi={() => setMapAiOpen(true)}
         mapAiEnabled={mapAiEnabled}
+        onOpenSubgraphPreview={() => setSubgraphOpen(true)}
       />
       {/* 关闭态不挂载面板：既不渲染，也不会因为残留状态触发 character-map 轮询。
           当前无深链入口；若后续加深链，需在打开处按同一开关给「未开启」提示。 */}
@@ -774,6 +778,12 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
           }}
         />
       ) : null}
+      <CharacterSubgraphPreview
+        workId={store.workId}
+        open={subgraphOpen}
+        characters={store.board?.characters ?? []}
+        onClose={() => setSubgraphOpen(false)}
+      />
       {store.loading ? <p className="character-status" role="status">正在加载角色版图…</p> : null}
       {store.error ? <p className="character-error" role="alert">{store.error}</p> : null}
       {store.notice ? <p className="character-notice" role="status">{store.notice}</p> : null}

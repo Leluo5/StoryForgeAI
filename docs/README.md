@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.23 · 状态：生效（2026-12-23）
+> 版本：v5.24 · 状态：生效（2026-12-23）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -92,6 +92,7 @@
 
 ## 四、最近变更
 
+- v5.24（2026-12-23）子图预览前端入口：角色版图新增「子图预览」面板与 `/works/:workId/subgraph/preview` 客户端，阵营切片多选取自当前作品角色 `faction`（≤3、去空白去重），非空即传 `faction_names` 触发策略 D，展示 `meta.strategy`（D 明示）与 `no_seed`；清空选择后请求回到原有策略
 - v5.23（2026-12-23）图谱渲染与布局技术路线规划落档：角色版图保留 DOM/SVG 自研渲染，自动布局采用 d3-force 无头算法，知识库全局图独立立项
 - v5.22（2026-12-23）功能域评估落档：8 个产品功能域逐域评估，1 个通过、7 个有条件通过，含测试基线与总体建议
 - v5.21（2026-12-22）角色图谱逐功能评估落档：13 项功能 6 项通过、7 项有条件通过，缺口映射规划批次

@@ -67,6 +67,8 @@ interface Props {
   onOpenMapAi: () => void;
   /** AI 建图入口是否可用（character.map，默认关闭）；非 true 时不渲染入口按钮 */
   mapAiEnabled?: boolean | undefined;
+  /** 打开子图预览面板（M3c-7：阵营切片策略 D 入口）；缺省不渲染入口按钮 */
+  onOpenSubgraphPreview?: (() => void) | undefined;
   /** 当前版图角色（新建关系时选择两端）；缺省为空 */
   characters?: CharacterBoardResponse['characters'];
   /** 当前视图：新建角色后补入该视图成员 */
@@ -316,6 +318,12 @@ export function CharacterToolbar(props: Props): JSX.Element {
       {props.mapAiEnabled === true ? (
         <div className="character-toolbar-group" role="group" aria-label="AI 建图">
           <button type="button" onClick={props.onOpenMapAi}>AI 建图</button>
+        </div>
+      ) : null}
+      {/* M3c-7：子图预览（只读），阵营切片在面板内多选 */}
+      {props.onOpenSubgraphPreview ? (
+        <div className="character-toolbar-group" role="group" aria-label="子图预览">
+          <button type="button" onClick={props.onOpenSubgraphPreview}>子图预览</button>
         </div>
       ) : null}
       <CharacterCreateTools
