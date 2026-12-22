@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { commentAnchorSchema } from '@storyforge/contracts';
 import { ChapterEntity } from '../database/chapter.entity';
@@ -154,7 +154,7 @@ export class CommentAnchorLifecycleService {
 
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
-    @Optional() @Inject(AuditService) private readonly audit?: AuditService
+    @Inject(AuditService) private readonly audit: AuditService
   ) {}
 
   /** 校验章节归属后处理该章评论锚点（单事务、只读本章评论） */
@@ -169,16 +169,6 @@ export class CommentAnchorLifecycleService {
       if (!chapter) throw new NotFoundException('Chapter not found');
       return reconcileChapterComments(manager, chapter, { workId, actorId: authorId, audit: this.audit });
     });
-  }
-
-  /** 供已在事务内的结构操作（如章节合并删除来源章）复用，避免二次开事务 */
-  reconcileInTransaction(
-    manager: EntityManager,
-    chapter: ReconcileChapter,
-    workId: string,
-    actorId: string
-  ): Promise<CommentAnchorReconcileResult> {
-    return reconcileChapterComments(manager, chapter, { workId, actorId, audit: this.audit });
   }
 
   /** 章节保存/AI 接受后防抖 2 秒（每章一个 job），失败只记日志，不影响主链路 */
