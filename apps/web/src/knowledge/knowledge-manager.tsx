@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useState, type JSX } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState, type JSX, type UIEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button, Badge, Spinner, Modal } from '@storyforge/ui';
 import type {
@@ -39,6 +39,10 @@ import {
   writeKnowledgeDensity,
   type KnowledgeDensity
 } from './knowledge-density';
+import {
+  nextKnowledgeStickyHeaderState,
+  type KnowledgeStickyHeaderState
+} from './knowledge-sticky-header';
 import './knowledge-manager.css';
 
 /**
@@ -433,6 +437,36 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJo
   onDraftChange: (patch: Partial<DetailDraft>) => void;
   onSave: () => void;
 }): JSX.Element {
+  // P1-14 粘性详情头：按右栏滚动位置在展开/压缩态间切换（设计 §2.2 / §2.6）
+  const scrollRef = useRef<HTMLElement | null>(null);
+  const [stickyState, setStickyState] = useState<KnowledgeStickyHeaderState>('expanded');
+  const detailId = detail?.id ?? null;
+
+  // 切换条目：回到新条目顶部并恢复展开态，避免沿用上一条的滚动位置
+  useEffect(() => {
+    setStickyState('expanded');
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [detailId]);
+
+  // 编辑标题时强制展开（压缩态下不塞输入框），退出编辑后按当前滚动位置收敛
+  useEffect(() => {
+    if (editing) {
+      setStickyState('expanded');
+      return;
+    }
+    setStickyState((current) => nextKnowledgeStickyHeaderState(current, scrollRef.current?.scrollTop ?? 0));
+  }, [editing]);
+
+  const handleDetailScroll = useCallback((event: UIEvent<HTMLElement>) => {
+    // 编辑态始终展开：压缩头不塞标题输入框
+    if (editing) {
+      setStickyState('expanded');
+      return;
+    }
+    const top = event.currentTarget.scrollTop;
+    setStickyState((current) => nextKnowledgeStickyHeaderState(current, top));
+  }, [editing]);
+
   if (loading) {
     return (
       <aside className="kb-mgr__detail" aria-label="知识条目详情">
@@ -452,8 +486,16 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJo
   const referencedRefId = actions.referencedRefId;
   const editDraft = editing ? draft : null;
   return (
-    <aside className="kb-mgr__detail" aria-label="知识条目详情">
-      <div className="kb-mgr__detail-head">
+    <aside
+      className="kb-mgr__detail"
+      aria-label="知识条目详情"
+      ref={scrollRef}
+      onScroll={handleDetailScroll}
+    >
+      <div
+        className={`kb-mgr__detail-head${stickyState === 'compressed' ? ' kb-mgr__detail-head--compressed' : ''}`}
+        data-sticky-state={stickyState}
+      >
         {editDraft ? (
           <input
             className="kb-mgr__detail-title-input"
@@ -462,7 +504,7 @@ function DetailPanel({ detail, loading, onClose, onToggleFavorite, onOpenAgentJo
             onChange={(event) => onDraftChange({ title: event.target.value })}
           />
         ) : (
-          <h3 className="kb-mgr__detail-title">{detail.title}</h3>
+          <h3 className="kb-mgr__detail-title" title={detail.title}>{detail.title}</h3>
         )}
         <div className="kb-mgr__detail-head-actions">
           {editDraft ? null : (
@@ -1875,13 +1917,14 @@ export function KnowledgeManager(): JSX.Element {
                 )}
                 {/* W18 T05：三档密度分段控件（作者本机记忆；切换不重新请求列表） */}
                 {previewEnabled && (
-                  <div className="kb-mgr__density" role="group" aria-label="列表密度">
+                  <div className="kb-mgr__density" role="radiogroup" aria-label="列表密度">
                     {KNOWLEDGE_DENSITY_OPTIONS.map((option) => (
                       <button
                         key={option.value}
                         type="button"
+                        role="radio"
+                        aria-checked={effectiveDensity === option.value}
                         className={`kb-mgr__density-btn${effectiveDensity === option.value ? ' kb-mgr__density-btn--active' : ''}`}
-                        aria-pressed={effectiveDensity === option.value}
                         onClick={() => handleDensityChange(option.value)}
                       >
                         {option.label}
