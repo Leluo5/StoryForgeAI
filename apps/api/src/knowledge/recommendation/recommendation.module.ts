@@ -7,6 +7,7 @@ import { ScoringService } from './scoring.service';
 import { RecommendationService } from './recommendation.service';
 import { RecommendationController } from './recommendation.controller';
 import { RuntimeFlagsModule } from '../../runtime-flags/runtime-flags.module';
+import { KnowledgeRecallService } from '../knowledge-recall.service';
 
 // M-Rec-1 推荐模块装配
 // T01：行为事件存储；T02：一跳硬召回；T03：打分排序截断缓存；T04：编排层 + API。
@@ -24,7 +25,9 @@ import { RuntimeFlagsModule } from '../../runtime-flags/runtime-flags.module';
     RecommendationFeedbackService,
     OneHopRecallService,
     ScoringService,
-    RecommendationService
+    RecommendationService,
+    // P1 分层软召回 A–E：KNOWLEDGE_RECALL_LAYERED 开启时替换候选池来源
+    KnowledgeRecallService
   ],
   exports: [
     RecommendationEventsService,

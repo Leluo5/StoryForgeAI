@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.16 · 状态：生效（2026-12-22）
+> 版本：v5.17 · 状态：生效（2026-12-22）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -88,6 +88,7 @@
 
 ## 四、最近变更
 
+- v5.17（2026-12-22）P1 分层软召回 A–E 收尾：推荐端点 `loadPoolCandidates` 已切 A–E（`KNOWLEDGE_RECALL_LAYERED` 默认关，关闭 / 无标签 / 异常回落 `updated_at`；响应字段不变）
 - v5.16（2026-12-22）文档中心结构重写：五段式、索引 92 → 58 条、旧流水迁档（本 PR）
 - v5.15（2026-12-22）P1-12 交付：评论锚点自动 orphan
 - v5.14（2026-12-22）子图 D-9 策略 D（阵营切片）交付

@@ -1,6 +1,6 @@
 # 知识库 · 卷 F · 工作台智能推荐
 
-> 版本：v1.1 · 状态：**N2 合并卷**（2026-12-21）；**2026-12-22 回写：分层软召回 A–E 已落到 ContextPort 检索服务**（见第四部 §三 实现注记）
+> 版本：v1.2 · 状态：**N2 合并卷**（2026-12-21）；**2026-12-22 回写：分层软召回 A–E 已落到 ContextPort 检索服务与推荐候选池**（见第四部 §三 实现注记）
 > 项目：StoryForgeAI  
 > 类型：产品 / 交互 / 接口设计（卷 F 单卷权威）  
 > 合并策略：**N2** — 本文件为卷 F 唯一正文；历史六文件改为 stub  
@@ -1018,6 +1018,7 @@ Fail-open：`code=0` 且 `items=[]` 或返回 stale 缓存，**不**用 5xx 打�
 |------|------|------|
 | v1.0 | 2026-11-28 | 首版：在 v1.0 基线之上整理信号、召回、交互、个性化与三期切片 |
 | v1.1 | 2026-12-22 | 第四部 §三 回写实现注记：分层软召回 A–E 落到 `knowledge-recall.service.ts`，参数 / 命中原因 / 分数 / 去重 / 配额口径与开关 `KNOWLEDGE_RECALL_LAYERED`（service-only，默认关） |
+| v1.2 | 2026-12-22 | 收尾回写：**推荐端点 `loadPoolCandidates` 已切 A–E**（同一召回服务 + 同一 SQL 带 tags/search_text，角色条目保留，80 池 56/24），无标签 / 异常回落原 `updated_at`；响应字段与打分链路不变 |
 
 ---
 
@@ -1139,7 +1140,10 @@ interface CandidateFetchOptions {
 > - **灰度**：新开关键 `KNOWLEDGE_RECALL_LAYERED`（`RUNTIME_FLAG_BINDINGS` 的 service-only 项，默认 `false`）；
 >   关闭即回退改造前的单档 SQL（置顶 > 标签命中 > 更新时间），零行为变化；按作者 / 作品白名单放量与回滚，详见
 >   [接口契约 §5.7.1](../02-技术与架构/接口契约.md#571-组装知识上下文contextport) 与 [ContextPort 服务端自调机制](./ContextPort服务端自调机制.md) §12.6。
-> - **本批未改**：推荐端点 `recommendation.service.loadPoolCandidates` 仍按 `updated_at` 取满配额（A–E 本次只接 ContextPort 检索）。
+> - **推荐端点（2026-12-22 收尾已切）**：`recommendation.service.loadPoolCandidates` 在 `KNOWLEDGE_RECALL_LAYERED` 开启且
+>   `work_tags ∪ chapter_tags` 非空时复用同一 `KnowledgeRecallService`——`include_meta=true` 让 tags / search_text 与召回同一条 SQL 返回，
+>   `include_character_entries=true` 保留「角色条目参与推荐」口径，80 池 / `preferWorkRatio` 0.7 / `includeGlobal` 沿用 `KNOWLEDGE_RECALL_*`；
+>   命中结果只替换**候选来源**，后续打分 / 过滤 / 排序 / 冷却 / 反馈降权与响应字段不变。无标签或召回异常时回落原 `updated_at` 取满（不把全库带进推荐）。
 
 ---
 

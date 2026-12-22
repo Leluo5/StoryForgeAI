@@ -148,6 +148,9 @@ export interface KnowledgeRecallRow {
   updated_at: Date | string;
   pinned: boolean;
   tag_hits: number;
+  /** 可选：候选元信息（推荐候选池复用召回时需要 tags / search_text 供打分） */
+  tags?: string[] | null;
+  search_text?: string | null;
 }
 
 /** 归一化后的候选（带层、原因、分数，供 ContextPort 组装 reference_blocks） */
@@ -168,6 +171,10 @@ export interface KnowledgeRecallHit {
   entry_type: string;
   original_text: string;
   pinned: boolean;
+  /** 可选：候选标签 slug（`include_meta=true` 时由 SQL 一次聚合返回） */
+  tags?: string[];
+  /** 可选：全文检索文本（推荐候选池 preview 用） */
+  search_text?: string;
 }
 
 function toIso(value: Date | string): string {
@@ -226,6 +233,8 @@ export function mergeRecallRows(
       tagHits: number;
       updatedMs: number;
       updatedIso: string;
+      tags?: string[];
+      searchText?: string;
     }
   >();
 
@@ -238,12 +247,16 @@ export function mergeRecallRows(
         tiers: new Set([row.tier]),
         tagHits: Math.max(0, Math.trunc(row.tag_hits) || 0),
         updatedMs: toMs(row.updated_at),
-        updatedIso: toIso(row.updated_at)
+        updatedIso: toIso(row.updated_at),
+        ...(Array.isArray(row.tags) ? { tags: row.tags } : {}),
+        ...(typeof row.search_text === 'string' ? { searchText: row.search_text } : {})
       });
       continue;
     }
     existing.tiers.add(row.tier);
     existing.tagHits = Math.max(existing.tagHits, Math.max(0, Math.trunc(row.tag_hits) || 0));
+    if (!existing.tags && Array.isArray(row.tags)) existing.tags = row.tags;
+    if (existing.searchText === undefined && typeof row.search_text === 'string') existing.searchText = row.search_text;
     const ms = toMs(row.updated_at);
     if (ms > existing.updatedMs) {
       existing.updatedMs = ms;
@@ -276,7 +289,9 @@ export function mergeRecallRows(
       title: entry.row.title,
       entry_type: entry.row.entry_type,
       original_text: entry.row.original_text,
-      pinned: Boolean(entry.row.pinned)
+      pinned: Boolean(entry.row.pinned),
+      ...(entry.tags ? { tags: entry.tags } : {}),
+      ...(entry.searchText !== undefined ? { search_text: entry.searchText } : {})
     });
   }
 
