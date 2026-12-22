@@ -2,6 +2,7 @@ import { Module, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
+import type Redis from 'ioredis';
 import { env } from '../config/env';
 import type { SubgraphRequest } from '@storyforge/contracts';
 
@@ -40,7 +41,11 @@ import { KnowledgeCitationsController } from './citations.controller';
 import { KnowledgeInjectionController } from './knowledge-injection.controller';
 // 知识上下文 ContextPort（接口契约 §5.7.1，步 1 最小闭环）
 import { KnowledgeContextController } from './knowledge-context.controller';
-import { KNOWLEDGE_SUBGRAPH_PORT, KnowledgeContextService } from './knowledge-context.service';
+import { KNOWLEDGE_SUBGRAPH_PORT, KnowledgeContextService, type KnowledgeSubgraphPort } from './knowledge-context.service';
+import {
+  KNOWLEDGE_CONTEXT_RATE_LIMITER,
+  createKnowledgeContextRateLimiterClient
+} from './knowledge-context-rate-limit';
 import { SubgraphService } from '../character/subgraph/subgraph.service';
 import { KnowledgeUploadsController } from './uploads.controller';
 import { KnowledgeJobsController } from './jobs.controller';
@@ -127,7 +132,8 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
  * 其 POST/GET /knowledge/entries 由新 entries.controller 取代；
  * 其余 7 条非冲突旧端点由 legacy-alias 保留（挂 @deprecated + X-Knowledge-Deprecated 头）。
  *
- * 导出 KnowledgeService 供其他模块复用（如 AI 助手挂载知识库上下文）。
+ * 导出 KnowledgeService 供其他模块复用（如 AI 助手挂载知识库上下文）；
+ * 导出 KnowledgeContextService 供 AiTaskModule 在章节生成路径进程内自调（P0-3）。
  */
 @Module({
   imports: [
@@ -194,8 +200,22 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgeCitationsService,
     KnowledgeReferencesService,
     KnowledgeInjectionService,
-    // 知识上下文 ContextPort（§5.7.1）；子图端口见下方 useFactory
-    KnowledgeContextService,
+    // 知识上下文 ContextPort（§5.7.1）。构造参数含「选项对象」与可选限流客户端，
+    // 不适合按类型反射注入，改用 useFactory 显式装配（单测直接 new 不受影响）。
+    {
+      provide: KnowledgeContextService,
+      useFactory: (
+        dataSource: DataSource,
+        subgraph: KnowledgeSubgraphPort,
+        rateLimiter: Redis
+      ) => new KnowledgeContextService(dataSource, subgraph, {}, rateLimiter),
+      inject: [DataSource, KNOWLEDGE_SUBGRAPH_PORT, KNOWLEDGE_CONTEXT_RATE_LIMITER]
+    },
+    // P0-3：ContextPort 作者级固定窗口限流（Redis；不可达时降级放行）
+    {
+      provide: KNOWLEDGE_CONTEXT_RATE_LIMITER,
+      useFactory: (): Redis => createKnowledgeContextRateLimiterClient(env.REDIS_URL)
+    },
     KnowledgeTrashService,
     KnowledgeSearchService,
     KnowledgeIngestService,
@@ -259,7 +279,7 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     KnowledgeOutlineService,
     KnowledgeMarkdownService
   ],
-  exports: [KnowledgeService]
+  exports: [KnowledgeService, KnowledgeContextService]
 })
 export class KnowledgeModule {}
 

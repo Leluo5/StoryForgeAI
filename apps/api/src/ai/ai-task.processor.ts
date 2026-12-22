@@ -2,14 +2,24 @@ import { Inject, Injectable, Logger, Optional, forwardRef } from '@nestjs/common
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { Job, Worker, UnrecoverableError } from 'bullmq';
-import type { AiTaskEvent, KnowledgeInjection, PlotTreeDraftPayload, ProseMirrorNode, CharacterMemoryInjection } from '@storyforge/contracts';
-import { knowledgeInjectionSchema, subgraphContextSchema } from '@storyforge/contracts';
+import type { AiTaskEvent, KnowledgeInjection, PlotTreeDraftPayload, ProseMirrorNode, CharacterMemoryInjection, KnowledgeContextResult } from '@storyforge/contracts';
+import {
+  KNOWLEDGE_INJECTION_MAX_CHARS,
+  KNOWLEDGE_INJECTION_MAX_ENTRIES,
+  knowledgeContextRequestSchema,
+  knowledgeInjectionSchema,
+  subgraphContextSchema
+} from '@storyforge/contracts';
 import { AiTaskEntity } from '../database/ai-task.entity';
 import {
-  KnowledgeInjectionService,
   emptyKnowledgeInjection,
   renderKnowledgePromptBlock
 } from '../knowledge/knowledge-injection.service';
+import { KnowledgeContextService, type KnowledgeSubgraphPort } from '../knowledge/knowledge-context.service';
+import {
+  knowledgeContextToInjection,
+  renderKnowledgeContextPromptBlocks
+} from '../knowledge/knowledge-context-prompt';
 import { CharacterMemoryInjectionService, renderCharacterMemoryPromptBlock } from '../character/character-memory-injection.service';
 import { AiTaskEventEntity } from '../database/ai-task-event.entity';
 import { ChapterEntity } from '../database/chapter.entity';
@@ -139,6 +149,11 @@ function isUniqueViolation(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: string }).code === '23505';
 }
 
+/** 未装配子图端口时的兜底：章节生成不重复构建子图（§7.2），恒返回空块 */
+const NO_SUBGRAPH_PORT: KnowledgeSubgraphPort = {
+  build: async () => ({ rendered: '', nodes: [] })
+};
+
 interface BaseProcessContext {
   taskId: string;
   authorId: string;
@@ -152,8 +167,12 @@ interface ChapterProcessContext extends BaseProcessContext {
   chapterId: string;
   baseVersion: number;
   baseDocument: ProseMirrorNode;
-  /** 知识库注入快照（input_summary.knowledge_injection 解析结果；D12） */
+  /** 知识注入快照（input_summary.knowledge_injection 解析结果或 ContextPort 组装结果；D12 / P0-3） */
   knowledgeInjection: KnowledgeInjection;
+  /** 已渲染的参考素材块（ContextPort 或前端快照，空串表示不插入标题） */
+  knowledgePromptBlock: string;
+  /** 已渲染的子图块（ContextPort subgraph_block 优先，回落任务创建时快照；空串不插入标题） */
+  subgraphPromptBlock: string;
   /** 角色记忆注入快照（input_summary.memory 解析结果；RA-2 T05） */
   memoryInjection: CharacterMemoryInjection;
 }
@@ -296,7 +315,11 @@ export class AiTaskProcessor {
      */
     @Optional()
     @Inject(FeatureSettingsService)
-    private readonly featureSettings: FeatureSettingsService | null = null
+    private readonly featureSettings: FeatureSettingsService | null = null,
+    /** P0-3：知识上下文 ContextPort（KnowledgeModule 装配；单测省略时按需懒建） */
+    @Optional()
+    @Inject(KnowledgeContextService)
+    private readonly contextPort: KnowledgeContextService | null = null
   ) {}
 
   /** RA-2 T05：角色记忆注入服务（懒实例化，仅依赖 DataSource，避免与 CharacterModule 循环依赖） */
@@ -315,13 +338,18 @@ export class AiTaskProcessor {
     return value.filter((item): item is string => typeof item === 'string');
   }
 
-  /** 知识上下文服务（懒实例化，仅依赖 DataSource，避免与 KnowledgeModule 静态耦合/模块环） */
-  private knowledgeContextService?: KnowledgeInjectionService;
-  private get knowledgeService(): KnowledgeInjectionService {
-    if (!this.knowledgeContextService) {
-      this.knowledgeContextService = new KnowledgeInjectionService(this.dataSource);
+  /**
+   * 知识上下文 ContextPort（§5.7.1 / P0-3 章节生成接入）。
+   * 生产装配由 KnowledgeModule 注入（含子图端口与作者级限流）；单测直接 new 时按需懒建，
+   * 仅依赖 DataSource（不构建子图、不接限流），保证与模块解耦可测。
+   */
+  private fallbackContextPort?: KnowledgeContextService;
+  private get knowledgeContext(): KnowledgeContextService {
+    if (this.contextPort) return this.contextPort;
+    if (!this.fallbackContextPort) {
+      this.fallbackContextPort = new KnowledgeContextService(this.dataSource, NO_SUBGRAPH_PORT);
     }
-    return this.knowledgeContextService;
+    return this.fallbackContextPort;
   }
 
   /**
@@ -339,29 +367,76 @@ export class AiTaskProcessor {
   }
 
   /**
-   * 生成前知识上下文（接口契约 §5.7.1 / ContextPort 步 1）：
-   * - KNOWLEDGE_INJECTION 开启：服务端 resolveForGeneration 组装为唯一真源（替换前端快照路径），
+   * 生成前知识上下文（接口契约 §5.7.1 / P0-3）：ContextPort 为唯一组装实现。
+   * - `KNOWLEDGE_INJECTION` 开启：进程内调 `resolveForGeneration`（fail-open），把
+   *   subgraph_block / reference_blocks / setting_cards 映射为与旧注入等价的提示块，
    *   结果回写 input_summary.knowledge_injection 供审计/重放；前端预览退回「可选能力」。
-   * - 关闭：与改造前完全一致，直接采用前端快照（parseKnowledgeInjection，fail-open 空注入）。
+   * - 关闭：与改造前完全一致，直接采用前端快照（parseKnowledgeInjection，fail-open 空注入），
+   *   且不发生任何知识库/Redis 查询。
+   * - `partial_errors` 只记日志（不进提示、不阻断生成）；ContextPort 失败按空注入处理。
    */
   private async resolveKnowledgeInjection(
     task: AiTaskEntity,
     manager: EntityManager
-  ): Promise<KnowledgeInjection> {
+  ): Promise<{ injection: KnowledgeInjection; knowledgePromptBlock: string; subgraphPromptBlock: string }> {
     const summary = task.input_summary ?? {};
-    if (!env.KNOWLEDGE_INJECTION) return parseKnowledgeInjection(summary);
+    // 子图块真源仍是任务创建时快照（§7.2 不重复构建子图）；ContextPort 有块时优先
+    const snapshotSubgraph = parseSubgraphBlock(summary);
+    if (!env.KNOWLEDGE_INJECTION) {
+      const snapshot = parseKnowledgeInjection(summary);
+      return {
+        injection: snapshot,
+        knowledgePromptBlock: renderKnowledgePromptBlock(snapshot),
+        subgraphPromptBlock: snapshotSubgraph
+      };
+    }
+
     const entryIds = this.parseKnowledgeEntryIds(summary);
-    // 章节分支已校验 work_id 非空
-    const injection = await this.knowledgeService.resolveForGeneration(
-      task.created_by,
-      task.work_id!,
-      entryIds
-    );
+    const result = await this.resolveContextForGeneration(task, entryIds);
+    if (result?.meta.partial_errors?.length) {
+      this.logger.warn(
+        `知识上下文软失败（fail-open，不阻断生成）：task=${task.id} partial_errors=${result.meta.partial_errors.join(',')}`
+      );
+    }
+    const blocks = renderKnowledgeContextPromptBlocks(result);
+    const injection = result
+      ? knowledgeInjectionSchema.parse(knowledgeContextToInjection(result, entryIds))
+      : emptyKnowledgeInjection();
     if (entryIds.length > 0 || summary.knowledge_injection !== undefined) {
       task.input_summary = { ...summary, knowledge_injection: injection };
       await manager.save(task);
     }
-    return injection;
+    return {
+      injection,
+      knowledgePromptBlock: blocks.knowledgePromptBlock,
+      subgraphPromptBlock: blocks.subgraphPromptBlock || snapshotSubgraph
+    };
+  }
+
+  /**
+   * ContextPort 请求映射（§5.7.1 请求体）：
+   * - 只带作者显式点选的条目（extra_entry_ids）+ 旧注入预算（8 条 / 4000 字），
+   *   保证开启态不因接入 ContextPort 而少注入作者点选素材；
+   * - `include_subgraph=false`：子图仍用任务创建时快照（§7.2）。
+   */
+  private async resolveContextForGeneration(
+    task: AiTaskEntity,
+    entryIds: string[]
+  ): Promise<KnowledgeContextResult | null> {
+    const parsed = knowledgeContextRequestSchema.safeParse({
+      work_id: task.work_id!,
+      task_type: 'scene_write',
+      extra_entry_ids: entryIds,
+      include_subgraph: false,
+      max_entries: KNOWLEDGE_INJECTION_MAX_ENTRIES,
+      max_chars: KNOWLEDGE_INJECTION_MAX_CHARS
+    });
+    if (!parsed.success) {
+      this.logger.warn(`知识上下文请求非法（按空注入处理）：task=${task.id}`);
+      return null;
+    }
+    // 章节分支已校验 work_id 非空
+    return this.knowledgeContext.resolveForGeneration(task.created_by, task.work_id!, parsed.data);
   }
 
   /** 创建消费该队列的 BullMQ Worker（A8 在 main.ts 启动；测试可直接调用） */
@@ -474,10 +549,10 @@ export class AiTaskProcessor {
 
       const candidate = await this.model.generate({
         ...started.context,
-        knowledgePromptBlock: renderKnowledgePromptBlock(started.context.knowledgeInjection),
+        knowledgePromptBlock: started.context.knowledgePromptBlock,
         memoryPromptBlock: renderCharacterMemoryPromptBlock(started.context.memoryInjection),
-        // M3c-7 T08：子图渲染块填入 {{relation_subgraph}}；空串不插入标题
-        subgraphPromptBlock: parseSubgraphBlock(started.context.inputSummary)
+        // M3c-7 T08 / P0-3：ContextPort 子图块优先，回落任务创建时快照；空串不插入标题
+        subgraphPromptBlock: started.context.subgraphPromptBlock
       });
       const outcome = await this.finishSucceeded(started.context, candidate.candidateDocument);
       if (outcome.skipped) return; // 执行期间被取消
@@ -623,6 +698,7 @@ export class AiTaskProcessor {
           characters: memoryInjection.characters.map((item) => item.name)
         });
       }
+      const knowledge = await this.resolveKnowledgeInjection(task, manager);
       return {
         skipped: false,
         context: {
@@ -635,7 +711,9 @@ export class AiTaskProcessor {
           inputSummary: task.input_summary,
           baseVersion: task.base_version,
           baseDocument: chapter.document as ProseMirrorNode,
-          knowledgeInjection: await this.resolveKnowledgeInjection(task, manager),
+          knowledgeInjection: knowledge.injection,
+          knowledgePromptBlock: knowledge.knowledgePromptBlock,
+          subgraphPromptBlock: knowledge.subgraphPromptBlock,
           memoryInjection: memoryInjection
         }
       };

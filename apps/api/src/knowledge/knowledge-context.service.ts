@@ -9,7 +9,8 @@
 //
 // 边界：本步不做库务 Job（§5.7.2+ 属步 2/3），不做 entry→character 映射（同属挂载配置），
 // 焦点 id 原样交给子图 Facade，解析不到即空子图（D07 no_seed）。
-import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import type Redis from 'ioredis';
 import { DataSource } from 'typeorm';
 import {
   KNOWLEDGE_CONTEXT_TIMEOUT_MS,
@@ -27,6 +28,14 @@ import {
   type SubgraphRequest
 } from '@storyforge/contracts';
 import { WorkEntity } from '../database/work.entity';
+import { env } from '../config/env';
+import {
+  KNOWLEDGE_CONTEXT_RATE_LIMITER,
+  KNOWLEDGE_CONTEXT_RATE_WINDOW_SECONDS,
+  knowledgeContextRateLimitException,
+  resolveKnowledgeContextRateLimit,
+  tryAcquireKnowledgeContextRateLimit
+} from './knowledge-context-rate-limit';
 import {
   normalizeInjectionExcerpt,
   planKnowledgeInjection,
@@ -70,6 +79,10 @@ interface RetrieveRow {
 export interface KnowledgeContextServiceOptions {
   /** 整体软超时（毫秒），缺省 150ms（§5.7.1）；测试注入更短值验证超时路径 */
   timeoutMs?: number;
+  /** 作者级配额（次/窗口），缺省 env KNOWLEDGE_CONTEXT_RATE_LIMIT_PER_MINUTE；0 = 关闭 */
+  rateLimitPerMinute?: number;
+  /** 固定窗口秒数，缺省 60；测试注入更短窗口验证恢复路径 */
+  rateLimitWindowSeconds?: number;
 }
 
 /**
@@ -109,18 +122,55 @@ function escapeLike(value: string): string {
 
 @Injectable()
 export class KnowledgeContextService {
+  private readonly logger = new Logger(KnowledgeContextService.name);
   private readonly timeoutMs: number;
+  private readonly rateLimitPerMinute: number;
+  private readonly rateLimitWindowSeconds: number;
 
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(KNOWLEDGE_SUBGRAPH_PORT) private readonly subgraph: KnowledgeSubgraphPort,
-    options: KnowledgeContextServiceOptions = {}
+    options: KnowledgeContextServiceOptions = {},
+    /** 作者级限流 Redis 客户端（KnowledgeModule 装配；缺省/不可达时降级放行） */
+    @Optional()
+    @Inject(KNOWLEDGE_CONTEXT_RATE_LIMITER)
+    private readonly rateLimiter: Redis | null = null
   ) {
     this.timeoutMs = options.timeoutMs ?? KNOWLEDGE_CONTEXT_TIMEOUT_MS;
+    this.rateLimitPerMinute = resolveKnowledgeContextRateLimit(
+      options.rateLimitPerMinute ?? env.KNOWLEDGE_CONTEXT_RATE_LIMIT_PER_MINUTE
+    );
+    this.rateLimitWindowSeconds = options.rateLimitWindowSeconds ?? KNOWLEDGE_CONTEXT_RATE_WINDOW_SECONDS;
+  }
+
+  /**
+   * 章节生成链路（P0-3）：进程内自调同一组装实现，fail-open。
+   * - `KNOWLEDGE_INJECTION` 关闭：直接返回 null（零查询、零行为变化，与改造前一致）；
+   * - 任何失败（限流 429 / 归属 403 / DB 异常 / 组装异常）：记 warn 并返回 null，不阻断生成；
+   * - 成功：返回完整 `KnowledgeContextResult`，由调用方映射为提示块（partial_errors 只记日志）。
+   */
+  async resolveForGeneration(
+    authorId: string,
+    workId: string,
+    request: KnowledgeContextRequest
+  ): Promise<KnowledgeContextResult | null> {
+    if (!env.KNOWLEDGE_INJECTION) return null;
+    try {
+      return await this.assemble(authorId, request);
+    } catch (error) {
+      this.logger.warn(
+        `ContextPort 组装失败（fail-open，不阻断生成）：work=${workId} ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+      return null;
+    }
   }
 
   /** POST /api/knowledge/context：按作者归属组装知识上下文（只读） */
   async assemble(authorId: string, request: KnowledgeContextRequest): Promise<KnowledgeContextResult> {
+    // 作者级配额判定先于任何取数：超限直接 429，不消耗数据库查询
+    await this.assertRateLimit(authorId);
     const workId = request.work_id ?? null;
     if (workId) await this.assertWorkOwned(authorId, workId);
 
@@ -162,6 +212,27 @@ export class KnowledgeContextService {
         ...(partialErrors.length > 0 ? { partial_errors: partialErrors.slice(0, 5) } : {})
       }
     });
+  }
+
+  /** 作者级固定窗口限流（Redis）；0 = 关闭，Redis 不可达降级放行（可用性优先） */
+  private async assertRateLimit(authorId: string): Promise<void> {
+    if (this.rateLimitPerMinute <= 0) return;
+    const { allowed, retryAfterSeconds } = await tryAcquireKnowledgeContextRateLimit(
+      this.rateLimiter,
+      authorId,
+      {
+        max: this.rateLimitPerMinute,
+        windowSeconds: this.rateLimitWindowSeconds,
+        logger: this.logger
+      }
+    );
+    if (!allowed) {
+      throw knowledgeContextRateLimitException(
+        retryAfterSeconds,
+        this.rateLimitPerMinute,
+        this.rateLimitWindowSeconds
+      );
+    }
   }
 
   private async assertWorkOwned(authorId: string, workId: string): Promise<void> {

@@ -32,6 +32,8 @@ import {
 } from './selection-rewrite.provider';
 import { CharacterModule } from '../character/character.module';
 import { CollabModule } from '../collab/collab.module';
+// P0-3：章节生成路径进程内自调 ContextPort（KnowledgeModule 导出 KnowledgeContextService）
+import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { FeatureSettingsModule } from '../feature-settings/feature-settings.module';
 import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
 
@@ -59,6 +61,8 @@ import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
     AgentModule,
     forwardRef(() => CharacterModule),
     forwardRef(() => CollabModule),
+    // P0-3：知识上下文 ContextPort（§5.7.1）；KnowledgeModule 不反向依赖 AiTaskModule，无模块环
+    KnowledgeModule,
     // W28 P1 首批：选区提示词预算按作者生效值（功能设置）裁剪
     FeatureSettingsModule,
     // 批次 4：AI_SUBGRAPH_INJECTION 等敏感开关的运行态判定

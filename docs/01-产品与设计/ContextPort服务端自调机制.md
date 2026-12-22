@@ -1,6 +1,6 @@
 # ContextPort 服务端自调机制
 
-> 版本：v1.3 · 状态：设计探讨定稿（2026-12-17）；**步 1 最小闭环已落地（2026-12-20，见 §十一）；步 2 库务 Job 创建已交付（见 §11.5）；步 4 执行与消费已交付（见 §11.7）**；**逻辑卷 G · G2 必读**（2026-12-21；N2 后仍独立，不并入 [卷 G](./知识库-卷G-挂载Agent与库务.md)）  
+> 版本：v1.4 · 状态：设计探讨定稿（2026-12-17）；**步 1 最小闭环已落地（2026-12-20，见 §十一）；步 2 库务 Job 创建已交付（见 §11.5）；步 4 执行与消费已交付（见 §11.7）；P0-3 章节生成接入 + 作者级 429 已交付（2026-12-22，见 §十二）**；**逻辑卷 G · G2 必读**（2026-12-21；N2 后仍独立，不并入 [卷 G](./知识库-卷G-挂载Agent与库务.md)）  
 > 项目：StoryForgeAI  
 > 类型：编排 / 运行时机制  
 > 关联：  
@@ -292,4 +292,70 @@ writing | ai-task/     → Handler 只依赖 Port 接口
 | D29 | 执行前复核 Agent | 角色 Agent 不执行；不可用时回落系统兜底并回写 `knowledge_jobs.agent_id` |
 | 工具 | 迁移 `1762800003200` | 补注册 `kb.link_suggest` / `kb.consistency_check` |
 | 边界 | 不做前端进度页/SSE 新事件；不新增运行态开关；信任自动标仍默认 off（无自动 apply 路径） | 不改已合入迁移 |
+
+---
+
+## 十二、章节生成接入（P0-3，2026-12-22 已交付）
+
+> 本节只追加「章节生成主路径接入 ContextPort」与「作者级 429 限流」两项事实，不改写 §一–§十一 的历史结论。
+> 口径来源：[接口契约 §5.7.1](../02-技术与架构/接口契约.md) 与 [未完成功能盘点 §九](../03-规划与路线/未完成功能盘点-2026-12-18.md) P0-3。
+> 前置：§11.3「本步明确不做」列出的**预览限流（429）**在本步落地（配额取 **30 次/分钟**，见 §12.3），其余不做项不变。
+
+### 12.1 接入点
+
+| 层 | 文件 | 说明 |
+| --- | --- | --- |
+| 服务 | `apps/api/src/knowledge/knowledge-context.service.ts#resolveForGeneration` | 新增生成侧自调入口：`KNOWLEDGE_INJECTION` 关闭直接返回 `null`（零查询）；其余失败一律 catch → 记 `warn` → 返回 `null`（fail-open） |
+| 生成链路 | `apps/api/src/ai/ai-task.processor.ts#resolveKnowledgeInjection` | 章节生成不再调 `KnowledgeInjectionService.resolveForGeneration`，改为进程内调 ContextPort；`resolveContextForGeneration` 负责请求映射 |
+| 装配 | `apps/api/src/ai/ai-task.module.ts` + `knowledge.module.ts` | `AiTaskModule` 导入 `KnowledgeModule`（无反向依赖、无模块环）；`KnowledgeContextService` 改为 `useFactory` 显式装配（子图端口 + 限流客户端），并 `exports` 给 AI 模块 |
+| 单测隔离 | `ai-task.processor.ts#NO_SUBGRAPH_PORT` | 直接 `new AiTaskProcessor(...)` 时按需懒建 ContextPort（无子图端口、无限流），与模块解耦 |
+
+**请求映射**（`task_type='scene_write'`）：
+
+| 字段 | 取值 | 原因 |
+| --- | --- | --- |
+| `work_id` | 任务 `work_id` | 章节分支已校验非空 |
+| `extra_entry_ids` | `input_summary.entry_ids`（缺省回落前端快照 `refs[].entry_id`） | 与旧注入同源：作者显式点选 |
+| `max_entries` / `max_chars` | **8 / 4000**（沿用旧注入上限） | 避免接入后少注入作者点选素材；§5.7.1 的 800/6 默认仍用于 HTTP 与库务路径 |
+| `include_subgraph` | **false** | 子图仍在任务创建时构建一次（§7.2「不重复构建子图」），执行侧只复用快照 |
+
+### 12.2 提示块映射（与旧注入等价）
+
+| ContextPort 字段 | 落到 Prompt | 等价口径 |
+| --- | --- | --- |
+| `subgraph_block` | `subgraphPromptBlock`（`{{relation_subgraph}}`） | 非空时优先使用；为空时回落任务创建时的 `input_summary.subgraph.rendered`；两者皆空 → 空串、不插标题 |
+| `reference_blocks` | `knowledgePromptBlock` 的【参考素材】段 | 标题逐字沿用「【参考素材】（作者点选，请合理参考，勿逐字照抄）」，条目行 `- 《title》（类型中文标签）：snippet`，顺序即 `reference_blocks` 顺序 → 相同 fixture 下与旧 `renderKnowledgePromptBlock` **逐字相同** |
+| `setting_cards` | `knowledgePromptBlock` 末尾追加【设定速览】段（`- 《title》：bullet1；bullet2`） | 旧注入无此块；空数组不产出该段（空块不插标题） |
+| `meta.partial_errors` | **不进 Prompt** | 只记 `warn` 日志，不阻断生成（§五 fail-open 表） |
+| 结果快照 | 回写 `input_summary.knowledge_injection`（`refs` / `total_chars` / `dropped_entry_ids`） | 形状与旧注入一致（`source`：`retrieve` → `recommend`，其余 → `manual`；`dropped_entry_ids` = 点选但未进参考条的 id），`succeeded` 事件 meta 口径不变 |
+
+**关闭态零行为变化**：`KNOWLEDGE_INJECTION=false` 时不构造请求、不调 ContextPort、不查知识库表、不写 Redis 配额，直接沿用前端快照（`parseKnowledgeInjection`）与原 `renderKnowledgePromptBlock`。
+
+### 12.3 作者级 429 限流
+
+| 项 | 实现 |
+| --- | --- |
+| 设施 | 复用仓库既有 Redis 固定窗口设施（与 `editor/selection-task.service.ts` 同口径：INCR + 首次 EXPIRE，命令超时 150ms、不自动重连），key **按作者** `knowledge-context:rate:<authorId>`，与选区块 key 前缀隔离 |
+| 配额 | 默认 **30 次/分钟**；`KNOWLEDGE_CONTEXT_RATE_LIMIT_PER_MINUTE` 可调，**0 = 关闭**（测试/排障） |
+| 判定位置 | `KnowledgeContextService.assemble` 首行（先判定再取数）：超限直接 429，不消耗任何数据库查询 |
+| 响应 | HTTP 429，envelope `error.code=RATE_LIMITED`、可读 `message`、`details.subcode=KNOWLEDGE_CONTEXT_RATE_LIMITED` + `retry_after_seconds` / `max` / `window_seconds`；控制器同时补 `Retry-After` 头（与 `retry_after_seconds` 同值） |
+| 降级 | Redis 不可达 / 命令异常 → 记 `warn` **降级放行**（可用性优先，限流设施故障不阻断写作） |
+| 隔离 | 按作者分 key：一个作者超限不影响其他作者；`KNOWLEDGE_INJECTION=false` 的路径不进入 ContextPort，故不受配额影响 |
+| 生成路径 | 章节生成遇 429 等同 ContextPort 失败 → `resolveForGeneration` 返回 `null`（该次不注入知识，任务照常成功） |
+
+### 12.4 本步不做
+
+不新增数据库表 / 迁移；不新增运行态开关；不改 provider 装配与 `AI_MODEL_PROVIDER` 行为；不接 Context 短 TTL 缓存与 SSE `knowledge_meta` 侧车；不改 `docs/04`、`docs/05`。
+
+### 12.5 验证证据（2026-12-22，本地真实 PostgreSQL 17 + pgvector 0.8 / Redis 7）
+
+| 类型 | 用例 | 覆盖 |
+| --- | --- | --- |
+| 映射单测 | `apps/api/src/knowledge/knowledge-context-prompt.test.ts`（7） | 相同 fixture 下参考素材块与旧注入**逐字相等**、子图块独立槽位、设定卡顺序、空结果/`null` 空串、`partial_errors` 不进提示、快照映射 |
+| 服务单测 | `apps/api/src/knowledge/knowledge-context.service.test.ts`（7） | 与旧注入服务端到端等价、关闭态零查询、ContextPort 失败 fail-open、子图软失败只进 meta、429 窗口/按作者隔离/`0` 关闭/生成路径遇 429 fail-open |
+| 限流单测 | `apps/api/src/knowledge/knowledge-context-rate-limit.test.ts`（7） | 窗口计数与 `retry_after` 递减、窗口滚动恢复、作者隔离、`max=0` 不触 Redis、无客户端/异常降级放行、429 错误体与 `Retry-After` 取值 |
+| 生成链路单测 | `apps/api/src/ai/ai-task.processor.test.ts`（+4，共 20） | 开启态经 ContextPort 组装（作者/作品/点选条目透传、`include_subgraph=false`）、关闭态不调用且无 `knowledge_*` 查询、ContextPort 抛错 fail-open 仍 succeeded、`partial_errors` 不污染提示 |
+| 生成链路 e2e | `apps/api/test/knowledge-context-generation.e2e-spec.ts`（3） | 真实 DI 装配下章节生成走 ContextPort 并回写快照、关闭态不调 ContextPort 且无知识库查询、连续请求 429（含 `Retry-After`）后窗口恢复 |
+| 回归 | `test/knowledge-context.e2e-spec.ts`（9）、`test/ai-task.e2e-spec.ts`（10）、`test/selection-task.e2e-spec.ts`（13）、`src/knowledge/knowledge-agent-job.executor.test.ts`（14）、`src/knowledge/knowledge-injection.test.ts`（14） | 既有 ContextPort / 任务 / 选区用例全绿 |
+
 
