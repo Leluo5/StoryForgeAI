@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.25 · 状态：生效（2026-12-23）
+> 版本：v5.27 · 状态：生效（2026-12-23）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -92,6 +92,7 @@
 
 ## 四、最近变更
 
+- v5.27（2026-12-23）角色图谱规格闭环批次 5 T5.2 落地：图事件 `replay` 在客户端游标大于服务端当前 `seq` 时按重放窗口失效返回 `truncated`，SSE 复用既有 `resync` 分支下发重同步帧并重置去重基线（补「游标 > seq」与「正常续传」两例，零契约、零迁移、无新增开关）
 - v5.26（2026-12-23）角色图谱规格闭环：D-1 至 D-4 拍板回写（B / A 600 ms 防抖 + 切换前 flush / A `is_disabled` / A 回退并计数）；批次 2 仅 T2.1 落地——视图创建契约新增可选 `auto_add_active`（默认 `true`，旧客户端不传行为不变），控制器透传服务层，补契约与控制器测试；T2.2–T2.5 未实施，零迁移、无新增开关
 - v5.25（2026-12-23）角色图谱规格闭环批次 1 落地：`CharacterViewService` 新增事务内默认视图成员写入，手工创建 / AI 候选确认 / 导入提交 / 出场建档统一进入默认视图，确认与导入链路提交后按现有事件口径发 `node_upsert` / `edge_upsert`（新增 8 例集成测试，零迁移、无新增开关）
 - v5.24（2026-12-23）子图预览前端入口：角色版图新增「子图预览」面板与 `/works/:workId/subgraph/preview` 客户端，阵营切片多选取自当前作品角色 `faction`（≤3、去空白去重），非空即传 `faction_names` 触发策略 D，展示 `meta.strategy`（D 明示）与 `no_seed`；清空选择后请求回到原有策略

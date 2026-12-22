@@ -49,8 +49,9 @@ export interface GraphEventReplayResult {
   events: CharacterGraphChangeEvent[];
   currentSeq: number;
   /**
-   * 客户端游标早于保留窗口（中间事件已被裁剪）：
-   * 端点应发 resync 帧让客户端重拉 board，而不是继续增量合并。
+   * 重放窗口失效：游标早于保留窗口（中间事件已被裁剪），或游标越过服务端当前 seq
+   * （计数重建 / Stream 过期后旧游标不可信）。端点应发 resync 帧让客户端重拉 board，
+   * 而不是继续增量合并。
    */
   truncated: boolean;
 }
@@ -237,7 +238,8 @@ export class CharacterGraphEventBus implements OnModuleInit, OnModuleDestroy {
 
   /**
    * 重放：读取保留窗口内 seq > sinceSeq 的事件。
-   * sinceSeq 为 null/undefined 时只返回当前 seq（首次连接基线，不补历史）。
+   * sinceSeq 为 null/undefined 时只返回当前 seq（首次连接基线，不补历史）；
+   * sinceSeq 大于当前 seq 时旧游标不可信，按窗口失效返回 truncated（端点回 resync）。
    */
   async replay(workId: string, sinceSeq?: number | null): Promise<GraphEventReplayResult> {
     const state = this.state(workId);
@@ -268,8 +270,11 @@ export class CharacterGraphEventBus implements OnModuleInit, OnModuleDestroy {
     if (sinceSeq === null || sinceSeq === undefined) {
       return { events: [], currentSeq, truncated: false };
     }
+    // 游标越过服务端当前 seq（计数重建 / Stream 过期 / 换库后的旧游标）：无法判断缺口，
+    // 与保留窗口失效同口径处理，交由端点发 resync 让客户端重拉 board。
+    const aheadOfSeq = sinceSeq > currentSeq;
     const oldestSeq = events.length > 0 ? events[0]!.seq : null;
-    const truncated = oldestSeq !== null && oldestSeq > sinceSeq + 1;
+    const truncated = aheadOfSeq || (oldestSeq !== null && oldestSeq > sinceSeq + 1);
     return {
       events: truncated ? [] : events.filter((event) => event.seq > sinceSeq),
       currentSeq,

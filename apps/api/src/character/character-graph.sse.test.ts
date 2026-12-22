@@ -11,7 +11,7 @@ import { CharacterGraphSseService } from './character-graph.sse';
 import { CharacterService } from './character.service';
 
 // P1-10：图 SSE 端点（真实 PostgreSQL + Redis）
-// 覆盖：帧格式 / Last-Event-ID 与 since_seq 重放 / 鉴权与跨作品隔离 / 实时推送去重 / 窗口失效 resync / 无变更不推。
+// 覆盖：帧格式 / Last-Event-ID 与 since_seq 重放 / 鉴权与跨作品隔离 / 实时推送去重 / 窗口失效与游标越界 resync / 无变更不推。
 
 let fixture: WritingFixture;
 let redis: Redis;
@@ -177,6 +177,54 @@ describe('CharacterGraphSseService.handleEvents · 帧与重放', () => {
     const frames = parseFrames(chunks);
     expect(frames.map((frame) => frame.type)).toEqual(['snapshot', 'resync']);
     expect((frames[1]!.data.payload as { reason: string }).reason).toBe('replay_window_exceeded');
+    triggerClose();
+  });
+
+  it('游标大于服务端当前 seq（计数重建后的旧游标）→ 同口径 resync，且后续实时事件不被吞', async () => {
+    await publish(3);
+    const { res, chunks } = makeResponse();
+    const { req, triggerClose } = makeRequest();
+    await sse.handleEvents({
+      authorId: fixture.authorId,
+      workId: fixture.workId,
+      viewId,
+      request: req,
+      response: res,
+      lastEventId: '100'
+    });
+    const frames = parseFrames(chunks);
+    expect(frames.map((frame) => frame.type)).toEqual(['snapshot', 'resync']);
+    // 帧 id 回落到服务端当前 seq，客户端据此重拉 board 并从当前 seq 续传
+    expect(frames.map((frame) => frame.id)).toEqual(['3', '3']);
+    expect((frames[1]!.data.payload as { reason: string }).reason).toBe('replay_window_exceeded');
+
+    // 去重基线重置为当前 seq：游标越界不会把 seq 4 当作已送达
+    await publish(1);
+    await waitFor(() => parseFrames(chunks).length === 3);
+    expect(parseFrames(chunks)[2]!.id).toBe('4');
+    triggerClose();
+  });
+
+  it('游标落后于当前 seq 且窗口完整 → 正常续传（按 seq 升序补发，无 resync）', async () => {
+    await publish(3);
+    const { res, chunks } = makeResponse();
+    const { req, triggerClose } = makeRequest();
+    await sse.handleEvents({
+      authorId: fixture.authorId,
+      workId: fixture.workId,
+      viewId,
+      request: req,
+      response: res,
+      lastEventId: '1'
+    });
+    const frames = parseFrames(chunks);
+    expect(frames.map((frame) => frame.type)).toEqual(['snapshot', 'node_upsert', 'node_upsert']);
+    expect(frames.map((frame) => frame.id)).toEqual(['3', '2', '3']);
+
+    // 续传后实时链路继续从当前 seq 推进，不重复补发已送达事件
+    await publish(1);
+    await waitFor(() => parseFrames(chunks).length === 4);
+    expect(parseFrames(chunks)[3]!.id).toBe('4');
     triggerClose();
   });
 });
