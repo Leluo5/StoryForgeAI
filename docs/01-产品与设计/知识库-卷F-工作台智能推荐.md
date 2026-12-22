@@ -1,6 +1,6 @@
 # 知识库 · 卷 F · 工作台智能推荐
 
-> 版本：v1.0 · 状态：**N2 合并卷**（2026-12-21）  
+> 版本：v1.1 · 状态：**N2 合并卷**（2026-12-21）；**2026-12-22 回写：分层软召回 A–E 已落到 ContextPort 检索服务**（见第四部 §三 实现注记）
 > 项目：StoryForgeAI  
 > 类型：产品 / 交互 / 接口设计（卷 F 单卷权威）  
 > 合并策略：**N2** — 本文件为卷 F 唯一正文；历史六文件改为 stub  
@@ -1017,6 +1017,7 @@ Fail-open：`code=0` 且 `items=[]` 或返回 stale 缓存，**不**用 5xx 打�
 | 版本 | 日期 | 说明 |
 |------|------|------|
 | v1.0 | 2026-11-28 | 首版：在 v1.0 基线之上整理信号、召回、交互、个性化与三期切片 |
+| v1.1 | 2026-12-22 | 第四部 §三 回写实现注记：分层软召回 A–E 落到 `knowledge-recall.service.ts`，参数 / 命中原因 / 分数 / 去重 / 配额口径与开关 `KNOWLEDGE_RECALL_LAYERED`（service-only，默认关） |
 
 ---
 
@@ -1115,6 +1116,30 @@ interface CandidateFetchOptions {
   preferWorkRatio?: number;    // 0.7 → 至少 70% 名额尝试来自 work+scene
 }
 ```
+
+> **实现注记（2026-12-22，P1 分层软召回 A–E）**
+>
+> - **落点**：五档取数在 `apps/api/src/knowledge/knowledge-recall.service.ts`（`KnowledgeRecallService`），
+>   由 ContextPort 参考素材组装（`knowledge-context.service.ts#collectReferenceBlocks`）调用：
+>   `reference_blocks.source='retrieve'` 的条目改为按 A–E 命中并带分数排序；`extra` / `pin` 仍是更高优先级的硬来源。
+> - **取数**：一条 SQL 用 `UNION ALL` 表达 A–E，每档独立 `ORDER BY updated_at DESC, id` + `LIMIT`；
+>   标签命中与「可引用」判定各用一次 CTE 聚合，**不按行回查**（单次调用 1 条 SQL）。
+> - **参数**：默认值即上文 `CandidateFetchOptions`（80 / 40 / true / 0.7），越界夹紧；
+>   可由 `KNOWLEDGE_RECALL_MAX_CANDIDATES`、`KNOWLEDGE_RECALL_WORK_TAG_LIMIT`、
+>   `KNOWLEDGE_RECALL_PREFER_WORK_RATIO`、`KNOWLEDGE_RECALL_INCLUDE_GLOBAL` 覆盖（无新增表）。
+> - **命中原因与分数**：A `work_tag_overlap` / B `work_recent_update` / C `work_citable` /
+>   D `global_tag_overlap` / E `global_recent_update`；分数 = 层基础分
+>   （A 0.80 > C 0.65 > B 0.50 > D 0.40 > E 0.25）+ 标签命中（每个 +0.05，最多 3 个）+ 近 7 天 +0.05，夹在 0–1。
+>   同一 `id` 多层命中只保留一次（主档位取最小字母，`tiers` 记录全部命中层）。
+> - **配额**：`workTagLimit` 只约束 A 层；B/C 仍按各自建议上限；总量按 `maxCandidates` 裁剪，
+>   `preferWorkRatio` 决定 work 层保底名额（80×0.7=56），global 补足；`includeGlobal=false` 时 D/E 一条不进。
+> - **最小闭合（假设）**：A 层的 `workTags ∪ chapterTags ∪ windowTagHints` 在 ContextPort 请求里没有独立字段，
+>   按现有请求取 `tag_filter.tags ∪ extra_context_tags`；无 query 且无标签时不跑 A–E（避免「近 30 天更新」把全库带进上下文，
+>   与 §5.7.1「无信号只取置顶」一致）。
+> - **灰度**：新开关键 `KNOWLEDGE_RECALL_LAYERED`（`RUNTIME_FLAG_BINDINGS` 的 service-only 项，默认 `false`）；
+>   关闭即回退改造前的单档 SQL（置顶 > 标签命中 > 更新时间），零行为变化；按作者 / 作品白名单放量与回滚，详见
+>   [接口契约 §5.7.1](../02-技术与架构/接口契约.md#571-组装知识上下文contextport) 与 [ContextPort 服务端自调机制](./ContextPort服务端自调机制.md) §12.6。
+> - **本批未改**：推荐端点 `recommendation.service.loadPoolCandidates` 仍按 `updated_at` 取满配额（A–E 本次只接 ContextPort 检索）。
 
 ---
 
