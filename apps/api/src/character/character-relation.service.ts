@@ -18,6 +18,7 @@ import { WorkEntity } from '../database/work.entity';
 import { AuditService } from '../revision/audit.service';
 import { env } from '../config/env';
 import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
+import { CharacterGraphEventBus } from './character-graph.events';
 import { computePairKey } from './character-candidate.normalize';
 
 // F2 §5.3：关系颜色按类型顺序轮转；调色板 8 色
@@ -79,7 +80,11 @@ export interface TemporalRelationInput {
 export class CharacterRelationTypeService {
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
-    @Inject(AuditService) private readonly audit: AuditService
+    @Inject(AuditService) private readonly audit: AuditService,
+    /** P1-10：关系类型变化影响整图边渲染（edge_rebuild）；缺省注入时不发布 */
+    @Optional()
+    @Inject(CharacterGraphEventBus)
+    private readonly graphEvents: CharacterGraphEventBus | null = null
   ) {}
 
   private async assertOwnedWork(manager: EntityManager, authorId: string, workId: string): Promise<void> {
@@ -104,7 +109,7 @@ export class CharacterRelationTypeService {
       }
     }
 
-    return this.dataSource.transaction(async (manager) => {
+    const saved = await this.dataSource.transaction(async (manager) => {
       await this.assertOwnedWork(manager, authorId, workId);
       const repo = manager.getRepository(CharacterRelationTypeEntity);
       const entity = repo.create({
@@ -119,18 +124,26 @@ export class CharacterRelationTypeService {
         is_builtin: false,
         sort_order: input.sort_order ?? 100
       });
-      const saved = await repo.save(entity);
+      const created = await repo.save(entity);
       await this.audit.record(
         authorId,
         'relation_type_create',
         'relation_type',
-        saved.id,
-        { label: saved.label, group_key: saved.group_key, directed: saved.directed },
+        created.id,
+        { label: created.label, group_key: created.group_key, directed: created.directed },
         workId,
         manager
       );
-      return saved;
+      return created;
     });
+    // P1-10：新增关系类型 → 版图边渲染整体重算（edge_rebuild）
+    await this.graphEvents?.publish({
+      workId,
+      type: 'edge_rebuild',
+      source: 'relation_type',
+      reason: 'relation_type_created'
+    });
+    return saved;
   }
 
   async update(
@@ -139,7 +152,7 @@ export class CharacterRelationTypeService {
     typeId: string,
     input: Partial<RelationTypeInput>
   ): Promise<CharacterRelationTypeEntity> {
-    return this.dataSource.transaction(async (manager) => {
+    const outcome = await this.dataSource.transaction(async (manager) => {
       await this.assertOwnedWork(manager, authorId, workId);
       const repo = manager.getRepository(CharacterRelationTypeEntity);
       const type = await repo.findOneBy({ id: typeId, work_id: workId });
@@ -155,6 +168,16 @@ export class CharacterRelationTypeService {
           throw new ConflictException({ code: 'RELATION_TYPE_HAS_INSTANCES', message: '类型已有实例，禁止修改方向' });
         }
       }
+
+      // P1-10：仅类型渲染字段变化才推（无变更不推）
+      const before = [
+        type.label,
+        type.group_key,
+        type.group_label,
+        String(type.sort_order),
+        type.directed ? '1' : '0',
+        type.reverse_label ?? ''
+      ].join('\u001f');
 
       // 内置类型允许改名/改 group，但不允许删
       if (input.label !== undefined) type.label = input.label.trim();
@@ -178,8 +201,25 @@ export class CharacterRelationTypeService {
         workId,
         manager
       );
-      return saved;
+      const after = [
+        saved.label,
+        saved.group_key,
+        saved.group_label,
+        String(saved.sort_order),
+        saved.directed ? '1' : '0',
+        saved.reverse_label ?? ''
+      ].join('\u001f');
+      return { saved, changed: before !== after };
     });
+    if (outcome.changed) {
+      await this.graphEvents?.publish({
+        workId,
+        type: 'edge_rebuild',
+        source: 'relation_type',
+        reason: 'relation_type_updated'
+      });
+    }
+    return outcome.saved;
   }
 
   async delete(authorId: string, workId: string, typeId: string): Promise<void> {
@@ -208,6 +248,13 @@ export class CharacterRelationTypeService {
         manager
       );
     });
+    // P1-10：删除关系类型 → 版图边渲染整体重算
+    await this.graphEvents?.publish({
+      workId,
+      type: 'edge_rebuild',
+      source: 'relation_type',
+      reason: 'relation_type_deleted'
+    });
   }
 }
 
@@ -222,7 +269,11 @@ export class CharacterRelationService {
     /** 批次 4（敏感）：CHARACTER_TEMPORAL_RELATIONS 运行态判定；缺省注入（单测直接 new）时回落 env 直读 */
     @Optional()
     @Inject(RuntimeFlagsService)
-    private readonly runtimeFlags: RuntimeFlagsService | null = null
+    private readonly runtimeFlags: RuntimeFlagsService | null = null,
+    /** P1-10：关系实例变化发布 edge_upsert；缺省注入时不发布 */
+    @Optional()
+    @Inject(CharacterGraphEventBus)
+    private readonly graphEvents: CharacterGraphEventBus | null = null
   ) {}
 
   /** 批次 4：开关只决定区间写入与按章过滤，不改关系本身的读写语义 */
@@ -249,7 +300,7 @@ export class CharacterRelationService {
     workId: string,
     input: RelationInput
   ): Promise<RelationCreateResult> {
-    return this.dataSource.transaction(async (manager) => {
+    const outcome = await this.dataSource.transaction(async (manager) => {
       await this.assertOwnedWork(manager, authorId, workId);
       if (input.source_id === input.target_id) {
         throw new BadRequestException({ code: 'RELATION_SELF', message: '不能与自己建立关系' });
@@ -317,6 +368,18 @@ export class CharacterRelationService {
       );
       return { created: true, id: saved.id };
     });
+    // P1-10：新建边 → 源角色出边重算（重复创建 created=false 不推）
+    if (outcome.created) {
+      await this.graphEvents?.publish({
+        workId,
+        type: 'edge_upsert',
+        characterId: input.source_id,
+        relationId: outcome.id,
+        source: 'relation',
+        reason: 'relation_created'
+      });
+    }
+    return outcome;
   }
 
   async update(
@@ -325,11 +388,14 @@ export class CharacterRelationService {
     relationId: string,
     input: Partial<RelationInput>
   ): Promise<CharacterRelationEntity> {
-    return this.dataSource.transaction(async (manager) => {
+    const outcome = await this.dataSource.transaction(async (manager) => {
       await this.assertOwnedWork(manager, authorId, workId);
       const repo = manager.getRepository(CharacterRelationEntity);
       const rel = await repo.findOneBy({ id: relationId, work_id: workId });
       if (!rel) throw new NotFoundException('关系不存在');
+
+      // P1-10：写入前快照（无可见变更不推）
+      const before = [rel.label, rel.color, rel.line_style, rel.tag, rel.reverse_label ?? ''].join('\u001f');
 
       if (input.label !== undefined) rel.label = input.label.trim();
       if (input.color !== undefined) rel.color = input.color.trim();
@@ -353,16 +419,30 @@ export class CharacterRelationService {
         workId,
         manager
       );
-      return saved;
+      const after = [saved.label, saved.color, saved.line_style, saved.tag, saved.reverse_label ?? ''].join('\u001f');
+      return { saved, changed: before !== after };
     });
+    if (outcome.changed) {
+      await this.graphEvents?.publish({
+        workId,
+        type: 'edge_upsert',
+        characterId: outcome.saved.source_id,
+        relationId: outcome.saved.id,
+        source: 'relation',
+        reason: 'relation_updated'
+      });
+    }
+    return outcome.saved;
   }
 
   async delete(authorId: string, workId: string, relationId: string): Promise<void> {
+    let sourceId: string | null = null;
     await this.dataSource.transaction(async (manager) => {
       await this.assertOwnedWork(manager, authorId, workId);
       const repo = manager.getRepository(CharacterRelationEntity);
       const rel = await repo.findOneBy({ id: relationId, work_id: workId });
       if (!rel) throw new NotFoundException('关系不存在');
+      sourceId = rel.source_id;
       await repo.delete({ id: relationId });
       await this.audit.record(
         authorId,
@@ -373,6 +453,15 @@ export class CharacterRelationService {
         workId,
         manager
       );
+    });
+    // P1-10：删边按「源角色出边重算」处理（与 edge_upsert 语义一致）
+    await this.graphEvents?.publish({
+      workId,
+      type: 'edge_upsert',
+      ...(sourceId ? { characterId: sourceId } : {}),
+      relationId,
+      source: 'relation',
+      reason: 'relation_deleted'
     });
   }
 
@@ -430,7 +519,7 @@ export class CharacterRelationService {
     characterId: string,
     input: TemporalRelationInput
   ): Promise<{ created: boolean; id: string }> {
-    return this.dataSource.transaction(async (manager) => {
+    const outcome = await this.dataSource.transaction(async (manager) => {
       await this.assertOwnedWork(manager, authorId, workId);
       if (characterId === input.target_id) {
         throw new BadRequestException({ code: 'RELATION_SELF', message: '不能与自己建立关系' });
@@ -520,6 +609,16 @@ export class CharacterRelationService {
       );
       return { created: true, id: saved.id };
     });
+    // P1-10：时序关系新增同样进入版图（作品级 edge_upsert）
+    await this.graphEvents?.publish({
+      workId,
+      type: 'edge_upsert',
+      characterId,
+      relationId: outcome.id,
+      source: 'relation',
+      reason: 'relation_created'
+    });
+    return outcome;
   }
 
   /**
@@ -572,13 +671,14 @@ export class CharacterRelationService {
     relationId: string,
     input: { valid_to_position?: number | null; change_reason?: string }
   ): Promise<CharacterRelationEntity> {
-    return this.dataSource.transaction(async (manager) => {
+    const outcome = await this.dataSource.transaction(async (manager) => {
       await this.assertOwnedWork(manager, authorId, workId);
       const repo = manager.getRepository(CharacterRelationEntity);
       const rel = await repo.findOneBy({ id: relationId, work_id: workId });
       if (!rel || (rel.source_id !== characterId && rel.target_id !== characterId)) {
         throw new NotFoundException('关系不存在');
       }
+      const rangeChanged = input.valid_to_position !== undefined;
 
       if (input.change_reason !== undefined) rel.change_reason = input.change_reason;
 
@@ -628,7 +728,19 @@ export class CharacterRelationService {
         workId,
         manager
       );
-      return saved;
+      return { saved, rangeChanged };
     });
+    // P1-10：区间调整会改变「当前章节视图」的可见边（只改 change_reason 不推）
+    if (outcome.rangeChanged) {
+      await this.graphEvents?.publish({
+        workId,
+        type: 'edge_upsert',
+        characterId: outcome.saved.source_id,
+        relationId: outcome.saved.id,
+        source: 'relation',
+        reason: 'relation_range_updated'
+      });
+    }
+    return outcome.saved;
   }
 }
