@@ -17,6 +17,8 @@ export * from './consistency';
 export * from './draft-origin';
 export * from './work-backup';
 export * from './character';
+// P1-10 角色版图实时更新：GraphChangeEvent + 图 SSE 订阅契约
+export * from './character-graph';
 export * from './character-anchor';
 export * from './character-ai';
 export * from './character-portability';

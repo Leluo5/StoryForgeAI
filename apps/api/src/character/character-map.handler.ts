@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { CharacterEntity } from '../database/character.entity';
@@ -7,6 +7,7 @@ import { CharacterRelationTypeEntity } from '../database/character-relation-type
 import { seedCharacterRelationTypes } from '../database/character-relation-type.seed';
 import { AuditService } from '../revision/audit.service';
 import { computePairKey } from './character-candidate.normalize';
+import { CharacterGraphEventBus } from './character-graph.events';
 import {
   CHARACTER_MAP_EXISTING_RELATION_LIMIT,
   CHARACTER_MAP_MODEL_PROVIDER,
@@ -47,7 +48,11 @@ export class CharacterMapTaskHandler {
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(AuditService) private readonly audit: AuditService,
-    @Inject(CHARACTER_MAP_MODEL_PROVIDER) private readonly model: CharacterMapModelProvider
+    @Inject(CHARACTER_MAP_MODEL_PROVIDER) private readonly model: CharacterMapModelProvider,
+    /** P1-10：AI 建图落库后发布 edge_rebuild（批量新增边，一次整图重算）；缺省注入不发布 */
+    @Optional()
+    @Inject(CharacterGraphEventBus)
+    private readonly graphEvents: CharacterGraphEventBus | null = null
   ) {}
 
   async handle(context: CharacterMapTaskContext): Promise<CharacterMapHandleResult> {
@@ -101,7 +106,7 @@ export class CharacterMapTaskHandler {
       existingRelations
     });
 
-    return this.dataSource.transaction(async (manager) => {
+    const result = await this.dataSource.transaction(async (manager) => {
       const relRepo = manager.getRepository(CharacterRelationEntity);
       const fallbackType = types[0] ?? null;
 
@@ -174,6 +179,17 @@ export class CharacterMapTaskHandler {
         relations_skipped_unknown_type: unknownType
       };
     });
+    // P1-10：批量新增边后发一次 edge_rebuild（卷 S3 §3.2「批量导入结束 rebuild 一次」），
+    // 避免逐条 edge_upsert 造成版图连闪；无新增边不推。
+    if (result.relations_created > 0) {
+      await this.graphEvents?.publish({
+        workId,
+        type: 'edge_rebuild',
+        source: 'character_map',
+        reason: 'character_map_applied'
+      });
+    }
+    return result;
   }
 
   /** 任务失败时无草稿可标（建图直接落库），best-effort 空实现 */
