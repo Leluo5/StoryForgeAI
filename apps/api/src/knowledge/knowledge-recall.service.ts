@@ -38,6 +38,16 @@ export interface KnowledgeRecallParams {
   /** 已带入 / 已置顶的条目 id，不再重复召回 */
   excluded?: string[];
   options?: KnowledgeRecallOptions;
+  /**
+   * 是否随召回返回候选元信息（tags slug / search_text）。
+   * 默认 false：ContextPort 只需要正文摘录；推荐端点复用时置 true，避免二次查询。
+   */
+  include_meta?: boolean;
+  /**
+   * 是否把角色类条目（entry_type='character'）纳入候选。
+   * 默认 false：ContextPort 与子图块按角色去重；推荐端点沿用改造前池口径（含角色）时置 true。
+   */
+  include_character_entries?: boolean;
 }
 
 export interface KnowledgeRecallMeta {
@@ -100,7 +110,9 @@ export class KnowledgeRecallService {
       workRecentLimit: recallTierLimit('B', resolved),
       citableLimit: recallTierLimit('C', resolved),
       globalTagLimit: recallTierLimit('D', resolved),
-      globalRecentLimit: recallTierLimit('E', resolved)
+      globalRecentLimit: recallTierLimit('E', resolved),
+      includeMeta: params.include_meta === true,
+      includeCharacterEntries: params.include_character_entries === true
     });
 
     const merged = mergeRecallRows(rows, { now: resolved.now });
@@ -146,6 +158,8 @@ export class KnowledgeRecallService {
     citableLimit: number;
     globalTagLimit: number;
     globalRecentLimit: number;
+    includeMeta: boolean;
+    includeCharacterEntries: boolean;
   }): Promise<KnowledgeRecallRow[]> {
     const values: unknown[] = [input.authorId, input.workId, input.tags, input.excluded, [...KNOWLEDGE_RECALL_CITABLE_TAGS]];
     const bind = (value: unknown): string => {
@@ -184,6 +198,27 @@ export class KnowledgeRecallService {
     }
     if (branches.length === 0) return [];
 
+    const characterFilter = input.includeCharacterEntries ? '' : "AND e.entry_type <> 'character'";
+    const layeredCte = `
+      layered AS (
+        ${branches.join('\n        UNION ALL\n        ')}
+      )`;
+    const metaCte = input.includeMeta
+      ? `,
+      candidate_meta AS (
+        SELECT l.id, e.search_text,
+               COALESCE(array_agg(DISTINCT t.slug) FILTER (WHERE t.slug IS NOT NULL), '{}') AS tags
+          FROM (SELECT DISTINCT id FROM layered) l
+          JOIN knowledge_entries e ON e.id = l.id
+          LEFT JOIN knowledge_entry_tags et ON et.entry_id = l.id
+          LEFT JOIN knowledge_tags t ON t.id = et.tag_id
+         GROUP BY l.id, e.search_text
+      )`
+      : '';
+    const finalSelect = input.includeMeta
+      ? `SELECT l.*, m.tags, m.search_text FROM layered l JOIN candidate_meta m ON m.id = l.id`
+      : `SELECT * FROM layered`;
+
     const sql = `
       WITH tag_hits AS (
         SELECT et.entry_id, count(*)::int AS cnt
@@ -204,7 +239,7 @@ export class KnowledgeRecallService {
         SELECT e.id, e.title, e.entry_type, e.original_text, e.updated_at, e.pinned
           FROM knowledge_entries e
          WHERE e.deleted_at IS NULL
-           AND e.entry_type <> 'character'
+           ${characterFilter}
            AND (
              (e.owner_id = $1 AND e.library_scope = 'work' AND e.work_id = $2)
              OR e.id IN (
@@ -217,21 +252,24 @@ export class KnowledgeRecallService {
         SELECT e.id, e.title, e.entry_type, e.original_text, e.updated_at, e.pinned
           FROM knowledge_entries e
          WHERE e.deleted_at IS NULL
-           AND e.entry_type <> 'character'
+           ${characterFilter}
            AND e.owner_id = $1
            AND e.library_scope = 'global'
            AND COALESCE(e.visibility, 'global') = 'global'
-      )
-      SELECT * FROM (
-        ${branches.join('\n        UNION ALL\n        ')}
-      ) layered
+      ),
+      ${layeredCte}${metaCte}
+      ${finalSelect}
     `;
 
     const rows = (await this.dataSource.query(sql, values)) as KnowledgeRecallRow[];
     return rows.map((row) => ({
       ...row,
       pinned: Boolean(row.pinned),
-      tag_hits: Number(row.tag_hits) || 0
+      tag_hits: Number(row.tag_hits) || 0,
+      ...(row.tags ? { tags: (row.tags as string[]).filter((tag) => typeof tag === 'string') } : {}),
+      ...(row.search_text !== undefined && row.search_text !== null
+        ? { search_text: String(row.search_text) }
+        : {})
     }));
   }
 }

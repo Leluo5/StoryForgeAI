@@ -392,4 +392,61 @@ describe('KnowledgeRecallService 配额与性能', () => {
     });
     expect(hits).toEqual([]);
   });
+
+  it('include_meta=true：同一条 SQL 返回 tags 与 search_text（供推荐候选池复用）', async () => {
+    const id = await seedEntry({ scope: 'work', title: '元信息', tags: ['玄幻', '修真'], ageDays: 1 });
+    const spy = vi.spyOn(fixture.dataSource, 'query');
+    const { hits } = await service.recall({
+      authorId: fixture.authorId,
+      workId: fixture.workId,
+      scope: 'work',
+      tags: ['玄幻'],
+      include_meta: true
+    });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const hit = hits.find((item) => item.id === id)!;
+    expect([...(hit.tags ?? [])].sort()).toEqual(['修真', '玄幻']);
+    expect(hit.search_text).toContain('元信息');
+  });
+
+  it('默认不带元信息（ContextPort 路径不多查 tags / search_text）', async () => {
+    const id = await seedEntry({ scope: 'work', title: '无元信息', tags: ['玄幻'], ageDays: 1 });
+    const { hits } = await service.recall({
+      authorId: fixture.authorId,
+      workId: fixture.workId,
+      scope: 'work',
+      tags: ['玄幻']
+    });
+    const hit = hits.find((item) => item.id === id)!;
+    expect(hit.tags).toBeUndefined();
+    expect(hit.search_text).toBeUndefined();
+  });
+
+  it('include_character_entries=true：角色条目进池；默认排除', async () => {
+    const characterId = await seedEntry({
+      scope: 'work',
+      entryType: 'character',
+      title: '角色候选',
+      tags: ['玄幻'],
+      ageDays: 1
+    });
+
+    const excluded = await service.recall({
+      authorId: fixture.authorId,
+      workId: fixture.workId,
+      scope: 'work',
+      tags: ['玄幻']
+    });
+    expect(excluded.hits.map((hit) => hit.id)).not.toContain(characterId);
+
+    const included = await service.recall({
+      authorId: fixture.authorId,
+      workId: fixture.workId,
+      scope: 'work',
+      tags: ['玄幻'],
+      include_character_entries: true
+    });
+    expect(included.hits.map((hit) => hit.id)).toContain(characterId);
+  });
 });

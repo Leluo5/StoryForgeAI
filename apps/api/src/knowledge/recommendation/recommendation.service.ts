@@ -3,7 +3,7 @@
 // 流程：组装上下文 → 召回池合并（hard + work + global）→ 打分排序截断 → 缓存 → 响应
 // fail-open：一跳/事件失败不阻断推荐主路径（D02）
 
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   RECOMMEND_RETURN_MAX,
@@ -24,6 +24,9 @@ import {
   RecommendationFeedbackService,
   type FeedbackAdjustments
 } from './recommendation-feedback.service';
+import { env } from '../../config/env';
+import { RuntimeFlagsService } from '../../runtime-flags/runtime-flags.service';
+import { KnowledgeRecallService } from '../knowledge-recall.service';
 
 /** 负反馈状态指纹：进入缓存 key，避免状态变化后命中旧结果（空状态不改变 key） */
 function feedbackSignature(adjustments: FeedbackAdjustments): string {
@@ -39,14 +42,25 @@ function feedbackSignature(adjustments: FeedbackAdjustments): string {
 @Injectable()
 export class RecommendationService {
   private readonly logger = new Logger(RecommendationService.name);
+  private readonly recall: KnowledgeRecallService;
 
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(OneHopRecallService) private readonly oneHopRecall: OneHopRecallService,
     @Inject(ScoringService) private readonly scoring: ScoringService,
     @Inject(RecommendationEventsService) private readonly events: RecommendationEventsService,
-    @Inject(RecommendationFeedbackService) private readonly feedback: RecommendationFeedbackService
-  ) {}
+    @Inject(RecommendationFeedbackService) private readonly feedback: RecommendationFeedbackService,
+    /** 分层软召回 A–E（KNOWLEDGE_RECALL_LAYERED 开启时替换候选来源；缺省现建，测试可直接 new） */
+    @Optional()
+    @Inject(KnowledgeRecallService)
+    recall: KnowledgeRecallService | null = null,
+    /** 运行态开关；缺省回落 env（默认关，行为与改造前一致） */
+    @Optional()
+    @Inject(RuntimeFlagsService)
+    private readonly runtimeFlags: RuntimeFlagsService | null = null
+  ) {
+    this.recall = recall ?? new KnowledgeRecallService(dataSource);
+  }
 
   /**
    * 推荐主流程：召回 → 打分 → 截断 → 响应
@@ -100,8 +114,8 @@ export class RecommendationService {
       degradeReasons.push('one_hop_failed');
     }
 
-    // 4. work pool + global pool 召回
-    const poolCandidates = await this.loadPoolCandidates(authorId, workId);
+    // 4. work pool + global pool 召回（开关开启时走 A–E 分层软召回，关闭时按 updated_at 取满）
+    const poolCandidates = await this.loadPoolCandidates(authorId, workId, ctx);
 
     // 5. 合并去重（一跳 hard 优先）
     const merged = this.mergeCandidates(oneHopCandidates, poolCandidates);
@@ -155,11 +169,61 @@ export class RecommendationService {
 
   /**
    * 加载 work pool + global pool 候选
-   * work pool：本作品的知识条目（library_scope='work' AND work_id）
-   * global pool：作者的全局条目（library_scope='global' AND owner_id）
-   * 软上限 80，work 优先 70%
+   * - 开关关（默认）：原口径——work / global 各按 updated_at 取满（80 池，work 优先 70%）
+   * - 开关开且有上下文标签：复用检索 A–E 分层软召回（同一 SQL / 同一纯函数），
+   *   配额与 includeGlobal 沿用 `KNOWLEDGE_RECALL_*`；角色条目按改造前池口径保留
+   * - 开关开但无标签：按 A–E 口径不把全库带进推荐，回落原 updated_at 兜底
    */
   private async loadPoolCandidates(
+    authorId: string,
+    workId: string,
+    ctx: RecommendContext
+  ): Promise<ScoringCandidate[]> {
+    const tags = [...new Set([...ctx.work_tags, ...ctx.chapter_tags])];
+    if (tags.length > 0 && (await this.resolveLayeredRecall(authorId, workId))) {
+      try {
+        const { hits } = await this.recall.recall({
+          authorId,
+          workId,
+          scope: 'work_then_global',
+          tags,
+          include_meta: true,
+          // 推荐候选池沿用改造前口径：角色条目参与推荐打分（ContextPort 才需要排除）
+          include_character_entries: true,
+          options: {
+            maxCandidates: env.KNOWLEDGE_RECALL_MAX_CANDIDATES,
+            workTagLimit: env.KNOWLEDGE_RECALL_WORK_TAG_LIMIT,
+            preferWorkRatio: env.KNOWLEDGE_RECALL_PREFER_WORK_RATIO,
+            includeGlobal: env.KNOWLEDGE_RECALL_INCLUDE_GLOBAL
+          }
+        });
+        return hits.map((hit) => ({
+          id: hit.id,
+          kind: 'entry' as const,
+          type: hit.entry_type,
+          title: hit.title,
+          preview: (hit.search_text ?? '').slice(0, 200),
+          tags: hit.tags ?? [],
+          updatedAt: hit.updated_at
+        }));
+      } catch (error) {
+        // fail-open：分层召回异常不阻断推荐，回落到改造前的 updated_at 取满
+        this.logger.warn(`[m-rec-1] layered pool recall failed, fallback to updated_at: ${(error as Error).message}`);
+      }
+    }
+    return this.loadPoolCandidatesByUpdatedAt(authorId, workId);
+  }
+
+  /** 分层软召回开关：运行态（按作者/作品）> env；关闭即原路径 */
+  private async resolveLayeredRecall(authorId: string, workId: string): Promise<boolean> {
+    if (this.runtimeFlags) {
+      return this.runtimeFlags.isEnabled('KNOWLEDGE_RECALL_LAYERED', { authorId, workId });
+    }
+    return env.KNOWLEDGE_RECALL_LAYERED;
+  }
+
+  /** 改造前口径：work / global 两池各按 updated_at 取满（开关关闭与无标签兜底） */
+  private async loadPoolCandidatesByUpdatedAt(
     authorId: string,
     workId: string
   ): Promise<ScoringCandidate[]> {
