@@ -48,6 +48,7 @@ import { CharacterArchiveScanService } from './character-scan.service';
 import { CharacterProfileResolver } from './character-profile.resolver';
 import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { CharacterGraphEventBus } from './character-graph.events';
+import { CharacterViewService } from './character-view.service';
 
 const ALIAS_MAX = 10;
 
@@ -221,7 +222,11 @@ export class CharacterService {
     /** P1-10：版图变更事件发布端；缺省注入（单测直接 new）时不发布事件 */
     @Optional()
     @Inject(CharacterGraphEventBus)
-    private readonly graphEvents: CharacterGraphEventBus | null = null
+    private readonly graphEvents: CharacterGraphEventBus | null = null,
+    /** 批次 1 T1.1：默认视图成员收口；缺省注入（单测直接 new）时不写默认视图 */
+    @Optional()
+    @Inject(CharacterViewService)
+    private readonly views: CharacterViewService | null = null
   ) {
     this.profileResolver = new CharacterProfileResolver(this.dataSource, this.runtimeFlags);
   }
@@ -518,6 +523,8 @@ export class CharacterService {
         await this.ensureWorkRef(manager, authorId, workId, source);
         await this.snapshotProfileColumns(manager, authorId, workId, saved);
       }
+      // 批次 1 T1.1：新建 active 角色在同一事务内进入默认视图（不自开事务）
+      await this.views?.addDefaultViewMembers(manager, workId, [saved.id]);
       await this.audit.record(
         authorId,
         'character_create',

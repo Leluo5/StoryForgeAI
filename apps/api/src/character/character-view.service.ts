@@ -104,6 +104,55 @@ export class CharacterViewService {
     return def;
   }
 
+  // ──────────────────── 默认视图成员收口（批次 1 T1.1） ────────────────────
+
+  /**
+   * 事务内默认视图成员写入：把指定 active 角色补进本作品默认视图。
+   * 口径（M3c-2 技术方案「成员模型」）：新建视图时批量加入当时全部 active 角色，
+   * 之后新增角色只自动加入默认视图，其余视图由作者手动加入。
+   *
+   * 只接收调用方已开启事务的 `EntityManager`，内部不再自开事务，
+   * 保证「建角色 + 入默认视图」原子提交。成员行按 `(view_id, character_id)` 唯一键幂等。
+   *
+   * @returns 实际新增的成员行数（已存在 / 空入参时为 0）
+   */
+  async addDefaultViewMembers(
+    manager: EntityManager,
+    workId: string,
+    characterIds: string[]
+  ): Promise<number> {
+    const ids = [...new Set(characterIds)];
+    if (ids.length === 0) return 0;
+
+    const view = await this.ensureDefaultView(manager, workId);
+    const nodeRepo = manager.getRepository(CharacterViewNodeEntity);
+    const existing = await nodeRepo.find({ where: { view_id: view.id, character_id: In(ids) } });
+    const existingIds = new Set(existing.map((node) => node.character_id));
+    const missing = ids.filter((id) => !existingIds.has(id));
+    if (missing.length === 0) return 0;
+
+    // 追加到既有成员之后，保持默认视图原有顺序稳定
+    const last = await nodeRepo.findOne({
+      where: { view_id: view.id },
+      order: { sort_index: 'DESC' }
+    });
+    const startIndex = last ? last.sort_index + 1 : 0;
+    await nodeRepo.save(
+      missing.map((characterId, offset) =>
+        nodeRepo.create({
+          id: randomUUID(),
+          view_id: view.id,
+          character_id: characterId,
+          x: null,
+          y: null,
+          arranged: false,
+          sort_index: startIndex + offset
+        })
+      )
+    );
+    return missing.length;
+  }
+
   // ──────────────────── 1. 列表 ────────────────────
 
   async list(authorId: string, workId: string): Promise<CharacterViewEntity[]> {

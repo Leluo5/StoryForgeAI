@@ -28,6 +28,8 @@ import { AuditService } from '../revision/audit.service';
 import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { computePairKey, normalizeName } from './character-candidate.normalize';
 import { RELATION_COLOR_PALETTE } from './character-relation.service';
+import { CharacterGraphEventBus } from './character-graph.events';
+import { CharacterViewService } from './character-view.service';
 
 export interface StartDraftInput {
   kind: AiDraftKind;
@@ -53,6 +55,25 @@ export interface ConfirmItemOptions {
 export interface ListDraftsQuery {
   limit?: number;
   cursor?: string;
+}
+
+/**
+ * 批次 1 T1.2：单条确认对图谱产生的实际变更。
+ * 事务提交后按此发布事件：无变更（幂等重放 / 命中去重）不发事件。
+ */
+interface ConfirmGraphChange {
+  /** 写回 candidate item 的 resolved_entity_id（幂等命中既有行时同样有值） */
+  resolvedId: string | null;
+  /** 新建或被补齐字段的角色 → node_upsert */
+  characterId: string | null;
+  /** 本次真正新建的关系 → edge_upsert */
+  relationId: string | null;
+  /** edge_upsert 的 character_id 口径：关系源角色 */
+  relationSourceId: string | null;
+}
+
+function emptyGraphChange(): ConfirmGraphChange {
+  return { resolvedId: null, characterId: null, relationId: null, relationSourceId: null };
 }
 
 const AUTHOR_SET_FIELDS = ['name', 'identity', 'age', 'gender'] as const;
@@ -100,7 +121,15 @@ export class CharacterAiService {
     /** 批次 4：CHARACTER_PROFILE_LINKING 运行态判定（透传给合并读取层）；缺省注入时回落 env */
     @Optional()
     @Inject(RuntimeFlagsService)
-    private readonly runtimeFlags: RuntimeFlagsService | null = null
+    private readonly runtimeFlags: RuntimeFlagsService | null = null,
+    /** 批次 1 T1.2：确认后发布图事件；缺省注入（单测直接 new）时不发布 */
+    @Optional()
+    @Inject(CharacterGraphEventBus)
+    private readonly graphEvents: CharacterGraphEventBus | null = null,
+    /** 批次 1 T1.1：确认新建角色同时进入默认视图（同事务）；缺省注入时不写视图 */
+    @Optional()
+    @Inject(CharacterViewService)
+    private readonly views: CharacterViewService | null = null
   ) {
     this.profileResolver = new CharacterProfileResolver(this.dataSource, this.runtimeFlags);
   }
@@ -322,12 +351,13 @@ export class CharacterAiService {
   ): Promise<CharacterAiCandidateItemEntity> {
     const opts: ConfirmItemOptions = typeof options === 'string' ? { resolution: options } : (options ?? {});
     const resolution = opts.resolution;
-    return this.dataSource.transaction(async (manager) => {
+    const outcome = await this.dataSource.transaction(async (manager) => {
       await this.assertOwnedWork(manager, authorId, workId);
       const itemRepo = manager.getRepository(CharacterAiCandidateItemEntity);
       const item = await itemRepo.findOneBy({ draft_id: draftId, item_index: itemIndex });
       if (!item) throw new NotFoundException('候选条目不存在');
-      if (item.status === 'confirmed') return item; // 幂等
+      // 幂等：已确认的条目不重复写库，也不重复发图事件
+      if (item.status === 'confirmed') return { saved: item, change: emptyGraphChange() };
       if (item.status !== 'pending') {
         throw new ConflictException({ code: 'AI_ITEM_ALREADY_RESOLVED', message: `条目已 ${item.status}` });
       }
@@ -368,20 +398,23 @@ export class CharacterAiService {
         }
       }
 
-      const createdId = await this.applyConfirm(authorId, manager, workId, item, resolution, mergeTargetId);
+      const change = await this.applyConfirm(authorId, manager, workId, item, resolution, mergeTargetId);
       item.status = 'confirmed';
       item.resolution = resolution ?? null;
-      item.resolved_entity_id = createdId;
+      item.resolved_entity_id = change.resolvedId;
       item.resolved_at = new Date();
       const saved = await itemRepo.save(item);
       await this.audit.record(
         authorId, 'character_ai_item_confirm', 'character_ai_candidate_item', saved.id,
-        { kind: saved.kind, resolution, resolved_entity_id: createdId, item_index: saved.item_index },
+        { kind: saved.kind, resolution, resolved_entity_id: item.resolved_entity_id, item_index: saved.item_index },
         workId, manager
       );
       await this.autoCommitDraftIfReady(manager, draftId);
-      return saved;
+      return { saved, change };
     });
+    // 批次 1 T1.2：事务提交后按实际变更发布图事件（无变更不发）
+    await this.publishConfirmEvents(workId, outcome.change);
+    return outcome.saved;
   }
 
   async rejectItem(
@@ -420,7 +453,7 @@ export class CharacterAiService {
     item: CharacterAiCandidateItemEntity,
     resolution?: DuplicateResolution,
     mergeTargetId?: string
-  ): Promise<string | null> {
+  ): Promise<ConfirmGraphChange> {
     switch (item.kind) {
       case 'character':
         return this.confirmCharacterItem(authorId, manager, workId, item, resolution, mergeTargetId);
@@ -428,10 +461,35 @@ export class CharacterAiService {
         return this.confirmRelationItem(manager, workId, item);
       case 'growth':
         return this.confirmGrowthItem(manager, workId, item);
-      case 'merge':
-        return null;
       default:
-        return null;
+        return emptyGraphChange();
+    }
+  }
+
+  /**
+   * 批次 1 T1.2：发布确认链路产生的图事件。
+   * - 新建或被补齐字段的角色 → node_upsert
+   * - 本次新建的关系 → edge_upsert（character_id = 关系源角色，与关系服务同口径）
+   */
+  private async publishConfirmEvents(workId: string, change: ConfirmGraphChange): Promise<void> {
+    if (change.characterId) {
+      await this.graphEvents?.publish({
+        workId,
+        type: 'node_upsert',
+        characterId: change.characterId,
+        source: 'character',
+        reason: 'character_ai_confirmed'
+      });
+    }
+    if (change.relationId && change.relationSourceId) {
+      await this.graphEvents?.publish({
+        workId,
+        type: 'edge_upsert',
+        characterId: change.relationSourceId,
+        relationId: change.relationId,
+        source: 'relation',
+        reason: 'relation_ai_confirmed'
+      });
     }
   }
 
@@ -442,7 +500,7 @@ export class CharacterAiService {
     item: CharacterAiCandidateItemEntity,
     resolution?: DuplicateResolution,
     mergeTargetId?: string
-  ): Promise<string> {
+  ): Promise<ConfirmGraphChange> {
     const payload = item.payload as Record<string, unknown>;
     const charRepo = manager.getRepository(CharacterEntity);
 
@@ -506,7 +564,7 @@ export class CharacterAiService {
           target.version = target.version + 1;
         }
         const saved = await charRepo.save(target);
-        return saved.id;
+        return { ...emptyGraphChange(), resolvedId: saved.id, characterId: changed ? saved.id : null };
       }
 
       // detached / 开关关闭：写现有列；空值判断用 effective（此时 effective 即列值，行为与现状一致）
@@ -537,7 +595,7 @@ export class CharacterAiService {
       }
       if (changed) target.version = target.version + 1;
       const saved = await charRepo.save(target);
-      return saved.id;
+      return { ...emptyGraphChange(), resolvedId: saved.id, characterId: changed ? saved.id : null };
     }
 
     // create / keep_independent：新建
@@ -570,22 +628,24 @@ export class CharacterAiService {
         version: 1
       })
     );
-    return saved.id;
+    // 批次 1 T1.1：确认新建的角色在同一事务内进入默认视图
+    await this.views?.addDefaultViewMembers(manager, workId, [saved.id]);
+    return { ...emptyGraphChange(), resolvedId: saved.id, characterId: saved.id };
   }
 
   private async confirmRelationItem(
     manager: EntityManager,
     workId: string,
     item: CharacterAiCandidateItemEntity
-  ): Promise<string | null> {
+  ): Promise<ConfirmGraphChange> {
     const payload = item.payload as Record<string, unknown>;
     const typeRepo = manager.getRepository(CharacterRelationTypeEntity);
     const relRepo = manager.getRepository(CharacterRelationEntity);
 
     const sourceId = await this.resolveDepCharId(manager, item, payload, 'source_id', item.dependencies);
     const targetId = await this.resolveDepCharId(manager, item, payload, 'target_id', item.dependencies);
-    if (!sourceId || !targetId) return null;
-    if (sourceId === targetId) return null;
+    if (!sourceId || !targetId) return emptyGraphChange();
+    if (sourceId === targetId) return emptyGraphChange();
 
     let typeId: string | undefined;
     if (typeof payload.type_code === 'string') {
@@ -595,7 +655,7 @@ export class CharacterAiService {
     let directed = false;
     if (!typeId) {
       const t = await typeRepo.findOne({ where: { work_id: workId } });
-      if (!t) return null;
+      if (!t) return emptyGraphChange();
       typeId = t.id;
       directed = t.directed;
     } else {
@@ -606,7 +666,8 @@ export class CharacterAiService {
     const label = (payload.label as string | undefined) ?? '关联';
     const pair_key = computePairKey(sourceId, targetId);
     const existing = await relRepo.findOneBy({ work_id: workId, pair_key, type_id: typeId });
-    if (existing) return existing.id;
+    // 命中去重：关系已存在，不重复发 edge_upsert
+    if (existing) return { ...emptyGraphChange(), resolvedId: existing.id };
 
     const color = await this.nextRelationColor(manager, workId);
     const saved = await relRepo.save(
@@ -626,17 +687,17 @@ export class CharacterAiService {
         origin: 'ai'
       })
     );
-    return saved.id;
+    return { resolvedId: saved.id, characterId: null, relationId: saved.id, relationSourceId: sourceId };
   }
 
   private async confirmGrowthItem(
     manager: EntityManager,
     workId: string,
     item: CharacterAiCandidateItemEntity
-  ): Promise<string | null> {
+  ): Promise<ConfirmGraphChange> {
     const payload = item.payload as Record<string, unknown>;
     const charId = await this.resolveDepCharId(manager, item, payload, 'character_id', item.dependencies);
-    if (!charId) return null;
+    if (!charId) return emptyGraphChange();
     const title = (payload.title as string ?? '').trim();
     if (!title) throw new BadRequestException('growth 候选缺失 title');
     const repo = manager.getRepository(CharacterGrowthEventEntity);
@@ -656,7 +717,8 @@ export class CharacterAiService {
         origin: 'ai'
       })
     );
-    return saved.id;
+    // 成长事件不是版图节点，不发布图事件
+    return { ...emptyGraphChange(), resolvedId: saved.id };
   }
 
   // ──────────────────── 8. 自动 committed ────────────────────
