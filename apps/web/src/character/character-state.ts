@@ -138,8 +138,13 @@ export function characterErrorMessage(cause: unknown): string {
 /** 实时更新状态（卷 S3 前端落地）：offline/error 时 UI 提示，恢复后自动补齐 */
 export type CharacterRealtimeStatus = 'idle' | 'syncing' | 'live' | 'offline' | 'error';
 
+/** 推送通道：SSE 为主，轮询为降级兜底 */
+export type CharacterRealtimeTransport = 'idle' | 'sse' | 'polling';
+
 export interface CharacterRealtimeState {
   status: CharacterRealtimeStatus;
+  /** 当前推送通道（idle=SSE 建连中；polling=SSE 不可用或连续失败） */
+  transport: CharacterRealtimeTransport;
   /** 最近一次成功同步时间（毫秒时间戳）；null 表示尚未成功同步 */
   lastSyncedAt: number | null;
   /** 当前版图签名短版本号；重复事件据此短路 */
