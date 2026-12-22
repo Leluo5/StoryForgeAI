@@ -164,6 +164,8 @@ export const characterRelationTypeSchema = z.object({
   directed: z.boolean(),
   reverse_label: z.string().trim().max(40).nullable(),
   is_builtin: z.boolean(),
+  // 批次 3（D-3=A）：停用类型不再用于新建关系与 AI 建图，既有关系仍返回
+  is_disabled: z.boolean(),
   sort_order: z.number().int(),
   created_at: timestamp,
   updated_at: timestamp
@@ -416,6 +418,8 @@ export const updateCharacterRelationTypeRequestSchema = z
     group_label: z.string().trim().min(1).max(40).optional(),
     directed: z.boolean().optional(),
     reverse_label: z.string().trim().max(40).nullable().optional(),
+    // 批次 3：停用 / 恢复（内置类型同样可停用，不可删除）
+    is_disabled: z.boolean().optional(),
     sort_order: z.number().int().optional()
   })
   .refine((value) => value.directed !== false || !value.reverse_label, {
@@ -526,7 +530,9 @@ export const characterRelationTypeBoardSchema = z.object({
   id,
   code: z.string().trim().min(1).max(40),
   label: z.string().trim().min(1).max(40),
-  group_key: z.string().trim().min(1).max(40)
+  group_key: z.string().trim().min(1).max(40),
+  // 批次 3：版图按类型渲染时据此区分停用类型（既有关系仍展示）
+  is_disabled: z.boolean()
 });
 
 export const characterViewLayoutSchema = z.object({

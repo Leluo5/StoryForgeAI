@@ -39,7 +39,8 @@ export interface CharacterMapHandleResult {
  * M4-T8 AI 建图任务处理器。
  * 输入 = 已入库角色（character 表 active 行），LLM 只生成关系边写入 character_relation（origin='ai'）。
  * 边界：缺失对端角色跳过该边；自环跳过；无向边去重（computePairKey + UNIQUE 兜底）；
- *       关系类型按 code 精确匹配 → label 模糊匹配 → fallback 第一个类型；匹配不到时跳过。
+ *       关系类型按 code 精确匹配 → label 模糊匹配 → fallback 第一个可用类型；匹配不到时跳过。
+ *       批次 3（T3.4）：停用类型不进入类型清单，命中停用 code 时按 D-4=A 回退到第一个可用类型。
  */
 @Injectable()
 export class CharacterMapTaskHandler {
@@ -94,9 +95,12 @@ export class CharacterMapTaskHandler {
     }
 
     // 关系类型与已有边摘要一并交给模型：类型 code 归一口径 + 避免重复输出既有关系
-    const types = await this.dataSource
-      .getRepository(CharacterRelationTypeEntity)
-      .find({ where: { work_id: workId }, order: { sort_order: 'ASC' } });
+    // 批次 3 T3.4：停用类型不进 AI 建图清单，也不作为回退目标（既有关系保持原样）
+    const types = (
+      await this.dataSource
+        .getRepository(CharacterRelationTypeEntity)
+        .find({ where: { work_id: workId }, order: { sort_order: 'ASC' } })
+    ).filter((type) => !type.is_disabled);
     const existingRelations = await this.loadExistingRelations(workId, byId);
 
     const output = await this.model.generateCharacterMap({

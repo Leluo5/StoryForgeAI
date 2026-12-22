@@ -26,6 +26,7 @@ const relationType = {
   directed: true,
   reverse_label: '弟子',
   is_builtin: true,
+  is_disabled: false,
   sort_order: 1,
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z'

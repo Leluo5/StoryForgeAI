@@ -3,6 +3,8 @@ import {
   characterAttributesSchema,
   characterDossierSchema,
   characterRelationSchema,
+  characterRelationTypeBoardSchema,
+  characterRelationTypeSchema,
   characterSchema,
   characterSummaryResponseSchema,
   characterViewFiltersSchema,
@@ -10,6 +12,7 @@ import {
   createCharacterRequestSchema,
   createCharacterViewRequestSchema,
   randomCharacterResponseSchema,
+  updateCharacterRelationTypeRequestSchema,
   updateCharacterRequestSchema
 } from './character';
 import { characterCardSchema, characterCardsQuerySchema } from './character-card';
@@ -103,6 +106,42 @@ describe('character contracts', () => {
     expect(createCharacterViewRequestSchema.safeParse({ name: '视图', auto_add_active: 'false' }).success).toBe(
       false
     );
+  });
+
+  it('requires is_disabled on relation types and accepts it on update', () => {
+    const type = {
+      id: uuid(),
+      work_id: uuid(),
+      code: 'master',
+      label: '师徒',
+      group_key: 'bond',
+      group_label: '羁绊',
+      directed: true,
+      reverse_label: '弟子',
+      is_builtin: true,
+      is_disabled: false,
+      sort_order: 1,
+      created_at: now,
+      updated_at: now
+    };
+    expect(characterRelationTypeSchema.safeParse(type).success).toBe(true);
+    expect(characterRelationTypeSchema.parse({ ...type, is_disabled: true }).is_disabled).toBe(true);
+    // 缺字段时拒绝，避免后端漏返回停用状态
+    const { is_disabled: _ignored, ...withoutDisabled } = type;
+    expect(characterRelationTypeSchema.safeParse(withoutDisabled).success).toBe(false);
+
+    expect(updateCharacterRelationTypeRequestSchema.parse({ is_disabled: true }).is_disabled).toBe(true);
+    expect(updateCharacterRelationTypeRequestSchema.safeParse({ is_disabled: 'true' }).success).toBe(false);
+
+    expect(
+      characterRelationTypeBoardSchema.safeParse({
+        id: uuid(),
+        code: 'master',
+        label: '师徒',
+        group_key: 'bond',
+        is_disabled: true
+      }).success
+    ).toBe(true);
   });
 
   it('rejects self relations and invalid relation colors', () => {

@@ -55,6 +55,7 @@ function makeType(overrides: Partial<CharacterRelationType> = {}): CharacterRela
     directed: true,
     reverse_label: '弟子',
     is_builtin: false,
+    is_disabled: false,
     sort_order: 0,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',

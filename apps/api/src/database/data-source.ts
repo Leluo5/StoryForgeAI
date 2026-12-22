@@ -179,6 +179,7 @@ import { KnowledgeAgentToolsP2_1762800003200 } from './migrations/1762800003200-
 import { AiTaskConsumption1762800003300 } from './migrations/1762800003300-ai-task-consumption';
 import { KnowledgeTrustAutoTag1762800003400 } from './migrations/1762800003400-knowledge-trust-auto-tag';
 import { CommentAnchorOrphan1762800003500 } from './migrations/1762800003500-comment-anchor-orphan';
+import { CharacterRelationTypeDisable1762800003600 } from './migrations/1762800003600-character-relation-type-disable';
 
 export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
   return new DataSource({
@@ -364,7 +365,8 @@ export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSo
       KnowledgeAgentToolsP2_1762800003200,
       AiTaskConsumption1762800003300,
       KnowledgeTrustAutoTag1762800003400,
-      CommentAnchorOrphan1762800003500
+      CommentAnchorOrphan1762800003500,
+      CharacterRelationTypeDisable1762800003600
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

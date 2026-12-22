@@ -183,8 +183,7 @@ describe('CharacterMapTaskHandler', () => {
     await expect(h.failDraft(ctx as never, {})).resolves.toBeUndefined();
   });
 
-  it('模型上下文带上关系类型与已有版图摘要（已有边按角色名 + 类型 label 摘要）', async () => {
-    const a = await quickChar('甲');
+  it('模型上下文带上关系类型与已有版图摘要（已有边按角色名 + 类型 label 摘要）', async () => {    const a = await quickChar('甲');
     const b = await quickChar('乙');
     await quickChar('丙');
     const spouse = await findTypeByCode('kinship_spouse');
@@ -224,6 +223,84 @@ describe('CharacterMapTaskHandler', () => {
     );
     expect(captured.relationTypes?.map((t) => t.code)).toContain('kinship_spouse');
     expect(captured.existingRelations).toEqual([
+      { source_name: '甲', target_name: '乙', relation_type: '夫妻' }
+    ]);
+  });
+
+  // 批次 3 T3.4：停用类型不进 AI 建图清单，命中停用 code 按 D-4=A 回退到第一个可用类型
+  it('停用类型不进模型类型清单，模型输出停用 code 时回退到第一个可用类型', async () => {
+    const a = await quickChar('甲');
+    const b = await quickChar('乙');
+    const disabled = await findTypeByCode('kinship_spouse');
+    await fixture.dataSource
+      .getRepository(CharacterRelationTypeEntity)
+      .update({ id: disabled.id }, { is_disabled: true });
+
+    const enabledTypes = await fixture.dataSource.getRepository(CharacterRelationTypeEntity).find({
+      where: { work_id: fixture.workId },
+      order: { sort_order: 'ASC' }
+    });
+    const fallback = enabledTypes.find((t) => !t.is_disabled)!;
+
+    const contexts: CharacterMapModelContext[] = [];
+    const output: CharacterMapOutput = {
+      relations: [{ from: '甲', to: '乙', relation_type: 'kinship_spouse' }]
+    };
+    const h = makeHandler({
+      generateCharacterMap: async (context) => {
+        contexts.push(context);
+        return output;
+      }
+    });
+    const result = await h.handle({ ...ctx, authorId: fixture.authorId, workId: fixture.workId });
+
+    const codes = contexts[0]!.relationTypes?.map((t) => t.code) ?? [];
+    expect(codes).not.toContain('kinship_spouse');
+    expect(codes).toContain(fallback.code);
+
+    expect(result.relations_created).toBe(1);
+    const saved = await fixture.dataSource
+      .getRepository(CharacterRelationEntity)
+      .findOneByOrFail({ work_id: fixture.workId, source_id: a, target_id: b });
+    expect(saved.type_id).toBe(fallback.id);
+  });
+
+  it('既有关系建在停用类型上时仍作为已有边摘要提供给模型', async () => {
+    const a = await quickChar('甲');
+    const b = await quickChar('乙');
+    const spouse = await findTypeByCode('kinship_spouse');
+    const relRepo = fixture.dataSource.getRepository(CharacterRelationEntity);
+    await relRepo.save(
+      relRepo.create({
+        id: require('node:crypto').randomUUID(),
+        work_id: fixture.workId,
+        source_id: a,
+        target_id: b,
+        type_id: spouse.id,
+        directed: spouse.directed,
+        pair_key: computePairKey(a, b),
+        label: spouse.label,
+        reverse_label: spouse.reverse_label,
+        color: '#FF6B6B',
+        line_style: 'solid',
+        tag: spouse.label,
+        origin: 'manual'
+      })
+    );
+    await fixture.dataSource
+      .getRepository(CharacterRelationTypeEntity)
+      .update({ id: spouse.id }, { is_disabled: true });
+
+    const contexts: CharacterMapModelContext[] = [];
+    const h = makeHandler({
+      generateCharacterMap: async (context) => {
+        contexts.push(context);
+        return { relations: [] };
+      }
+    });
+    await h.handle({ ...ctx, authorId: fixture.authorId, workId: fixture.workId });
+
+    expect(contexts[0]!.existingRelations).toEqual([
       { source_name: '甲', target_name: '乙', relation_type: '夫妻' }
     ]);
   });

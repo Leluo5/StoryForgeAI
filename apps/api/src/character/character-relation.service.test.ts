@@ -104,6 +104,38 @@ describe('CharacterRelationTypeService', () => {
       })
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  // 批次 3（D-3=A）：停用 / 恢复与删除规则互不冲突
+  it('内置类型可停用、可恢复，且停用后仍不可删除', async () => {
+    const builtin = await findTypeByCode('kinship_spouse');
+    expect(builtin.is_builtin).toBe(true);
+    expect(builtin.is_disabled).toBe(false);
+
+    const disabled = await typeService.update(fixture.authorId, fixture.workId, builtin.id, { is_disabled: true });
+    expect(disabled.is_disabled).toBe(true);
+    expect(disabled.label).toBe(builtin.label); // 停用只改状态，不动名称
+
+    // 停用不改变删除规则：内置类型仍 409
+    await expect(typeService.delete(fixture.authorId, fixture.workId, builtin.id)).rejects.toMatchObject({
+      response: { code: 'RELATION_TYPE_BUILTIN' }
+    });
+
+    const restored = await typeService.update(fixture.authorId, fixture.workId, builtin.id, { is_disabled: false });
+    expect(restored.is_disabled).toBe(false);
+    // 列表回传停用状态（默认 false 的存量行同样返回）
+    const listed = await typeService.list(fixture.authorId, fixture.workId);
+    expect(listed.every((t) => t.is_disabled === false)).toBe(true);
+  });
+
+  it('停用写入审计（is_disabled 随 relation_type_update 记录）', async () => {
+    const custom = await typeService.create(fixture.authorId, fixture.workId, {
+      label: '旧识', group_key: 'society', group_label: '社会', directed: false
+    });
+    auditMock.record.mockClear();
+    await typeService.update(fixture.authorId, fixture.workId, custom.id, { is_disabled: true });
+    const call = auditMock.record.mock.calls.find((c) => c[1] === 'relation_type_update');
+    expect(call?.[4]).toMatchObject({ is_disabled: true });
+  });
 });
 
 // ──────────────────── 关系实例 ────────────────────
@@ -193,5 +225,52 @@ describe('CharacterRelationService', () => {
     const actions = auditMock.record.mock.calls.map((c) => c[1]);
     expect(actions).toContain('relation_update');
     expect(actions).toContain('relation_delete');
+  });
+
+  // 批次 3 T3.3：停用类型不可新建关系，既有关系仍可读、可编辑、可删除
+  it('停用类型新建关系 → 409 RELATION_TYPE_DISABLED', async () => {
+    const type = await findTypeByCode('kinship_spouse');
+    await typeService.update(fixture.authorId, fixture.workId, type.id, { is_disabled: true });
+    const a = await quickChar('A');
+    const b = await quickChar('B');
+    await expect(
+      relationService.create(fixture.authorId, fixture.workId, {
+        source_id: a, target_id: b, type_id: type.id, label: '夫妻'
+      })
+    ).rejects.toMatchObject({ response: { code: 'RELATION_TYPE_DISABLED' } });
+
+    // 时序关系同口径
+    await expect(
+      relationService.createTemporal(fixture.authorId, fixture.workId, a, {
+        target_id: b, type_id: type.id, label: '夫妻'
+      })
+    ).rejects.toMatchObject({ response: { code: 'RELATION_TYPE_DISABLED' } });
+  });
+
+  it('类型停用后既有关系仍可读、可编辑、可删除，恢复后可再新建', async () => {
+    const type = await findTypeByCode('kinship_spouse');
+    const a = await quickChar('A');
+    const b = await quickChar('B');
+    const created = await relationService.create(fixture.authorId, fixture.workId, {
+      source_id: a, target_id: b, type_id: type.id, label: '夫妻'
+    });
+    await typeService.update(fixture.authorId, fixture.workId, type.id, { is_disabled: true });
+
+    const listed = await relationService.list(fixture.authorId, fixture.workId);
+    expect(listed.map((r) => r.id)).toContain(created.id);
+    const updated = await relationService.update(fixture.authorId, fixture.workId, created.id, { label: '夫妻改' });
+    expect(updated.label).toBe('夫妻改');
+
+    await typeService.update(fixture.authorId, fixture.workId, type.id, { is_disabled: false });
+    const c = await quickChar('C');
+    const recreated = await relationService.create(fixture.authorId, fixture.workId, {
+      source_id: a, target_id: c, type_id: type.id, label: '夫妻'
+    });
+    expect(recreated.created).toBe(true);
+
+    // 既有关系停用期间未丢，删除仍可用
+    await relationService.delete(fixture.authorId, fixture.workId, created.id);
+    const after = await relationService.list(fixture.authorId, fixture.workId);
+    expect(after.map((r) => r.id)).not.toContain(created.id);
   });
 });
