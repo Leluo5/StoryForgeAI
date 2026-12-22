@@ -82,7 +82,8 @@ export class CharacterMapService {
       order: { event_seq: 'DESC' }
     });
     if (!event) return null;
-    // 事件 payload 含 tool 等公共字段，只取统计口径的六个键
+    // 事件 payload 含 tool 等公共字段，只取统计口径的六个键；
+    // 批次 5 T5.1 的两个可选字段仅在 payload 里真实存在时透传（旧事件解析行为不变）
     const payload = event.payload ?? {};
     const parsed = characterMapTaskSummarySchema.safeParse({
       relations_considered: payload.relations_considered,
@@ -90,7 +91,9 @@ export class CharacterMapService {
       relations_skipped_missing_char: payload.relations_skipped_missing_char,
       relations_skipped_self: payload.relations_skipped_self,
       relations_skipped_dup: payload.relations_skipped_dup,
-      relations_skipped_unknown_type: payload.relations_skipped_unknown_type
+      relations_skipped_unknown_type: payload.relations_skipped_unknown_type,
+      ...(payload.type_fallbacks !== undefined ? { type_fallbacks: payload.type_fallbacks } : {}),
+      ...(typeof payload.input_truncated === 'boolean' ? { input_truncated: payload.input_truncated } : {})
     });
     return parsed.success ? parsed.data : null;
   }

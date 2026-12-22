@@ -3,6 +3,7 @@ import {
   aiTaskSchema,
   aiTaskEventSchema,
   createAiTaskRequestSchema,
+  characterMapTaskSummarySchema,
   listAiTasksQuerySchema,
   listAiTaskEventsQuerySchema,
   aiTaskStatusSchema,
@@ -86,5 +87,36 @@ describe('ai-task contracts', () => {
     expect(listAiTasksQuerySchema.parse({ status: 'running', page: '2', page_size: '50' }).page).toBe(2);
     expect(listAiTasksQuerySchema.safeParse({ page_size: 999 }).success).toBe(false);
     expect(listAiTaskEventsQuerySchema.parse({ since: '7' }).since).toBe(7);
+  });
+
+  // 批次 5 T5.1：建图统计的两个字段可选——旧事件 / 旧客户端不带该字段仍按原形状解析
+  it('character map summary: optional type_fallbacks / input_truncated with bounded samples', () => {
+    const base = {
+      relations_considered: 2,
+      relations_created: 2,
+      relations_skipped_missing_char: 0,
+      relations_skipped_self: 0,
+      relations_skipped_dup: 0,
+      relations_skipped_unknown_type: 0
+    };
+    expect(characterMapTaskSummarySchema.parse(base)).toEqual(base);
+
+    const parsed = characterMapTaskSummarySchema.parse({
+      ...base,
+      type_fallbacks: { count: 2, samples: ['莫须有', '另一个未知'] },
+      input_truncated: true
+    });
+    expect(parsed.type_fallbacks).toEqual({ count: 2, samples: ['莫须有', '另一个未知'] });
+    expect(parsed.input_truncated).toBe(true);
+
+    // 回退计数必须为正、样本非空且不超过上限
+    expect(characterMapTaskSummarySchema.safeParse({ ...base, type_fallbacks: { count: 0, samples: [] } }).success).toBe(false);
+    expect(
+      characterMapTaskSummarySchema.safeParse({
+        ...base,
+        type_fallbacks: { count: 6, samples: ['1', '2', '3', '4', '5', '6'] }
+      }).success
+    ).toBe(false);
+    expect(characterMapTaskSummarySchema.safeParse({ ...base, input_truncated: 'yes' }).success).toBe(false);
   });
 });

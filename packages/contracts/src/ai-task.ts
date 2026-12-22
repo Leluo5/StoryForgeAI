@@ -73,19 +73,35 @@ export type AiTaskEvent = z.infer<typeof aiTaskEventSchema>;
 // ───────────────────────────── M4-T8 AI 建图任务（character_map） ─────────────────────────────
 // 建图任务查询响应 = aiTask + 最近一次 succeeded 事件里的统计（进行中 / 失败 / 取消为 null）。
 // 统计口径与 CharacterMapTaskHandler 返回值一致：considered = 合法边数，skipped_* 为各类跳过计数。
+// 批次 5 T5.1（D-4=A）：未知类型回退可观测——type_fallbacks 记录回退边数与原始类型样本，
+// input_truncated 标记建图输入（角色清单）是否按单次上限被截断；两者均为可选，
+// 旧事件 / 旧客户端不带该字段，解析与展示行为不变。
+export const CHARACTER_MAP_TYPE_FALLBACK_SAMPLE_LIMIT = 5;
+export const characterMapTypeFallbackSchema = z.object({
+  // 落到首个可用类型的边数（与 relations_created 同口径，只统计实际建边的回退）
+  count: z.number().int().positive(),
+  // 模型给出的原始类型样本（去重保序，最多 CHARACTER_MAP_TYPE_FALLBACK_SAMPLE_LIMIT 个）
+  samples: z
+    .array(z.string().min(1).max(120))
+    .min(1)
+    .max(CHARACTER_MAP_TYPE_FALLBACK_SAMPLE_LIMIT)
+});
 export const characterMapTaskSummarySchema = z.object({
   relations_considered: z.number().int().nonnegative(),
   relations_created: z.number().int().nonnegative(),
   relations_skipped_missing_char: z.number().int().nonnegative(),
   relations_skipped_self: z.number().int().nonnegative(),
   relations_skipped_dup: z.number().int().nonnegative(),
-  relations_skipped_unknown_type: z.number().int().nonnegative()
+  relations_skipped_unknown_type: z.number().int().nonnegative(),
+  type_fallbacks: characterMapTypeFallbackSchema.optional(),
+  input_truncated: z.boolean().optional()
 });
 export const characterMapTaskSchema = aiTaskSchema.extend({
   summary: characterMapTaskSummarySchema.nullable()
 });
 
 export type CharacterMapTaskSummary = z.infer<typeof characterMapTaskSummarySchema>;
+export type CharacterMapTypeFallback = z.infer<typeof characterMapTypeFallbackSchema>;
 export type CharacterMapTask = z.infer<typeof characterMapTaskSchema>;
 
 // ───────────────────────────── 请求 Schema ─────────────────────────────

@@ -149,4 +149,56 @@ describe('CharacterMapService', () => {
     const bare = await service.getTask(fixture.authorId, fixture.workId, second.aiTaskId);
     expect(bare.summary).toBeNull();
   });
+
+  // 批次 5 T5.1：回退样本 / 输入截断随 succeeded 事件透传；旧事件缺字段时 summary 维持原形状
+  it('查询任务：type_fallbacks 与 input_truncated 透传，旧事件缺字段时为空', async () => {
+    const { aiTaskId } = await service.generate(fixture.authorId, fixture.workId);
+    const events = fixture.dataSource.getRepository(AiTaskEventEntity);
+    await events.save(
+      events.create({
+        id: randomUUID(),
+        task_id: aiTaskId,
+        event_seq: 2,
+        type: 'succeeded',
+        payload: {
+          tool: CHARACTER_MAP_TOOL,
+          relations_considered: 3,
+          relations_created: 2,
+          relations_skipped_missing_char: 1,
+          relations_skipped_self: 0,
+          relations_skipped_dup: 0,
+          relations_skipped_unknown_type: 0,
+          type_fallbacks: { count: 2, samples: ['莫须有'] },
+          input_truncated: true
+        }
+      })
+    );
+    const task = await service.getTask(fixture.authorId, fixture.workId, aiTaskId);
+    expect(task.summary?.type_fallbacks).toEqual({ count: 2, samples: ['莫须有'] });
+    expect(task.summary?.input_truncated).toBe(true);
+
+    // 旧事件（无新增字段）→ 两个键都不出现，行为与改动前一致
+    await fixture.dataSource.getRepository(AiTaskEntity).update({ id: aiTaskId }, { status: 'succeeded' });
+    const legacyTask = await service.generate(fixture.authorId, fixture.workId);
+    await events.save(
+      events.create({
+        id: randomUUID(),
+        task_id: legacyTask.aiTaskId,
+        event_seq: 2,
+        type: 'succeeded',
+        payload: {
+          tool: CHARACTER_MAP_TOOL,
+          relations_considered: 0,
+          relations_created: 0,
+          relations_skipped_missing_char: 0,
+          relations_skipped_self: 0,
+          relations_skipped_dup: 0,
+          relations_skipped_unknown_type: 0
+        }
+      })
+    );
+    const legacy = await service.getTask(fixture.authorId, fixture.workId, legacyTask.aiTaskId);
+    expect(legacy.summary).not.toHaveProperty('type_fallbacks');
+    expect(legacy.summary).not.toHaveProperty('input_truncated');
+  });
 });

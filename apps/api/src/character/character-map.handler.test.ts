@@ -304,4 +304,77 @@ describe('CharacterMapTaskHandler', () => {
       { source_name: '甲', target_name: '乙', relation_type: '夫妻' }
     ]);
   });
+
+  // 批次 5 T5.1（D-4=A）：未知类型回退保留计数与原始类型样本，并写入建图审计
+  it('未知类型回退：计数与原始类型样本写入结果与审计（样本去重保序）', async () => {
+    await quickChar('甲');
+    await quickChar('乙');
+    await quickChar('丙');
+    const output: CharacterMapOutput = {
+      relations: [
+        { from: '甲', to: '乙', relation_type: '莫须有' },
+        { from: '乙', to: '丙', relation_type: '莫须有' }, // 同一样本去重
+        { from: '甲', to: '丙', relation_type: '另一个未知' }
+      ]
+    };
+    const h = makeHandler(new MockCharacterMapModelProvider({ output }));
+    const result = await h.handle({ ...ctx, authorId: fixture.authorId, workId: fixture.workId });
+
+    expect(result.relations_created).toBe(3);
+    expect(result.relations_skipped_unknown_type).toBe(0);
+    expect(result.type_fallbacks).toEqual({
+      count: 3,
+      samples: ['莫须有', '另一个未知']
+    });
+    expect(result.input_truncated).toBe(false);
+
+    const detail = auditMock.record.mock.calls[0]![4] as Record<string, unknown>;
+    expect(detail.type_fallbacks).toEqual({ count: 3, samples: ['莫须有', '另一个未知'] });
+    // 无截断不入审计
+    expect(detail).not.toHaveProperty('input_truncated');
+  });
+
+  it('类型全部命中时无回退：type_fallbacks 不出现（结果与审计同为空）', async () => {
+    await quickChar('甲');
+    await quickChar('乙');
+    const output: CharacterMapOutput = {
+      relations: [{ from: '甲', to: '乙', relation_type: 'kinship_spouse' }]
+    };
+    const h = makeHandler(new MockCharacterMapModelProvider({ output }));
+    const result = await h.handle({ ...ctx, authorId: fixture.authorId, workId: fixture.workId });
+
+    expect(result.relations_created).toBe(1);
+    expect(result.type_fallbacks).toBeUndefined();
+    const detail = auditMock.record.mock.calls[0]![4] as Record<string, unknown>;
+    expect(detail).not.toHaveProperty('type_fallbacks');
+  });
+
+  // 批次 5 T5.1：角色清单超过单次提示词上限（60）时标记 input_truncated
+  it('角色清单超过单次上限：input_truncated=true，未超限为 false', async () => {
+    const repo = fixture.dataSource.getRepository(CharacterEntity);
+    const chars = Array.from({ length: 61 }, (_, index) => {
+      const name = `角色${index}`;
+      return repo.create({
+        id: require('node:crypto').randomUUID(),
+        work_id: fixture.workId,
+        name, name_key: name.toLowerCase(),
+        identity: null, age: 20, gender: '男',
+        personality: '', experience: '', country_region: null, faith: null,
+        faction: null, race: null, occupation: null, age_band: 'young',
+        attributes: [], avatar_asset_id: null,
+        status: 'active', merged_into_id: null,
+        archived_at: null, archived_by: null,
+        origin: 'manual', version: 1
+      });
+    });
+    await repo.save(chars);
+
+    const h = makeHandler(new MockCharacterMapModelProvider());
+    const result = await h.handle({ ...ctx, authorId: fixture.authorId, workId: fixture.workId });
+    expect(result.input_truncated).toBe(true);
+    expect(result.type_fallbacks).toBeUndefined();
+
+    const detail = auditMock.record.mock.calls[0]![4] as Record<string, unknown>;
+    expect(detail.input_truncated).toBe(true);
+  });
 });
