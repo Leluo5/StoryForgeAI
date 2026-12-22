@@ -282,6 +282,30 @@ describe('AiTaskProcessor', () => {
     expect(contextArg?.knowledgePromptBlock).toContain('【参考素材】');
   });
 
+  it('把推荐「加入生成」extras 同时交给 ContextPort（卷 F 第五部）', async () => {
+    const extraEntry = await seedKnowledgeEntry('article', '推荐条目', '推荐加入生成的条目。');
+    const extraFocus = randomUUID();
+    const task = await createQueuedTask('continue', {
+      extra_focus_ids: [extraFocus],
+      extra_entry_ids: [extraEntry]
+    });
+    const assembleSpy = vi.spyOn(KnowledgeContextService.prototype, 'resolveForGeneration');
+    const model = new MockAiModelProvider();
+    const generateSpy = vi.spyOn(model, 'generate');
+    processor = new AiTaskProcessor(fixture.dataSource, {
+      record: vi.fn(async () => ({ id: randomUUID() }))
+    } as never, model, makeMapper(), new AiTaskEventBus());
+
+    await processor.process(makeJob(task.id, 0));
+
+    const [, , request] = assembleSpy.mock.calls[0]!;
+    // 同一份 extras：焦点与条目都进入 ContextPort，条目不丢（extra 优先于普通 retrieve）
+    expect(request.extra_focus_ids).toEqual([extraFocus]);
+    expect(request.extra_entry_ids).toEqual([extraEntry]);
+    const contextArg = generateSpy.mock.calls[0]?.[0];
+    expect(contextArg?.knowledgePromptBlock).toContain('《推荐条目》');
+  });
+
   it('does not touch ContextPort when KNOWLEDGE_INJECTION is off (关闭态零查询)', async () => {
     const env = (await import('../config/env')).env as { KNOWLEDGE_INJECTION: boolean };
     const original = env.KNOWLEDGE_INJECTION;

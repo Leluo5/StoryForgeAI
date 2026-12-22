@@ -587,6 +587,9 @@ export class KnowledgeContextService {
       two_hop: false,
       // 知识库上下文通道不指定阵营：策略仍按任务类型映射（策略 D 由预览/任务请求显式触发）
       faction_names: [],
+      // extras 已并入 focusIds（卷 F 第五部），此处不再重复计为附加种子
+      extra_focus_ids: [],
+      extra_entry_ids: [],
       ...(combinedTags.length > 0 || request.tag_filter
         ? {
             tag_filter: {

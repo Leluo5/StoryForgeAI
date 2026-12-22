@@ -337,6 +337,52 @@ describe('subgraph preview (M3c-7 T07, real PostgreSQL)', () => {
     }).expect(422);
   });
 
+  it('extras：仅 extra_focus_ids 也能成种子，条目原样透传，meta 如实回报', async () => {
+    const entryId = randomUUID();
+    const response = await post(previewUrl(workId), {
+      task_type: 'scene_write',
+      extra_focus_ids: [soloId],
+      extra_entry_ids: [entryId]
+    }).expect(200);
+    const data = response.body.data;
+
+    expect(data.meta.strategy).toBe('E');
+    expect(data.meta.seed_ids).toEqual([soloId]);
+    expect(data.meta.extra_focus_ids).toEqual([soloId]);
+    expect(data.meta.extra_entry_ids).toEqual([entryId]);
+    expect(data.meta.reasons).toEqual([]);
+    expect(data.nodes.map((node: { name: string }) => node.name)).toEqual(['孤鸿']);
+    expect(data.nodes[0].is_seed).toBe(true);
+  });
+
+  it('extras：与显式焦点并存时原种子在前，extras 后置且参与 1 跳；未知 id 忽略', async () => {
+    const unknown = randomUUID();
+    const response = await post(previewUrl(workId), {
+      task_type: 'scene_write',
+      focus_character_ids: [focusId],
+      extra_focus_ids: [enemyId, unknown]
+    }).expect(200);
+    const data = response.body.data;
+
+    expect(data.meta.seed_ids).toEqual([focusId, enemyId]);
+    expect(data.meta.extra_focus_ids).toEqual([enemyId]);
+    // 原焦点沈砚的 P0 恋人叶秋仍按 E 入图（无 extras 回归路径不变）
+    expect(data.nodes.map((node: { name: string }) => node.name).sort()).toEqual(
+      ['叶秋', '沈砚', '裴烬'].sort()
+    );
+  });
+
+  it('extras：extra_focus_ids 超过 3 个或非 uuid 返回 422', async () => {
+    await post(previewUrl(workId), {
+      task_type: 'scene_write',
+      extra_focus_ids: [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
+    }).expect(422);
+    await post(previewUrl(workId), {
+      task_type: 'scene_write',
+      extra_entry_ids: ['not-a-uuid']
+    }).expect(422);
+  });
+
   it('跨作品返回 404，不泄露资源存在性（D11）', async () => {
     await post(previewUrl(otherAuthorWorkId), {
       task_type: 'scene_write',

@@ -39,6 +39,12 @@ export const SUBGRAPH_MAX_EDGES = 12;
 export const SUBGRAPH_FACTION_NAME_LIMIT = 3;
 
 /**
+ * 推荐「加入生成」extras 单项上限（卷 F 第五部 §二「注入上限 3 条」，与 GenerationExtras 的
+ * RECOMMEND_EXTRAS_MAX 同值；此处独立声明避免 contracts 内部循环引用）。
+ */
+export const SUBGRAPH_EXTRA_LIMIT = 3;
+
+/**
  * 阵营名列表（策略 D 种子来源）：作品域标记，去空白、去重、非空，最多 3 个。
  * 缺省空数组 = 不启用策略 D，A/B/C/E 行为不变；非空即显式优先于任务类型映射。
  */
@@ -46,6 +52,16 @@ const subgraphFactionNamesSchema = z
   .array(z.string().trim().min(1).max(80))
   .max(SUBGRAPH_FACTION_NAME_LIMIT)
   .transform((names) => [...new Set(names)])
+  .default([]);
+
+/**
+ * 推荐「加入生成」extras（卷 F 第五部）：角色 id / 知识条目 id，均属作品域。
+ * 缺省空数组 = 不启用 extras，A/B/C/D/E 与原种子行为完全不变；去重保序（首次出现优先）。
+ */
+export const subgraphExtraIdsSchema = z
+  .array(id)
+  .max(SUBGRAPH_EXTRA_LIMIT)
+  .transform((ids) => [...new Set(ids)])
   .default([]);
 
 /** 任务上下文快照版本（技术方案 §7.2）：input_summary.subgraph.version */
@@ -107,6 +123,9 @@ export const subgraphRequestSchema = z
     two_hop: z.boolean().default(false),
     // 阵营切片（策略 D）：非空即走 D，显式优先于任务类型映射；空数组不改变 A/B/C/E
     faction_names: subgraphFactionNamesSchema,
+    // 推荐「加入生成」extras：焦点角色作为后置附加种子，知识条目交给 ContextPort 注入参考素材
+    extra_focus_ids: subgraphExtraIdsSchema,
+    extra_entry_ids: subgraphExtraIdsSchema,
     // 标签过滤：缺省即不启用（mode=none），不写默认对象以保持请求形状稳定
     tag_filter: subgraphTagFilterSchema.optional()
   })
@@ -197,6 +216,10 @@ export const subgraphMetaSchema = z
     degraded: z.boolean(),
     reasons: z.array(subgraphReasonSchema).max(3),
     tag_hits: z.array(subgraphTagHitSchema).max(SUBGRAPH_MAX_NODES),
+    /** 实际采纳为种子的 extras 焦点（缺失/跨作品/被 maxNodes 截掉的留在请求里但不在此） */
+    extra_focus_ids: z.array(id).max(SUBGRAPH_MAX_NODES),
+    /** 原样转交 ContextPort 的 extras 条目（子图不判条目可见性，由知识注入如实裁剪） */
+    extra_entry_ids: z.array(id).max(SUBGRAPH_EXTRA_LIMIT),
     merged_edges: z.array(id).max(SUBGRAPH_MAX_EDGES),
     missing_relations: z.array(id).max(SUBGRAPH_MAX_EDGES),
     unresolved_targets: z.array(z.string().trim().min(1).max(60)).max(SUBGRAPH_MAX_EDGES)

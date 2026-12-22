@@ -16,7 +16,7 @@ import { applyTagFilter } from './tag-filter';
 import { expandSubgraph } from './expander';
 import { buildNodes, truncateDraft } from './graph-view';
 import { renderSubgraph } from './renderer';
-import { resolveStrategy, selectSeeds } from './seed-selector';
+import { resolveFocusIds, resolveStrategy, selectSeeds } from './seed-selector';
 import { SubgraphSourceLoader } from './source-loader.service';
 
 // M3c-7 T07 预览服务（技术方案 §7.1/§7.3/§8、任务规划 T07、门禁 G3）
@@ -50,6 +50,8 @@ export class SubgraphService {
     const budget = resolveSubgraphBudget(request.task_type, request.budget);
     // 策略如实：faction_names 非空即 D（D-9），否则按任务类型映射；空结果/降级也用它
     const strategy = resolveStrategy(request);
+    // 焦点集合含 extras（卷 F 第五部：extraFocusIds 并入 focusIds），打分/标签豁免/渲染同权
+    const focusIds = resolveFocusIds(request);
 
     const injectionEnabled = this.runtimeFlags
       ? await this.runtimeFlags.isEnabled('AI_SUBGRAPH_INJECTION', { authorId, workId })
@@ -66,7 +68,7 @@ export class SubgraphService {
         source,
         draft,
         filter: request.tag_filter,
-        focusCharacterIds: request.focus_character_ids
+        focusCharacterIds: focusIds
       });
       const truncated = truncateDraft({ draft: tagged.draft, nodeBoost: tagged.node_boost });
       const nodes = buildNodes({ source, draft: truncated.draft });
@@ -74,7 +76,7 @@ export class SubgraphService {
         nodes,
         edges: truncated.draft.edges,
         budget,
-        focusCharacterIds: request.focus_character_ids,
+        focusCharacterIds: focusIds,
         nodeBoost: tagged.node_boost
       });
 
@@ -100,6 +102,8 @@ export class SubgraphService {
           degraded: rendered.degraded,
           reasons: reasons.slice(0, 3),
           tag_hits: tagged.tag_hits,
+          extra_focus_ids: selection.extra_focus_ids,
+          extra_entry_ids: request.extra_entry_ids,
           merged_edges: draft.merged_edge_ids,
           missing_relations: draft.missing_relation_ids,
           unresolved_targets: draft.unresolved_targets
@@ -141,6 +145,8 @@ function emptyResult(
       degraded: false,
       reasons,
       tag_hits: [],
+      extra_focus_ids: [],
+      extra_entry_ids: [],
       merged_edges: [],
       missing_relations: [],
       unresolved_targets: []

@@ -17,12 +17,13 @@ import { expandSubgraph, FOCUS_EDGE_BONUS, RELATION_TYPE_SCORE } from './expande
 
 function request(
   taskType: SubgraphRequest['task_type'],
-  options?: { focus?: string[]; twoHop?: boolean }
+  options?: { focus?: string[]; twoHop?: boolean; extras?: string[] }
 ): SubgraphRequest {
   return subgraphRequestSchema.parse({
     task_type: taskType,
     focus_character_ids: options?.focus ?? [],
-    two_hop: options?.twoHop ?? false
+    two_hop: options?.twoHop ?? false,
+    ...(options?.extras ? { extra_focus_ids: options.extras } : {})
   });
 }
 
@@ -82,7 +83,7 @@ function makeSource(config: {
 }
 
 function seeds(strategy: SeedSelection['strategy'], ids: string[]): SeedSelection {
-  return { strategy, seed_ids: ids };
+  return { strategy, seed_ids: ids, extra_focus_ids: [] };
 }
 
 describe('expandSubgraph · 策略 E 诱导 + 硬关系 1 跳', () => {
@@ -106,6 +107,49 @@ describe('expandSubgraph · 策略 E 诱导 + 硬关系 1 跳', () => {
     expect(draft.node_ids).toEqual([seed, family, enemy]);
     expect(draft.edges.map((edge) => edge.id)).toEqual(['r-family', 'r-enemy']);
     expect(draft.two_hop_applied).toBe(false);
+  });
+
+  it('extras 焦点作为附加种子参与诱导与 1 跳，且与显式焦点同权（卷 F 第五部）', () => {
+    const focus = randomUUID();
+    const extra = randomUUID();
+    const neighbor = randomUUID();
+    const source = makeSource({
+      characters: [focus, extra, neighbor],
+      relations: [
+        { id: 'r-between', source: focus, target: extra, code: 'other_acquaintance', group: 'other' },
+        { id: 'r-neighbor', source: extra, target: neighbor, code: 'kinship_sibling', group: 'kinship' }
+      ]
+    });
+
+    const draft = expandSubgraph(
+      source,
+      request('scene_write', { focus: [focus], extras: [extra] }),
+      seeds('E', [focus, extra])
+    );
+    expect(draft.node_ids).toEqual([focus, extra, neighbor]);
+    expect(draft.edges.map((edge) => edge.id).sort()).toEqual(['r-between', 'r-neighbor']);
+    // extras 计入焦点集合：与 extras 相连的 P0 边同样拿到 focus 加成
+    expect(draft.edges.find((edge) => edge.id === 'r-neighbor')!.score).toBe(
+      RELATION_TYPE_SCORE.P0 * 1000 + 10 + FOCUS_EDGE_BONUS
+    );
+  });
+
+  it('仅 extras 作种子时按策略 E 正常扩展', () => {
+    const extra = randomUUID();
+    const family = randomUUID();
+    const source = makeSource({
+      characters: [extra, family],
+      relations: [{ id: 'r1', source: extra, target: family, code: 'kinship_sibling', group: 'kinship' }]
+    });
+
+    const draft = expandSubgraph(
+      source,
+      request('scene_write', { extras: [extra] }),
+      seeds('E', [extra])
+    );
+    expect(draft.seed_ids).toEqual([extra]);
+    expect(draft.node_ids).toEqual([extra, family]);
+    expect(draft.edges.map((edge) => edge.id)).toEqual(['r1']);
   });
 
   it('宿敌关系保持 enemy 归一，不被写成亲密（D03）', () => {

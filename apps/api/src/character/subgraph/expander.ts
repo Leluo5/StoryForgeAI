@@ -13,6 +13,7 @@ import {
 } from './relation-classification';
 import { endpointHardEdges, findShortestPairPath } from './pair-path';
 import type { SeedSelection } from './seed-selector';
+import { resolveFocusIds } from './seed-selector';
 import type { SubgraphRelationSource, SubgraphSourceData } from './source-loader.service';
 
 // M3c-7 T04 扩展与打分（技术方案 §4.1/§4.2/§5、任务规划 T04、门禁 G2）
@@ -119,7 +120,7 @@ export function expandSubgraph(
   const strategy = selection.strategy;
   const seedIds = uniqueIds(selection.seed_ids.filter((id) => source.characterById.has(id)));
   const focus = new Set(
-    request.focus_character_ids.filter((id) => source.characterById.has(id))
+    resolveFocusIds(request).filter((id) => source.characterById.has(id))
   );
 
   if (seedIds.length === 0) {
