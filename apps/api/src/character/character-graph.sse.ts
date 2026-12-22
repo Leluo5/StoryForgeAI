@@ -17,6 +17,7 @@ import { CharacterGraphEventBus } from './character-graph.events';
 // - 先推 snapshot（当前 seq 基线）；snapshot 只承载游标，不承载图数据（图仍由 GET board 读）；
 // - 显式游标（Last-Event-ID / since_seq）才补取，游标 = 两者较大值；
 // - 保留窗口外的游标回 resync 帧（客户端重拉 board，避免基于缺口做增量合并）；
+//   游标大于服务端当前 seq（计数重建后旧游标）同口径回 resync，并把去重基线重置为当前 seq。
 // - 长连接无「终态」：断开即由客户端带 Last-Event-ID 重连，服务端不补发已确认 seq。
 // - 事件按 seq 升序推送、按 seq 去重（重放与实时可能重叠）。
 
@@ -120,7 +121,8 @@ export class CharacterGraphSseService {
     // 6. 补取 / 窗口失效
     if (cursor !== null) {
       if (replay.truncated) {
-        // 保留窗口已裁剪中间事件：显式要求客户端重拉 board，不基于缺口做增量合并
+        // 保留窗口已裁剪中间事件（或游标越过当前 seq）：显式要求客户端重拉 board，
+        // 不基于缺口做增量合并。
         response.write(
           serializeGraphEvent({
             event_id: `resync:${view.id}:${replay.currentSeq}`,
@@ -132,6 +134,9 @@ export class CharacterGraphSseService {
             at: new Date().toISOString()
           })
         );
+        // resync 后基线回到当前 seq：游标越界时旧游标大于后续事件 seq，
+        // 不重置会把 seq ≤ 旧游标的实时事件当作已送达而静默丢弃。
+        lastDelivered = replay.currentSeq;
       } else {
         for (const event of replay.events) writeEvent(event);
       }
