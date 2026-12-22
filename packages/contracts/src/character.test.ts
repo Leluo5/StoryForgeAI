@@ -8,6 +8,7 @@ import {
   characterViewFiltersSchema,
   createCharacterRelationRequestSchema,
   createCharacterRequestSchema,
+  createCharacterViewRequestSchema,
   randomCharacterResponseSchema,
   updateCharacterRequestSchema
 } from './character';
@@ -92,6 +93,16 @@ describe('character contracts', () => {
     expect(characterViewFiltersSchema.safeParse({ unknown: 'x' }).success).toBe(false);
     expect(updateCharacterRequestSchema.safeParse({ expected_version: 2 }).success).toBe(true);
     expect(updateCharacterRequestSchema.safeParse({ expected_version: -1 }).success).toBe(false);
+  });
+
+  it('defaults view auto_add_active to true and rejects non-boolean', () => {
+    expect(createCharacterViewRequestSchema.parse({ name: '视图' }).auto_add_active).toBe(true);
+    expect(
+      createCharacterViewRequestSchema.parse({ name: '视图', auto_add_active: false }).auto_add_active
+    ).toBe(false);
+    expect(createCharacterViewRequestSchema.safeParse({ name: '视图', auto_add_active: 'false' }).success).toBe(
+      false
+    );
   });
 
   it('rejects self relations and invalid relation colors', () => {

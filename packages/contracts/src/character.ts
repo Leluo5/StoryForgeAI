@@ -459,6 +459,8 @@ export const updateCharacterRelationRequestSchema = z.object({
 export const createCharacterViewRequestSchema = z.object({
   name: z.string().trim().min(1).max(60),
   filters: characterViewFiltersSchema.default({}),
+  /** T2.1：新建视图是否自动加入全部 active 角色；缺省 true，旧客户端不传时行为不变 */
+  auto_add_active: z.boolean().default(true),
   members: z.array(id).max(500).optional(),
   sort_order: z.number().int().optional(),
   expected_version: expectedVersion

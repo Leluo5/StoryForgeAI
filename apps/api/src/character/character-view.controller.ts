@@ -68,7 +68,8 @@ export class CharacterViewController {
   ) {
     const view = await this.views.create(request.author.id, workId, {
       name: input.name,
-      filters: input.filters
+      filters: input.filters,
+      auto_add_active: input.auto_add_active
     });
     if (input.members && input.members.length > 0) {
       await this.views.addMember(request.author.id, workId, view.id, input.members);
