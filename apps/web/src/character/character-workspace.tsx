@@ -54,6 +54,7 @@ import {
 import { CharacterCanvas } from './character-canvas';
 import { CharacterList } from './character-list';
 import { CharacterViewPanel } from './character-view-panel';
+import { CharacterRelationTypePanel } from './character-relation-type-panel';
 import { CharacterArchiveView } from './character-archive-view';
 import { CharacterAnchorPanel } from './character-anchor-panel';
 import { CharacterMapAi } from './character-map-ai';
@@ -861,6 +862,8 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
   const [subgraphOpen, setSubgraphOpen] = useState(false);
   // 批次 2 T2.2：视图管理面板（新建 / 重命名 / 删除 / 成员）
   const [viewPanelOpen, setViewPanelOpen] = useState(false);
+  // 批次 3 T3.5：关系类型管理面板（停用 / 恢复 / 删除）
+  const [relationTypePanelOpen, setRelationTypePanelOpen] = useState(false);
   // 卷 S4 · D-8 ego 聚焦：纯界面状态（不写回视图筛选、不加运行态开关）
   const [focusCenterId, setFocusCenterId] = useState<string | null>(null);
   const [focusHops, setFocusHops] = useState<CharacterFocusHops>(DEFAULT_FOCUS_HOPS);
@@ -1039,11 +1042,19 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
         onOpenMapAi={() => setMapAiOpen(true)}
         mapAiEnabled={mapAiEnabled}
         onOpenSubgraphPreview={() => setSubgraphOpen(true)}
+        onOpenRelationTypes={() => setRelationTypePanelOpen(true)}
       />
       <CharacterViewPanel
         open={viewPanelOpen}
         visibleCharacterIds={filtered.map((character) => character.id)}
         onClose={() => setViewPanelOpen(false)}
+      />
+      <CharacterRelationTypePanel
+        workId={store.workId}
+        client={store.client}
+        open={relationTypePanelOpen}
+        onClose={() => setRelationTypePanelOpen(false)}
+        onChanged={() => void store.refreshBoard()}
       />
       {/* 关闭态不挂载面板：既不渲染，也不会因为残留状态触发 character-map 轮询。
           当前无深链入口；若后续加深链，需在打开处按同一开关给「未开启」提示。 */}

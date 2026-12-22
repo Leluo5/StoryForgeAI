@@ -806,3 +806,79 @@
   cursor: pointer;
 }
 
+
+/* ── 批次 3 T3.5：关系类型管理 ── */
+.character-relation-type-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.character-relation-type-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  font-size: 12px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+}
+
+.character-relation-type-item--disabled {
+  background: var(--surface-secondary, #f8fafc);
+}
+
+.character-relation-type-name {
+  font-weight: 600;
+  color: var(--text-primary, #111);
+}
+
+.character-relation-type-group,
+.character-relation-type-code,
+.character-relation-type-direction {
+  color: var(--text-secondary, #6b7280);
+}
+
+.character-relation-type-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.character-relation-type-state {
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 16px;
+  border-radius: 999px;
+  background: var(--success-100, #dcfce7);
+  color: var(--success-700, #15803d);
+}
+
+.character-relation-type-state--disabled {
+  background: var(--surface-tertiary, #f1f5f9);
+  color: var(--text-secondary, #6b7280);
+}
+
+.character-relation-type-actions {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.character-relation-type-actions button {
+  padding: 2px 8px;
+  font-size: 12px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+  color: var(--text-primary, #111);
+  cursor: pointer;
+}
+
+.character-relation-type-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

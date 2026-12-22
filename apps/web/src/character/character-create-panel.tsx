@@ -184,20 +184,29 @@ export function CharacterCreateTools(props: Props): JSX.Element {
     setRelation(EMPTY_RELATION);
     setMode('relation');
     if (relationTypes.length > 0) {
-      setRelation((prev) => ({ ...prev, typeId: relationTypes[0]!.id }));
+      // 批次 3 T3.5：停用类型不进入新建关系候选
+      const firstEnabled = relationTypes.find((type) => !type.is_disabled);
+      setRelation((prev) => ({ ...prev, typeId: firstEnabled?.id ?? '' }));
       return;
     }
     setLoadingTypes(true);
     try {
       const types = await client.listRelationTypes(workId);
       setRelationTypes(types);
-      setRelation((prev) => ({ ...prev, typeId: prev.typeId || types[0]?.id || '' }));
+      const firstEnabled = types.find((type) => !type.is_disabled);
+      setRelation((prev) => ({ ...prev, typeId: prev.typeId || firstEnabled?.id || '' }));
     } catch (cause) {
       setError(characterErrorMessage(cause));
     } finally {
       setLoadingTypes(false);
     }
   }, [client, relationTypes, resetFeedback, workId]);
+
+  const selectableTypes = useMemo(
+    () => relationTypes.filter((type) => !type.is_disabled),
+    [relationTypes]
+  );
+  const disabledTypeCount = relationTypes.length - selectableTypes.length;
 
   const selectedType = useMemo(
     () => relationTypes.find((type) => type.id === relation.typeId) ?? null,
@@ -368,12 +377,17 @@ export function CharacterCreateTools(props: Props): JSX.Element {
                   value={relation.typeId}
                   onChange={(event) => setRelation((prev) => ({ ...prev, typeId: event.target.value }))}
                 >
-                  {relationTypes.length === 0 ? <option value="">暂无关系类型</option> : null}
-                  {relationTypes.map((type) => (
+                  {selectableTypes.length === 0 ? <option value="">暂无可用关系类型</option> : null}
+                  {selectableTypes.map((type) => (
                     <option key={type.id} value={type.id}>{type.group_label} / {type.label}</option>
                   ))}
                 </select>
               </p>
+              {disabledTypeCount > 0 ? (
+                <p className="character-create-status" role="status">
+                  已停用 {disabledTypeCount} 个关系类型，新建关系不可选用；可在「关系类型」中恢复。
+                </p>
+              ) : null}
               <p className="character-create-direction">{selectedType ? `方向：${selectedType.directed ? '有向（单向箭头）' : '无向（双向连线）'}` : '方向：由关系类型决定'}</p>
               <p className="character-create-field">
                 <label htmlFor={`${baseId}-label`}>关系称谓</label>

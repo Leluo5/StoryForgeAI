@@ -61,7 +61,12 @@ interface TagProps {
   resultCount?: number;
 }
 
-function renderToolbar(client: CharacterClient, onImported = vi.fn(), tagProps: TagProps = {}) {
+function renderToolbar(
+  client: CharacterClient,
+  onImported = vi.fn(),
+  tagProps: TagProps = {},
+  onOpenRelationTypes?: () => void
+) {
   render(
     <CharacterToolbar
       view="canvas"
@@ -88,6 +93,7 @@ function renderToolbar(client: CharacterClient, onImported = vi.fn(), tagProps: 
       resultCount={tagProps.resultCount ?? 0}
       busy={false}
       onOpenMapAi={() => {}}
+      {...(onOpenRelationTypes ? { onOpenRelationTypes } : {})}
       viewControls={{
         views: [
           { id: WORK_ID, work_id: WORK_ID, name: '默认视图', is_default: true, filters: {}, version: 1, sort_order: 0, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }
@@ -245,5 +251,21 @@ describe('CharacterToolbar · 标签过滤（卷 S2 §六）', () => {
       resultCount: 0
     });
     expect(screen.getByText('无匹配节点')).toBeTruthy();
+  });
+});
+
+describe('CharacterToolbar · 批次 3 T3.5 关系类型管理入口', () => {
+  it('点击「关系类型」打开管理面板', async () => {
+    const onOpenRelationTypes = vi.fn();
+    renderToolbar(makeClient(), vi.fn(), {}, onOpenRelationTypes);
+
+    await userEvent.click(screen.getByRole('button', { name: '关系类型' }));
+
+    expect(onOpenRelationTypes).toHaveBeenCalledTimes(1);
+  });
+
+  it('未注入入口时不渲染「关系类型」按钮', () => {
+    renderToolbar(makeClient());
+    expect(screen.queryByRole('button', { name: '关系类型' })).toBeNull();
   });
 });
