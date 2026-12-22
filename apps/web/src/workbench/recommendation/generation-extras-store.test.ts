@@ -1,7 +1,14 @@
 // M-Rec-1 T05 · generation-extras-store 单测（上限 / 去重 / 双向协调 / 标签）
 import { describe, expect, it } from 'vitest';
-import type { RecommendItem } from '@storyforge/contracts';
-import { GENERATION_EXTRAS_LIMIT, createGenerationExtrasStore, isExtrasFull, isInExtras } from './generation-extras-store';
+import type { GenerationExtras, RecommendItem } from '@storyforge/contracts';
+import { emptyGenerationExtras } from '@storyforge/contracts';
+import {
+  GENERATION_EXTRAS_LIMIT,
+  buildGenerationExtrasPayload,
+  createGenerationExtrasStore,
+  isExtrasFull,
+  isInExtras
+} from './generation-extras-store';
 import { generationSelectionStore } from '../generation-selection';
 
 function item(id: string, kind: RecommendItem['kind'] = 'entry'): RecommendItem {
@@ -95,5 +102,44 @@ describe('generationExtrasStore · 加入与上限', () => {
     unsubscribe();
     store.dispatch({ type: 'ADD_ENTRY', item: item('b') });
     expect(calls).toBe(1);
+  });
+});
+
+// 卷 F 第五部：extras 进入 createAiTask 的 input_summary（字段名与 subgraphRequestSchema 一致）
+describe('buildGenerationExtrasPayload · 生成载荷片段', () => {
+  function extras(focusIds: string[], entryIds: string[]): GenerationExtras {
+    return { extra_focus_ids: focusIds, extra_entry_ids: entryIds, extra_context_tags: [], labels: {} };
+  }
+
+  it('焦点与条目分别落到 extra_focus_ids / extra_entry_ids', () => {
+    expect(buildGenerationExtrasPayload(extras(['c1'], ['e1']))).toEqual({
+      extra_focus_ids: ['c1'],
+      extra_entry_ids: ['e1']
+    });
+  });
+
+  it('去重且保持首次出现顺序', () => {
+    expect(buildGenerationExtrasPayload(extras(['c2', 'c1', 'c2'], ['e1', 'e2', 'e1']))).toEqual({
+      extra_focus_ids: ['c2', 'c1'],
+      extra_entry_ids: ['e1', 'e2']
+    });
+  });
+
+  it('各字段独立截断到上限 3', () => {
+    const payload = buildGenerationExtrasPayload(extras(['c1', 'c2', 'c3', 'c4'], ['e1', 'e2', 'e3', 'e4', 'e5']));
+    expect(payload.extra_focus_ids).toEqual(['c1', 'c2', 'c3']);
+    expect(payload.extra_entry_ids).toEqual(['e1', 'e2', 'e3']);
+    expect(payload.extra_focus_ids).toHaveLength(GENERATION_EXTRAS_LIMIT);
+    expect(payload.extra_entry_ids).toHaveLength(GENERATION_EXTRAS_LIMIT);
+  });
+
+  it('空 extras 不新增字段（与原载荷一致）', () => {
+    expect(buildGenerationExtrasPayload(extras([], []))).toEqual({});
+    expect(buildGenerationExtrasPayload(emptyGenerationExtras())).toEqual({});
+  });
+
+  it('只有一侧有内容时只带该字段', () => {
+    expect(buildGenerationExtrasPayload(extras([], ['e1']))).toEqual({ extra_entry_ids: ['e1'] });
+    expect(buildGenerationExtrasPayload(extras(['c1'], []))).toEqual({ extra_focus_ids: ['c1'] });
   });
 });
