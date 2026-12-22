@@ -88,6 +88,16 @@ function renderToolbar(client: CharacterClient, onImported = vi.fn(), tagProps: 
       resultCount={tagProps.resultCount ?? 0}
       busy={false}
       onOpenMapAi={() => {}}
+      viewControls={{
+        views: [
+          { id: WORK_ID, work_id: WORK_ID, name: '默认视图', is_default: true, filters: {}, version: 1, sort_order: 0, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }
+        ],
+        viewId: WORK_ID,
+        memberCount: 0,
+        busy: false,
+        onSwitch: () => {},
+        onOpenManager: () => {}
+      }}
     />
   );
   return onImported;

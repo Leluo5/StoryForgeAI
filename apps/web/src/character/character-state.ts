@@ -111,6 +111,9 @@ export interface CharacterBoardData {
 
 const ERROR_LABEL: Record<string, string> = {
   CHARACTER_VERSION_CONFLICT: '角色资料已被更新，请刷新后重试',
+  // 批次 2 T2.2：视图接口的业务码（后端 ConflictException 写在 details.code）
+  VIEW_VERSION_CONFLICT: '视图筛选已被其他窗口更新，已按最新版本重试',
+  VIEW_DEFAULT_UNDELETABLE: '默认视图不可删除',
   CHARACTER_DEFAULT_VIEW_LOCKED: '默认视图不可删除',
   CHARACTER_RELATION_SELF: '关系两端不能是同一角色',
   CHARACTER_RELATION_EXISTS: '该关系已存在',
@@ -126,13 +129,25 @@ const ERROR_LABEL: Record<string, string> = {
   AI_TOOL_DISABLED: 'AI 工具已停用，请在 Agent 管理中开启'
 };
 
+/** 业务错误码：后端把业务码写在 `error.details.code`（`error.code` 只有 HTTP 级枚举） */
+export function apiErrorCode(cause: ApiError): string {
+  const details = cause.details as { code?: unknown } | null | undefined;
+  return typeof details?.code === 'string' ? details.code : cause.code;
+}
+
 export function characterErrorMessage(cause: unknown): string {
   if (cause instanceof ApiError) {
-    if (cause.status === 409) return ERROR_LABEL[cause.code] ?? `${cause.message}（版本冲突）`;
-    return ERROR_LABEL[cause.code] ?? cause.message ?? '角色操作失败';
+    const code = apiErrorCode(cause);
+    if (cause.status === 409) return ERROR_LABEL[code] ?? `${cause.message}（版本冲突）`;
+    return ERROR_LABEL[code] ?? cause.message ?? '角色操作失败';
   }
   if (cause instanceof Error && cause.message) return cause.message;
   return '角色操作失败';
+}
+
+/** 409 冲突（视图筛选版本冲突据此触发「刷新版本后重试一次」） */
+export function isApiConflict(cause: unknown): boolean {
+  return cause instanceof ApiError && cause.status === 409;
 }
 
 /** 实时更新状态（卷 S3 前端落地）：offline/error 时 UI 提示，恢复后自动补齐 */
@@ -150,6 +165,9 @@ export interface CharacterRealtimeState {
   /** 当前版图签名短版本号；重复事件据此短路 */
   version: string | null;
 }
+
+/** 新建视图入参（复用客户端契约 schema 的输入类型，前端不自造字段） */
+export type CharacterViewCreateInput = Parameters<CharacterClient['createView']>[1];
 
 export interface CharacterStore {
   workId: string;
@@ -186,6 +204,19 @@ export interface CharacterStore {
   filterBoardCharacters(): CharacterBoardResponse['characters'];
   /** 拖拽结束批量提交坐标；成功后合并到本地 layout，失败展示错误并返回 false */
   saveLayout(updates: CharacterPositionUpdate[]): Promise<boolean>;
+  /** 切换视图（批次 2 T2.2）：切换前强制 flush 待保存的筛选（D-2） */
+  switchView(viewId: string): Promise<void>;
+  /** 新建视图并切过去；失败返回 null（错误已写入 store.error） */
+  createView(input: CharacterViewCreateInput): Promise<CharacterView | null>;
+  renameView(viewId: string, name: string): Promise<boolean>;
+  /** 删除视图；默认视图在界面上禁用，服务端兜底返回 409 */
+  deleteView(viewId: string): Promise<boolean>;
+  /** 把角色加入当前视图；返回服务端新增数，失败 -1 */
+  addViewMembers(characterIds: string[]): Promise<number>;
+  /** 把角色移出当前视图 */
+  removeViewMember(characterId: string): Promise<boolean>;
+  /** 立即落盘待保存的视图筛选（切换视图 / 成员操作 / 卸载前调用） */
+  flushViewFilters(): Promise<void>;
 }
 
 export const CharacterStoreContext = createContext<CharacterStore | null>(null);
@@ -249,7 +280,70 @@ export function toViewFilters(filters: CharacterFilters): CharacterViewFilters {
   if (filters.race !== undefined) result.race = filters.race;
   if (filters.occupation !== undefined) result.occupation = filters.occupation;
   if (filters.age_band !== undefined) result.age_band = filters.age_band;
+  return normalizeViewFilters(result);
+}
+
+/** 批次 2 T2.3：视图筛选自动保存的防抖窗口（D-2 拍板 600 ms） */
+export const VIEW_FILTER_DEBOUNCE_MS = 600;
+
+const VIEW_FILTER_DIMENSION_KEYS = [
+  'country_region',
+  'faith',
+  'faction',
+  'race',
+  'occupation',
+  'age_band'
+] as const;
+
+const VIEW_FILTER_KEYS = ['keyword', ...VIEW_FILTER_DIMENSION_KEYS] as const;
+
+/** 归一化：空关键词视为「未筛选」，避免无意义保存与反复抖动 */
+export function normalizeViewFilters(filters: CharacterViewFilters): CharacterViewFilters {
+  const result: CharacterViewFilters = {};
+  const keyword = filters.keyword?.trim();
+  if (keyword) result.keyword = keyword;
+  for (const key of VIEW_FILTER_DIMENSION_KEYS) {
+    const value = filters[key];
+    if (value !== undefined) result[key] = value;
+  }
   return result;
+}
+
+/**
+ * 视图筛选是否等价：归一化后逐键比较。
+ * 显式 null（筛选「未填写」）与 undefined（不筛选）语义不同，不能等同。
+ */
+export function viewFiltersEqual(a: CharacterViewFilters, b: CharacterViewFilters): boolean {
+  const left = normalizeViewFilters(a);
+  const right = normalizeViewFilters(b);
+  return VIEW_FILTER_KEYS.every((key) => left[key] === right[key]);
+}
+
+/**
+ * `board.view.filters` → 本地筛选（T2.3 回填）。
+ * 标签过滤属于「仅当前渲染」的临时状态，不在 view.filters 里，按 base 原样保留。
+ */
+export function fromViewFilters(filters: CharacterViewFilters, base: CharacterFilters = {}): CharacterFilters {
+  const next: CharacterFilters = { keyword: filters.keyword ?? '' };
+  for (const key of VIEW_FILTER_DIMENSION_KEYS) {
+    const value = filters[key];
+    if (value !== undefined) next[key] = value;
+  }
+  if (base.tags) next.tags = base.tags;
+  if (base.tag_mode) next.tag_mode = base.tag_mode;
+  if (base.protect_hard_neighbors !== undefined) next.protect_hard_neighbors = base.protect_hard_neighbors;
+  return next;
+}
+
+/** 去掉标签过滤后的筛选：跨作品角色库没有标签索引，成员候选只按关键词与六维筛选 */
+export function withoutTagFilters(filters: CharacterFilters): CharacterFilters {
+  const next: CharacterFilters = {};
+  if (filters.keyword) next.keyword = filters.keyword;
+  for (const key of VIEW_FILTER_DIMENSION_KEYS) {
+    const value = filters[key];
+    if (value !== undefined) next[key] = value;
+  }
+  return next;
 }
 
 export function toBoardData(response: CharacterBoardResponse): CharacterBoardData {

@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { CharacterBoardResponse } from '@storyforge/contracts';
 import {
+  apiErrorCode,
   characterErrorMessage,
   filterCharacters,
   findLayoutEntry,
+  fromViewFilters,
   hasArranged,
+  isApiConflict,
+  normalizeViewFilters,
   toBoardData,
-  toViewFilters
+  toViewFilters,
+  viewFiltersEqual,
+  withoutTagFilters
 } from './character-state';
 import type { CharacterFilters, CharacterLayoutPosition } from './character-state';
 import { ApiError } from '../api/client';
@@ -147,5 +153,52 @@ describe('characterErrorMessage', () => {
       expect(msg).not.toBe('角色操作失败');
       expect(msg.length).toBeGreaterThan(0);
     }
+  });
+
+  it('视图业务码优先取 details.code（后端把业务码放在 details）', () => {
+    const conflict = new ApiError(409, 'CONFLICT', '版本冲突', { code: 'VIEW_VERSION_CONFLICT' }, 'r1');
+    expect(apiErrorCode(conflict)).toBe('VIEW_VERSION_CONFLICT');
+    expect(characterErrorMessage(conflict)).toContain('重试');
+    const undeletable = new ApiError(409, 'CONFLICT', '默认视图不可删除', { code: 'VIEW_DEFAULT_UNDELETABLE' }, 'r1');
+    expect(characterErrorMessage(undeletable)).toBe('默认视图不可删除');
+    expect(isApiConflict(conflict)).toBe(true);
+    expect(isApiConflict(new ApiError(500, 'UNKNOWN', 'boom', {}, 'r1'))).toBe(false);
+  });
+});
+
+describe('视图筛选归一化与回填（T2.3）', () => {
+  it('normalizeViewFilters 去掉空关键词与 undefined，保留显式 null', () => {
+    expect(normalizeViewFilters({ keyword: '  ', faction: null, faith: undefined })).toEqual({ faction: null });
+    expect(normalizeViewFilters({ keyword: ' 林 ', faction: '正派' })).toEqual({ keyword: '林', faction: '正派' });
+  });
+
+  it('viewFiltersEqual 区分「未填写(null)」与「不筛选(undefined)」', () => {
+    expect(viewFiltersEqual({}, { country_region: undefined })).toBe(true);
+    expect(viewFiltersEqual({ keyword: '' }, {})).toBe(true);
+    expect(viewFiltersEqual({ country_region: null }, {})).toBe(false);
+    expect(viewFiltersEqual({ country_region: null }, { country_region: null })).toBe(true);
+    expect(viewFiltersEqual({ keyword: '林' }, { keyword: '林 ' })).toBe(true);
+    expect(viewFiltersEqual({ keyword: '林' }, { keyword: '沈' })).toBe(false);
+  });
+
+  it('fromViewFilters 回填关键词与六维，保留仅渲染的标签状态', () => {
+    const filters = fromViewFilters(
+      { keyword: '林', faction: '正派', faith: null },
+      { tags: ['主角'], tag_mode: 'all', protect_hard_neighbors: false }
+    );
+    expect(filters).toMatchObject({
+      keyword: '林',
+      faction: '正派',
+      faith: null,
+      tags: ['主角'],
+      tag_mode: 'all',
+      protect_hard_neighbors: false
+    });
+    expect(fromViewFilters({})).toEqual({ keyword: '' });
+  });
+
+  it('withoutTagFilters 只保留关键词与六维（角色库没有标签索引）', () => {
+    const scoped = withoutTagFilters({ keyword: '林', faction: '正派', tags: ['主角'], tag_mode: 'all', protect_hard_neighbors: false });
+    expect(scoped).toEqual({ keyword: '林', faction: '正派' });
   });
 });

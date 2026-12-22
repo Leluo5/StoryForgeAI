@@ -532,6 +532,163 @@
   margin-top: 12px;
 }
 
+/* ── 批次 2：角色视图切换与管理（T2.2 / T2.4） ── */
+.character-view-switch {
+  flex-wrap: wrap;
+}
+
+.character-view-panel {
+  position: absolute;
+  inset: 16px;
+  z-index: 26;
+  overflow: auto;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border-secondary, #e5e7eb);
+  background: var(--bg-primary, #ffffff);
+  box-shadow: 0 12px 32px rgb(15 23 42 / 24%);
+}
+
+.character-view-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.character-view-section {
+  margin-top: 16px;
+}
+
+.character-view-section h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary, #111);
+}
+
+.character-view-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.character-view-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.character-view-list button[aria-pressed='true'] {
+  border-color: var(--brand-500, #4f46e5);
+  color: var(--brand-600, #4338ca);
+}
+
+.character-view-default-tag {
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 16px;
+  border-radius: 999px;
+  background: var(--brand-100, #e0e7ff);
+  color: var(--brand-600, #4338ca);
+}
+
+.character-view-current {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+}
+
+.character-view-meta,
+.character-view-hint {
+  font-size: 12px;
+  color: var(--text-secondary, #6b7280);
+}
+
+.character-view-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.character-view-form label,
+.character-view-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+}
+
+.character-view-form input:not([type='checkbox']),
+.character-view-actions input,
+.character-view-actions select {
+  padding: 4px 8px;
+  font-size: 12px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+  color: var(--text-primary, #111);
+}
+
+.character-view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.character-view-actions button,
+.character-view-panel__head button {
+  padding: 4px 10px;
+  font-size: 12px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+  color: var(--text-primary, #111);
+  cursor: pointer;
+}
+
+.character-view-actions button:disabled,
+.character-view-list button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.character-view-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.character-view-member {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 8px;
+  font-size: 12px;
+  border-radius: 999px;
+  background: var(--brand-100, #e0e7ff);
+  color: var(--text-primary, #111);
+}
+
+.character-view-member__remove {
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
 /* ── T38 归档确认弹层 ── */
 .character-archive-dialog {
   position: absolute;

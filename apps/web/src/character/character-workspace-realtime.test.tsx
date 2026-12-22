@@ -71,7 +71,11 @@ function makeClient(getBoard: CharacterClient['getBoard']): CharacterClient {
       { id: viewId, work_id: workId, name: '默认视图', is_default: true, filters: {}, version: 1, sort_order: 0, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }
     ]),
     getBoard,
-    updateLayout: vi.fn(async () => ({ updated: 0 }))
+    updateLayout: vi.fn(async () => ({ updated: 0 })),
+    updateView: vi.fn(async (_workId: string, targetViewId: string) => ({
+      id: targetViewId, work_id: workId, name: '默认视图', is_default: true, filters: {}, version: 2, sort_order: 0,
+      created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z'
+    }))
   } as unknown as CharacterClient;
 }
 

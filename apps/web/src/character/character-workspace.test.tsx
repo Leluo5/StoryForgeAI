@@ -75,6 +75,10 @@ function makeClient(overrides: Partial<CharacterClient> = {}): CharacterClient {
       { id: viewId, work_id: workId, name: '默认视图', is_default: true, filters: {}, version: 1, sort_order: 0, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }
     ]),
     getBoard: vi.fn(async () => makeBoard([])),
+    updateView: vi.fn(async (_workId: string, targetViewId: string) => ({
+      id: targetViewId, work_id: workId, name: '默认视图', is_default: true, filters: {}, version: 2, sort_order: 0,
+      created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z'
+    })),
     updateLayout: vi.fn(async () => ({ updated: 0 }))
   };
   return { ...base, ...overrides } as unknown as CharacterClient;
