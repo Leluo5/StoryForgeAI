@@ -7,6 +7,7 @@ import type { Chapter, TreeResponse } from '@storyforge/contracts';
 import { createEmptyDocument } from '@storyforge/editor-schema';
 import { WorkbenchRoute, type WorkbenchClient } from './workbench-page';
 import { generationSelectionStore } from './generation-selection';
+import { generationExtrasStore } from './recommendation/generation-extras-store';
 import { ApiError } from '../api/client';
 
 // M3c-13 A-4：右栏生成态条带会拉取本章 AI 任务列表；本文件不验收该条带，
@@ -259,6 +260,7 @@ describe('WorkbenchRoute', () => {
 // M3c-5 T10：生成前确认条（D18：开关关闭时不渲染；开启且有待带入条目时渲染，生成成功后清空选择）
 describe('WorkbenchRoute generation bar', () => {
   beforeEach(() => {
+    generationExtrasStore.dispatch({ type: 'CLEAR' });
     generationSelectionStore.dispatch({ type: 'CLEAR' });
   });
 
@@ -315,6 +317,68 @@ describe('WorkbenchRoute generation bar', () => {
       const init = fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/ai-tasks'))?.[1] as RequestInit | undefined;
       const request = JSON.parse(String(init?.body)) as { input_summary: Record<string, unknown> };
       expect(request.input_summary).toMatchObject({ entry_ids: [entryId], knowledge_injection: { refs: [], total_chars: 0 } });
+      // 卷 F 第五部：无 extras 时不新增字段，载荷与改造前一致
+      expect(request.input_summary).not.toHaveProperty('extra_focus_ids');
+      expect(request.input_summary).not.toHaveProperty('extra_entry_ids');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // 卷 F 第五部：推荐「加入生成」的 extras（entry → extra_entry_ids，character → extra_focus_ids）随任务下发
+  it('carries recommendation extras in input_summary after 加入生成', async () => {
+    const timestamp = new Date().toISOString();
+    const body = (payload: unknown) => new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => {
+      const url = String(input);
+      if (url.includes('/knowledge/injection')) {
+        return body({ data: { refs: [], total_chars: 0, dropped_entry_ids: [] }, request_id: 'req-inj' });
+      }
+      if (url.endsWith('/ai-tasks')) {
+        return body({
+          data: {
+            task: {
+              id: crypto.randomUUID(), work_id: workId, chapter_id: chapterId, scope: 'chapter', tool: 'continue',
+              agent_id: null, input_summary: { entry_ids: [] }, base_version: 0, status: 'queued',
+              event_seq: 0, result_revision_set_id: null, error: null, attempts: 0,
+              created_by: '99999999-9999-4999-8999-999999999999', created_at: timestamp, updated_at: timestamp
+            }
+          },
+          request_id: 'req-task'
+        });
+      }
+      return body({ data: {}, request_id: 'req-other' });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      localStorage.setItem('knowledge-injection', '1');
+      renderPage(client());
+      await screen.findByRole('heading', { name: '深链作品' });
+      // 与推荐面板「加入生成」同一通路：entry 走 ADD_ENTRY，character 走 ADD_FOCUS
+      const entryId = crypto.randomUUID();
+      const focusId = crypto.randomUUID();
+      generationExtrasStore.dispatch({
+        type: 'ADD_ENTRY',
+        item: {
+          id: entryId, kind: 'entry', type: '设定', title: '推荐条目', preview: '', score: 0.8,
+          reason: '相关', reason_detail: { primary: '相关', signals: [] },
+          actions: ['cite', 'add_to_generation', 'open'], in_generation: false, downranked: false
+        }
+      });
+      generationExtrasStore.dispatch({ type: 'ADD_FOCUS', id: focusId, label: '沈青' });
+
+      const bar = await screen.findByTestId('generation-bar');
+      await userEvent.click(within(bar).getByRole('button', { name: '生成' }));
+      await waitFor(() => expect(generationSelectionStore.getState().items).toEqual([]));
+
+      const init = fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/ai-tasks'))?.[1] as RequestInit | undefined;
+      const request = JSON.parse(String(init?.body)) as { input_summary: Record<string, unknown> };
+      expect(request.input_summary).toMatchObject({
+        entry_ids: [entryId],
+        extra_entry_ids: [entryId],
+        extra_focus_ids: [focusId],
+        knowledge_injection: { refs: [], total_chars: 0 }
+      });
     } finally {
       vi.unstubAllGlobals();
     }

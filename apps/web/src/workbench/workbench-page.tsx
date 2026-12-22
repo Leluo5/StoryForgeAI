@@ -104,7 +104,7 @@ import {
 import { useViewportWidth } from './layout/use-viewport-width';
 import { planRightRail } from './layout/right-rail-priority';
 import { GenerationExtrasBar } from './generation-extras-bar';
-import { generationExtrasStore } from './recommendation/generation-extras-store';
+import { buildGenerationExtrasPayload, generationExtrasStore } from './recommendation/generation-extras-store';
 import { useCommandPalette } from './use-command-palette';
 import {
   buildAppPaletteItems,
@@ -1263,7 +1263,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         // 快照同时记录 extras 的推荐条目与展示文案，供审计/重放追溯本任务实际带入了什么。
         knowledgePack: buildKnowledgePack(items, injection),
         // 空对象表示无注入，与「校验失败按空注入处理」同一口径
-        ...(injection ? { knowledge_injection: injection } : {})
+        ...(injection ? { knowledge_injection: injection } : {}),
+        // 卷 F 第五部：推荐「加入生成」extras 一并下发（后端按 input_summary 读取）；
+        // 去重保序、各 ≤3，无 extras 时不新增字段，保持原载荷兼容。
+        ...buildGenerationExtrasPayload(generationExtrasStore.getState().extras)
       },
       idempotency_key: crypto.randomUUID()
     });

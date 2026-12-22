@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.18 · 状态：生效（2026-12-22）
+> 版本：v5.19 · 状态：生效（2026-12-22）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -88,6 +88,7 @@
 
 ## 四、最近变更
 
+- v5.19（2026-12-22）推荐「加入生成」extras 前端接线：`startGeneration` 的 `input_summary` 补 `extra_focus_ids` / `extra_entry_ids`（来源为 `generationExtrasStore`，去重保序、各 ≤3，空 extras 不新增字段；knowledge-context 原字段不变）
 - v5.18（2026-12-22）推荐「加入生成」extras 合流：子图契约加 `extra_focus_ids` / `extra_entry_ids`（各 ≤3、去重、作品域），extras 后置附加种子（原种子优先，D 不采纳、C 仅补齐端点），任务创建同时喂子图与 ContextPort（零迁移、无新增运行态开关）
 - v5.17（2026-12-22）P1 分层软召回 A–E 收尾：推荐端点 `loadPoolCandidates` 已切 A–E（`KNOWLEDGE_RECALL_LAYERED` 默认关，关闭 / 无标签 / 异常回落 `updated_at`；响应字段不变）
 - v5.16（2026-12-22）文档中心结构重写：五段式、索引 92 → 58 条、旧流水迁档（本 PR）

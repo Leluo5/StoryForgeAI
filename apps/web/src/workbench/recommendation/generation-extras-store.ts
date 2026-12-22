@@ -170,3 +170,36 @@ export const generationExtrasStore = createGenerationExtrasStore();
 export function hasExtras(extras: GenerationExtras): boolean {
   return hasGenerationExtras(extras);
 }
+
+/** 生成载荷里的 extras 片段（字段名与 subgraphRequestSchema 一致） */
+export interface GenerationExtrasPayload {
+  extra_focus_ids?: string[];
+  extra_entry_ids?: string[];
+}
+
+/** 去重保序并截断到上限（纯函数） */
+function uniqueCapped(ids: string[]): string[] {
+  const seen = new Set<string>();
+  const picked: string[] = [];
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    if (picked.length >= GENERATION_EXTRAS_LIMIT) break;
+    seen.add(id);
+    picked.push(id);
+  }
+  return picked;
+}
+
+/**
+ * M-Rec-1 前端接线：把会话 extras 转成 createAiTask 的 input_summary 片段。
+ * 服务端 read 点为 input_summary.extra_focus_ids / extra_entry_ids（apps/api 的 ai-task.service）。
+ * 去重保序、各截断到 RECOMMEND_EXTRAS_MAX；空数组不出现在载荷里，保证无 extras 时与原载荷逐字节一致。
+ */
+export function buildGenerationExtrasPayload(extras: GenerationExtras): GenerationExtrasPayload {
+  const focusIds = uniqueCapped(extras.extra_focus_ids);
+  const entryIds = uniqueCapped(extras.extra_entry_ids);
+  return {
+    ...(focusIds.length > 0 ? { extra_focus_ids: focusIds } : {}),
+    ...(entryIds.length > 0 ? { extra_entry_ids: entryIds } : {})
+  };
+}
