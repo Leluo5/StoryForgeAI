@@ -108,7 +108,7 @@
 #### 2.4 代码与设计的现状证据
 
 - 正文内目前只有角色标记是持久批注装饰（AI 预览属临时装饰，不计）：`role-marks.ts` 用 `Decoration.node` 与 `Decoration.widget` 渲染 `roleMarks`，不写入 `doc`；评论面板 `comment-panel.tsx` 只读侧栏数据，编辑器里没有评论 `Decoration`。
-- `comment.service.ts` 中 `relocateAnchor()` 已定义，但全仓没有调用点；`listComments()` 直接返回持久化状态。也就是说，正文变了之后评论的 `anchor_status` 不会自动变成 `orphaned`，只能靠用户手动重挂。设计意图（M2 §4.3「正文变更时重定位锚点」）与代码现状存在缺口。即使接入，`relocateAnchor` 目前用 `flattenText` 的字符偏移写回 `start/end`，而评论锚点存的是 ProseMirror 文档位置，两者坐标系不同；直接接入会把锚点写错，接入前必须先统一坐标或改存 `pid` + 段内偏移。
+- `comment.service.ts` 原 `relocateAnchor()`（按 `flattenText` 字符偏移写回 `start/end`）已删除：它与评论锚点的 ProseMirror 文档坐标不一致。P1-12 改为 `revision/comment-anchor.ts` 的 `resolveCommentAnchor()`——按 `textBetween(0, size, '\n', '\n')` 口径重建「纯文本 + 每字符文档位置」索引，命中原文后映射回文档位置；找不到标 `orphaned` 并记录原因/时间。触发面已接章节保存、接受 AI 候选、全书替换（逐章保存）与章节合并删除来源章，见 §5.6。
 - 双模式往返的 `pid` 有两段逻辑：`markdownToDocument()` 只做 `ensurePids()`，会重新分配；`replaceDocumentOperations()` 用 `preservePids()` 按内容签名复用未改段落的 `pid`。因此「切 Markdown 再切回后锚点是否仍有效」不能只靠单测推断，需要端到端用例验证。
 - 既有设计明确拒绝合并锚点表：[剧情节点与正文段落关联设计 §3.2](./剧情-卷P2-结构与正文关联.md#part-p2-nodes) 写明「不复用 `character_text_anchors`，两者语义不同、生命周期不同、唯一键不同；合表会让两类查询互相污染」。
 - ADR-0003 明确 `pid` 只作排版身份、不含业务语义，业务元数据不得混入正文 JSON。这条边界是本文所有方案的前提。
@@ -391,7 +391,7 @@ active
 
 | 类型 | 判定方式 |
 | --- | --- |
-| 评论 | 走 `relocateAnchor` 的原文 + 前后文重定位，不参与 pid 集合判定；找不到 → `orphaned` |
+| 评论 | 走 `resolveCommentAnchor` 的原文 + 前后文重定位（文档坐标），不参与 pid 集合判定；找不到 → `orphaned` |
 | 角色锚点 | `pid` 命中后额外比对 `excerpt_hash`；不一致 → `invalid` + `text_changed` |
 | 剧情 / 知识 / 备注 | `pid` 命中即 `active`；不在集合 → `invalid` |
 
@@ -416,7 +416,7 @@ active
 | 跨段评论的中间段删除 | 起止段仍在，覆盖范围缩小 | 保持 `attached` + `stale`；不判 `orphaned` |
 | AI 整篇替换 | `preservePids` 复用未改段落，改写段新 `pid` | 替换后提示「本章 N 条批注失效」，提供批量重挂 |
 | Markdown 双模式往返 | `markdownToDocument` 重新分配 `pid`；后续 `replaceDocumentOperations` 用 `preservePids` 复用 | 必须用端到端用例验证；建议给 `markdownToDocument` 增加可选基准文档，直接复用未改段 `pid` |
-| 章节拆分/合并 | 新章新 `pid`，锚点不自动迁移 | 拆分/合并后提示，人工重挂；不做自动迁移 |
+| 章节拆分/合并 | 新章新 `pid`，锚点不自动迁移 | 拆分仍人工重挂；**合并已自动迁移**（P1-12：来源章评论迁到目标章并按合并后正文重定位，找不到才 `orphaned`） |
 | 跨作品复制/导入导出 | `pid` 重新生成，锚点不跨作品 | 只复制实体，丢弃正文锚点；在导入结果中说明 |
 | 备份恢复 | `.sfwork` 保留 `pid` 与锚点 | 恢复后跑一次全量校验；缺失锚点显示 `invalid` |
 | 剧情树版本回滚 | 节点可能被删除/重建，锚点级联丢失 | 回滚前统计受影响锚点并二次确认 |
@@ -433,6 +433,19 @@ active
 | `excerpt_hash` | 64 字符 | 判断段落文字是否漂移（角色锚点已有） | 不用于自动重挂 |
 
 展示优先级：来源仍在时用实时 `label`；来源删除时用 `source_label_snapshot` 并加「已删除」文字；段落失效时显示 `excerpt` 与「段落已不存在」。
+
+#### 5.6 P1-12 实施注记：评论锚点自动 orphan（2026-12-22）
+
+| 项 | 落地 |
+| --- | --- |
+| 定位算法 | `apps/api/src/revision/comment-anchor.ts`：`buildDocumentTextIndex()` 按 `textBetween(0, size, '\n', '\n')` 重建纯文本与每字符文档位置；`resolveCommentAnchor()` 用原文 + 前后文择优（重复句按 `before_text` / `after_text` 打分，再取靠近旧偏移者），命中区间映射回 ProseMirror `start/end` |
+| 处理服务 | `apps/api/src/revision/comment-anchor.service.ts`：`CommentAnchorLifecycleService` 只读本章顶层评论（回复跟随父线程），单事务、行锁；`reconcileChapter()` 供手工/测试调用，`scheduleChapterReconcile()` 防抖 2 秒异步执行，失败只记日志 |
+| 状态与留痕 | 原文仍在 → `attached`，偏移变化写回并保留评论；找不到 → `orphaned`，不物理删除，`content` / `author_id` / `anchor.original_text` 全部保留；迁移 `1762800003500-comment-anchor-orphan` 增 `anchor_orphaned_reason`（`quote_missing` / `empty_quote` / `invalid_anchor`）与 `anchor_orphaned_at`，恢复时清空 |
+| 触发面 | ① 章节保存 `ChapterSaveService.save()`（全书替换=逐章保存，同样覆盖）；② 接受 AI 修订/候选 `RevisionService.resolveOperation()`（`ai_set && accept` 真正写正文后）；③ 章节合并 `ChapterBatchService.merge()`（来源章删除前迁评论、按合并后正文同步重定位，事务内完成） |
+| 边界 | 只处理受影响章节，不全量扫描；重复执行无额外写入（幂等）；并发保存由每章防抖 + 行锁收敛；不新增运行态开关 |
+| 证据 | `comment-anchor.test.ts`（5）、`comment-anchor.service.test.ts`（7）、`chapter-save.service.test.ts` +1、`revision.service.test.ts` +1、`test/comment-anchor.e2e-spec.ts`（5）；`chapter-batch.service.test.ts`、`chapter-batch.e2e-spec.ts`、`annotation.e2e-spec.ts` 回归通过 |
+
+原 `relocateAnchor` 的字符偏移口径已废弃；跨段评论仍按「起止段任一缺失才判 `orphaned`」的语义在后续 `pid` 方案中评估，本轮不改锚点存储结构。
 
 ---
 
@@ -708,7 +721,7 @@ AI 侧的价值：生成任务可以读「本章引用了哪些知识」，作�
 | ID | 场景 | 期望 |
 | --- | --- | --- |
 | TC-ANN-01 | 一章同时有评论、角色、剧情、伏笔、知识引用 | 一次请求返回五类；边注计数与列表一致 |
-| TC-ANN-02 | 删除评论所在段落 | 校验后 `orphaned`；面板可见；原文引用保留；不自动删除 |
+| TC-ANN-02 | 删除评论所在段落 | 校验后 `orphaned`（已交付，P1-12）；面板可见；原文引用保留；不自动删除 |
 | TC-ANN-03 | 角色锚点段落文字被改写 | 标 `invalid` + `stale=true`，原因 `text_changed`；不删除；原文恢复后可重新有效 |
 | TC-ANN-04 | 删除剧情节点 | 锚点级联删除；审计记录数量；无孤儿行 |
 | TC-ANN-05 | 切换到不含该节点的分支 | 状态 `hidden`；不显示「已失效」；切回恢复 |
@@ -746,7 +759,7 @@ AI 侧的价值：生成任务可以读「本章引用了哪些知识」，作�
 | 8 | `hidden` 是否计入失效统计 | 不计；单独统计「其他分支」 |
 | 9 | 批注是否进入 AI 上下文 | 只读、按类型、需评审；批注是线索，不是事实来源 |
 | 10 | P2/P3 是否另立 ADR | 是；P2 统一校验器/评论 `pid`、P3 作者备注分别另立 ADR 或并入既有 ADR |
-| 11 | 评论失联是否补自动校验 | 补；但先解决 `relocateAnchor` 的坐标系问题（字符偏移 vs ProseMirror 位置），再决定接保存后校验还是列表读取 |
+| 11 | 评论失联是否补自动校验 | **已交付（P1-12，2026-12-22）**：坐标系改为 ProseMirror 文档位置；保存/接受候选/合并后按章处理，原文仍在保留并迁移，找不到标 `orphaned` 并记录原因/时间（见 §5.6） |
 | 12 | 是否允许批注跨章 | 实体可跨章，锚点不跨章；跨章引用拆成多条 |
 | 13 | 选区菜单的「注释」组是否同步改名 | 建议 UI 评审一并改为「批注」；即使不改，接口与契约仍用 `annotation`，不再新增「注释」术语 |
 
@@ -763,7 +776,7 @@ AI 侧的价值：生成任务可以读「本章引用了哪些知识」，作�
 | [剧情节点与正文段落关联设计](./剧情-卷P2-结构与正文关联.md#part-p2-nodes) | 剧情落点的权威设计 | 不改模型；补「分支不可见」与「删除审计」口径 |
 | [剧情强化设计 §2.11](./剧情-卷P1-方向与总设计.md#part-p1-28) | 锚点后半程 | 把「单章防抖校验」从剧情扩到全部锚点；修订「不做后台扫描」表述 |
 | [知识库引用计数与协作预留](./知识库-卷B-强化与边界.md#part-b5-count) | 引用计数的上游 | 区分 `ref_work_count` 与 `citation_count`；补正文引用 |
-| [M2 技术方案 §2.3 / §4.3](../04-功能交付档案/M2-变更协作/02-技术方案.md) | 评论锚点与失联 | 保持模型；先修 `relocateAnchor` 的坐标系，再接入校验链路；评估可选 `pid` 列 |
+| [M2 技术方案 §2.3 / §4.3](../04-功能交付档案/M2-变更协作/02-技术方案.md) | 评论锚点与失联 | 保持模型；坐标系已修正并接入校验链路（P1-12），可选 `pid` 列仍留待 P2 评估 |
 | [M-Ed-1 交互细则](./编辑器-卷ED1-M-Ed-1.md#part-ed1-ux) | 菜单与命令注册表 | 复用现有命令 id；新增剧情/知识命令，不新增泛化「添加批注」 |
 | [M-Ed-1/2 档案](../04-功能交付档案/M-Ed-1-2-选区菜单与AI内联/README.md) | 已实现菜单与 AI 内联 | 不改已交付；新入口在后续切片接入 |
 

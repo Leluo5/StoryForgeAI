@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Fragment, Slice } from 'prosemirror-model';
 import { ReplaceStep } from 'prosemirror-transform';
 import { canonicalizeContent, schema } from '@storyforge/editor-schema';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChapterEntity } from '../database/chapter.entity';
 import { ChapterChangeEntity } from '../database/chapter-change.entity';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
@@ -148,5 +148,20 @@ describe('ChapterSaveService', () => {
     })).rejects.toMatchObject({ status: 409 });
     await expect(service.save(fixture.otherAuthorId, fixture.workId, fixture.chapterId, input('越权')))
       .rejects.toMatchObject({ status: 404 });
+  });
+
+  it('schedules comment anchor reconcile after a content save without blocking it', async () => {
+    const scheduleChapterReconcile = vi.fn();
+    const withComments = new ChapterSaveService(
+      fixture.dataSource,
+      undefined,
+      undefined,
+      { scheduleChapterReconcile } as never
+    );
+
+    const response = await withComments.save(fixture.authorId, fixture.workId, fixture.chapterId, input('触发评论锚点'));
+
+    expect(response.server_version).toBe(1);
+    expect(scheduleChapterReconcile).toHaveBeenCalledWith(fixture.workId, fixture.chapterId, fixture.authorId);
   });
 });

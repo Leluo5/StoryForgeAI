@@ -10,6 +10,7 @@ import { ChapterChangeEntity } from '../database/chapter-change.entity';
 import { AuditService } from '../revision/audit.service';
 import { DraftOriginService } from '../revision/draft-origin.service';
 import { PlotAnchorLifecycleService } from '../plot/plot-anchor-lifecycle.service';
+import { CommentAnchorLifecycleService } from '../revision/comment-anchor.service';
 import { extractPlainText, normalizePlainText } from './chapter-text';
 
 @Injectable()
@@ -20,6 +21,8 @@ export class ChapterSaveService {
     @Optional() @Inject(DraftOriginService) private readonly draftOrigins?: DraftOriginService,
     // W25b §2.11：保存成功后防抖 2 秒校验本章锚点（失败不影响保存）
     @Optional() @Inject(PlotAnchorLifecycleService) private readonly anchors?: PlotAnchorLifecycleService,
+    // P1-12：正文变化后防抖 2 秒自动处理本章评论锚点（失败不影响保存）
+    @Optional() @Inject(CommentAnchorLifecycleService) private readonly commentAnchors?: CommentAnchorLifecycleService,
     @Optional() @Inject(AuditService) private readonly audit?: AuditService
   ) {}
 
@@ -143,6 +146,8 @@ export class ChapterSaveService {
       }
       // W25b §2.11：保存成功后防抖校验锚点；不阻塞保存
       this.anchors?.scheduleChapterValidation(workId, chapterId, authorId);
+      // P1-12：评论锚点跟随正文变化（含全书替换的逐章保存）；异步后处理，不阻塞保存
+      this.commentAnchors?.scheduleChapterReconcile(workId, chapterId, authorId);
       return { change_id: input.change_id, server_version: serverVersion, content_hash: contentHash };
     });
   }
