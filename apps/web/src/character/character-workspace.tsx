@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
-import type { CharacterBoardResponse, CharacterView } from '@storyforge/contracts';
+import type {
+  CharacterBoardResponse,
+  CharacterGraphChangeEvent as CharacterGraphSseEvent,
+  CharacterView
+} from '@storyforge/contracts';
 import { characterClient, type CharacterClient } from './character-client';
 import {
   CharacterStoreContext,
@@ -27,6 +31,11 @@ import {
   type CharacterGraphChangeEvent
 } from './character-realtime';
 import {
+  subscribeCharacterGraphEvents,
+  toNormalizedGraphEvent,
+  type CharacterGraphEventStream
+} from './character-sse';
+import {
   CharacterToolbar,
   CHARACTER_FILTER_DIMENSIONS,
   type CharacterDimensionOption,
@@ -53,8 +62,14 @@ const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 2;
 const ZOOM_STEP = 0.1;
 const DEFAULT_PAN = { x: 40, y: 40 };
-/** 版图后台增量同步间隔：卷 S3 §6.1「轮询 version 简单兜底（30s）」 */
+/** 版图后台增量同步间隔：SSE 不可用时的轮询兜底 */
 const DEFAULT_REALTIME_INTERVAL_MS = 30_000;
+/** SSE 连续失败次数达到阈值后回落轮询（EventSource 自带重试，两次足矣） */
+const SSE_MAX_FAILURES = 2;
+/** 轮询期间尝试恢复 SSE 的间隔 */
+const SSE_PROBE_INTERVAL_MS = 30_000;
+/** 一批图事件合并为一次 board 拉取（避免逐帧请求） */
+const SSE_FLUSH_DELAY_MS = 60;
 
 interface ProviderProps {
   workId: string;
@@ -94,8 +109,13 @@ export function CharacterStoreProvider({
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
   const [selectedRelationId, setSelectedRelationId] = useState<string | null>(null);
   const [lastLayoutSnapshot] = useState<CharacterPositionUpdate[] | null>(null);
-  // 卷 S3 前端落地：增量同步状态、最近一批领域事件、离线与在途保护
-  const [realtime, setRealtime] = useState<CharacterRealtimeState>({ status: 'idle', lastSyncedAt: null, version: null });
+  // 卷 S3 前端落地：SSE 推送（主）+ 轮询（降级）、增量同步状态与领域事件
+  const [realtime, setRealtime] = useState<CharacterRealtimeState>({
+    status: 'idle',
+    transport: 'idle',
+    lastSyncedAt: null,
+    version: null
+  });
   const [graphEvents, setGraphEvents] = useState<CharacterGraphChangeEvent[]>([]);
 
   const viewIdRef = useRef<string | null>(null);
@@ -107,19 +127,34 @@ export function CharacterStoreProvider({
   const syncSeqRef = useRef(0);
   const busyRef = useRef(false);
   const offlineRef = useRef(typeof navigator !== 'undefined' && navigator.onLine === false);
+  /** SSE 订阅与游标（lastSeq 用于 since_seq 重连补齐） */
+  const sseRef = useRef<CharacterGraphEventStream | null>(null);
+  const sseFailuresRef = useRef(0);
+  const lastSeqRef = useRef(0);
+  /** 一批领域事件与合并刷新定时器 */
+  const eventQueueRef = useRef<CharacterGraphChangeEvent[]>([]);
+  const flushTimerRef = useRef<number | null>(null);
+  const refreshPendingRef = useRef(false);
+  const transportRef = useRef<CharacterRealtimeState['transport']>('idle');
 
   const commitBoard = useCallback((next: CharacterBoardData | null) => {
     boardRef.current = next;
     setBoard(next);
   }, []);
 
+  const setTransport = useCallback((next: CharacterRealtimeState['transport']) => {
+    transportRef.current = next;
+    setRealtime((current) => (current.transport === next ? current : { ...current, transport: next }));
+  }, []);
+
   const markSynced = useCallback((nextBoard: CharacterBoardData) => {
     const signature = characterBoardSignature(nextBoard);
-    setRealtime({
+    setRealtime((current) => ({
       status: offlineRef.current ? 'offline' : 'live',
+      transport: current.transport,
       lastSyncedAt: Date.now(),
       version: characterBoardVersion(signature)
-    });
+    }));
   }, []);
 
   /** 全量替换（首次进入 / 切视图 / 显式刷新）：不产生领域事件，避免把整图当成一次变更 */
@@ -144,7 +179,7 @@ export function CharacterStoreProvider({
       if (!target) {
         commitBoard(null);
         setGraphEvents([]);
-        setRealtime({ status: 'live', lastSyncedAt: Date.now(), version: null });
+        setRealtime((current) => ({ status: 'live', transport: current.transport, lastSyncedAt: Date.now(), version: null }));
         return;
       }
       await fetchBoard(target);
@@ -178,8 +213,11 @@ export function CharacterStoreProvider({
       const { board: merged, diff } = mergeBoardSnapshot(boardRef.current, next);
       if (diff.changed) {
         commitBoard(merged);
-        const events = toGraphChangeEvents(diff, workId);
-        if (events.length > 0) setGraphEvents(events);
+        // SSE 通道下领域事件以帧为准（按 seq 去重保序）；轮询/手动刷新才由 diff 派生
+        if (transportRef.current !== 'sse') {
+          const events = toGraphChangeEvents(diff, workId);
+          if (events.length > 0) setGraphEvents(events);
+        }
       }
       markSynced(merged);
       return diff.changed;
@@ -190,17 +228,132 @@ export function CharacterStoreProvider({
     }
   }, [client, workId, commitBoard, markSynced]);
 
-  // 在线/离线：断线只标记状态，恢复后立即补齐；离线期间不轮询、不弹错误
+  /** 关闭当前 SSE；主动关闭不触发通道回落 */
+  const closeSse = useCallback(() => {
+    const current = sseRef.current;
+    sseRef.current = null;
+    current?.close();
+  }, []);
+
+  const clearFlushTimer = useCallback(() => {
+    if (flushTimerRef.current === null) return;
+    window.clearTimeout(flushTimerRef.current);
+    flushTimerRef.current = null;
+  }, []);
+
+  /** 一批图事件 → 一次 board 拉取；拖拽保存期间顺延，避免覆盖乐观布局 */
+  const scheduleGraphRefresh = useCallback(() => {
+    const flush = (): void => {
+      flushTimerRef.current = null;
+      const pending = eventQueueRef.current;
+      eventQueueRef.current = [];
+      const shouldRefresh = refreshPendingRef.current;
+      refreshPendingRef.current = false;
+      if (pending.length > 0) setGraphEvents(pending);
+      if (!shouldRefresh) return;
+      if (busyRef.current) {
+        refreshPendingRef.current = true;
+        flushTimerRef.current = window.setTimeout(flush, 250);
+        return;
+      }
+      void refreshBoard();
+    };
+    refreshPendingRef.current = true;
+    if (flushTimerRef.current !== null) return;
+    flushTimerRef.current = window.setTimeout(flush, SSE_FLUSH_DELAY_MS);
+  }, [refreshBoard]);
+
+  /**
+   * SSE 帧处理：按 seq 去重后归一为领域事件，批量触发 board 增量合并。
+   * snapshot（连接基线）/resync（重放窗口失效）只推进游标并重拉 board：
+   * 重拉结果已包含该 seq 之前的全部变更，因此随后到达的重放帧会被去重。
+   */
+  const handleSseEvent = useCallback((event: CharacterGraphSseEvent) => {
+    sseFailuresRef.current = 0;
+    setTransport('sse');
+    if (event.type === 'snapshot' || event.type === 'resync') {
+      if (event.type === 'resync') eventQueueRef.current = [];
+      lastSeqRef.current = Math.max(lastSeqRef.current, event.seq);
+      scheduleGraphRefresh();
+      return;
+    }
+    if (event.seq <= lastSeqRef.current) return;
+    lastSeqRef.current = event.seq;
+    const normalized = toNormalizedGraphEvent(event, workId);
+    if (normalized) eventQueueRef.current.push(normalized);
+    scheduleGraphRefresh();
+  }, [workId, scheduleGraphRefresh, setTransport]);
+
+  /** 建立/重建 SSE：手动重连用 since_seq=lastSeq，EventSource 自动重连则带 Last-Event-ID */
+  const openSse = useCallback(() => {
+    const targetViewId = viewIdRef.current;
+    if (!enabled || !targetViewId) return;
+    if (typeof EventSource === 'undefined') {
+      setTransport('polling');
+      return;
+    }
+    closeSse();
+    sseFailuresRef.current = 0;
+    const since = lastSeqRef.current;
+    const stream = subscribeCharacterGraphEvents(workId, targetViewId, {
+      ...(since > 0 ? { sinceSeq: since } : {}),
+      onEvent: handleSseEvent,
+      onStateChange: (state) => {
+        if (state === 'open') {
+          sseFailuresRef.current = 0;
+          setTransport('sse');
+        } else if (state === 'closed' && sseRef.current === stream) {
+          setTransport('polling');
+        }
+      },
+      onError: () => {
+        if (sseRef.current !== stream) return;
+        sseFailuresRef.current += 1;
+        if (sseFailuresRef.current >= SSE_MAX_FAILURES) {
+          closeSse();
+          setTransport('polling');
+        }
+      }
+    });
+    sseRef.current = stream;
+  }, [enabled, workId, closeSse, handleSseEvent, setTransport]);
+
+  // 订阅生命周期：进入版图/切视图建连，离开/切走关闭；切视图重置游标与待合并事件
+  useEffect(() => {
+    if (!enabled) {
+      closeSse();
+      return;
+    }
+    if (!viewId) return;
+    lastSeqRef.current = 0;
+    eventQueueRef.current = [];
+    refreshPendingRef.current = false;
+    clearFlushTimer();
+    closeSse();
+    sseFailuresRef.current = 0;
+    if (typeof EventSource === 'undefined') {
+      setTransport('polling');
+      return;
+    }
+    setTransport('idle');
+    openSse();
+    return () => { closeSse(); };
+  }, [enabled, viewId, openSse, closeSse, clearFlushTimer, setTransport]);
+
+  // 在线/离线：断线只标记状态并关流；恢复后立即补齐并用最后 seq 重连
   useEffect(() => {
     if (!enabled) return;
     const handleOnline = () => {
       offlineRef.current = false;
       setRealtime((current) => (current.status === 'offline' ? { ...current, status: 'syncing' } : current));
-      void refreshBoard();
+      if (transportRef.current === 'polling') void refreshBoard();
+      openSse();
     };
     const handleOffline = () => {
       offlineRef.current = true;
       setRealtime((current) => ({ ...current, status: 'offline' }));
+      closeSse();
+      setTransport('polling');
     };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -208,31 +361,46 @@ export function CharacterStoreProvider({
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [enabled, refreshBoard]);
+  }, [enabled, refreshBoard, openSse, closeSse, setTransport]);
 
-  // 标签页重新可见时补齐（后台期间事件可能错过）
+  // 标签页重新可见：轮询通道先补齐，非 idle 的 SSE 用最后 seq 重连
   useEffect(() => {
     if (!enabled) return;
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && !offlineRef.current) void refreshBoard();
+      if (document.visibilityState !== 'visible' || offlineRef.current) return;
+      if (transportRef.current === 'polling') void refreshBoard();
+      if (transportRef.current !== 'idle') openSse();
     };
     document.addEventListener('visibilitychange', handleVisibility);
     return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, [enabled, refreshBoard]);
+  }, [enabled, refreshBoard, openSse]);
 
-  // 轮询兜底（后端暂无图事件 SSE）：默认 30s，仅可见且非拖拽保存中执行
+  // 轮询仅在 SSE 不可用/连续失败时运行（降级兜底）
   useEffect(() => {
-    if (!enabled || realtimeIntervalMs <= 0) return;
+    if (!enabled || realtime.transport !== 'polling' || realtimeIntervalMs <= 0) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible' && !offlineRef.current && !busyRef.current) {
         void refreshBoard();
       }
     }, realtimeIntervalMs);
     return () => window.clearInterval(timer);
-  }, [enabled, realtimeIntervalMs, refreshBoard]);
+  }, [enabled, realtime.transport, realtimeIntervalMs, refreshBoard]);
 
-  // 卸载后让在途请求的结果失效，避免写回已卸载组件
-  useEffect(() => () => { syncSeqRef.current += 1; }, []);
+  // 轮询期间定期探测 SSE，恢复后自动切回
+  useEffect(() => {
+    if (!enabled || realtime.transport !== 'polling' || typeof EventSource === 'undefined') return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && !offlineRef.current) openSse();
+    }, SSE_PROBE_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [enabled, realtime.transport, openSse]);
+
+  // 卸载：关闭连接、清定时器，并让在途请求的结果失效
+  useEffect(() => () => {
+    syncSeqRef.current += 1;
+    closeSse();
+    clearFlushTimer();
+  }, [closeSse, clearFlushTimer]);
 
   // 标签过滤数据（卷 S2 §六）：仅版图成员变化时重取，布局保存等不重复请求。
   // 加载失败降级为空索引（控件提示暂无标签），不阻断版图。
@@ -265,7 +433,7 @@ export function CharacterStoreProvider({
       syncSeqRef.current += 1;
       commitBoard(null);
       setGraphEvents([]);
-      setRealtime({ status: 'live', lastSyncedAt: null, version: null });
+      setRealtime((current) => ({ status: 'live', transport: current.transport, lastSyncedAt: null, version: null }));
       return;
     }
     setLoading(true);
@@ -616,6 +784,11 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
       ) : store.realtime.status === 'error' ? (
         <p className="character-status" role="status" data-realtime-status="error">
           角色版图自动同步失败，将按间隔自动重试
+        </p>
+      ) : null}
+      {store.realtime.transport === 'polling' && store.realtime.status !== 'offline' ? (
+        <p className="character-status" role="status" data-realtime-transport="polling">
+          实时推送暂不可用，已自动切换为轮询同步
         </p>
       ) : null}
       <div className="character-viewport" ref={viewportRef}>
