@@ -178,7 +178,9 @@ export class CharacterViewController {
         id: type.id,
         code: type.code,
         label: type.label,
-        group_key: type.group_key
+        group_key: type.group_key,
+        // 批次 3：版图关系类型返回停用状态（既有关系仍按类型渲染）
+        is_disabled: type.is_disabled
       })),
       layout
     });
