@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.28 · 状态：生效（2026-12-23）
+> 版本：v5.29 · 状态：生效（2026-12-23）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -92,6 +92,7 @@
 
 ## 四、最近变更
 
+- v5.29（2026-12-23）角色图谱规格闭环批次 3 后端落地（T3.1–T3.4）：新增迁移 `1762800003600-character-relation-type-disable` 为 `character_relation_types` 加 `is_disabled boolean NOT NULL DEFAULT false`；契约 `characterRelationTypeSchema` / `updateCharacterRelationTypeRequestSchema` / board `relation_types` 增该字段；新增关系引用停用类型返回 409 `RELATION_TYPE_DISABLED`（含时序关系入口），内置类型可停用不可删、被引用不可删口径不变；AI 建图类型清单过滤停用类型并按 D-4=A 回退到首个可用类型（T3.5 前端管理入口另行排期）
 - v5.28（2026-12-23）角色图谱规格闭环批次 2 落地：角色版图工具栏接入视图切换（默认视图带标识、显示当前视图与成员数）与视图管理面板（新建含 `auto_add_active`、重命名、删除、成员增删、按当前筛选建视图）；关键词与六维按 600 ms 防抖自动保存到 `view.filters`，切换视图前强制 flush，409 刷新版本后重试一次并丢弃过期响应，`board.view.filters` 回填筛选，标签过滤仍只作用于当前渲染（零契约、零迁移、无新增开关）
 - v5.27（2026-12-23）角色图谱规格闭环批次 5 T5.2 落地：图事件 `replay` 在客户端游标大于服务端当前 `seq` 时按重放窗口失效返回 `truncated`，SSE 复用既有 `resync` 分支下发重同步帧并重置去重基线（补「游标 > seq」与「正常续传」两例，零契约、零迁移、无新增开关）
 - v5.26（2026-12-23）角色图谱规格闭环：D-1 至 D-4 拍板回写（B / A 600 ms 防抖 + 切换前 flush / A `is_disabled` / A 回退并计数）；批次 2 仅 T2.1 落地——视图创建契约新增可选 `auto_add_active`（默认 `true`，旧客户端不传行为不变），控制器透传服务层，补契约与控制器测试；T2.2–T2.5 未实施，零迁移、无新增开关

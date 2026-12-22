@@ -39,6 +39,7 @@ export interface RelationTypeInput {
   group_label: string;
   directed: boolean;
   reverse_label?: string | null;
+  is_disabled?: boolean;
   sort_order?: number;
 }
 
@@ -122,6 +123,7 @@ export class CharacterRelationTypeService {
         directed: input.directed,
         reverse_label: input.directed ? (input.reverse_label?.trim() ?? null) : null,
         is_builtin: false,
+        is_disabled: false,
         sort_order: input.sort_order ?? 100
       });
       const created = await repo.save(entity);
@@ -179,12 +181,14 @@ export class CharacterRelationTypeService {
         type.reverse_label ?? ''
       ].join('\u001f');
 
-      // 内置类型允许改名/改 group，但不允许删
+      // 内置类型允许改名/改 group/停用，但不允许删
       if (input.label !== undefined) type.label = input.label.trim();
       if (input.group_key !== undefined) type.group_key = input.group_key.trim();
       if (input.group_label !== undefined) type.group_label = input.group_label.trim();
       if (input.sort_order !== undefined) type.sort_order = input.sort_order;
       if (input.directed !== undefined) type.directed = input.directed;
+      // 批次 3：停用 / 恢复只影响“能否用于新建关系”，不改既有关系的渲染，故不触发 edge_rebuild
+      if (input.is_disabled !== undefined) type.is_disabled = input.is_disabled;
       if (input.reverse_label !== undefined) {
         if (!type.directed && input.reverse_label?.trim()) {
           throw new BadRequestException('无方向类型 reverse_label 必须为空');
@@ -197,7 +201,7 @@ export class CharacterRelationTypeService {
         'relation_type_update',
         'relation_type',
         saved.id,
-        { label: saved.label, directed: saved.directed },
+        { label: saved.label, directed: saved.directed, is_disabled: saved.is_disabled },
         workId,
         manager
       );
@@ -309,6 +313,10 @@ export class CharacterRelationService {
       const typeRepo = manager.getRepository(CharacterRelationTypeEntity);
       const type = await typeRepo.findOneBy({ id: input.type_id, work_id: workId });
       if (!type) throw new NotFoundException('关系类型不存在');
+      // 批次 3 T3.3：停用类型不可用于新建关系；既有关系仍可读、可编辑、可删除
+      if (type.is_disabled) {
+        throw new ConflictException({ code: 'RELATION_TYPE_DISABLED', message: '关系类型已停用，不能用于新建关系' });
+      }
 
       // 方向快照：读取时的 type.directed
       const directed = type.directed;
@@ -537,6 +545,10 @@ export class CharacterRelationService {
         .getRepository(CharacterRelationTypeEntity)
         .findOneBy({ id: input.type_id, work_id: workId });
       if (!type) throw new NotFoundException('关系类型不存在');
+      // 批次 3 T3.3：时序关系同口径，停用类型不可用于新建关系
+      if (type.is_disabled) {
+        throw new ConflictException({ code: 'RELATION_TYPE_DISABLED', message: '关系类型已停用，不能用于新建关系' });
+      }
 
       const enabled = await this.temporalEnabled(authorId, workId);
       const pairKey = computePairKey(characterId, input.target_id);

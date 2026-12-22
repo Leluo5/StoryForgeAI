@@ -79,3 +79,32 @@ describe('CharacterViewController 视图创建参数（T2.1）', () => {
     expect(views.addMember).toHaveBeenCalledWith('author-1', 'work-1', 'view-1', [characterId]);
   });
 });
+
+// 批次 3 T3.2：board 的 relation_types 按白名单映射，必须带上 is_disabled（否则 Web 契约校验失败）
+describe('CharacterViewController board 关系类型（T3.2）', () => {
+  it('relation_types 返回 is_disabled（停用与未停用均显式给出）', async () => {
+    const views = {
+      getBoard: vi.fn(async () => ({
+        view: { id: 'view-1', name: '默认视图', filters: {}, version: 1, is_default: true },
+        members: [],
+        relations: [],
+        relation_types: [
+          { id: 'type-1', code: 'kinship_spouse', label: '夫妻', group_key: 'kinship', is_disabled: true },
+          { id: 'type-2', code: 'rival', label: '宿敌', group_key: 'camp', is_disabled: false }
+        ],
+        nodes: [],
+        layouts: new Map(),
+        layout_ignored: 0,
+        profiles: new Map()
+      }))
+    } as unknown as CharacterViewService;
+    const controller = new CharacterViewController(views, {} as CharacterGraphSseService);
+
+    const res = await controller.board(makeRequest(), 'work-1', 'view-1');
+
+    expect(res.data.relation_types).toEqual([
+      { id: 'type-1', code: 'kinship_spouse', label: '夫妻', group_key: 'kinship', is_disabled: true },
+      { id: 'type-2', code: 'rival', label: '宿敌', group_key: 'camp', is_disabled: false }
+    ]);
+  });
+});

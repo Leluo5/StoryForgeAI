@@ -99,6 +99,7 @@ export class CharacterRelationController {
       ...(input.group_label !== undefined ? { group_label: input.group_label } : {}),
       ...(input.directed !== undefined ? { directed: input.directed } : {}),
       ...(input.reverse_label !== undefined ? { reverse_label: input.reverse_label } : {}),
+      ...(input.is_disabled !== undefined ? { is_disabled: input.is_disabled } : {}),
       ...(input.sort_order !== undefined ? { sort_order: input.sort_order } : {})
     };
     return ok(request, await this.types.update(request.author.id, workId, typeId, payload));

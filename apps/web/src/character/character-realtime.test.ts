@@ -69,6 +69,7 @@ function relationType(seed: number, overrides: Partial<BoardRelationType> = {}):
     directed: false,
     reverse_label: null,
     is_builtin: true,
+    is_disabled: false,
     sort_order: seed,
     created_at: '2026-12-19T00:00:00Z',
     updated_at: '2026-12-19T00:00:00Z',
