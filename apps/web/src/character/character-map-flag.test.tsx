@@ -136,8 +136,8 @@ describe('CharacterWorkspace · character.map 开关', () => {
     await waitFor(() => expect(client.generateCharacterMap).toHaveBeenCalledTimes(1));
     expect(client.generateCharacterMap).toHaveBeenCalledWith(workId);
     await waitFor(() => expect(client.getCharacterMapTask).toHaveBeenCalledWith(workId, taskId));
-    // 成功后刷新版图并给出完成提示（行为与改造前一致）
+    // 成功后增量补齐版图并给出完成提示（卷 S3：不重拉视图列表、不整页刷新）
     expect(await within(dialog).findByText(/建图完成：新增 1 条/)).toBeVisible();
-    expect(await screen.findByText('AI 建图完成，版图已刷新')).toBeVisible();
+    expect(await screen.findByText('AI 建图完成，版图已同步')).toBeVisible();
   });
 });
