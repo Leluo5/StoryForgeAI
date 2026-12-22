@@ -2,20 +2,28 @@ import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type React
 import type {
   CharacterBoardResponse,
   CharacterGraphChangeEvent as CharacterGraphSseEvent,
-  CharacterView
+  CharacterView,
+  CharacterViewFilters
 } from '@storyforge/contracts';
 import { characterClient, type CharacterClient } from './character-client';
 import {
   CharacterStoreContext,
+  VIEW_FILTER_DEBOUNCE_MS,
   characterErrorMessage,
   filterCharacters,
+  fromViewFilters,
+  isApiConflict,
+  normalizeViewFilters,
   toBoardData,
+  toViewFilters,
   useCharacterStore,
+  viewFiltersEqual,
   type CharacterBoardData,
   type CharacterFilters,
   type CharacterPositionUpdate,
   type CharacterRealtimeState,
-  type CharacterTagFilterContext
+  type CharacterTagFilterContext,
+  type CharacterViewCreateInput
 } from './character-state';
 import { autoCharacterLayout, characterLayoutBounds, clampCharacterPosition } from './character-layout';
 import {
@@ -45,6 +53,7 @@ import {
 } from './character-toolbar';
 import { CharacterCanvas } from './character-canvas';
 import { CharacterList } from './character-list';
+import { CharacterViewPanel } from './character-view-panel';
 import { CharacterArchiveView } from './character-archive-view';
 import { CharacterAnchorPanel } from './character-anchor-panel';
 import { CharacterMapAi } from './character-map-ai';
@@ -137,6 +146,17 @@ export function CharacterStoreProvider({
   const flushTimerRef = useRef<number | null>(null);
   const refreshPendingRef = useRef(false);
   const transportRef = useRef<CharacterRealtimeState['transport']>('idle');
+  /** 视图版本与「最近一次保存成功」的筛选：筛选自动保存的乐观基线（T2.3） */
+  const viewVersionRef = useRef(new Map<string, number>());
+  const savedViewFiltersRef = useRef(new Map<string, CharacterViewFilters>());
+  /** 待落盘的视图筛选（防抖窗口内）；切换视图/成员操作前强制 flush */
+  const pendingViewFiltersRef = useRef<{ viewId: string; filters: CharacterViewFilters } | null>(null);
+  const filterTimerRef = useRef<number | null>(null);
+  /** 筛选保存序号：并发保存只接受最后一次响应，过期响应直接丢弃 */
+  const filterSaveSeqRef = useRef(0);
+  const persistViewFiltersRef = useRef<(viewId: string, filters: CharacterViewFilters, retry: boolean) => Promise<void>>(
+    async () => {}
+  );
 
   const commitBoard = useCallback((next: CharacterBoardData | null) => {
     boardRef.current = next;
@@ -158,6 +178,109 @@ export function CharacterStoreProvider({
     }));
   }, []);
 
+  /** 记住视图版本与已保存筛选（自动保存的乐观基线） */
+  const rememberViewMeta = useCallback((list: CharacterView[]) => {
+    for (const view of list) {
+      viewVersionRef.current.set(view.id, view.version);
+      savedViewFiltersRef.current.set(view.id, normalizeViewFilters(view.filters));
+    }
+  }, []);
+
+  /** 拉取视图列表并同步版本/基线（视图管理与 409 重试用） */
+  const syncViews = useCallback(async (): Promise<CharacterView[]> => {
+    const list = await client.listViews(workId);
+    setViews(list);
+    rememberViewMeta(list);
+    return list;
+  }, [client, workId, rememberViewMeta]);
+
+  /**
+   * 保存视图筛选（T2.3 / D-2）：
+   * - 成功：推进本地版本与基线，视图列表与当前 board.view 同步；
+   * - 409：先刷新版本，再重试一次（只重试一次，避免请求风暴）；
+   * - 序号过期（期间又改了筛选或切了视图）：丢弃该响应，不回写任何状态。
+   */
+  const persistViewFilters = useCallback(async (
+    targetViewId: string,
+    nextFilters: CharacterViewFilters,
+    retry: boolean
+  ): Promise<void> => {
+    const seq = ++filterSaveSeqRef.current;
+    const version = viewVersionRef.current.get(targetViewId);
+    try {
+      const saved = await client.updateView(workId, targetViewId, {
+        filters: nextFilters,
+        ...(version !== undefined ? { expected_version: version } : {})
+      });
+      if (seq !== filterSaveSeqRef.current) return;
+      viewVersionRef.current.set(targetViewId, saved.version);
+      savedViewFiltersRef.current.set(targetViewId, normalizeViewFilters(saved.filters));
+      setViews((current) => current.map((view) => (view.id === saved.id ? saved : view)));
+      const current = boardRef.current;
+      if (current && current.view.id === targetViewId) {
+        commitBoard({ ...current, view: { ...current.view, filters: saved.filters, version: saved.version } });
+      }
+    } catch (cause) {
+      if (seq !== filterSaveSeqRef.current) return;
+      if (retry && isApiConflict(cause)) {
+        try {
+          const list = await syncViews();
+          if (seq !== filterSaveSeqRef.current) return;
+          if (!list.some((view) => view.id === targetViewId)) return;
+          await persistViewFiltersRef.current(targetViewId, nextFilters, false);
+        } catch (retryCause) {
+          if (seq !== filterSaveSeqRef.current) return;
+          setError(characterErrorMessage(retryCause));
+        }
+        return;
+      }
+      setError(characterErrorMessage(cause));
+    }
+  }, [client, workId, commitBoard, syncViews]);
+
+  useEffect(() => {
+    persistViewFiltersRef.current = persistViewFilters;
+  }, [persistViewFilters]);
+
+  const clearFilterTimer = useCallback(() => {
+    if (filterTimerRef.current === null) return;
+    window.clearTimeout(filterTimerRef.current);
+    filterTimerRef.current = null;
+  }, []);
+
+  /** 强制落盘待保存筛选（切换视图 / 成员操作 / 卸载前） */
+  const flushViewFilters = useCallback(async (): Promise<void> => {
+    clearFilterTimer();
+    const pending = pendingViewFiltersRef.current;
+    pendingViewFiltersRef.current = null;
+    if (!pending) return;
+    await persistViewFilters(pending.viewId, pending.filters, true);
+  }, [clearFilterTimer, persistViewFilters]);
+
+  /** 600 ms 防抖自动保存；与已保存筛选一致（含仅标签/聚焦变化）时不发请求 */
+  const scheduleFilterSave = useCallback((next: CharacterFilters) => {
+    const targetViewId = viewIdRef.current;
+    if (!targetViewId) return;
+    const payload = toViewFilters(next);
+    if (viewFiltersEqual(savedViewFiltersRef.current.get(targetViewId) ?? {}, payload)) {
+      pendingViewFiltersRef.current = null;
+      clearFilterTimer();
+      return;
+    }
+    pendingViewFiltersRef.current = { viewId: targetViewId, filters: payload };
+    clearFilterTimer();
+    filterTimerRef.current = window.setTimeout(() => {
+      filterTimerRef.current = null;
+      void flushViewFilters();
+    }, VIEW_FILTER_DEBOUNCE_MS);
+  }, [clearFilterTimer, flushViewFilters]);
+
+  /** 筛选变更：更新本地渲染态并排入自动保存（标签过滤不进 view.filters） */
+  const applyFilters = useCallback((next: CharacterFilters) => {
+    setFilters(next);
+    scheduleFilterSave(next);
+  }, [scheduleFilterSave]);
+
   /** 全量替换（首次进入 / 切视图 / 显式刷新）：不产生领域事件，避免把整图当成一次变更 */
   const fetchBoard = useCallback(async (targetViewId: string) => {
     const token = ++syncSeqRef.current;
@@ -166,6 +289,10 @@ export function CharacterStoreProvider({
     const next = toBoardData(response);
     commitBoard(next);
     setViewIdState(targetViewId);
+    viewVersionRef.current.set(targetViewId, response.view.version);
+    savedViewFiltersRef.current.set(targetViewId, normalizeViewFilters(response.view.filters));
+    // T2.3：筛选以 board.view.filters 为准回填；标签过滤仅当前渲染，保留本地状态
+    setFilters((current) => fromViewFilters(response.view.filters, current));
     setGraphEvents([]);
     markSynced(next);
   }, [client, workId, commitBoard, markSynced]);
@@ -174,8 +301,9 @@ export function CharacterStoreProvider({
     setLoading(true);
     setError('');
     try {
-      const allViews = await client.listViews(workId);
-      setViews(allViews);
+      // 重新拉取前先落盘，避免用服务端旧筛选覆盖作者刚输入的筛选
+      await flushViewFilters();
+      const allViews = await syncViews();
       const target = viewIdRef.current ?? allViews.find((view) => view.is_default)?.id ?? allViews[0]?.id ?? null;
       if (!target) {
         commitBoard(null);
@@ -190,7 +318,7 @@ export function CharacterStoreProvider({
     } finally {
       setLoading(false);
     }
-  }, [client, workId, fetchBoard, commitBoard]);
+  }, [flushViewFilters, syncViews, fetchBoard, commitBoard]);
 
   useEffect(() => {
     if (!enabled || loadedRef.current) return;
@@ -396,12 +524,13 @@ export function CharacterStoreProvider({
     return () => window.clearInterval(timer);
   }, [enabled, realtime.transport, openSse]);
 
-  // 卸载：关闭连接、清定时器，并让在途请求的结果失效
+  // 卸载：关闭连接、清定时器，并让在途请求的结果失效；待保存筛选先落盘
   useEffect(() => () => {
     syncSeqRef.current += 1;
     closeSse();
     clearFlushTimer();
-  }, [closeSse, clearFlushTimer]);
+    void flushViewFilters();
+  }, [closeSse, clearFlushTimer, flushViewFilters]);
 
   // 标签过滤数据（卷 S2 §六）：仅版图成员变化时重取，布局保存等不重复请求。
   // 加载失败降级为空索引（控件提示暂无标签），不阻断版图。
@@ -430,6 +559,9 @@ export function CharacterStoreProvider({
   const setViewId = useCallback((next: string | null) => {
     viewIdRef.current = next;
     setViewIdState(next);
+    // 直接切视图（含实时测试注入）时丢弃待保存筛选，避免写进别的视图
+    pendingViewFiltersRef.current = null;
+    clearFilterTimer();
     if (!next) {
       syncSeqRef.current += 1;
       commitBoard(null);
@@ -442,7 +574,7 @@ export function CharacterStoreProvider({
     void fetchBoard(next)
       .catch((cause) => setError(characterErrorMessage(cause)))
       .finally(() => setLoading(false));
-  }, [fetchBoard, commitBoard]);
+  }, [fetchBoard, commitBoard, clearFilterTimer]);
 
   const saveLayout = useCallback(async (updates: CharacterPositionUpdate[]): Promise<boolean> => {
     const targetViewId = viewIdRef.current;
@@ -495,6 +627,134 @@ export function CharacterStoreProvider({
     }
   }, [client, workId, commitBoard, markSynced]);
 
+  // ─────────────────── 视图管理（批次 2 T2.2 / T2.4） ───────────────────
+
+  /** 切换视图：先强制 flush 待保存筛选，再按新视图拉 board（D-2） */
+  const switchView = useCallback(async (next: string): Promise<void> => {
+    if (!next || next === viewIdRef.current) return;
+    await flushViewFilters();
+    if (next === viewIdRef.current) return;
+    setViewId(next);
+  }, [flushViewFilters, setViewId]);
+
+  /** 新建视图并切过去（按当前筛选新建时传 members + auto_add_active=false） */
+  const createView = useCallback(async (input: CharacterViewCreateInput): Promise<CharacterView | null> => {
+    setBusy(true);
+    setError('');
+    try {
+      await flushViewFilters();
+      const created = await client.createView(workId, input);
+      await syncViews();
+      setNotice(`已创建视图：${created.name}`);
+      setViewId(created.id);
+      return created;
+    } catch (cause) {
+      setError(characterErrorMessage(cause));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }, [client, workId, flushViewFilters, syncViews, setViewId]);
+
+  const renameView = useCallback(async (targetViewId: string, name: string): Promise<boolean> => {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError('视图名称不能为空');
+      return false;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const version = viewVersionRef.current.get(targetViewId);
+      const saved = await client.updateView(workId, targetViewId, {
+        name: trimmed,
+        ...(version !== undefined ? { expected_version: version } : {})
+      });
+      viewVersionRef.current.set(targetViewId, saved.version);
+      savedViewFiltersRef.current.set(targetViewId, normalizeViewFilters(saved.filters));
+      setViews((current) => current.map((view) => (view.id === saved.id ? saved : view)));
+      const current = boardRef.current;
+      if (current && current.view.id === targetViewId) {
+        commitBoard({ ...current, view: { ...current.view, name: saved.name, version: saved.version } });
+      }
+      setNotice(`已将视图重命名为：${saved.name}`);
+      return true;
+    } catch (cause) {
+      setError(characterErrorMessage(cause));
+      // 409 或同名冲突：刷新视图列表，避免界面继续停留在过期版本
+      await syncViews().catch(() => undefined);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, [client, workId, commitBoard, syncViews]);
+
+  const deleteView = useCallback(async (targetViewId: string): Promise<boolean> => {
+    setBusy(true);
+    setError('');
+    try {
+      await client.deleteView(workId, targetViewId);
+      const list = await syncViews();
+      if (viewIdRef.current === targetViewId) {
+        const fallback = list.find((view) => view.is_default) ?? list[0];
+        setViewId(fallback ? fallback.id : null);
+      }
+      setNotice('视图已删除');
+      return true;
+    } catch (cause) {
+      setError(characterErrorMessage(cause));
+      await syncViews().catch(() => undefined);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, [client, workId, syncViews, setViewId]);
+
+  /** 成员操作：先 flush 筛选，再增量补齐 board（不重拉视图列表） */
+  const addViewMembers = useCallback(async (characterIds: string[]): Promise<number> => {
+    const targetViewId = viewIdRef.current;
+    if (!targetViewId || characterIds.length === 0) return 0;
+    setBusy(true);
+    setError('');
+    try {
+      await flushViewFilters();
+      const { added } = await client.addViewMembers(workId, targetViewId, characterIds.slice(0, 500));
+      if (added > 0) {
+        await refreshBoard();
+        setNotice(`已加入 ${added} 个成员`);
+      } else {
+        setNotice('所选角色已在当前视图中');
+      }
+      return added;
+    } catch (cause) {
+      setError(characterErrorMessage(cause));
+      return -1;
+    } finally {
+      setBusy(false);
+    }
+  }, [client, workId, flushViewFilters, refreshBoard]);
+
+  const removeViewMember = useCallback(async (characterId: string): Promise<boolean> => {
+    const targetViewId = viewIdRef.current;
+    if (!targetViewId) return false;
+    setBusy(true);
+    setError('');
+    try {
+      await flushViewFilters();
+      const { removed } = await client.removeViewMember(workId, targetViewId, characterId);
+      if (removed > 0) {
+        await refreshBoard();
+        setNotice('已移出当前视图');
+      }
+      return removed > 0;
+    } catch (cause) {
+      setError(characterErrorMessage(cause));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, [client, workId, flushViewFilters, refreshBoard]);
+
   const filterBoardCharacters = useCallback((): CharacterBoardResponse['characters'] => {
     return board ? filterCharacters(board.characters, filters, tagContext) : [];
   }, [board, filters, tagContext]);
@@ -519,7 +779,7 @@ export function CharacterStoreProvider({
     lastLayoutSnapshot,
     setError,
     setNotice,
-    setFilters,
+    setFilters: applyFilters,
     selectCharacter: (characterId: string | null) => {
       setSelectedCharacterId(characterId);
       setSelectedRelationId(null);
@@ -532,7 +792,14 @@ export function CharacterStoreProvider({
     reload,
     refreshBoard,
     filterBoardCharacters,
-    saveLayout
+    saveLayout,
+    switchView,
+    createView,
+    renameView,
+    deleteView,
+    addViewMembers,
+    removeViewMember,
+    flushViewFilters
   };
 
   return <CharacterStoreContext.Provider value={store}>{children}</CharacterStoreContext.Provider>;
@@ -592,6 +859,8 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
   const [mapAiOpen, setMapAiOpen] = useState(false);
   // M3c-7：子图预览（只读，阵营切片多选 → 策略 D）
   const [subgraphOpen, setSubgraphOpen] = useState(false);
+  // 批次 2 T2.2：视图管理面板（新建 / 重命名 / 删除 / 成员）
+  const [viewPanelOpen, setViewPanelOpen] = useState(false);
   // 卷 S4 · D-8 ego 聚焦：纯界面状态（不写回视图筛选、不加运行态开关）
   const [focusCenterId, setFocusCenterId] = useState<string | null>(null);
   const [focusHops, setFocusHops] = useState<CharacterFocusHops>(DEFAULT_FOCUS_HOPS);
@@ -756,12 +1025,25 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
         focus={focusControls}
         resultCount={filtered.length}
         busy={store.busy}
+        viewControls={{
+          views: store.views,
+          viewId: store.viewId,
+          memberCount: store.board?.characters.length ?? 0,
+          busy: store.busy,
+          onSwitch: (viewId) => void store.switchView(viewId),
+          onOpenManager: () => setViewPanelOpen(true)
+        }}
         characters={store.board?.characters ?? []}
         viewId={store.viewId}
         onCreated={() => void store.reload()}
         onOpenMapAi={() => setMapAiOpen(true)}
         mapAiEnabled={mapAiEnabled}
         onOpenSubgraphPreview={() => setSubgraphOpen(true)}
+      />
+      <CharacterViewPanel
+        open={viewPanelOpen}
+        visibleCharacterIds={filtered.map((character) => character.id)}
+        onClose={() => setViewPanelOpen(false)}
       />
       {/* 关闭态不挂载面板：既不渲染，也不会因为残留状态触发 character-map 轮询。
           当前无深链入口；若后续加深链，需在打开处按同一开关给「未开启」提示。 */}

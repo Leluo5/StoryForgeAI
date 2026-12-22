@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent, type JSX } from 'react';
-import { characterImportFileSchema, type CharacterBoardResponse } from '@storyforge/contracts';
+import { characterImportFileSchema, type CharacterBoardResponse, type CharacterView } from '@storyforge/contracts';
 import type { CharacterClient } from './character-client';
 import { CharacterCreateTools } from './character-create-panel';
 import { characterErrorMessage, type CharacterFilters } from './character-state';
@@ -35,9 +35,24 @@ export interface CharacterFocusControls {
   onHopsChange: (hops: CharacterFocusHops) => void;
 }
 
+/** 批次 2 T2.2：视图切换控件（当前视图 / 成员数 / 管理入口） */
+export interface CharacterViewControls {
+  views: CharacterView[];
+  /** 当前视图；null 表示尚未选中（无可用视图） */
+  viewId: string | null;
+  memberCount: number;
+  busy: boolean;
+  /** 切换视图（store.switchView：切换前强制 flush 待保存筛选） */
+  onSwitch: (viewId: string) => void;
+  /** 打开视图管理面板（新建 / 重命名 / 删除 / 成员） */
+  onOpenManager: () => void;
+}
+
 interface Props {
   view: CharacterViewMode;
   onView: (view: CharacterViewMode) => void;
+  /** 视图切换与管理入口（批次 2：多视图闭环） */
+  viewControls: CharacterViewControls;
   workId: string;
   client: CharacterClient;
   /** 导入提交成功后刷新版图 */
@@ -300,6 +315,7 @@ function CharacterPortability({ workId, client, onImported }: { workId: string; 
 
 /** 角色版图工具栏：缩放 / 视图切换 / 关键词与六维筛选 / 导入导出（T33 / T34 / T41） */
 export function CharacterToolbar(props: Props): JSX.Element {
+  const currentView = props.viewControls.views.find((view) => view.id === props.viewControls.viewId) ?? null;
   return (
     <div className="character-toolbar" role="toolbar" aria-label="角色版图工具栏">
       <div className="character-toolbar-group" role="group" aria-label="缩放">
@@ -313,6 +329,31 @@ export function CharacterToolbar(props: Props): JSX.Element {
         <button type="button" aria-pressed={props.view === 'canvas'} onClick={() => props.onView('canvas')}>画布</button>
         <button type="button" aria-pressed={props.view === 'list'} onClick={() => props.onView('list')}>列表</button>
         <button type="button" aria-pressed={props.view === 'archive'} onClick={() => props.onView('archive')}>归档</button>
+      </div>
+      {/* 批次 2 T2.2：角色视图（切换 / 当前成员数 / 管理入口），默认视图在选项上带「默认」标识 */}
+      <div className="character-toolbar-group character-view-switch" role="group" aria-label="角色视图">
+        <label htmlFor="character-view-select">
+          视图
+          <select
+            id="character-view-select"
+            value={props.viewControls.viewId ?? ''}
+            disabled={props.viewControls.busy || props.viewControls.views.length === 0}
+            onChange={(event) => props.viewControls.onSwitch(event.target.value)}
+          >
+            {props.viewControls.views.length === 0 ? <option value="">暂无视图</option> : null}
+            {props.viewControls.views.map((view) => (
+              <option key={view.id} value={view.id}>
+                {view.is_default ? `${view.name}（默认）` : view.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <span className="character-view-current" role="status" data-view-id={props.viewControls.viewId ?? ''}>
+          {currentView ? currentView.name : '未选择视图'} · {props.viewControls.memberCount} 个成员
+        </span>
+        <button type="button" onClick={props.viewControls.onOpenManager} disabled={props.viewControls.busy}>
+          视图管理
+        </button>
       </div>
       {/* M4-T8：character.map 关闭时不渲染入口（避免出现点了必失败的按钮） */}
       {props.mapAiEnabled === true ? (

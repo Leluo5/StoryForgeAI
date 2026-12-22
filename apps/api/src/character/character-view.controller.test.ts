@@ -33,6 +33,8 @@ describe('CharacterViewController 视图创建参数（T2.1）', () => {
       filters: {},
       auto_add_active: true
     });
+    // 未传 members 时不发起成员写入（成员由 auto_add_active 在服务层决定）
+    expect(views.addMember).not.toHaveBeenCalled();
     expect(res.data).toMatchObject({ id: 'view-1' });
   });
 
@@ -47,6 +49,20 @@ describe('CharacterViewController 视图创建参数（T2.1）', () => {
       filters: {},
       auto_add_active: false
     });
+    expect(views.addMember).not.toHaveBeenCalled();
+  });
+
+  it('auto_add_active=false 且 members 为空数组 → 不追加成员（成员隔离）', async () => {
+    const { controller, views } = makeController();
+    const input = createCharacterViewRequestSchema.parse({
+      name: '空视图',
+      auto_add_active: false,
+      members: []
+    });
+
+    await controller.create(makeRequest(), 'work-1', input);
+
+    expect(views.addMember).not.toHaveBeenCalled();
   });
 
   it('同时传 members → 建视图后按 members 追加成员', async () => {
