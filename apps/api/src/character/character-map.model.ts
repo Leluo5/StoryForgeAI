@@ -41,6 +41,9 @@ export interface CharacterMapExistingRelation {
 /** 已有边摘要条数上限（handler 取数与提示词截断共用同一口径） */
 export const CHARACTER_MAP_EXISTING_RELATION_LIMIT = 120;
 
+/** 单次提示词带入的角色上限（handler 判定 input_truncated 与提示词截断共用同一口径） */
+export const CHARACTER_MAP_CHARACTER_LIMIT = 60;
+
 /** 建图模型 Provider 输入：作品上下文 + 已入库角色 + 关系类型 + 已有版图摘要 */
 export interface CharacterMapModelContext {
   workId: string;

@@ -70,6 +70,15 @@ interface ConfirmGraphChange {
   relationId: string | null;
   /** edge_upsert 的 character_id 口径：关系源角色 */
   relationSourceId: string | null;
+  /**
+   * 批次 5 T5.1（D-4=A）：关系候选的 type_code 缺失或未知而回退到首个可用类型时，
+   * 记录回退原因与原始类型，随确认审计落库；未回退或未建边时不出现该键。
+   */
+  typeFallback?: {
+    reason: 'missing' | 'unknown';
+    raw_type: string | null;
+    fallback_type_code: string;
+  };
 }
 
 function emptyGraphChange(): ConfirmGraphChange {
@@ -406,7 +415,14 @@ export class CharacterAiService {
       const saved = await itemRepo.save(item);
       await this.audit.record(
         authorId, 'character_ai_item_confirm', 'character_ai_candidate_item', saved.id,
-        { kind: saved.kind, resolution, resolved_entity_id: item.resolved_entity_id, item_index: saved.item_index },
+        {
+          kind: saved.kind,
+          resolution,
+          resolved_entity_id: item.resolved_entity_id,
+          item_index: saved.item_index,
+          // 批次 5 T5.1：关系类型回退（原始类型缺失 / 未知）随确认审计留痕
+          ...(change.typeFallback ? { type_fallback: change.typeFallback } : {})
+        },
         workId, manager
       );
       await this.autoCommitDraftIfReady(manager, draftId);
@@ -647,21 +663,27 @@ export class CharacterAiService {
     if (!sourceId || !targetId) return emptyGraphChange();
     if (sourceId === targetId) return emptyGraphChange();
 
-    let typeId: string | undefined;
+    let chosen: CharacterRelationTypeEntity | undefined;
     if (typeof payload.type_code === 'string') {
       const t = await typeRepo.findOneBy({ work_id: workId, code: payload.type_code });
-      if (t) typeId = t.id;
+      if (t) chosen = t;
     }
-    let directed = false;
-    if (!typeId) {
+    // 回退口径（D-4=A）：type_code 缺失或未知都保留回退，但要记录原因与原始类型
+    let typeFallback: ConfirmGraphChange['typeFallback'];
+    if (!chosen) {
       const t = await typeRepo.findOne({ where: { work_id: workId } });
       if (!t) return emptyGraphChange();
-      typeId = t.id;
-      directed = t.directed;
-    } else {
-      const t = await typeRepo.findOneByOrFail({ id: typeId });
-      directed = t.directed;
+      chosen = t;
+      const rawType =
+        typeof payload.type_code === 'string' && payload.type_code.trim() ? payload.type_code : null;
+      typeFallback = {
+        reason: rawType ? 'unknown' : 'missing',
+        raw_type: rawType,
+        fallback_type_code: t.code
+      };
     }
+    const typeId = chosen.id;
+    const directed = chosen.directed;
 
     const label = (payload.label as string | undefined) ?? '关联';
     const pair_key = computePairKey(sourceId, targetId);
@@ -687,7 +709,13 @@ export class CharacterAiService {
         origin: 'ai'
       })
     );
-    return { resolvedId: saved.id, characterId: null, relationId: saved.id, relationSourceId: sourceId };
+    return {
+      resolvedId: saved.id,
+      characterId: null,
+      relationId: saved.id,
+      relationSourceId: sourceId,
+      ...(typeFallback ? { typeFallback } : {})
+    };
   }
 
   private async confirmGrowthItem(

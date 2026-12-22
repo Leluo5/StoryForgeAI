@@ -9,6 +9,7 @@ import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { env } from '../config/env';
 import {
+  CHARACTER_MAP_CHARACTER_LIMIT,
   CHARACTER_MAP_EXISTING_RELATION_LIMIT,
   CharacterMapModelError,
   MockCharacterMapModelProvider,
@@ -38,8 +39,8 @@ export const CHARACTER_MAP_SYSTEM_PROMPT = [
 /** 建图对话温度：结构化输出优先稳定，低于章节 / 剧情的创作温度 */
 export const CHARACTER_MAP_TEMPERATURE = 0.3;
 
-/** 单次提示词带入的角色上限 */
-const CHARACTER_LIMIT = 60;
+/** 单次提示词带入的角色上限（与 handler 判定 input_truncated 共用同一口径） */
+const CHARACTER_LIMIT = CHARACTER_MAP_CHARACTER_LIMIT;
 /** 单次提示词带入的关系类型上限 */
 const RELATION_TYPE_LIMIT = 40;
 /** 单次可接受的关系边上限，超出截断 */

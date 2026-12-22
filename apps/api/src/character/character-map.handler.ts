@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { CHARACTER_MAP_TYPE_FALLBACK_SAMPLE_LIMIT } from '@storyforge/contracts';
 import { DataSource } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { CharacterEntity } from '../database/character.entity';
@@ -9,6 +10,7 @@ import { AuditService } from '../revision/audit.service';
 import { computePairKey } from './character-candidate.normalize';
 import { CharacterGraphEventBus } from './character-graph.events';
 import {
+  CHARACTER_MAP_CHARACTER_LIMIT,
   CHARACTER_MAP_EXISTING_RELATION_LIMIT,
   CHARACTER_MAP_MODEL_PROVIDER,
   type CharacterMapCharacterInput,
@@ -32,8 +34,15 @@ export interface CharacterMapHandleResult {
   relations_skipped_self: number;
   relations_skipped_dup: number;
   relations_skipped_unknown_type: number;
-  [key: string]: number; // 供 processor 展开为事件/审计 payload
+  /** 批次 5 T5.1：未知类型回退的边数与原始类型样本；无回退时不出现该键 */
+  type_fallbacks?: { count: number; samples: string[] };
+  /** 批次 5 T5.1：建图输入（角色清单）是否按单次提示词上限被截断 */
+  input_truncated: boolean;
+  [key: string]: unknown; // 供 processor 展开为事件/审计 payload
 }
+
+/** 单个原始类型样本的最大长度（与契约 characterMapTypeFallbackSchema 对齐） */
+const TYPE_FALLBACK_RAW_MAX = 120;
 
 /**
  * M4-T8 AI 建图任务处理器。
@@ -69,7 +78,8 @@ export class CharacterMapTaskHandler {
         relations_skipped_missing_char: 0,
         relations_skipped_self: 0,
         relations_skipped_dup: 0,
-        relations_skipped_unknown_type: 0
+        relations_skipped_unknown_type: 0,
+        input_truncated: false
       };
     }
 
@@ -103,6 +113,9 @@ export class CharacterMapTaskHandler {
     ).filter((type) => !type.is_disabled);
     const existingRelations = await this.loadExistingRelations(workId, byId);
 
+    // 批次 5 T5.1：角色清单超过单次提示词上限即视为输入截断（提示词按同一上限裁剪）
+    const inputTruncated = chars.length > CHARACTER_MAP_CHARACTER_LIMIT;
+
     const output = await this.model.generateCharacterMap({
       workId,
       characters: input,
@@ -119,6 +132,20 @@ export class CharacterMapTaskHandler {
       let self = 0;
       let dup = 0;
       let unknownType = 0;
+      // 批次 5 T5.1（D-4=A）：未知类型回退仍落首个可用类型，但计数并留原始类型样本
+      let fallbackCount = 0;
+      const fallbackSamples: string[] = [];
+      const recordFallback = (raw: string): void => {
+        fallbackCount++;
+        const sample = raw.trim().slice(0, TYPE_FALLBACK_RAW_MAX);
+        if (
+          sample &&
+          fallbackSamples.length < CHARACTER_MAP_TYPE_FALLBACK_SAMPLE_LIMIT &&
+          !fallbackSamples.includes(sample)
+        ) {
+          fallbackSamples.push(sample);
+        }
+      };
 
       for (const rel of output.relations) {
         const source = this.resolveChar(rel.from, byId, byName);
@@ -132,11 +159,12 @@ export class CharacterMapTaskHandler {
           continue; // 自环跳过
         }
 
-        const type = this.resolveType(rel.relation_type, types, fallbackType);
-        if (!type) {
+        const match = this.resolveType(rel.relation_type, types, fallbackType);
+        if (!match.type) {
           unknownType++;
           continue;
         }
+        const type = match.type;
 
         const pairKey = computePairKey(source.id, target.id);
         const existing = await relRepo.findOneBy({ work_id: workId, pair_key: pairKey, type_id: type.id });
@@ -144,6 +172,8 @@ export class CharacterMapTaskHandler {
           dup++;
           continue; // 无向边去重：同对角色同类型已存在
         }
+        // 只在真正建边时计一次回退（去重跳过的边不落库，不计入样本口径）
+        if (match.fallback) recordFallback(rel.relation_type);
 
         const saved = relRepo.create({
           id: randomUUID(),
@@ -169,7 +199,15 @@ export class CharacterMapTaskHandler {
         'character_map_generate',
         'character_map',
         workId,
-        { relations_considered: output.relations.length, relations_created: created },
+        {
+          relations_considered: output.relations.length,
+          relations_created: created,
+          // 审计与 SSE / 查询统计同口径：有回退才带样本，无截断不写标记
+          ...(fallbackCount > 0
+            ? { type_fallbacks: { count: fallbackCount, samples: fallbackSamples } }
+            : {}),
+          ...(inputTruncated ? { input_truncated: true } : {})
+        },
         workId,
         manager
       );
@@ -180,7 +218,11 @@ export class CharacterMapTaskHandler {
         relations_skipped_missing_char: missingChar,
         relations_skipped_self: self,
         relations_skipped_dup: dup,
-        relations_skipped_unknown_type: unknownType
+        relations_skipped_unknown_type: unknownType,
+        ...(fallbackCount > 0
+          ? { type_fallbacks: { count: fallbackCount, samples: fallbackSamples } }
+          : {}),
+        input_truncated: inputTruncated
       };
     });
     // P1-10：批量新增边后发一次 edge_rebuild（卷 S3 §3.2「批量导入结束 rebuild 一次」），
@@ -233,22 +275,25 @@ export class CharacterMapTaskHandler {
     return byId.get(ref) ?? byName.get(ref.toLowerCase()) ?? null;
   }
 
+  /**
+   * 类型归一：code 精确 → label 精确 → label 模糊 → fallback 第一个可用类型。
+   * `fallback=true` 表示未匹配到任何归一类型、落到了首个可用类型（批次 5 T5.1 计数用）。
+   */
   private resolveType(
     raw: string,
     types: CharacterRelationTypeEntity[],
     fallback: CharacterRelationTypeEntity | null
-  ): CharacterRelationTypeEntity | null {
-    if (!raw || typeof raw !== 'string') return null;
+  ): { type: CharacterRelationTypeEntity | null; fallback: boolean } {
+    if (!raw || typeof raw !== 'string') return { type: null, fallback: false };
     const needle = raw.trim().toLowerCase();
-    if (!needle) return null;
-    // code 精确匹配 → label 精确匹配 → label 模糊包含 → fallback 第一个类型
+    if (!needle) return { type: null, fallback: false };
     const byCode = types.find((t) => t.code.toLowerCase() === needle);
-    if (byCode) return byCode;
+    if (byCode) return { type: byCode, fallback: false };
     const byLabel = types.find((t) => t.label.toLowerCase() === needle);
-    if (byLabel) return byLabel;
+    if (byLabel) return { type: byLabel, fallback: false };
     const byLabelFuzzy = types.find((t) => t.label.toLowerCase().includes(needle));
-    if (byLabelFuzzy) return byLabelFuzzy;
-    return fallback;
+    if (byLabelFuzzy) return { type: byLabelFuzzy, fallback: false };
+    return { type: fallback, fallback: true };
   }
 
   /** 调色板轮转：同 work 下新建边按创建顺序模 8（与 CharacterRelationService 的 RELATION_COLOR_PALETTE 一致） */

@@ -5,6 +5,7 @@ import { CharacterAiCandidateItemEntity } from '../database/character-ai-candida
 import { CharacterAiDraftEntity } from '../database/character-ai-draft.entity';
 import { CharacterEntity } from '../database/character.entity';
 import { CharacterRelationEntity } from '../database/character-relation.entity';
+import { CharacterRelationTypeEntity } from '../database/character-relation-type.entity';
 import { CharacterGrowthEventEntity } from '../database/character-growth-event.entity';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { randomUUID } from 'node:crypto';
@@ -176,6 +177,65 @@ describe('T17 CharacterAiService', () => {
       await service.confirmItem(fixture.authorId, fixture.workId, d.id, 1);
       // 关系 payload 现在没给 source_id/target_id，只靠 dependencies 解析，会找不到
       // 这里直接测试 relation 条目依赖确认后的行为：把 relation payload 补一个 character_id
+    });
+
+    // 批次 5 T5.1（D-4=A）：type_code 缺失 / 未知保留回退，回退原因与原始类型写入确认审计
+    it('relation 候选 type_code 缺失 / 未知：回退首个可用类型并写 type_fallback 审计', async () => {
+      const charRepo = fixture.dataSource.getRepository(CharacterEntity);
+      const makeChar = async (name: string): Promise<string> =>
+        (
+          await charRepo.save(
+            charRepo.create({
+              id: randomUUID(), work_id: fixture.workId, name, name_key: name,
+              identity: null, age: 20, gender: '男', personality: '', experience: '',
+              country_region: null, faith: null, faction: null, race: null, occupation: null,
+              age_band: 'young', attributes: [], avatar_asset_id: null,
+              status: 'active', merged_into_id: null, archived_at: null, archived_by: null,
+              origin: 'manual', version: 1
+            })
+          )
+        ).id;
+      const a = await makeChar('甲');
+      const b = await makeChar('乙');
+      const c = await makeChar('丙');
+
+      const d = await service.startDraft(fixture.authorId, fixture.workId, {
+        kind: 'characters_relations', input_scope: 'work', idempotency_key: 'e7'
+      });
+      const items: CandidateItemPayload[] = [
+        // type_code 缺失 → missing
+        { kind: 'relation', payload: { label: '同门', source_id: a, target_id: b }, dependencies: [] },
+        // type_code 未知 → unknown
+        { kind: 'relation', payload: { label: '宿敌', source_id: b, target_id: c, type_code: '不存在的类型' }, dependencies: [] }
+      ];
+      await service.commitTaskResult(fixture.authorId, fixture.workId, d.id, items);
+      await service.confirmItem(fixture.authorId, fixture.workId, d.id, 0);
+      await service.confirmItem(fixture.authorId, fixture.workId, d.id, 1);
+
+      const confirms = auditMock.record.mock.calls.filter((call) => call[1] === 'character_ai_item_confirm');
+      expect(confirms).toHaveLength(2);
+      const missing = confirms[0]![4] as Record<string, unknown>;
+      expect(missing.type_fallback).toMatchObject({ reason: 'missing', raw_type: null });
+      const unknown = confirms[1]![4] as Record<string, unknown>;
+      expect(unknown.type_fallback).toMatchObject({ reason: 'unknown', raw_type: '不存在的类型' });
+
+      // 两条关系都真实落库，且落库类型与审计里的回退类型一致（按来源角色定位，避免依赖查询顺序）
+      const rels = await fixture.dataSource
+        .getRepository(CharacterRelationEntity)
+        .find({ where: { work_id: fixture.workId } });
+      expect(rels).toHaveLength(2);
+      const typeRepo = fixture.dataSource.getRepository(CharacterRelationTypeEntity);
+      const fallbackByReason = new Map<string, Record<string, unknown>>();
+      for (const call of confirms) {
+        const detail = call[4] as Record<string, unknown>;
+        const typeFallback = detail.type_fallback as Record<string, unknown>;
+        fallbackByReason.set(typeFallback.reason as string, typeFallback);
+      }
+      const reasonBySource = new Map<string, string>([[a, 'missing'], [b, 'unknown']]);
+      for (const rel of rels) {
+        const type = await typeRepo.findOneByOrFail({ id: rel.type_id });
+        expect(fallbackByReason.get(reasonBySource.get(rel.source_id)!)!.fallback_type_code).toBe(type.code);
+      }
     });
 
     it('confirm 幂等重放返回首次 confirmed 实体', async () => {
