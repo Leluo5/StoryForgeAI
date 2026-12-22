@@ -132,6 +132,111 @@ describe('KnowledgeContextService 生成路径（章节生成接入）', () => {
   });
 });
 
+describe('KnowledgeContextService 分层软召回 A–E 映射（KNOWLEDGE_RECALL_LAYERED）', () => {
+  async function seedWorkEntry(title: string, text: string, options: { tags?: string[]; ageDays?: number; pinned?: boolean } = {}): Promise<string> {
+    const repo = fixture.dataSource.getRepository(KnowledgeEntryEntity);
+    const entry = await repo.save(repo.create({
+      id: randomUUID(),
+      owner_id: fixture.authorId,
+      library_scope: 'work',
+      work_id: fixture.workId,
+      visibility: 'work',
+      entry_type: 'setting',
+      title,
+      title_key: title,
+      original_text: text,
+      content_hash: randomUUID().replace(/-/g, '').padEnd(64, '0'),
+      search_text: `${title} ${text}`,
+      pinned: options.pinned ?? false
+    }));
+    if (options.ageDays !== undefined) {
+      await fixture.dataSource.query(
+        `UPDATE knowledge_entries SET updated_at = now() - ($2 || ' days')::interval WHERE id = $1`,
+        [entry.id, String(options.ageDays)]
+      );
+    }
+    for (const name of options.tags ?? []) {
+      const tagId = randomUUID();
+      await fixture.dataSource.query(
+        `INSERT INTO knowledge_tags (id, owner_id, scope, slug, name, category)
+         VALUES ($1, $2, 'author', $3, $3, 'theme')
+         ON CONFLICT DO NOTHING`,
+        [tagId, fixture.authorId, name]
+      );
+      const rows = (await fixture.dataSource.query(
+        `SELECT id FROM knowledge_tags WHERE owner_id = $1 AND scope = 'author' AND slug = $2`,
+        [fixture.authorId, name]
+      )) as { id: string }[];
+      await fixture.dataSource.query(
+        `INSERT INTO knowledge_entry_tags (entry_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+        [entry.id, rows[0]!.id]
+      );
+    }
+    return entry.id;
+  }
+
+  function taggedRequest(tags: string[]): KnowledgeContextRequest {
+    return {
+      ...generationRequest([], fixture.workId),
+      tag_filter: { tags, protect_hard_neighbors: true }
+    };
+  }
+
+  it('开启后按层命中：A 层（work 标签交）排在 B 层（work 近更）之前，source=retrieve', async () => {
+    const tagHit = await seedWorkEntry('标签命中', '玄幻世界观的宗门设定。', { tags: ['玄幻'], ageDays: 20 });
+    const recent = await seedWorkEntry('近期更新', '最近更新的设定。', { ageDays: 2 });
+
+    const service = new KnowledgeContextService(fixture.dataSource, emptySubgraph, { layeredRecall: true });
+    const result = await service.assemble(fixture.authorId, taggedRequest(['玄幻']));
+
+    expect(result.reference_blocks.map((block) => block.entry_id)).toEqual([tagHit, recent]);
+    expect(result.reference_blocks.every((block) => block.source === 'retrieve')).toBe(true);
+  });
+
+  it('关闭（默认）时仍走单档召回：近更条目在无 query/标签时不进上下文', async () => {
+    const recent = await seedWorkEntry('近期更新', '最近更新的设定。', { ageDays: 2 });
+    const legacy = new KnowledgeContextService(fixture.dataSource, emptySubgraph);
+    const result = await legacy.assemble(fixture.authorId, generationRequest([]));
+    expect(result.reference_blocks.map((block) => block.entry_id)).not.toContain(recent);
+  });
+
+  it('开启但无标签/无 query：只取置顶，不制造「近期更新」噪声', async () => {
+    const pinned = await seedWorkEntry('置顶条目', '作者置顶的核心设定。', { pinned: true, ageDays: 40 });
+    await seedWorkEntry('普通近期条目', '没有被点选也没有标签。', { ageDays: 1 });
+
+    const service = new KnowledgeContextService(fixture.dataSource, emptySubgraph, { layeredRecall: true });
+    const result = await service.assemble(fixture.authorId, generationRequest([]));
+    expect(result.reference_blocks.map((block) => block.entry_id)).toEqual([pinned]);
+    expect(result.reference_blocks[0]!.source).toBe('pin');
+  });
+
+  it('显式带入（extra）优先于分层召回；置顶不进 A–E 去重池', async () => {
+    const extra = await seedWorkEntry('显式带入', '作者手动带入的条目。');
+    const pinned = await seedWorkEntry('置顶且命中标签', '置顶条目。', { tags: ['玄幻'], pinned: true, ageDays: 40 });
+    const tagHit = await seedWorkEntry('标签命中', '标签命中的条目。', { tags: ['玄幻'], ageDays: 40 });
+
+    const service = new KnowledgeContextService(fixture.dataSource, emptySubgraph, { layeredRecall: true });
+    const result = await service.assemble(fixture.authorId, {
+      ...taggedRequest(['玄幻']),
+      extra_entry_ids: [extra]
+    });
+
+    expect(result.reference_blocks.map((block) => block.entry_id)).toEqual([extra, pinned, tagHit]);
+    expect(result.reference_blocks.map((block) => block.source)).toEqual(['extra', 'pin', 'retrieve']);
+  });
+
+  it('分层召回超时 → partial_errors=retrieve_timeout，其余块照常返回', async () => {
+    await seedWorkEntry('标签命中', '标签命中的条目。', { tags: ['玄幻'], ageDays: 40 });
+    const service = new KnowledgeContextService(fixture.dataSource, emptySubgraph, {
+      layeredRecall: true,
+      timeoutMs: 0
+    });
+    const result = await service.assemble(fixture.authorId, taggedRequest(['玄幻']));
+    expect(result.meta.partial_errors).toContain('retrieve_timeout');
+    expect(result.reference_blocks).toEqual([]);
+  });
+});
+
 describe('KnowledgeContextService 作者级限流（429）', () => {
   /** 最小 Redis 假实现（只覆盖限流命令） */
   function fakeLimiter(): Redis {

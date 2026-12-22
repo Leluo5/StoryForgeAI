@@ -123,6 +123,26 @@ const envSchema = z.object({
         : value === 'true' || value === true,
     z.boolean()
   ),
+  // KNOWLEDGE_RECALL_LAYERED：ContextPort 检索分层软召回 A–E（卷 F §3.2）。
+  // false（默认，生产/测试均关）：retrieve 沿用「置顶 > 标签命中 > 更新时间」单档 SQL，行为与改造前一致；
+  // true：按 A–E 五档取数并输出每层命中原因与分数，供 reference_blocks 排序。
+  // 灰度：运行态开关同名键（service-only），可按作者 / 作品覆盖，关闭即回退单档。
+  KNOWLEDGE_RECALL_LAYERED: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
+  // A–E 参数（卷 F §3.4）：仅在 KNOWLEDGE_RECALL_LAYERED 开启时生效。
+  // maxCandidates 单次候选上限（默认 80）；workTagLimit A 层上限（默认 40）；
+  // preferWorkRatio 至少多少比例名额尝试来自 work 层（默认 0.7）；includeGlobal 是否补全局库（默认 true）。
+  KNOWLEDGE_RECALL_MAX_CANDIDATES: z.coerce.number().int().min(1).max(200).default(80),
+  KNOWLEDGE_RECALL_WORK_TAG_LIMIT: z.coerce.number().int().min(1).max(80).default(40),
+  KNOWLEDGE_RECALL_PREFER_WORK_RATIO: z.coerce.number().min(0).max(1).default(0.7),
+  KNOWLEDGE_RECALL_INCLUDE_GLOBAL: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('true')
+    .transform((value) => value === 'true'),
   // CHARACTER_MAP：M4-T8 角色版图 AI 建图独立能力开关（角色版图 · 关系图谱自动生成）。
   // 生产默认关闭：POST /works/:workId/character-map/generate 与 GET .../tasks/:taskId 两端点 404
   // CHARACTER_MAP_DISABLED；测试环境默认开启以保持既有建图用例零改动，运行态可覆盖（灰度按作品）。
