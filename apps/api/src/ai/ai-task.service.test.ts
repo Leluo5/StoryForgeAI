@@ -367,6 +367,59 @@ describe('AiTaskService · M3c-7 T08 子图注入', () => {
     });
   });
 
+  it('把推荐「加入生成」extras 同时交给子图请求（卷 F 第五部）', async () => {
+    env.AI_SUBGRAPH_INJECTION = true;
+    const seedId = randomUUID();
+    const extraFocus = randomUUID();
+    const extraEntry = randomUUID();
+    const build = vi.fn(async () => subgraphPreview(seedId, randomUUID(), randomUUID()));
+    const svc = subgraphService(build);
+
+    await svc.createTask(fixture.authorId, fixture.workId, fixture.chapterId, {
+      tool: 'continue',
+      input_summary: {
+        character_ids: [seedId],
+        extra_focus_ids: [extraFocus],
+        extra_entry_ids: [extraEntry]
+      },
+      idempotency_key: idempotencyKey()
+    });
+
+    expect(build).toHaveBeenCalledWith(
+      fixture.authorId,
+      fixture.workId,
+      expect.objectContaining({
+        focus_character_ids: [seedId],
+        extra_focus_ids: [extraFocus],
+        extra_entry_ids: [extraEntry]
+      }),
+      { chapterId: fixture.chapterId }
+    );
+  });
+
+  it('extras 脏值/超限只丢 extras，不影响原种子（D07）', async () => {
+    env.AI_SUBGRAPH_INJECTION = true;
+    const seedId = randomUUID();
+    const build = vi.fn(async () => subgraphPreview(seedId, randomUUID(), randomUUID()));
+    const svc = subgraphService(build);
+
+    await svc.createTask(fixture.authorId, fixture.workId, fixture.chapterId, {
+      tool: 'continue',
+      input_summary: {
+        character_ids: [seedId],
+        extra_focus_ids: ['not-a-uuid', ...Array.from({ length: 4 }, randomUUID)]
+      },
+      idempotency_key: idempotencyKey()
+    });
+
+    expect(build).toHaveBeenCalledWith(
+      fixture.authorId,
+      fixture.workId,
+      expect.objectContaining({ focus_character_ids: [seedId], extra_focus_ids: [] }),
+      { chapterId: fixture.chapterId }
+    );
+  });
+
   it('keeps task creation identical when the switch is off (D14)', async () => {
     env.AI_SUBGRAPH_INJECTION = false;
     const build = vi.fn(async () => subgraphPreview(randomUUID(), randomUUID(), randomUUID()));

@@ -49,6 +49,8 @@ function request(overrides: Partial<SubgraphRequest> = {}): SubgraphRequest {
     scene_node_ids: [],
     two_hop: false,
     faction_names: [],
+    extra_focus_ids: [],
+    extra_entry_ids: [],
     ...overrides
   };
 }
@@ -389,6 +391,109 @@ describe('SubgraphService · 策略 D 阵营切片（D-9）', () => {
     expect(result.meta.seed_ids).toHaveLength(SUBGRAPH_MAX_NODES);
     expect(result.meta.seed_ids).toEqual(expected);
     expect(result.nodes).toHaveLength(SUBGRAPH_MAX_NODES);
+  });
+});
+
+describe('SubgraphService · 推荐加入生成 extras（卷 F 第五部）', () => {
+  it('仅 extras 也能成种子：meta 如实回报采纳的 extras 焦点', async () => {
+    const [extra] = await createCharacters(1);
+
+    const result = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({ extra_focus_ids: [extra!] })
+    );
+
+    expect(result.meta.strategy).toBe('E');
+    expect(result.meta.seed_ids).toEqual([extra]);
+    expect(result.meta.extra_focus_ids).toEqual([extra]);
+    expect(result.meta.reasons).toEqual([]);
+    expect(result.nodes.map((node) => node.character_id)).toEqual([extra]);
+    expect(result.nodes[0]!.is_seed).toBe(true);
+  });
+
+  it('extras 与原种子并存：原种子在前，extras 后置，条目原样透传', async () => {
+    const [focus, extra, neighbor] = await createCharacters(3);
+    await createRelationByCode(extra!, neighbor!, 'kinship_sibling');
+    const entryId = randomUUID();
+
+    const result = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({
+        focus_character_ids: [focus!],
+        extra_focus_ids: [extra!],
+        extra_entry_ids: [entryId]
+      })
+    );
+
+    expect(result.meta.seed_ids).toEqual([focus, extra]);
+    expect(result.meta.extra_focus_ids).toEqual([extra]);
+    expect(result.meta.extra_entry_ids).toEqual([entryId]);
+    // extras 作为种子参与 1 跳：其 P0 硬邻居入图
+    expect(result.nodes.map((node) => node.character_id)).toContain(neighbor);
+  });
+
+  it('maxNodes 截断时原种子优先，extras 后置（第 3 个 extras 被截掉）', async () => {
+    const focusIds = await createCharacters(6);
+    const extras = await createCharacters(3);
+
+    const result = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({ focus_character_ids: focusIds, extra_focus_ids: extras })
+    );
+
+    expect(result.meta.seed_ids).toHaveLength(SUBGRAPH_MAX_NODES);
+    expect(result.meta.seed_ids.slice(0, focusIds.length)).toEqual(focusIds);
+    expect(result.meta.extra_focus_ids).toEqual(extras.slice(0, 2));
+    expect(result.meta.seed_ids.slice(focusIds.length)).toEqual(extras.slice(0, 2));
+    expect(result.meta.seed_ids).not.toContain(extras[2]);
+  });
+
+  it('跨作品/归档/未知 extras 静默忽略，不泄露存在性；无采纳时 meta 为空', async () => {
+    const otherWorkId = (
+      await new WorkService(fixture.dataSource).create(fixture.authorId, {
+        title: '另一部作品',
+        description: ''
+      })
+    ).work.id;
+    const foreign = await createFactionCharacter('Foreign', null, { workId: otherWorkId });
+    const archived = await createFactionCharacter('Archived', null, { archived: true });
+    const [local] = await createCharacters(1);
+
+    const ignored = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({ extra_focus_ids: [foreign, archived, randomUUID()] })
+    );
+    expect(ignored.meta.seed_ids).toEqual([]);
+    expect(ignored.meta.extra_focus_ids).toEqual([]);
+    expect(ignored.meta.reasons).toEqual(['no_seed']);
+
+    const mixed = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({ extra_focus_ids: [foreign, local!] })
+    );
+    expect(mixed.meta.seed_ids).toEqual([local]);
+    expect(mixed.meta.extra_focus_ids).toEqual([local]);
+    expect(mixed.nodes.map((node) => node.character_id)).toEqual([local]);
+  });
+
+  it('无 extras 时 meta 的 extras 字段为空（A/B/C/E 回归）', async () => {
+    const [seed, ally] = await createCharacters(2);
+    await createRelationByCode(seed!, ally!, 'camp_ally');
+
+    const result = await service.build(
+      fixture.authorId,
+      fixture.workId,
+      request({ focus_character_ids: [seed!] })
+    );
+
+    expect(result.meta.strategy).toBe('E');
+    expect(result.meta.extra_focus_ids).toEqual([]);
+    expect(result.meta.extra_entry_ids).toEqual([]);
   });
 });
 

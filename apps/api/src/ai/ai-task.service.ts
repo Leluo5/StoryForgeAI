@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import {
   SUBGRAPH_CONTEXT_VERSION,
   subgraphContextSchema,
+  subgraphExtraIdsSchema,
   subgraphRequestSchema,
   type AiTask,
   type AiTaskStatus,
@@ -134,12 +135,14 @@ async function appendEvent(
   });
 }
 
-/** 子图请求：章节创作固定 scene_write；焦点复用 input_summary.character_ids（RA-2 同源），场景节点取 scene_node_ids */
+/** 子图请求：章节创作固定 scene_write；焦点复用 input_summary.character_ids（RA-2 同源），场景节点取 scene_node_ids；
+ *  推荐「加入生成」extras 取 input_summary.extra_focus_ids / extra_entry_ids（卷 F 第五部） */
 function parseSubgraphRequest(summary: Record<string, unknown> | null | undefined): SubgraphRequest {
   const parsed = subgraphRequestSchema.safeParse({
     task_type: 'scene_write',
     focus_character_ids: stringIds(summary?.character_ids),
-    scene_node_ids: stringIds(summary?.scene_node_ids)
+    scene_node_ids: stringIds(summary?.scene_node_ids),
+    ...parseSubgraphExtras(summary)
   });
   // 输入形态不合法（非 uuid 等）时按无种子处理，不阻断任务创建（D07）
   return parsed.success
@@ -149,8 +152,25 @@ function parseSubgraphRequest(summary: Record<string, unknown> | null | undefine
         focus_character_ids: [],
         scene_node_ids: [],
         two_hop: false,
-        faction_names: []
+        faction_names: [],
+        extra_focus_ids: [],
+        extra_entry_ids: []
       };
+}
+
+/** extras 单项校验：脏值/超限只丢 extras，不影响原种子（D07） */
+function parseSubgraphExtras(summary: Record<string, unknown> | null | undefined): {
+  extra_focus_ids: string[];
+  extra_entry_ids: string[];
+} {
+  const parseField = (value: unknown): string[] => {
+    const parsed = subgraphExtraIdsSchema.safeParse(stringIds(value));
+    return parsed.success ? parsed.data : [];
+  };
+  return {
+    extra_focus_ids: parseField(summary?.extra_focus_ids),
+    extra_entry_ids: parseField(summary?.extra_entry_ids)
+  };
 }
 
 /** 宽松解析 id 数组：非数组/非字符串元素一律跳过 */

@@ -200,6 +200,32 @@ describe('subgraph injection into ai task (M3c-7 T08, real PostgreSQL)', () => {
     expect(typeof progress.payload.edgeCount).toBe('number');
   });
 
+  it('推荐「加入生成」extras 同时进入子图种子（卷 F 第五部）', async () => {
+    const entryId = randomUUID();
+    const response = await post(createTaskUrl(), {
+      tool: 'continue',
+      input_summary: {
+        character_ids: [focusId],
+        extra_focus_ids: [enemyId],
+        extra_entry_ids: [entryId]
+      },
+      idempotency_key: randomUUID()
+    }).expect(201);
+
+    const task = response.body.data.task;
+    const subgraph = task.input_summary.subgraph;
+    // 原种子在前，extras 后置；extras 参与 1 跳，关系节点入图
+    expect(subgraph.seed_ids).toEqual([focusId, enemyId]);
+    expect(subgraph.node_ids).toEqual(expect.arrayContaining([focusId, enemyId]));
+
+    const events = await readEvents(task.id);
+    const progress = events.find((event) => event.type === 'progress')!;
+    expect(progress.payload).toMatchObject({
+      kind: 'subgraph_built',
+      seeds: [focusId, enemyId]
+    });
+  });
+
   it('开关关闭时任务不写 subgraph 也不写 progress 事件（D14）', async () => {
     const { env } = await import('../src/config/env');
     env.AI_SUBGRAPH_INJECTION = false;

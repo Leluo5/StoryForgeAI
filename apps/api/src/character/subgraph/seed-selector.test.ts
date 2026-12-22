@@ -12,13 +12,15 @@ import { FACTION_SEED_LIMIT, SEED_LIMITS, STRATEGY_BY_TASK_TYPE, resolveStrategy
 
 function request(
   taskType: SubgraphRequest['task_type'],
-  options?: { focus?: string[]; nodes?: string[]; factions?: string[] }
+  options?: { focus?: string[]; nodes?: string[]; factions?: string[]; extras?: string[]; extraEntries?: string[] }
 ): SubgraphRequest {
   return subgraphRequestSchema.parse({
     task_type: taskType,
     focus_character_ids: options?.focus ?? [],
     scene_node_ids: options?.nodes ?? [],
-    ...(options?.factions ? { faction_names: options.factions } : {})
+    ...(options?.factions ? { faction_names: options.factions } : {}),
+    ...(options?.extras ? { extra_focus_ids: options.extras } : {}),
+    ...(options?.extraEntries ? { extra_entry_ids: options.extraEntries } : {})
   });
 }
 
@@ -297,7 +299,7 @@ describe('selectSeeds · 策略 D（阵营切片）', () => {
     const empty = request('scene_write', { focus: [focus] });
     expect(empty.faction_names).toEqual([]);
     expect(resolveStrategy(empty)).toBe('E');
-    expect(selectSeeds(source, empty)).toEqual({ strategy: 'E', seed_ids: [focus] });
+    expect(selectSeeds(source, empty)).toEqual({ strategy: 'E', seed_ids: [focus], extra_focus_ids: [] });
     expect(selectSeeds(source, request('roleplay', { focus: [focus] })).strategy).toBe('B');
     expect(selectSeeds(source, request('duet', { focus: [focus, other] })).strategy).toBe('C');
   });
@@ -306,6 +308,108 @@ describe('selectSeeds · 策略 D（阵营切片）', () => {
     expect(resolveStrategy(request('duet', { factions: ['青云宗'] }))).toBe('D');
     expect(resolveStrategy(request('roleplay', { factions: ['青云宗'] }))).toBe('D');
     expect(resolveStrategy(request('plot_derive'))).toBe('E');
+  });
+});
+
+describe('selectSeeds · 推荐加入生成 extras（卷 F 第五部）', () => {
+  it('原种子在前，extras 后置追加；未采纳 extras 为空', () => {
+    const focus = randomUUID();
+    const extra = randomUUID();
+    const source = makeSource({ characters: [focus, extra] });
+
+    const selection = selectSeeds(source, request('scene_write', { focus: [focus], extras: [extra] }));
+    expect(selection.seed_ids).toEqual([focus, extra]);
+    expect(selection.extra_focus_ids).toEqual([extra]);
+  });
+
+  it('仅 extras（无焦点/场景）也能成种子；不改变任务类型策略', () => {
+    const extra = randomUUID();
+    const source = makeSource({ characters: [extra] });
+
+    const scene = selectSeeds(source, request('scene_write', { extras: [extra] }));
+    expect(scene).toEqual({ strategy: 'E', seed_ids: [extra], extra_focus_ids: [extra] });
+
+    const plot = selectSeeds(source, request('plot_derive', { extras: [extra] }));
+    expect(plot.strategy).toBe('E');
+    expect(plot.seed_ids).toEqual([extra]);
+
+    const roleplay = selectSeeds(source, request('roleplay', { extras: [extra] }));
+    expect(roleplay.strategy).toBe('B');
+    expect(roleplay.seed_ids).toEqual([extra]);
+  });
+
+  it('maxNodes 截断时原种子优先，extras 后置；已含在原种子里的 extras 不重复采纳', () => {
+    const focusIds = Array.from({ length: SEED_LIMITS.scene_write }, () => randomUUID());
+    const extras = [randomUUID(), randomUUID(), randomUUID()];
+    const source = makeSource({ characters: [...focusIds, ...extras] });
+
+    const selection = selectSeeds(source, request('scene_write', { focus: focusIds, extras }));
+    expect(selection.seed_ids).toEqual([...focusIds, extras[0], extras[1]]);
+    expect(selection.extra_focus_ids).toEqual([extras[0], extras[1]]);
+
+    const overlap = selectSeeds(source, request('scene_write', { focus: focusIds, extras: [focusIds[0]!, extras[0]!] }));
+    expect(overlap.extra_focus_ids).toEqual([extras[0]]);
+    expect(overlap.seed_ids.slice(0, focusIds.length)).toEqual(focusIds);
+  });
+
+  it('跨作品/未知 extras 静默忽略（no_seed 仍如实）', () => {
+    const local = randomUUID();
+    const source = makeSource({ characters: [local] });
+
+    const mixed = selectSeeds(source, request('scene_write', { extras: [randomUUID(), local] }));
+    expect(mixed.seed_ids).toEqual([local]);
+    expect(mixed.extra_focus_ids).toEqual([local]);
+
+    const none = selectSeeds(source, request('scene_write', { extras: [randomUUID()] }));
+    expect(none.seed_ids).toEqual([]);
+    expect(none.extra_focus_ids).toEqual([]);
+  });
+
+  it('策略 D 不采纳 extras（冻结：不引入跨阵营成员）', () => {
+    const member = randomUUID();
+    const outsider = randomUUID();
+    const source = makeSource({
+      characters: [member, outsider],
+      factions: { [member]: '青云宗' }
+    });
+
+    const selection = selectSeeds(
+      source,
+      request('scene_write', { factions: ['青云宗'], extras: [outsider] })
+    );
+    expect(selection.strategy).toBe('D');
+    expect(selection.seed_ids).toEqual([member]);
+    expect(selection.extra_focus_ids).toEqual([]);
+  });
+
+  it('策略 C：原种子不足两名时由 extras 补齐；已满两名时不采纳', () => {
+    const left = randomUUID();
+    const right = randomUUID();
+    const extra = randomUUID();
+    const source = makeSource({ characters: [left, right, extra] });
+
+    const filled = selectSeeds(source, request('duet', { focus: [left], extras: [extra] }));
+    expect(filled.strategy).toBe('C');
+    expect(filled.seed_ids).toEqual([left, extra]);
+    expect(filled.extra_focus_ids).toEqual([extra]);
+
+    const onlyExtras = selectSeeds(source, request('duet', { extras: [left, right] }));
+    expect(onlyExtras.seed_ids).toEqual([left, right]);
+    expect(onlyExtras.extra_focus_ids).toEqual([left, right]);
+
+    const full = selectSeeds(source, request('duet', { focus: [left, right], extras: [extra] }));
+    expect(full.seed_ids).toEqual([left, right]);
+    expect(full.extra_focus_ids).toEqual([]);
+  });
+
+  it('extra_entry_ids 不参与种子（条目由 ContextPort 注入参考素材）', () => {
+    const focus = randomUUID();
+    const entry = randomUUID();
+    const source = makeSource({ characters: [focus] });
+
+    const selection = selectSeeds(source, request('scene_write', { focus: [focus], extraEntries: [entry] }));
+    expect(selection.seed_ids).toEqual([focus]);
+    expect(selection.extra_focus_ids).toEqual([]);
   });
 });
 

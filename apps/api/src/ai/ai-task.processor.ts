@@ -8,7 +8,8 @@ import {
   KNOWLEDGE_INJECTION_MAX_ENTRIES,
   knowledgeContextRequestSchema,
   knowledgeInjectionSchema,
-  subgraphContextSchema
+  subgraphContextSchema,
+  subgraphExtraIdsSchema
 } from '@storyforge/contracts';
 import { AiTaskEntity } from '../database/ai-task.entity';
 import {
@@ -358,12 +359,25 @@ export class AiTaskProcessor {
    */
   private parseKnowledgeEntryIds(summary: Record<string, unknown> | null | undefined): string[] {
     const value = summary?.entry_ids;
+    let ids: string[] = [];
     if (Array.isArray(value)) {
-      const ids = value.filter((item): item is string => typeof item === 'string');
-      if (ids.length > 0) return ids;
+      ids = value.filter((item): item is string => typeof item === 'string');
     }
-    const parsed = knowledgeInjectionSchema.safeParse(summary?.knowledge_injection);
-    return parsed.success ? parsed.data.refs.map((ref) => ref.entry_id) : [];
+    if (ids.length === 0) {
+      const parsed = knowledgeInjectionSchema.safeParse(summary?.knowledge_injection);
+      ids = parsed.success ? parsed.data.refs.map((ref) => ref.entry_id) : [];
+    }
+    // 推荐「加入生成」extras 条目（卷 F 第五部）：与显式条目合并去重，一并交给 ContextPort
+    return [...new Set([...ids, ...this.parseExtraIds(summary?.extra_entry_ids)])];
+  }
+
+  /** input_summary 里的 extras（卷 F 第五部）：脏值/超限只丢 extras，不影响原注入 */
+  private parseExtraIds(value: unknown): string[] {
+    const list = Array.isArray(value)
+      ? value.filter((item): item is string => typeof item === 'string')
+      : [];
+    const parsed = subgraphExtraIdsSchema.safeParse(list);
+    return parsed.success ? parsed.data : [];
   }
 
   /**
@@ -392,8 +406,7 @@ export class AiTaskProcessor {
     }
 
     const entryIds = this.parseKnowledgeEntryIds(summary);
-    const result = await this.resolveContextForGeneration(task, entryIds);
-    if (result?.meta.partial_errors?.length) {
+    const result = await this.resolveContextForGeneration(task, entryIds);    if (result?.meta.partial_errors?.length) {
       this.logger.warn(
         `知识上下文软失败（fail-open，不阻断生成）：task=${task.id} partial_errors=${result.meta.partial_errors.join(',')}`
       );
@@ -426,6 +439,8 @@ export class AiTaskProcessor {
     const parsed = knowledgeContextRequestSchema.safeParse({
       work_id: task.work_id!,
       task_type: 'scene_write',
+      // 推荐「加入生成」extras（卷 F 第五部）：与任务创建时的子图快照同源，一并交给 ContextPort
+      extra_focus_ids: this.parseExtraIds(task.input_summary?.extra_focus_ids),
       extra_entry_ids: entryIds,
       include_subgraph: false,
       max_entries: KNOWLEDGE_INJECTION_MAX_ENTRIES,

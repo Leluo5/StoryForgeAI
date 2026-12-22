@@ -3,6 +3,7 @@ import {
   SUBGRAPH_BUDGETS,
   SUBGRAPH_CONTEXT_VERSION,
   SUBGRAPH_DEFAULT_BUDGET,
+  SUBGRAPH_EXTRA_LIMIT,
   SUBGRAPH_FACTION_NAME_LIMIT,
   SUBGRAPH_MAX_EDGES,
   SUBGRAPH_MAX_NODES,
@@ -61,6 +62,8 @@ function meta(overrides: Record<string, unknown> = {}) {
     degraded: false,
     reasons: [],
     tag_hits: [],
+    extra_focus_ids: [],
+    extra_entry_ids: [],
     merged_edges: [],
     missing_relations: [],
     unresolved_targets: [],
@@ -94,7 +97,9 @@ describe('subgraph contracts', () => {
       focus_character_ids: [],
       scene_node_ids: [],
       two_hop: false,
-      faction_names: []
+      faction_names: [],
+      extra_focus_ids: [],
+      extra_entry_ids: []
     });
     expect(subgraphRequestSchema.safeParse({ task_type: 'chat' }).success).toBe(false);
     expect(subgraphRequestSchema.safeParse({ task_type: 'duet', extra: true }).success).toBe(false);
@@ -138,6 +143,56 @@ describe('subgraph contracts', () => {
     expect(ok(['甲'.repeat(81)])).toBe(false);
     expect(ok('青云宗')).toBe(false);
     expect(ok([1])).toBe(false);
+  });
+
+  it('extras 缺省空数组，去重保序、最多 3 个、拒绝非 uuid', () => {
+    expect(SUBGRAPH_EXTRA_LIMIT).toBe(3);
+    const bare = subgraphRequestSchema.parse({ task_type: 'scene_write' });
+    expect(bare.extra_focus_ids).toEqual([]);
+    expect(bare.extra_entry_ids).toEqual([]);
+
+    const [a, b, c, d] = [uuid(), uuid(), uuid(), uuid()];
+    const parsed = subgraphRequestSchema.parse({
+      task_type: 'scene_write',
+      extra_focus_ids: [a, b, a],
+      extra_entry_ids: [c]
+    });
+    expect(parsed.extra_focus_ids).toEqual([a, b]);
+    expect(parsed.extra_entry_ids).toEqual([c]);
+
+    const ok = (ids: unknown) =>
+      subgraphRequestSchema.safeParse({ task_type: 'scene_write', extra_focus_ids: ids }).success;
+    expect(ok([a, b, c])).toBe(true);
+    expect(ok([a, b, c, d])).toBe(false);
+    expect(ok(['not-a-uuid'])).toBe(false);
+    expect(ok('abc')).toBe(false);
+    expect(ok([1])).toBe(false);
+  });
+
+  it('meta 如实携带 extras 采纳焦点与透传条目，受上限约束', () => {
+    const focus = uuid();
+    const entry = uuid();
+    const base = {
+      nodes: [],
+      edges: [],
+      rendered: '',
+      meta: meta({ extra_focus_ids: [focus], extra_entry_ids: [entry] })
+    };
+    const parsed = subgraphResultSchema.safeParse(base);
+    expect(parsed.success).toBe(true);
+
+    expect(
+      subgraphResultSchema.safeParse({
+        ...base,
+        meta: meta({ extra_focus_ids: Array.from({ length: 9 }, uuid) })
+      }).success
+    ).toBe(false);
+    expect(
+      subgraphResultSchema.safeParse({
+        ...base,
+        meta: meta({ extra_entry_ids: Array.from({ length: 4 }, uuid) })
+      }).success
+    ).toBe(false);
   });
 
   it('标签过滤缺省不启用；tags 与 context_tags 分离、模式与 boost 分值受限', () => {
