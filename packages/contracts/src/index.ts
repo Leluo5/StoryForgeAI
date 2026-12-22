@@ -42,6 +42,8 @@ export * from './knowledge-job';
 export * from './knowledge-settings';
 // 知识上下文 ContextPort（接口契约 §5.7.1，步 1 最小闭环）
 export * from './knowledge-context';
+// 知识检索分层软召回 A–E（卷 F §3.2 参数 / 分数 / 配额纯函数）
+export * from './knowledge-recall';
 export * from './knowledge-portability';
 export * from './site-config';
 export * from './chat-room';

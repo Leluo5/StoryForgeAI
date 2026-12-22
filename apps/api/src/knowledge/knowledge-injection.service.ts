@@ -51,6 +51,8 @@ export interface KnowledgeInjectionCandidate {
   updated_at: Date;
   source?: 'manual' | 'recommend';
   reason?: string;
+  /** 同源内排序权重（分层软召回 A–E 的分数）；缺省 0，旧路径行为不变 */
+  priority?: number;
   /** 已软删：不插入 Prompt，只进 dropped_entry_ids */
   deleted?: boolean;
 }
@@ -71,7 +73,7 @@ function sourceRank(source: 'manual' | 'recommend' | undefined): number {
 
 /**
  * 规划注入包（纯函数）：
- * 1. 手动来源优先，其次按 updated_at 倒序。
+ * 1. 手动来源优先，其次按 priority（分层召回分数）倒序，再按 updated_at 倒序。
  * 2. 最多 8 条；超出进 dropped_entry_ids。
  * 3. 正文预算 4000 字（标题 + 摘要）；手动条目可在预算内截断摘要，推荐条目放不下即丢。
  * 4. 已删除条目直接进 dropped；任何情况都不抛错。
@@ -88,6 +90,8 @@ export function planKnowledgeInjection(
     .sort((left, right) => {
       const rank = sourceRank(left.candidate.source) - sourceRank(right.candidate.source);
       if (rank !== 0) return rank;
+      const priority = (right.candidate.priority ?? 0) - (left.candidate.priority ?? 0);
+      if (priority !== 0) return priority;
       const time = right.candidate.updated_at.getTime() - left.candidate.updated_at.getTime();
       if (time !== 0) return time;
       return left.index - right.index;
