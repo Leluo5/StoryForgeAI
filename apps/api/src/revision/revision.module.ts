@@ -15,6 +15,7 @@ import { DraftOriginService } from './draft-origin.service';
 import { DraftOriginController } from './draft-origin.controller';
 import { VersionService } from './version.service';
 import { CommentService } from './comment.service';
+import { CommentAnchorLifecycleService } from './comment-anchor.service';
 import { TodoService } from './todo.service';
 import { NotificationService } from './notification.service';
 import { AuditService } from './audit.service';
@@ -39,7 +40,7 @@ import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
     RuntimeFlagsModule
   ],
   controllers: [RevisionController, NotificationController, DraftOriginController],
-  providers: [RevisionService, DraftOriginService, VersionService, CommentService, TodoService, NotificationService, AuditService],
-  exports: [RevisionService, DraftOriginService, VersionService, CommentService, TodoService, NotificationService, AuditService]
+  providers: [RevisionService, DraftOriginService, VersionService, CommentService, CommentAnchorLifecycleService, TodoService, NotificationService, AuditService],
+  exports: [RevisionService, DraftOriginService, VersionService, CommentService, CommentAnchorLifecycleService, TodoService, NotificationService, AuditService]
 })
 export class RevisionModule {}

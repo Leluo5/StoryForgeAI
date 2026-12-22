@@ -585,6 +585,8 @@ export class KnowledgeContextService {
       focus_character_ids: focusIds.slice(0, 8),
       scene_node_ids: [],
       two_hop: false,
+      // 知识库上下文通道不指定阵营：策略仍按任务类型映射（策略 D 由预览/任务请求显式触发）
+      faction_names: [],
       ...(combinedTags.length > 0 || request.tag_filter
         ? {
             tag_filter: {

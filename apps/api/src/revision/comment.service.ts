@@ -55,31 +55,6 @@ async function assertOwnedThread(manager: EntityManager, workId: string, comment
   if (!comment) throw new NotFoundException('Comment thread not found');
   return comment;
 }
-
-/** 提取文档纯文本（递归收集 text 节点） */
-function flattenText(value: unknown): string {
-  if (!value || typeof value !== 'object') return '';
-  const record = value as Record<string, unknown>;
-  if (record.type === 'text' && typeof record.text === 'string') return record.text;
-  if (Array.isArray(record.content)) return record.content.map(flattenText).join('');
-  return '';
-}
-
-/** 用「原文上下文」在新文档纯文本中重新定位锚点；找不到则标记失联 */
-function relocateAnchor(anchor: CommentAnchor, chapterDocument: unknown, chapterVersion: number): { anchor: CommentAnchor; anchor_status: AnchorStatus } {
-  try {
-    const text = flattenText(chapterDocument);
-    const original = anchor.original_text;
-    if (!original) return { anchor: { ...anchor, version: chapterVersion }, anchor_status: 'orphaned' };
-    const start = text.indexOf(original);
-    if (start < 0) return { anchor: { ...anchor, version: chapterVersion }, anchor_status: 'orphaned' };
-    const end = start + original.length;
-    return { anchor: { ...anchor, start, end, version: chapterVersion }, anchor_status: 'attached' };
-  } catch {
-    return { anchor: { ...anchor, version: chapterVersion }, anchor_status: 'orphaned' };
-  }
-}
-
 @Injectable()
 export class CommentService {
   constructor(

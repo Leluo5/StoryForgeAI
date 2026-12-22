@@ -18,6 +18,7 @@ import { ChapterEntity } from '../database/chapter.entity';
 import { VersionSnapshotEntity } from '../database/version-snapshot.entity';
 import { AuditService } from './audit.service';
 import { DraftOriginService } from './draft-origin.service';
+import { CommentAnchorLifecycleService } from './comment-anchor.service';
 import { extractPlainText, normalizePlainText } from '../writing/chapter-text';
 
 export const OP_STATUS = ['pending', 'accepted', 'rejected'] as const;
@@ -87,7 +88,9 @@ export class RevisionService {
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(AuditService) private readonly auditService: AuditService,
     // W25b §2.12：接受 AI 修订后写段落来源（开关关闭时 no-op；单测可省略）
-    @Optional() @Inject(DraftOriginService) private readonly draftOrigins?: DraftOriginService
+    @Optional() @Inject(DraftOriginService) private readonly draftOrigins?: DraftOriginService,
+    // P1-12：接受 AI 修订写入正文后自动处理本章评论锚点（异步、失败不影响修订）
+    @Optional() @Inject(CommentAnchorLifecycleService) private readonly commentAnchors?: CommentAnchorLifecycleService
   ) {}
 
   /**
@@ -144,14 +147,15 @@ export class RevisionService {
    * - 更新 op 状态；全接受 → status='resolved'，部分 → 'partially_resolved'
    * - 审计 revision_accept / revision_reject
    */
-  resolveOperation(
+  async resolveOperation(
     authorId: string,
     workId: string,
     revisionSetId: string,
     opIndex: number,
     decision: ResolveOperationRequest['decision']
   ): Promise<{ revision_set: RevisionSet; operation: RevisionOperation }> {
-    return this.dataSource.transaction(async (manager) => {
+    let reconcileChapterId: string | null = null;
+    const result = await this.dataSource.transaction(async (manager) => {
       const revisionSet = await manager.getRepository(RevisionSetEntity).createQueryBuilder('rs')
         .innerJoin(ChapterEntity, 'chapter', 'chapter.id = rs.chapter_id')
         .innerJoin(WorkEntity, 'work', 'work.id = chapter.work_id')
@@ -198,6 +202,8 @@ export class RevisionService {
             chapter.search_text = normalizePlainText(extractPlainText(nextDoc.toJSON()));
             chapter.last_edited_at = new Date();
             await manager.save(chapter);
+            // P1-12：正文已真正写入，提交后异步处理本章评论锚点
+            reconcileChapterId = chapter.id;
             // W25b §2.12：接受 AI 修订写来源（ai_task + 任务 id）；保存点隔离，失败不回滚正文
             try {
               const task = await manager
@@ -255,6 +261,10 @@ export class RevisionService {
 
       return { revision_set: toRevisionSet(revisionSet), operation: toOperationView(target, opIndex) };
     });
+    if (reconcileChapterId) {
+      this.commentAnchors?.scheduleChapterReconcile(workId, reconcileChapterId, authorId);
+    }
+    return result;
   }
 
   /** 列表修订集（分页 + status 过滤） */

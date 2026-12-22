@@ -13,6 +13,7 @@ import { ChapterEntity } from '../database/chapter.entity';
 import { toChapterSummary } from './structure.service';
 import { mergeChapterDocuments, orderChapters, planRename, type OrderedChapter } from './chapter-batch';
 import { extractPlainText, normalizePlainText } from './chapter-text';
+import { reconcileChapterComments } from '../revision/comment-anchor.service';
 
 interface LoadedChapter extends OrderedChapter {
   entity: ChapterEntity;
@@ -46,7 +47,7 @@ export class ChapterBatchService {
       if (input.action === 'move_to_volume') return this.move(manager, workId, chapters, input);
       if (input.action === 'rename_sequential') return this.rename(manager, chapters, input);
       if (input.action === 'split_volume') return this.splitVolume(manager, workId, chapters, input);
-      return this.merge(manager, workId, chapters, input);
+      return this.merge(manager, authorId, workId, chapters, input);
     });
   }
 
@@ -203,6 +204,7 @@ export class ChapterBatchService {
 
   private async merge(
     manager: EntityManager,
+    authorId: string,
     workId: string,
     chapters: LoadedChapter[],
     input: Extract<ChapterBatchRequest, { action: 'merge_chapters' }>
@@ -233,6 +235,9 @@ export class ChapterBatchService {
     const sourceIds = sources.map((chapter) => chapter.id);
     await this.invalidateDuplicateAnchors(manager, sourceIds, merged.duplicatePids);
     await this.migrateReferences(manager, target.id, sourceIds);
+    // P1-12：来源章删除后评论迁到目标章，立即按合并后的正文重定位；
+    // 原文仍在 → 保留/迁移偏移，找不到 → orphaned（内容、作者、原文引用均保留，不物理删除）
+    await reconcileChapterComments(manager, target.entity, { workId, actorId: authorId });
     await manager.delete(ChapterEntity, sourceIds);
 
     return {
@@ -299,10 +304,11 @@ export class ChapterBatchService {
       `UPDATE character_text_anchors SET chapter_id = $1 WHERE chapter_id = ANY($2::uuid[])`,
       params
     );
-    // 评论锚点位置随正文拼接变化，统一标 orphaned；正文仍保留
+    // 评论锚点由 merge 末尾 reconcileChapterComments 按合并后正文重定位/标失联；
+    // 这里只迁移章节归属，不再无条件标 orphaned（原文仍在时应保留评论锚点）
     await manager.query(
       `UPDATE comment_threads
-          SET chapter_id = $1, anchor_status = 'orphaned'
+          SET chapter_id = $1
         WHERE chapter_id = ANY($2::uuid[])`,
       params
     );
