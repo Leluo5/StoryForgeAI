@@ -1,7 +1,8 @@
-import type {
-  SubgraphRequest,
-  SubgraphStrategy,
-  SubgraphTaskType
+import {
+  SUBGRAPH_MAX_NODES,
+  type SubgraphRequest,
+  type SubgraphStrategy,
+  type SubgraphTaskType
 } from '@storyforge/contracts';
 import type { SubgraphSourceData } from './source-loader.service';
 import { relationClassOf, relationPriorityRank } from './relation-classification';
@@ -12,6 +13,8 @@ import { relationClassOf, relationPriorityRank } from './relation-classification
 //   roleplay：扮演角色（首个焦点）+ 其 P0/P1 硬关系 1 跳，上限 4
 //   plot_derive：起点节点归属 + 其 P0/P1 硬关系 1 跳，上限 6（无节点归属时回落焦点）
 //   duet：两名指定角色，上限 2；不足两名即无种子
+// 策略 D（阵营切片，D-9）：请求带 faction_names 即优先于上述映射，
+//   种子 = 同作品内 faction 精确命中任一名称的可用角色，稳定排序，上限 8。
 // 无种子不报错：返回空 seed_ids，由调用方标 no_seed 并继续生成（D07）。
 // 所有 id 先经来源快照校验，跨作品 / 已归档 / 已合并角色不会成为种子（D11）。
 
@@ -31,15 +34,32 @@ export const STRATEGY_BY_TASK_TYPE: Record<SubgraphTaskType, SubgraphStrategy> =
   duet: 'C'
 };
 
+/** 阵营切片（策略 D）种子上限：与 maxNodes 一致，最多 8 名成员（D-9） */
+export const FACTION_SEED_LIMIT = SUBGRAPH_MAX_NODES;
+
+/**
+ * 实际执行策略（D-9）：`faction_names` 非空即走 D，显式优先于任务类型映射；
+ * 为空时完全沿用 A/B/C/E。服务层的空结果/降级路径也用它，保证 meta.strategy 如实。
+ */
+export function resolveStrategy(
+  request: Pick<SubgraphRequest, 'task_type' | 'faction_names'>
+): SubgraphStrategy {
+  return request.faction_names.length > 0 ? 'D' : STRATEGY_BY_TASK_TYPE[request.task_type];
+}
+
 export interface SeedSelection {
   strategy: SubgraphStrategy;
   /** 稳定有序的种子 id；为空即 no_seed */
   seed_ids: string[];
 }
 
-/** 按任务类型选种子；顺序稳定（同输入同结果，D13） */
+/** 选种子；顺序稳定（同输入同结果，D13） */
 export function selectSeeds(source: SubgraphSourceData, request: SubgraphRequest): SeedSelection {
-  const strategy = STRATEGY_BY_TASK_TYPE[request.task_type];
+  const strategy = resolveStrategy(request);
+  // 策略 D：阵营切片结构化种子，不再按任务类型取场景/焦点/出场
+  if (strategy === 'D') {
+    return { strategy, seed_ids: factionSeeds(source, request.faction_names) };
+  }
   const limit = SEED_LIMITS[request.task_type];
   const focusIds = knownCharacters(source, request.focus_character_ids);
   const sceneNodeIds = request.scene_node_ids.filter((nodeId) => source.nodeById.has(nodeId));
@@ -68,6 +88,22 @@ export function selectSeeds(source: SubgraphSourceData, request: SubgraphRequest
       return { strategy, seed_ids: seeds };
     }
   }
+}
+
+/**
+ * 策略 D 种子（D-9）：同作品快照内 faction 精确命中任一名称的可用角色。
+ * 快照已按 name_key、id 稳定排序，此处顺序沿用即可（同输入同结果，D13）。
+ * 只认 characters.faction 列：不从 tags / 描述推导阵营，也不跨作品（D11）。
+ */
+function factionSeeds(source: SubgraphSourceData, factionNames: readonly string[]): string[] {
+  const wanted = new Set(factionNames);
+  const seeds: string[] = [];
+  for (const character of source.characters) {
+    if (seeds.length >= FACTION_SEED_LIMIT) break;
+    if (!character.faction || !wanted.has(character.faction)) continue;
+    seeds.push(character.id);
+  }
+  return seeds;
 }
 
 function knownCharacters(source: SubgraphSourceData, ids: readonly string[]): string[] {

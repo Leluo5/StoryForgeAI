@@ -3,6 +3,7 @@ import {
   SUBGRAPH_BUDGETS,
   SUBGRAPH_CONTEXT_VERSION,
   SUBGRAPH_DEFAULT_BUDGET,
+  SUBGRAPH_FACTION_NAME_LIMIT,
   SUBGRAPH_MAX_EDGES,
   SUBGRAPH_MAX_NODES,
   SUBGRAPH_TAG_BOOST_DEFAULT,
@@ -12,6 +13,7 @@ import {
   subgraphContextSchema,
   subgraphRequestSchema,
   subgraphResultSchema,
+  subgraphStrategySchema,
   subgraphTagFilterSchema
 } from './subgraph';
 
@@ -91,7 +93,8 @@ describe('subgraph contracts', () => {
       task_type: 'plot_derive',
       focus_character_ids: [],
       scene_node_ids: [],
-      two_hop: false
+      two_hop: false,
+      faction_names: []
     });
     expect(subgraphRequestSchema.safeParse({ task_type: 'chat' }).success).toBe(false);
     expect(subgraphRequestSchema.safeParse({ task_type: 'duet', extra: true }).success).toBe(false);
@@ -103,6 +106,38 @@ describe('subgraph contracts', () => {
     expect(subgraphRequestSchema.safeParse({ task_type: 'scene_write', focus_character_ids: ids.slice(0, 9) }).success).toBe(false);
     expect(subgraphRequestSchema.safeParse({ task_type: 'scene_write', scene_node_ids: ids.slice(0, 50) }).success).toBe(true);
     expect(subgraphRequestSchema.safeParse({ task_type: 'scene_write', scene_node_ids: ids }).success).toBe(false);
+  });
+
+  it('策略枚举含 D（阵营切片），meta.strategy 接受 D', () => {
+    expect(subgraphStrategySchema.options).toEqual(['A', 'B', 'C', 'D', 'E']);
+    const result = {
+      nodes: [],
+      edges: [],
+      rendered: '',
+      meta: meta({ strategy: 'D', seed_ids: [], node_count: 0, edge_count: 0, used: 0 })
+    };
+    expect(subgraphResultSchema.safeParse(result).success).toBe(true);
+    expect(subgraphResultSchema.safeParse({ ...result, meta: meta({ strategy: 'F' }) }).success).toBe(false);
+  });
+
+  it('faction_names 缺省空数组，去空白、去重、最多 3 个、不接受非字符串', () => {
+    expect(SUBGRAPH_FACTION_NAME_LIMIT).toBe(3);
+    expect(subgraphRequestSchema.parse({ task_type: 'scene_write' }).faction_names).toEqual([]);
+    expect(
+      subgraphRequestSchema.parse({
+        task_type: 'scene_write',
+        faction_names: [' 青云宗 ', '青云宗', '天机阁']
+      }).faction_names
+    ).toEqual(['青云宗', '天机阁']);
+
+    const ok = (names: unknown) =>
+      subgraphRequestSchema.safeParse({ task_type: 'scene_write', faction_names: names }).success;
+    expect(ok(['甲', '乙', '丙'])).toBe(true);
+    expect(ok(['甲', '乙', '丙', '丁'])).toBe(false);
+    expect(ok(['   '])).toBe(false);
+    expect(ok(['甲'.repeat(81)])).toBe(false);
+    expect(ok('青云宗')).toBe(false);
+    expect(ok([1])).toBe(false);
   });
 
   it('标签过滤缺省不启用；tags 与 context_tags 分离、模式与 boost 分值受限', () => {

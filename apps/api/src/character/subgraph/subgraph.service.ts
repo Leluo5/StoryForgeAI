@@ -16,7 +16,7 @@ import { applyTagFilter } from './tag-filter';
 import { expandSubgraph } from './expander';
 import { buildNodes, truncateDraft } from './graph-view';
 import { renderSubgraph } from './renderer';
-import { STRATEGY_BY_TASK_TYPE, selectSeeds } from './seed-selector';
+import { resolveStrategy, selectSeeds } from './seed-selector';
 import { SubgraphSourceLoader } from './source-loader.service';
 
 // M3c-7 T07 预览服务（技术方案 §7.1/§7.3/§8、任务规划 T07、门禁 G3）
@@ -48,7 +48,8 @@ export class SubgraphService {
   ): Promise<SubgraphPreviewResponse> {
     await this.assertWorkOwned(authorId, workId);
     const budget = resolveSubgraphBudget(request.task_type, request.budget);
-    const strategy = STRATEGY_BY_TASK_TYPE[request.task_type];
+    // 策略如实：faction_names 非空即 D（D-9），否则按任务类型映射；空结果/降级也用它
+    const strategy = resolveStrategy(request);
 
     const injectionEnabled = this.runtimeFlags
       ? await this.runtimeFlags.isEnabled('AI_SUBGRAPH_INJECTION', { authorId, workId })
