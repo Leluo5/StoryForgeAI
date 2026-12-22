@@ -8,6 +8,7 @@ import type {
 } from '@storyforge/contracts';
 import { ApiError } from '../api/client';
 import type { CharacterClient } from './character-client';
+import type { CharacterGraphChangeEvent } from './character-realtime';
 import type { CharacterTagIndex } from './character-tags';
 
 export interface CharacterLayoutPosition {
@@ -134,6 +135,17 @@ export function characterErrorMessage(cause: unknown): string {
   return '角色操作失败';
 }
 
+/** 实时更新状态（卷 S3 前端落地）：offline/error 时 UI 提示，恢复后自动补齐 */
+export type CharacterRealtimeStatus = 'idle' | 'syncing' | 'live' | 'offline' | 'error';
+
+export interface CharacterRealtimeState {
+  status: CharacterRealtimeStatus;
+  /** 最近一次成功同步时间（毫秒时间戳）；null 表示尚未成功同步 */
+  lastSyncedAt: number | null;
+  /** 当前版图签名短版本号；重复事件据此短路 */
+  version: string | null;
+}
+
 export interface CharacterStore {
   workId: string;
   /** 版图客户端：工具栏导入导出与归档复用同一份注入实现（T41） */
@@ -145,6 +157,10 @@ export interface CharacterStore {
   busy: boolean;
   error: string;
   notice: string;
+  /** 后台增量同步状态（轮询 / 在线恢复 / 可见性恢复） */
+  realtime: CharacterRealtimeState;
+  /** 最近一次增量更新产生的领域事件（审计与后续 WS 通道复用） */
+  graphEvents: CharacterGraphChangeEvent[];
   filters: CharacterFilters;
   /** 角色 → 知识库标签索引（标签过滤控件候选项） */
   tagIndex: CharacterTagIndex;
@@ -160,6 +176,8 @@ export interface CharacterStore {
   selectRelation(relationId: string | null): void;
   setViewId(viewId: string | null): void;
   reload(): Promise<void>;
+  /** 断线恢复 / AI 建图完成后按当前视图增量补齐；返回是否发生了变更 */
+  refreshBoard(): Promise<boolean>;
   filterBoardCharacters(): CharacterBoardResponse['characters'];
   /** 拖拽结束批量提交坐标；成功后合并到本地 layout，失败展示错误并返回 false */
   saveLayout(updates: CharacterPositionUpdate[]): Promise<boolean>;
