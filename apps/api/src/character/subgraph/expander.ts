@@ -20,6 +20,7 @@ import type { SubgraphRelationSource, SubgraphSourceData } from './source-loader
 // 规则：
 // - 策略 E：种子诱导子图 + 种子 P0/P1 硬关系 1 跳；P2/P3 不因 1 跳自动入图（D02/D03）
 // - 策略 C（D-9）：两焦点 BFS 最短路径 + 两端各 ≤2 条 P0/P1 附加；无路径仅两点无边
+// - 策略 D（D-9）：阵营切片，种子即阵营成员，只保留成员集内部的边（无 1 跳/2 跳）
 // - 2 跳：仅请求显式 two_hop=true，或 roleplay（B）在 1 跳硬边 <2 时（技术方案 §4.2）；C 由路径决定跳数
 // - 打分：typePriority×1000 + weight×10 + focus 5 + 标签加成×0.5（标签由 T05 接入）
 // - 同对节点同 relation_type 多边合并，保留分数最高/最长 label，其余进 merged_edges
@@ -149,6 +150,12 @@ export function expandSubgraph(
     if (relation.source_id === relation.target_id) continue;
     if (!seedSet.has(relation.source_id) || !seedSet.has(relation.target_id)) continue;
     collect(collected, source, relation, focus);
+  }
+
+  // 策略 D（阵营切片）：只做成员诱导子图——成员即全部入图节点，边只取两端都在成员集内的；
+  // 不做 1 跳/2 跳，不引入跨阵营成员，也不从标签/描述推导阵营（D-9）
+  if (strategy === 'D') {
+    return finalizeDraft(source, 'D', seedIds, nodeIds, collected, false);
   }
 
   // 2) 1 跳：仅 P0/P1 硬关系把邻居拉进图

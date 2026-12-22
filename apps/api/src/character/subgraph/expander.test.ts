@@ -354,6 +354,95 @@ describe('expandSubgraph · 策略 C 成对路径（D-9）', () => {
   });
 });
 
+describe('expandSubgraph · 策略 D 阵营切片（D-9）', () => {
+  it('只取成员及成员集内部边，不做 1 跳/2 跳', () => {
+    const memberA = randomUUID();
+    const memberB = randomUUID();
+    const outsider = randomUUID();
+    const outsider2 = randomUUID();
+    const source = makeSource({
+      characters: [memberA, memberB, outsider, outsider2],
+      relations: [
+        { id: 'r-ab', source: memberA, target: memberB, code: 'camp_ally', group: 'camp' },
+        { id: 'r-a-out', source: memberA, target: outsider, code: 'kinship_sibling', group: 'kinship' },
+        { id: 'r-out-out', source: outsider, target: outsider2, code: 'kinship_sibling', group: 'kinship' }
+      ]
+    });
+
+    const draft = expandSubgraph(
+      source,
+      request('scene_write', { focus: [memberA], twoHop: true }),
+      seeds('D', [memberA, memberB])
+    );
+
+    // 显式 two_hop=true 也不影响 D：跨阵营邻居与二阶成员都不入图
+    expect(draft.strategy).toBe('D');
+    expect(draft.node_ids).toEqual([memberA, memberB]);
+    expect(draft.edges.map((edge) => edge.id)).toEqual(['r-ab']);
+    expect(draft.two_hop_applied).toBe(false);
+  });
+
+  it('成员之间无关系时只有成员节点、没有边', () => {
+    const memberA = randomUUID();
+    const memberB = randomUUID();
+    const source = makeSource({
+      characters: [memberA, memberB],
+      relations: [{ id: 'r-ab', source: memberA, target: memberB, code: 'camp_ally', group: 'camp' }]
+    });
+
+    const draft = expandSubgraph(source, request('duet'), seeds('D', [memberA]));
+
+    expect(draft.node_ids).toEqual([memberA]);
+    expect(draft.edges).toEqual([]);
+  });
+
+  it('空成员返回空草稿（no_seed 由调用方标记）', () => {
+    const source = makeSource({ characters: [randomUUID()] });
+    const draft = expandSubgraph(source, request('scene_write'), seeds('D', []));
+    expect(draft).toMatchObject({
+      strategy: 'D',
+      seed_ids: [],
+      node_ids: [],
+      edges: [],
+      two_hop_applied: false
+    });
+  });
+
+  it('maxNodes 截断时成员（种子）优先保留，非成员不补位', () => {
+    const members = Array.from({ length: SUBGRAPH_MAX_NODES }, () => randomUUID());
+    const neighbor = randomUUID();
+    const relations = [
+      ...members.slice(1).map((id, index) => ({
+        id: `r-m${index}`,
+        source: members[0]!,
+        target: id,
+        code: 'camp_ally',
+        group: 'camp'
+      })),
+      { id: 'r-out', source: members[0]!, target: neighbor, code: 'kinship_sibling', group: 'kinship' }
+    ];
+    const source = makeSource({ characters: [...members, neighbor], relations });
+
+    const draft = expandSubgraph(source, request('scene_write'), seeds('D', members));
+
+    expect(draft.node_ids).toEqual(members);
+    expect(draft.node_ids).toHaveLength(SUBGRAPH_MAX_NODES);
+    expect(draft.edges.map((edge) => edge.id)).not.toContain('r-out');
+    expect(draft.edges).toHaveLength(SUBGRAPH_MAX_NODES - 1);
+  });
+
+  it('重复调用结果一致（D13）', () => {
+    const memberA = randomUUID();
+    const memberB = randomUUID();
+    const source = makeSource({
+      characters: [memberA, memberB],
+      relations: [{ id: 'r-ab', source: memberA, target: memberB, code: 'camp_hostile', group: 'camp' }]
+    });
+    const first = expandSubgraph(source, request('scene_write'), seeds('D', [memberA, memberB]));
+    expect(expandSubgraph(source, request('scene_write'), seeds('D', [memberA, memberB]))).toEqual(first);
+  });
+});
+
 describe('expandSubgraph · 上限与稳定', () => {
   it('种子不删，maxNodes 只截邻居', () => {
     const seedIds = Array.from({ length: SUBGRAPH_MAX_NODES }, () => randomUUID());

@@ -29,6 +29,10 @@ describe('subgraph preview (M3c-7 T07, real PostgreSQL)', () => {
   let p2MiddleId: string;
   let p2RightId: string;
   let soloId: string;
+  // 策略 D：同阵营两名成员 + 另一阵营成员（只做成员诱导，不跨阵营）
+  let factionMemberAId: string;
+  let factionMemberBId: string;
+  let factionOutsiderId: string;
   let switchedOriginal: boolean | null = null;
 
   beforeAll(async () => {
@@ -124,11 +128,31 @@ describe('subgraph preview (M3c-7 T07, real PostgreSQL)', () => {
     await createRelation(p2LeftId, p2MiddleId, 'camp_ally');
     await createRelation(p2MiddleId, p2RightId, 'camp_ally');
     soloId = await createCharacter('孤鸿', { identity: '独行剑客', personality: '冷僻' });
+
+    // 策略 D（阵营切片）：同一阵营两名成员 + 另一阵营一名成员，用于验证成员诱导与跨阵营隔离
+    factionMemberAId = await createCharacter(
+      '赵一',
+      { identity: '青云宗执事', personality: '沉稳' },
+      '青云宗'
+    );
+    factionMemberBId = await createCharacter(
+      '钱二',
+      { identity: '青云宗弟子', personality: '跳脱' },
+      '青云宗'
+    );
+    factionOutsiderId = await createCharacter(
+      '孙三',
+      { identity: '天机阁谋士', personality: '缜密' },
+      '天机阁'
+    );
+    await createRelation(factionMemberAId, factionMemberBId, 'kinship_sibling');
+    await createRelation(factionMemberAId, factionOutsiderId, 'kinship_sibling');
   }
 
   async function createCharacter(
     name: string,
-    profile: { identity: string; personality: string }
+    profile: { identity: string; personality: string },
+    faction?: string
   ): Promise<string> {
     const { CharacterEntity } = await import('../src/database/character.entity');
     const repo = dataSource.getRepository(CharacterEntity);
@@ -144,7 +168,8 @@ describe('subgraph preview (M3c-7 T07, real PostgreSQL)', () => {
         attributes: [],
         status: 'active',
         origin: 'manual',
-        version: 1
+        version: 1,
+        faction: faction ?? null
       })
     );
     return saved.id;
@@ -259,6 +284,57 @@ describe('subgraph preview (M3c-7 T07, real PostgreSQL)', () => {
     );
     expect(data.edges).toEqual([]);
     expect(data.meta.reasons).toEqual([]);
+  });
+
+  it('策略 D：faction_names 非空即走 D，只取同阵营成员与成员集内部边', async () => {
+    const response = await post(previewUrl(workId), {
+      task_type: 'scene_write',
+      faction_names: ['青云宗']
+    }).expect(200);
+    const data = response.body.data;
+
+    expect(data.meta.strategy).toBe('D');
+    expect(data.meta.task_type).toBe('scene_write');
+    expect(data.meta.seed_ids).toEqual([factionMemberAId, factionMemberBId]);
+    expect(data.nodes.map((node: { name: string }) => node.name)).toEqual(['赵一', '钱二']);
+    expect(data.nodes.every((node: { is_seed: boolean }) => node.is_seed)).toBe(true);
+    // 只保留成员之间的边：赵一—孙三（跨阵营）不入图
+    expect(data.edges).toHaveLength(1);
+    expect(data.meta.edge_count).toBe(data.edges.length);
+    expect(data.meta.reasons).toEqual([]);
+  });
+
+  it('策略 D：faction_names 为空不触发 D，scene_write 仍按 E 执行（回归）', async () => {
+    const response = await post(previewUrl(workId), {
+      task_type: 'scene_write',
+      focus_character_ids: [focusId],
+      faction_names: []
+    }).expect(200);
+
+    expect(response.body.data.meta.strategy).toBe('E');
+    expect(response.body.data.meta.seed_ids).toEqual([focusId]);
+  });
+
+  it('策略 D：无匹配阵营返回 no_seed，meta.strategy 仍为 D', async () => {
+    const response = await post(previewUrl(workId), {
+      task_type: 'scene_write',
+      faction_names: ['血刀门']
+    }).expect(200);
+
+    expect(response.body.data.nodes).toEqual([]);
+    expect(response.body.data.meta.strategy).toBe('D');
+    expect(response.body.data.meta.reasons).toEqual(['no_seed']);
+  });
+
+  it('策略 D：faction_names 超过 3 个或含空白项返回 422', async () => {
+    await post(previewUrl(workId), {
+      task_type: 'scene_write',
+      faction_names: ['甲', '乙', '丙', '丁']
+    }).expect(422);
+    await post(previewUrl(workId), {
+      task_type: 'scene_write',
+      faction_names: ['   ']
+    }).expect(422);
   });
 
   it('跨作品返回 404，不泄露资源存在性（D11）', async () => {

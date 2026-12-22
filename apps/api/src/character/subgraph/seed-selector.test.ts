@@ -4,7 +4,7 @@ import { subgraphRequestSchema, type SubgraphRequest } from '@storyforge/contrac
 import type { CharacterEntity } from '../../database/character.entity';
 import type { SubgraphRelationSource, SubgraphSourceData } from './source-loader.service';
 import { relationClassOf } from './relation-classification';
-import { SEED_LIMITS, STRATEGY_BY_TASK_TYPE, selectSeeds } from './seed-selector';
+import { FACTION_SEED_LIMIT, SEED_LIMITS, STRATEGY_BY_TASK_TYPE, resolveStrategy, selectSeeds } from './seed-selector';
 
 // M3c-7 T03 种子选择单测（纯函数，无数据库）
 // 真源：技术方案 §3/§4.2、任务规划 T03、门禁 G2
@@ -12,12 +12,13 @@ import { SEED_LIMITS, STRATEGY_BY_TASK_TYPE, selectSeeds } from './seed-selector
 
 function request(
   taskType: SubgraphRequest['task_type'],
-  options?: { focus?: string[]; nodes?: string[] }
+  options?: { focus?: string[]; nodes?: string[]; factions?: string[] }
 ): SubgraphRequest {
   return subgraphRequestSchema.parse({
     task_type: taskType,
     focus_character_ids: options?.focus ?? [],
-    scene_node_ids: options?.nodes ?? []
+    scene_node_ids: options?.nodes ?? [],
+    ...(options?.factions ? { faction_names: options.factions } : {})
   });
 }
 
@@ -34,8 +35,12 @@ function makeSource(config: {
   relations?: RelationFixture[];
   owners?: Array<{ nodeId: string; characterIds: string[] }>;
   appearances?: Array<{ character_id: string; confidence: number }>;
+  /** 角色 → 阵营（仅策略 D 用例使用；快照按 characters.faction 原样给出） */
+  factions?: Record<string, string | null>;
 }): SubgraphSourceData {
-  const characters = config.characters.map((id) => ({ id }) as CharacterEntity);
+  const characters = config.characters.map(
+    (id) => ({ id, faction: config.factions?.[id] ?? null }) as CharacterEntity
+  );
   const characterById = new Map(characters.map((character) => [character.id, character]));
   const relations = (config.relations ?? []).map((relation) => ({
     id: relation.id ?? randomUUID(),
@@ -223,6 +228,84 @@ describe('selectSeeds · duet', () => {
 
     expect(selectSeeds(source, request('duet', { focus: [left] })).seed_ids).toEqual([]);
     expect(selectSeeds(source, request('duet', { focus: [left, randomUUID()] })).seed_ids).toEqual([]);
+  });
+});
+
+describe('selectSeeds · 策略 D（阵营切片）', () => {
+  it('faction_names 非空即走 D：种子 = 同阵营可用角色，稳定顺序', () => {
+    const qingA = randomUUID();
+    const qingB = randomUUID();
+    const tianji = randomUUID();
+    const noFaction = randomUUID();
+    const source = makeSource({
+      characters: [qingA, qingB, tianji, noFaction],
+      factions: { [qingA]: '青云宗', [qingB]: '青云宗', [tianji]: '天机阁' }
+    });
+
+    const selection = selectSeeds(source, request('scene_write', { factions: ['青云宗'] }));
+    expect(selection.strategy).toBe('D');
+    expect(selection.seed_ids).toEqual([qingA, qingB]);
+
+    // 多个阵营取并集，仍按快照顺序；重复调用结果一致（D13）
+    const both = request('roleplay', { focus: [randomUUID()], factions: ['青云宗', '天机阁'] });
+    expect(selectSeeds(source, both).seed_ids).toEqual([qingA, qingB, tianji]);
+    expect(selectSeeds(source, both)).toEqual(selectSeeds(source, both));
+  });
+
+  it('faction 精确匹配：前后空格、大小写不同的值不算命中', () => {
+    const padded = randomUUID();
+    const upper = randomUUID();
+    const exact = randomUUID();
+    const source = makeSource({
+      characters: [padded, upper, exact],
+      factions: { [padded]: '青云宗 ', [upper]: 'QINGYUN', [exact]: '青云宗' }
+    });
+
+    expect(selectSeeds(source, request('scene_write', { factions: ['青云宗'] })).seed_ids).toEqual([exact]);
+    expect(selectSeeds(source, request('scene_write', { factions: ['qingyun'] })).seed_ids).toEqual([]);
+  });
+
+  it('最多 8 名成员，超出按稳定顺序截断', () => {
+    const ids = Array.from({ length: 10 }, () => randomUUID());
+    const source = makeSource({
+      characters: ids,
+      factions: Object.fromEntries(ids.map((id) => [id, '青云宗']))
+    });
+
+    const selection = selectSeeds(source, request('scene_write', { factions: ['青云宗'] }));
+    expect(FACTION_SEED_LIMIT).toBe(8);
+    expect(selection.seed_ids).toEqual(ids.slice(0, FACTION_SEED_LIMIT));
+  });
+
+  it('无匹配阵营返回空种子（no_seed），strategy 仍为 D', () => {
+    const member = randomUUID();
+    const source = makeSource({ characters: [member], factions: { [member]: '青云宗' } });
+
+    const selection = selectSeeds(source, request('scene_write', { factions: ['血刀门'] }));
+    expect(selection.strategy).toBe('D');
+    expect(selection.seed_ids).toEqual([]);
+  });
+
+  it('faction_names 为空不触发 D，沿用任务类型映射（A/B/C/E 回归）', () => {
+    const focus = randomUUID();
+    const other = randomUUID();
+    const source = makeSource({
+      characters: [focus, other],
+      factions: { [focus]: '青云宗', [other]: '青云宗' }
+    });
+
+    const empty = request('scene_write', { focus: [focus] });
+    expect(empty.faction_names).toEqual([]);
+    expect(resolveStrategy(empty)).toBe('E');
+    expect(selectSeeds(source, empty)).toEqual({ strategy: 'E', seed_ids: [focus] });
+    expect(selectSeeds(source, request('roleplay', { focus: [focus] })).strategy).toBe('B');
+    expect(selectSeeds(source, request('duet', { focus: [focus, other] })).strategy).toBe('C');
+  });
+
+  it('resolveStrategy：faction_names 显式优先于任务类型', () => {
+    expect(resolveStrategy(request('duet', { factions: ['青云宗'] }))).toBe('D');
+    expect(resolveStrategy(request('roleplay', { factions: ['青云宗'] }))).toBe('D');
+    expect(resolveStrategy(request('plot_derive'))).toBe('E');
   });
 });
 
