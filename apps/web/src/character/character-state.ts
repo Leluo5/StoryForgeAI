@@ -118,6 +118,10 @@ const ERROR_LABEL: Record<string, string> = {
   CHARACTER_RELATION_SELF: '关系两端不能是同一角色',
   CHARACTER_RELATION_EXISTS: '该关系已存在',
   CHARACTER_RELATION_TYPE_IN_USE: '该关系类型已被使用，无法删除',
+  // 批次 3 T3.5：关系类型停用与删除的后端业务码（409 写在 details.code）
+  RELATION_TYPE_DISABLED: '该关系类型已停用，不能用于新建关系；可在「关系类型」中恢复',
+  RELATION_TYPE_BUILTIN: '内置关系类型不可删除，可改为停用',
+  RELATION_TYPE_HAS_INSTANCES: '该关系类型已被关系引用，无法删除',
   CHARACTER_RELATION_TYPE_DIRECTION_LOCKED: '关系类型方向已锁定，无法修改',
   CHARACTER_ALREADY_ARCHIVED: '角色已是归档状态',
   CHARACTER_NOT_ARCHIVED: '角色未归档，无法恢复',

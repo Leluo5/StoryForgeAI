@@ -84,6 +84,8 @@ interface Props {
   mapAiEnabled?: boolean | undefined;
   /** 打开子图预览面板（M3c-7：阵营切片策略 D 入口）；缺省不渲染入口按钮 */
   onOpenSubgraphPreview?: (() => void) | undefined;
+  /** 打开关系类型管理面板（批次 3 T3.5：停用 / 恢复 / 删除）；缺省不渲染入口按钮 */
+  onOpenRelationTypes?: (() => void) | undefined;
   /** 当前版图角色（新建关系时选择两端）；缺省为空 */
   characters?: CharacterBoardResponse['characters'];
   /** 当前视图：新建角色后补入该视图成员 */
@@ -355,6 +357,12 @@ export function CharacterToolbar(props: Props): JSX.Element {
           视图管理
         </button>
       </div>
+      {/* 批次 3 T3.5：关系类型管理（内置可停用不可删，被引用不可删按后端口径提示） */}
+      {props.onOpenRelationTypes ? (
+        <div className="character-toolbar-group" role="group" aria-label="关系类型管理">
+          <button type="button" onClick={props.onOpenRelationTypes}>关系类型</button>
+        </div>
+      ) : null}
       {/* M4-T8：character.map 关闭时不渲染入口（避免出现点了必失败的按钮） */}
       {props.mapAiEnabled === true ? (
         <div className="character-toolbar-group" role="group" aria-label="AI 建图">

@@ -70,7 +70,9 @@ export function CharacterRelationPanel(props: Props): JSX.Element {
       setRelations(relationList);
       setTypes(typeList);
       setCharacters(characterList.items);
-      setForm((prev) => (prev.typeId ? prev : { ...prev, typeId: typeList[0]?.id ?? '' }));
+      // 批次 3 T3.5：新建关系默认选中首个启用类型（停用类型不进候选）
+      const firstEnabled = typeList.find((type) => !type.is_disabled);
+      setForm((prev) => (prev.typeId ? prev : { ...prev, typeId: firstEnabled?.id ?? '' }));
     } catch (cause) {
       setError(characterErrorMessage(cause));
     } finally {
@@ -95,7 +97,9 @@ export function CharacterRelationPanel(props: Props): JSX.Element {
 
   const openCreate = useCallback((): void => {
     setEditingId(null);
-    setForm({ ...EMPTY_FORM, typeId: types[0]?.id ?? '' });
+    // 批次 3 T3.5：停用类型不可用于新建关系
+    const firstEnabled = types.find((type) => !type.is_disabled);
+    setForm({ ...EMPTY_FORM, typeId: firstEnabled?.id ?? '' });
     setFormOpen(true);
     setError('');
     setNotice('');
@@ -123,7 +127,8 @@ export function CharacterRelationPanel(props: Props): JSX.Element {
   const closeForm = useCallback((): void => {
     setFormOpen(false);
     setEditingId(null);
-    setForm({ ...EMPTY_FORM, typeId: types[0]?.id ?? '' });
+    const firstEnabled = types.find((type) => !type.is_disabled);
+    setForm({ ...EMPTY_FORM, typeId: firstEnabled?.id ?? '' });
   }, [types]);
 
   // relationId 仅在首次加载后应用一次，避免保存刷新后反复重开编辑态
@@ -137,6 +142,12 @@ export function CharacterRelationPanel(props: Props): JSX.Element {
   }, [openEdit, relationId, relations]);
 
   const editingRelation = editingId ? relations.find((relation) => relation.id === editingId) ?? null : null;
+  // 批次 3 T3.5：新建关系只列启用类型；编辑既有关系保留当前类型（类型停用后仍可读可改）
+  const selectableTypes = useMemo(
+    () => types.filter((type) => !type.is_disabled || type.id === form.typeId),
+    [form.typeId, types]
+  );
+  const disabledTypeCount = types.filter((type) => type.is_disabled).length;
   const selectedType = types.find((type) => type.id === form.typeId) ?? null;
   const directed = selectedType?.directed ?? editingRelation?.directed ?? true;
   const targetName = form.targetId ? nameById.get(form.targetId) ?? '未知角色' : '未选择';
@@ -181,7 +192,8 @@ export function CharacterRelationPanel(props: Props): JSX.Element {
       }
       setFormOpen(false);
       setEditingId(null);
-      setForm({ ...EMPTY_FORM, typeId: types[0]?.id ?? '' });
+      const firstEnabled = types.find((type) => !type.is_disabled);
+      setForm({ ...EMPTY_FORM, typeId: firstEnabled?.id ?? '' });
       await load();
     } catch (cause) {
       setError(characterErrorMessage(cause));
@@ -309,12 +321,17 @@ export function CharacterRelationPanel(props: Props): JSX.Element {
               disabled={Boolean(editingId)}
               onChange={(event) => setForm((prev) => ({ ...prev, typeId: event.target.value }))}
             >
-              {types.length === 0 ? <option value="">暂无关系类型</option> : null}
-              {types.map((type) => (
+              {selectableTypes.length === 0 ? <option value="">暂无可用关系类型</option> : null}
+              {selectableTypes.map((type) => (
                 <option key={type.id} value={type.id}>{type.label}</option>
               ))}
             </select>
           </p>
+          {!editingId && disabledTypeCount > 0 ? (
+            <p className="character-relation-direction-static" role="status">
+              已停用 {disabledTypeCount} 个关系类型，不能用于新建关系。
+            </p>
+          ) : null}
 
           <p className="character-relation-direction-static">
             方向：{directed ? '有向（单向箭头）' : '无向（双向连线）'}

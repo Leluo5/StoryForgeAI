@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ApiError } from '../api/client';
 import { CharacterCreateTools } from './character-create-panel';
 import type { CharacterClient } from './character-client';
 
@@ -9,6 +10,7 @@ const VIEW_ID = 'vvvvvvvv-vvvv-4vvv-8vvv-vvvvvvvvvvvv';
 const SOURCE_ID = '22222222-2222-4222-8222-222222222222';
 const TARGET_ID = '33333333-3333-4333-8333-333333333333';
 const TYPE_ID = '44444444-4444-4444-8444-444444444444';
+const DISABLED_TYPE_ID = '77777777-7777-4777-8777-777777777777';
 const CREATED_ID = '55555555-5555-4555-8555-555555555555';
 
 const characters = [
@@ -166,5 +168,44 @@ describe('CharacterCreateTools · L5 遗留体验项', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('关系两端不能是同一角色');
     expect(client.createRelation).not.toHaveBeenCalled();
+  });
+
+  it('建关系：停用类型不出现在候选并给出提示', async () => {
+    const disabledType = {
+      ...relationType,
+      id: DISABLED_TYPE_ID,
+      code: 'camp_nemesis',
+      label: '宿敌',
+      is_disabled: true
+    };
+    const client = makeClient({
+      listRelationTypes: vi.fn(async () => [relationType, disabledType])
+    });
+    renderTools(client);
+
+    await userEvent.click(screen.getByRole('button', { name: '建关系' }));
+    await screen.findByRole('dialog', { name: '建关系' });
+
+    const select = screen.getByLabelText('关系类型');
+    expect(within(select).getByRole('option', { name: '社会 / 师徒' })).toBeVisible();
+    expect(within(select).queryByRole('option', { name: /宿敌/ })).toBeNull();
+    expect(await screen.findByText(/已停用 1 个关系类型/)).toBeVisible();
+  });
+
+  it('建关系引用停用类型时展示 RELATION_TYPE_DISABLED 可读提示', async () => {
+    const client = makeClient({
+      createRelation: vi.fn(async () => {
+        throw new ApiError(409, 'CONFLICT', '关系类型已停用，不能用于新建关系', { code: 'RELATION_TYPE_DISABLED' }, 'req-1');
+      })
+    });
+    renderTools(client);
+
+    await userEvent.click(screen.getByRole('button', { name: '建关系' }));
+    await screen.findByRole('dialog', { name: '建关系' });
+    await userEvent.selectOptions(screen.getByLabelText('起点角色'), SOURCE_ID);
+    await userEvent.selectOptions(screen.getByLabelText('终点角色'), TARGET_ID);
+    await userEvent.click(screen.getByRole('button', { name: '创建关系' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('该关系类型已停用，不能用于新建关系');
   });
 });

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Character, CharacterRelation, CharacterRelationType } from '@storyforge/contracts';
 import { ApiError } from '../api/client';
@@ -223,5 +223,28 @@ describe('CharacterRelationPanel T35', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('该关系已存在');
+  });
+
+  it('类型停用后既有关系仍可编辑，新建关系不列出停用类型', async () => {
+    const disabled = makeType({ is_disabled: true });
+    const enabled = makeType({ id: uid(31), code: 'friend', label: '挚友', directed: false, reverse_label: null });
+    const client = makeClient({
+      listRelationTypes: vi.fn(async () => [disabled, enabled])
+    });
+    renderPanel(client, relationId);
+
+    await screen.findByLabelText('关系称谓');
+    const typeSelect = screen.getByLabelText('关系类型');
+    // 编辑既有关系时保留当前（已停用）类型，保证可读可改
+    expect(typeSelect).toBeDisabled();
+    expect(within(typeSelect).getByRole('option', { name: '师徒' })).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    fireEvent.click(screen.getByRole('button', { name: '新建关系' }));
+
+    const createSelect = screen.getByLabelText('关系类型');
+    expect(within(createSelect).queryByRole('option', { name: '师徒' })).toBeNull();
+    expect(within(createSelect).getByRole('option', { name: '挚友' })).toBeVisible();
+    expect(screen.getByText(/已停用 1 个关系类型/)).toBeVisible();
   });
 });
