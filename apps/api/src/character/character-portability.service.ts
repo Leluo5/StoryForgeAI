@@ -43,6 +43,8 @@ import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 import { computePairKey } from './character-candidate.normalize';
 import { CharacterProfileResolver } from './character-profile.resolver';
 import { RELATION_COLOR_PALETTE } from './character-relation.service';
+import { CharacterGraphEventBus } from './character-graph.events';
+import { CharacterViewService } from './character-view.service';
 
 // F2 §3.5、§4.8、§5.9、§8.1 角色域导入导出服务
 // - export：active+archived（不含 merged）、被使用关系类型+自定义、视图有坐标、锚点无 hash
@@ -65,6 +67,18 @@ interface CharacterImportResolutionLocal {
   local_id: string;
   action: 'create' | 'merge' | 'keep_independent';
   target_character_id?: string;
+}
+
+/** 批次 1 T1.3：导入提交产出的图谱变更（事务提交后据此发布事件） */
+interface ImportGraphChanges {
+  /** 本次新建的 active 角色（已进入默认视图） */
+  characterIds: string[];
+  /** 本次新建的关系；sourceId 为 edge_upsert 的 character_id 口径 */
+  relations: Array<{ relationId: string; sourceId: string }>;
+}
+
+function emptyImportGraphChanges(): ImportGraphChanges {
+  return { characterIds: [], relations: [] };
 }
 
 interface ImportCommitInput {
@@ -112,7 +126,15 @@ export class CharacterPortabilityService {
     /** 批次 4：CHARACTER_PROFILE_LINKING 运行态判定（透传给合并读取/快照层）；缺省注入时回落 env */
     @Optional()
     @Inject(RuntimeFlagsService)
-    private readonly runtimeFlags: RuntimeFlagsService | null = null
+    private readonly runtimeFlags: RuntimeFlagsService | null = null,
+    /** 批次 1 T1.3：导入提交后发布图事件；缺省注入（单测直接 new）时不发布 */
+    @Optional()
+    @Inject(CharacterGraphEventBus)
+    private readonly graphEvents: CharacterGraphEventBus | null = null,
+    /** 批次 1 T1.3：导入新建角色补默认视图成员（同事务）；缺省注入时不写视图 */
+    @Optional()
+    @Inject(CharacterViewService)
+    private readonly views: CharacterViewService | null = null
   ) {
     this.profileResolver = new CharacterProfileResolver(this.dataSource, this.runtimeFlags);
   }
@@ -508,7 +530,7 @@ export class CharacterPortabilityService {
     workId: string,
     input: ImportCommitInput
   ): Promise<CharacterImportSummary> {
-    return this.dataSource.transaction(async (manager) => {
+    const committed = await this.dataSource.transaction(async (manager) => {
       await this.assertOwnedWork(manager, authorId, workId);
 
       // 3a. 幂等：同 idempotency_key 重放返回首次结果
@@ -524,7 +546,11 @@ export class CharacterPortabilityService {
           const replayed = existing.summary as CharacterImportSummary & {
             profile_link_warnings?: CharacterImportProfileWarning[];
           };
-          return { ...replayed, profile_link_warnings: replayed.profile_link_warnings ?? [] };
+          // 重放不重复发事件：首次提交已发布
+          return {
+            summary: { ...replayed, profile_link_warnings: replayed.profile_link_warnings ?? [] },
+            graph: emptyImportGraphChanges()
+          };
         }
         // failed → 允许重试覆盖
       }
@@ -579,16 +605,16 @@ export class CharacterPortabilityService {
       );
 
       try {
-        const summary = await this.doImport(manager, authorId, workId, input);
-        job.summary = summary as unknown as Record<string, unknown>;
+        const outcome = await this.doImport(manager, authorId, workId, input);
+        job.summary = outcome.summary as unknown as Record<string, unknown>;
         job.finished_at = new Date();
         await jobRepo.save(job);
 
         await this.audit.record(
           authorId, 'character_portability_commit', 'character_portability_job', job.id,
-          { mode: input.mode, summary }, workId, manager
+          { mode: input.mode, summary: outcome.summary }, workId, manager
         );
-        return summary;
+        return outcome;
       } catch (err) {
         job.status = 'failed';
         job.error = {
@@ -600,6 +626,36 @@ export class CharacterPortabilityService {
         throw err;
       }
     });
+    // 批次 1 T1.3：事务提交后再发布图事件，避免回滚时产生幽灵事件
+    await this.publishImportEvents(workId, committed.graph);
+    return committed.summary;
+  }
+
+  /**
+   * 批次 1 T1.3：导入提交的图事件。
+   * - 新建 active 角色 → node_upsert（同一事务内已进入默认视图）
+   * - 新建关系 → edge_upsert（character_id = 关系源角色）
+   */
+  private async publishImportEvents(workId: string, graph: ImportGraphChanges): Promise<void> {
+    for (const characterId of graph.characterIds) {
+      await this.graphEvents?.publish({
+        workId,
+        type: 'node_upsert',
+        characterId,
+        source: 'character',
+        reason: 'character_imported'
+      });
+    }
+    for (const relation of graph.relations) {
+      await this.graphEvents?.publish({
+        workId,
+        type: 'edge_upsert',
+        characterId: relation.sourceId,
+        relationId: relation.relationId,
+        source: 'relation',
+        reason: 'relation_imported'
+      });
+    }
   }
 
   // ──────────────────── 核心导入逻辑（在调用方 transaction 内） ────────────────────
@@ -624,7 +680,7 @@ export class CharacterPortabilityService {
     authorId: string,
     workId: string,
     input: ImportCommitInput
-  ): Promise<CharacterImportSummary> {
+  ): Promise<{ summary: CharacterImportSummary; graph: ImportGraphChanges }> {
     const f = input.file;
 
     // replace 清空角色域
@@ -654,6 +710,7 @@ export class CharacterPortabilityService {
 
     // 2. 导入角色 + 建 local_id → target UUID 映射
     const localToTargetId = new Map<string, string>();
+    const graph: ImportGraphChanges = emptyImportGraphChanges();
     let characterCount = 0;
     for (const fc of f.characters) {
       const resolution = resolutionMap.get(fc.local_id);
@@ -738,6 +795,7 @@ export class CharacterPortabilityService {
           })
         );
         targetId = saved.id;
+        graph.characterIds.push(saved.id);
         // linked 收尾：global 来源补 work_ref + resolver 回写列快照
         if (linkSource) await this.finalizeLinkedImport(manager, authorId, workId, linkSource, saved);
       } else {
@@ -764,6 +822,7 @@ export class CharacterPortabilityService {
           })
         );
         targetId = saved.id;
+        graph.characterIds.push(saved.id);
         // linked 收尾：global 来源补 work_ref + resolver 回写列快照
         if (linkSource) await this.finalizeLinkedImport(manager, authorId, workId, linkSource, saved);
       }
@@ -785,6 +844,10 @@ export class CharacterPortabilityService {
         }
       }
     }
+
+    // 2b. 批次 1 T1.3：导入新建的 active 角色一律进入默认视图
+    //     （导出视图只覆盖有坐标的角色，未出现在视图里的角色也要可见）
+    await this.views?.addDefaultViewMembers(manager, workId, graph.characterIds);
 
     // 3. 关系类型：file 里 code 不存在的新建
     const existingTypes = await typeRepo.find({ where: { work_id: workId } });
@@ -826,7 +889,7 @@ export class CharacterPortabilityService {
         continue;
       }
       const color = r.color ?? RELATION_COLOR_PALETTE[(relationCount + existingTypes.length) % RELATION_COLOR_PALETTE.length]!;
-      await relRepo.save(
+      const savedRelation = await relRepo.save(
         relRepo.create({
           id: randomUUID(), work_id: workId,
           source_id: sourceId, target_id: targetId, type_id: type.id,
@@ -836,6 +899,7 @@ export class CharacterPortabilityService {
           tag: r.tag ?? r.label, origin: r.origin ?? 'import'
         })
       );
+      graph.relations.push({ relationId: savedRelation.id, sourceId });
       exportedRelKeys.add(pairKey + '|' + type.id);
       relationCount++;
     }
@@ -1002,19 +1066,22 @@ export class CharacterPortabilityService {
     }
 
     return {
-      characters: characterCount,
-      relations: relationCount,
-      growth_events: growthCount,
-      views: viewCount,
-      relation_types: typeByCode.size - existingTypes.length,
-      anchors: anchorCount,
-      restored_anchors: restoredAnchors,
-      discarded_anchors: discardedAnchors,
-      skipped_relations: skippedRelations,
-      conflicts: 0,
-      arcs: arcCount,
-      profile_link_warnings: profileLinkWarnings,
-      arc_warnings: arcWarnings
+      summary: {
+        characters: characterCount,
+        relations: relationCount,
+        growth_events: growthCount,
+        views: viewCount,
+        relation_types: typeByCode.size - existingTypes.length,
+        anchors: anchorCount,
+        restored_anchors: restoredAnchors,
+        discarded_anchors: discardedAnchors,
+        skipped_relations: skippedRelations,
+        conflicts: 0,
+        arcs: arcCount,
+        profile_link_warnings: profileLinkWarnings,
+        arc_warnings: arcWarnings
+      },
+      graph
     };
   }
 
