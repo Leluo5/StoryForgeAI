@@ -45,6 +45,18 @@
   color: var(--text-secondary, #6b7280);
 }
 
+.character-map-ai__notices {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary, #6b7280);
+}
+
+.character-map-ai__notices li + li {
+  margin-top: 4px;
+}
+
 .character-map-ai__error {
   color: var(--danger-600, #b91c1c);
 }

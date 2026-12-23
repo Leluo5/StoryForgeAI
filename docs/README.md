@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.32 · 状态：生效（2026-12-23）
+> 版本：v5.33 · 状态：生效（2026-12-23）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -92,6 +92,7 @@
 
 ## 四、最近变更
 
+- v5.33（2026-12-23）角色图谱规格闭环批次 5 T5.1 前端展示：AI 建图面板成功态追加可选说明块，展示类型回退边数与原始类型样本（按契约上限最多 5 个）与建图输入截断提示；两个字段缺省（旧事件）时不渲染空块，既有完成文案与新增 / 跳过统计不变（补 Web 用例 4 例，零契约、零迁移、无新增页面与开关）
 - v5.32（2026-12-23）角色图谱规格闭环批次 4（D-1=B）落地：角色关系面板新增「按章查看」，选定章节后只读展示本章「此刻生效」的关系与生效区间，含空态与全时段降级；`character-client` 封装后端既有按章关系查询，版图 `board` 语义不变，不提供时序写入 UI；降级沿用 `CHARACTER_TEMPORAL_RELATIONS` 关闭即忽略区间的口径（零契约、零迁移、无新增运行态开关）
 - v5.31（2026-12-23）角色图谱规格闭环批次 5 T5.1 落地（契约 + 后端）：建图统计 `characterMapTaskSummarySchema` 增可选 `type_fallbacks`（回退边数与原始类型样本，去重保序 ≤5）与 `input_truncated`（角色清单超单次上限 60）；建图处理器在类型回退路径计数留样并写 `character_map_generate` 审计与 `succeeded` 统计，查询 summary 透传；AI 候选关系确认在 `type_code` 缺失 / 未知时把回退原因与原始类型写入 `character_ai_item_confirm` 审计；旧事件与旧客户端行为不变（零迁移、零新增运行态开关，AI 建图面板展示另行排期）
 - v5.30（2026-12-23）角色图谱规格闭环批次 3 T3.5 前端管理入口：角色版图工具栏新增「关系类型」，面板按内置 / 自定义分组展示停用状态与方向，支持停用 / 恢复；内置类型可停用不可删除、被关系引用的自定义类型删除时按后端 409 口径提示；新建关系（工具栏建关系与右侧关系面板）过滤停用类型，编辑既有关系保留当前类型；前端错误码映射补 `RELATION_TYPE_DISABLED` / `RELATION_TYPE_BUILTIN` / `RELATION_TYPE_HAS_INSTANCES`（零契约、零迁移、无新增路由页与开关）
