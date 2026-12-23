@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState, type JSX, type UIEvent } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent as ReactKeyboardEvent, type UIEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button, Badge, Spinner, Modal } from '@storyforge/ui';
 import type {
@@ -45,6 +45,12 @@ import {
   nextKnowledgeStickyHeaderState,
   type KnowledgeStickyHeaderState
 } from './knowledge-sticky-header';
+import {
+  KNOWLEDGE_CARD_ROW_HEIGHT,
+  KNOWLEDGE_LIST_FALLBACK_VIEWPORT,
+  knowledgeListWindow,
+  readKnowledgeListVirtualization
+} from './knowledge-list-virtual';
 import './knowledge-manager.css';
 
 /**
@@ -684,10 +690,13 @@ function EntryCard({ item, selected, checked, density, previewEnabled, onSelect,
   const selectable = item.kind !== 'reference';
   return (
     <article
+      id={`kb-entry-${item.id}`}
+      role="option"
       className={`kb-mgr__card${selected ? ' kb-mgr__card--selected' : ''}${checked ? ' kb-mgr__card--checked' : ''}`}
       data-entry-id={item.id}
       data-density={density}
       onClick={onSelect}
+      aria-selected={selected}
       aria-current={selected ? 'true' : undefined}
     >
       <div className="kb-mgr__card-top">
@@ -850,6 +859,22 @@ export function KnowledgeManager(): JSX.Element {
     setDensity(next);
     writeKnowledgeDensity(next);
   }, []);
+  // F-04（D-3=B）：管理页列表固定行高窗口化；localStorage 写 off 回退整批渲染（与改造前 DOM 一致）
+  const virtualEnabled = useMemo(() => readKnowledgeListVirtualization(), []);
+  const cardRowHeight = KNOWLEDGE_CARD_ROW_HEIGHT[effectiveDensity];
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const [listScrollTop, setListScrollTop] = useState(0);
+  const [listViewport, setListViewport] = useState(0);
+  const listWindow = virtualEnabled
+    ? knowledgeListWindow(
+        state.items.length,
+        listScrollTop,
+        listViewport || KNOWLEDGE_LIST_FALLBACK_VIEWPORT,
+        cardRowHeight
+      )
+    : null;
+  const visibleItems = listWindow ? state.items.slice(listWindow.start, listWindow.end) : state.items;
+  const selectedIndex = selectedId ? state.items.findIndex((item) => item.id === selectedId) : -1;
   const [batchResult, setBatchResult] = useState<BatchResultMessage | undefined>(undefined);
 
   // 录入 / 导入导出 / 备份 弹窗（方案 C §3.5）
@@ -1108,6 +1133,38 @@ export function KnowledgeManager(): JSX.Element {
     el?.scrollIntoView?.({ block: 'nearest' });
   }, [effectiveDensity, selectedId]);
 
+  // F-04：窗口化需要列表可视高度；容器尺寸变化（切密度/窗口缩放）时重测
+  useEffect(() => {
+    if (!virtualEnabled) return undefined;
+    const el = listRef.current;
+    if (!el) return undefined;
+    const measure = (): void => setListViewport(el.clientHeight);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [virtualEnabled, state.items.length]);
+
+  const handleListScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+    if (!virtualEnabled) return;
+    setListScrollTop(event.currentTarget.scrollTop);
+  }, [virtualEnabled]);
+
+  // 窗口化下 j / k 选中项可能落在窗口外：先把容器滚到选中行，再由上面的 scrollIntoView 兜底
+  useEffect(() => {
+    if (!virtualEnabled || !selectedId) return;
+    const container = listRef.current;
+    const index = state.items.findIndex((item) => item.id === selectedId);
+    if (!container || index < 0) return;
+    const viewport = listViewport || KNOWLEDGE_LIST_FALLBACK_VIEWPORT;
+    const top = index * cardRowHeight;
+    if (top >= container.scrollTop && top + cardRowHeight <= container.scrollTop + viewport) return;
+    const nextTop = Math.max(0, top - cardRowHeight);
+    container.scrollTop = nextTop;
+    setListScrollTop(nextTop);
+  }, [virtualEnabled, selectedId, state.items, listViewport, cardRowHeight]);
+
   // 切换选中条目后清掉上一条的引用/导出回显，避免误读为当前条目状态
   useEffect(() => {
     setReferenceNotice(undefined);
@@ -1232,6 +1289,40 @@ export function KnowledgeManager(): JSX.Element {
     setSelectedId(entryId);
     setDetailCollapsed(false);
   }, [detailDraft, selectedId, state.detail]);
+
+  // T2.2（D-3=B）j / k 导航：仅在列表容器内生效；输入类元素内直接放行，不与页签方向键、
+  // Delete 删除确认冲突（列表不接管 Delete）。
+  const handleListKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (target && target !== event.currentTarget && target.closest('input, textarea, select, [contenteditable="true"]')) {
+      return;
+    }
+    if (event.key === 'j' || event.key === 'k') {
+      if (state.items.length === 0) return;
+      event.preventDefault();
+      const current = selectedId ? state.items.findIndex((item) => item.id === selectedId) : -1;
+      const next = event.key === 'j'
+        ? Math.min(state.items.length - 1, current + 1)
+        : Math.max(0, current < 0 ? 0 : current - 1);
+      const item = state.items[next];
+      if (item) handleSelectEntry(item.id);
+      return;
+    }
+    if (event.key === 'Enter') {
+      const item = selectedId
+        ? state.items.find((candidate) => candidate.id === selectedId)
+        : state.items[0];
+      if (!item) return;
+      event.preventDefault();
+      handleSelectEntry(item.id);
+      return;
+    }
+    if (event.key === 'Escape') {
+      if (!selectedId) return;
+      event.preventDefault();
+      setSelectedId(null);
+    }
+  }, [handleSelectEntry, selectedId, state.items]);
 
   const handleSaveAndSwitch = useCallback(async () => {
     const next = pendingEntryId;
@@ -2088,26 +2179,55 @@ export function KnowledgeManager(): JSX.Element {
                   <p className="kb-mgr__state-text">还没有知识条目，点击「录入」开始。</p>
                 </div>
               ) : (
-                <div className={`kb-mgr__cards kb-mgr__cards--${effectiveDensity}`}>
-                  {state.items.map((item) => (
-                    <EntryCard
-                      key={item.id}
-                      item={item}
-                      selected={selectedId === item.id}
-                      checked={checkedIds.has(item.id)}
-                      density={effectiveDensity}
-                      previewEnabled={previewEnabled}
-                      onSelect={() => { handleSelectEntry(item.id); }}
-                      onToggleCheck={() => {
-                        setCheckedIds((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(item.id)) next.delete(item.id);
-                          else next.add(item.id);
-                          return next;
-                        });
-                      }}
-                    />
-                  ))}
+                <div
+                  className={`kb-mgr__cards kb-mgr__cards--${effectiveDensity}${virtualEnabled ? ' kb-mgr__cards--virtual' : ''}`}
+                  ref={listRef}
+                  onScroll={handleListScroll}
+                  style={virtualEnabled ? ({ '--kb-row-height': `${cardRowHeight}px` } as CSSProperties) : undefined}
+                >
+                  <div
+                    className="kb-mgr__listbox"
+                    role="listbox"
+                    aria-label="知识条目列表"
+                    aria-activedescendant={selectedId ? `kb-entry-${selectedId}` : undefined}
+                    tabIndex={0}
+                    onKeyDown={handleListKeyDown}
+                  >
+                    {listWindow && listWindow.paddingTop > 0 && (
+                      <div style={{ height: listWindow.paddingTop }} aria-hidden="true" />
+                    )}
+                    {visibleItems.map((item) => (
+                      <EntryCard
+                        key={item.id}
+                        item={item}
+                        selected={selectedId === item.id}
+                        checked={checkedIds.has(item.id)}
+                        density={effectiveDensity}
+                        previewEnabled={previewEnabled}
+                        onSelect={() => {
+                          handleSelectEntry(item.id);
+                          listRef.current?.querySelector<HTMLElement>('[role="listbox"]')?.focus();
+                        }}
+                        onToggleCheck={() => {
+                          setCheckedIds((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(item.id)) next.delete(item.id);
+                            else next.add(item.id);
+                            return next;
+                          });
+                        }}
+                      />
+                    ))}
+                    {listWindow && listWindow.paddingBottom > 0 && (
+                      <div style={{ height: listWindow.paddingBottom }} aria-hidden="true" />
+                    )}
+                  </div>
+                  {/* T2.2：命中序号写入读屏文案（listbox 的 aria-activedescendant 同步播报） */}
+                  <p className="kb-mgr__sr-only" role="status" aria-live="polite">
+                    {selectedIndex >= 0
+                      ? `第 ${selectedIndex + 1} / ${state.items.length} 条：${state.items[selectedIndex]?.title ?? ''}`
+                      : ''}
+                  </p>
                   <div className="kb-mgr__pager" data-testid="kb-pager">
                     {loadingMore ? (
                       <Spinner label="正在加载更多…" />

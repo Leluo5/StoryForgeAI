@@ -287,6 +287,32 @@
   flex-direction: column;
   gap: var(--sp-2, 8px);
 }
+/* F-04（D-3=B）：管理页列表容器与窗口化行高；关闭虚拟化时回退原有自适应卡片 */
+.kb-mgr__listbox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2, 8px);
+}
+.kb-mgr__listbox:focus-visible {
+  outline: 2px solid var(--kb-cyan);
+  outline-offset: 2px;
+  border-radius: var(--card-radius, 8px);
+}
+.kb-mgr__cards--virtual .kb-mgr__card {
+  height: calc(var(--kb-row-height, 184px) - var(--sp-2, 8px));
+  overflow: hidden;
+}
+.kb-mgr__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .kb-mgr__card {
   display: flex;
   flex-direction: column;

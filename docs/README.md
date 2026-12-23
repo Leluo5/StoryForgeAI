@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.48 · 状态：生效（2026-12-23）
+> 版本：v5.49 · 状态：生效（2026-12-23）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -97,6 +97,7 @@
 
 ## 四、最近变更
 
+- v5.49（2026-12-23）知识库与智能推荐批次 2 规模交互（基线 `main` @ `38a0c45`，D-3=B）：规划方案升 v1.3，管理页列表按三档密度固定行高窗口化（56 / 104 / 184，overscan 8，`ResizeObserver` 测高），`localStorage=off` 可回退整批渲染；列表容器补 `j` / `k` 导航（`Enter` 选开、`Esc` 清除，输入类元素放行）、`role="listbox"` + `aria-activedescendant` / `aria-selected` 与命中序号读屏文案；新增 `knowledge-list-virtual.ts` 与 13 例定向用例，`vitest run src/knowledge` 443 例、`tsc --noEmit` 通过；F-04、F-05 改判已落地；零契约变更、零后端改动、零迁移，未改 `docs/04` / `docs/05`
 - v5.48（2026-12-23）知识库与智能推荐批次 3 T3.1 推荐上下文接线（基线 `main` @ `66130b9`）：规划方案升 v1.2，工作台按 D-4=B 用选区索引中「最近出场章节 = 当前章节」的角色填 `scene_character_ids`（按索引顺序去重），`text_window` 保持空串，`contextVersion` 随章节与角色集合变化刷新，`knowledge.recommend` 关闭时不请求推荐与角色索引；新增 `scene-characters.ts` 纯函数与 Web 定向用例 8 例（纯函数 4 / 面板请求体 1 / 工作台装配 3）；F-06 改判已落地、T3.3 部分完成；零契约变更、零后端改动、零迁移，未改 `docs/04` / `docs/05`
 - v5.47（2026-12-23）知识库与智能推荐批次 0 决策回写与批次 1 游标翻页（基线 `main` @ `371d7cd`）：规划方案升 v1.1，§3.4 拍板 D-1=B、D-2=B、D-3=B、D-4=B、D-5=A、D-6=A、D-7=A、D-8=C，§四 T0.1–T0.3、T1.2 改判已完成；按 D-6=A 灰度放量计划升 v1.5，追加 `KNOWLEDGE_TAG_V2`、`KNOWLEDGE_INJECTION`、`KNOWLEDGE_RECALL_LAYERED` 三个服务端开关与 `knowledge-tag-v2`、`knowledge-injection`、`knowledge-refs`、`knowledge.recommend`、`knowledge.preview` 五个前端开关键的五批归属；管理页消费 `next_cursor` 支持续页（加载更多 / 加载中 / 到底 / 失败重试，筛选变化重置游标，拼接按身份键去重保序），补 Web 定向用例；零迁移、零契约变更，未改 `docs/04` / `docs/05`
 - v5.46（2026-12-23）知识库与智能推荐规格闭环规划落档（基线 `main` @ `5be745e`，取远端真实 HEAD；评估文档 `59bbb23` 已落后不沿用）：新增 [知识库与智能推荐规格闭环规划方案](./03-规划与路线/知识库与智能推荐-规格闭环规划方案.md) v1.0，登记 14 项 F 条目（`tag:` / `type:` 前缀检索、最近搜索与已存视图、管理页 50 条上限与游标未消费、虚拟列表、`j` / `k` 导航、推荐上下文恒空、推荐入口仅右栏、5 个前端开关与 3 个未归属服务端开关默认关、真实模型抽样、向量检索容量边界、大数据量与开启态 E2E 未验收），划批次 0–4 与验收批次 A / B、D-1 至 D-8 待拍板；功能域评估总览升 v1.4，§一 与 §二 的 05 行补规划链接（仅文档，零代码、零迁移、未改 `docs/04` / `docs/05`）

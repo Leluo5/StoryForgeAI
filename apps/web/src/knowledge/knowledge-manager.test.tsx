@@ -723,7 +723,8 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
 
       expect(await screen.findAllByText('同名设定')).toHaveLength(2);
       // 两张卡片各自独立（不按标题合并），引用行带「引用」来源角标、私有行不带
-      const cards = screen.getAllByRole('article');
+      // F-05：卡片改 role="option" 由 listbox 的 aria-activedescendant 播报，改用类名定位
+      const cards = [...document.querySelectorAll<HTMLElement>('.kb-mgr__card')];
       expect(cards).toHaveLength(2);
       expect(within(cards[0]!).queryByText('引用')).toBeNull();
       expect(within(cards[1]!).getByText('引用')).toBeInTheDocument();
