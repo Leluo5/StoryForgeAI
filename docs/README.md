@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.44 · 状态：生效（2026-12-23）
+> 版本：v5.45 · 状态：生效（2026-12-23）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -96,6 +96,7 @@
 
 ## 四、最近变更
 
+- v5.45（2026-12-23）写作工作台规格闭环批次 1 收口与批次 2 回执（基线 `main` @ `9c602a9`）：规划方案升 v1.2，§四 补 T1.4–T1.5 与 T2.2–T2.4 回执表——T1.4 生产实现随 PR #147 合入（子菜单首项「搜索角色…」+ 菜单内本地过滤），T1.5 补 120 角色 / 前缀命中 30 用例与关闭 `editor.selectionEntity` 整组不渲染用例（PR #149，定向 4 文件 51 例全绿，CI 必需检查与浏览器 E2E 域内 12 个 spec 全绿），T2.2 默认关能力发布说明（PR #150），T2.4 回归宣称与证据口径（PR #151）；T2.3 真机批注层真实聚合链路未取得白名单环境仍挂起；F-04、F-11、F-12 改判已落地，F-09 改判部分落地；零迁移、零契约变更，未改 `docs/04` / `docs/05`
 - v5.44（2026-12-23）写作工作台规格闭环批次 2 文档落地（基线 `main` @ `9c602a9`）：T2.2 新增 [默认关能力发布说明](./07-上线与运维/默认关能力发布说明-2026-12-23.md)，按 `feature-flags.ts` 实测登记域内 33 项默认关开关（`editor.*` 19、`palette.enabled` 1、`workbench.*` 6、`nav.*` 7）的关闭时表现、开启方式与灰度批次归属，并顺手清理 `FeatureFlagKey` 中 `palette.enabled` 的重复声明；T2.4 新增 [回归宣称与证据口径](./08-工作流规范/回归宣称与证据口径.md)，按 D-4=A 固定「只认 CI 必需检查」的证据边界、commit + CI 运行链接 + 阶段清单三段式回执、场景判定表与检查清单；零默认值变更、零契约变更、零迁移，未改 `docs/04` / `docs/05`
 - v5.43（2026-12-23）写作工作台规格闭环拍板回写与批次 1 性能落地（基线 `main` @ `13efae4`）：D-1=A（优化实现、维持本地 4 ms / CI 12 ms 门禁）、D-2=C（角色子菜单搜索优先）、D-3=A（沿用灰度五批）、D-4=A（只认 CI 必需检查）已写入规划方案 §3.4，规划升 v1.1 并更新 §四 任务状态与变更记录；按 D-1=A 改 `annotation-index.ts` 段落索引为「按文档缓存 + 未变块结构共享」，`annotation-gutter.ts` 聚合前按视口裁剪、widget 预算为 0 时提前返回，阈值未放宽，门禁用例加 P95 实测日志（本地实测 P95 0.38–0.47 ms，原评估机 4.56 ms），新增索引失效正确性用例 8 例；按 D-3=A 把 7 项未归属默认关开关（`editor.multiTab`、`palette.enabled`、`workbench.rhythm` 批次 1；`nav.health`、`nav.panels` 批次 2；`workbench.voice` 批次 3；`editor.annotationLayer` 批次 4 白名单）回写灰度放量计划 v1.4；零迁移、零契约变更，未改 `docs/04` / `docs/05`
 - v5.42（2026-12-23）接口契约补 429 限流口径（仅文档）：`接口契约.md` 升 v1.3.19 并新增 §1.4——统一 429 envelope（`error.code=RATE_LIMITED` + `details.subcode=AUTH_RATE_LIMITED` + `retry_after_seconds` / `max` / `window_seconds` + `Retry-After` 头），登记 login / login-or-register（ip + account 双键）、session / logout（ip）与 experience verify（work + ip）的键口径与配额 env（`AUTH_RATE_LIMIT_PER_MINUTE` / `EXPERIENCE_VERIFY_RATE_LIMIT_PER_MINUTE`，默认 10，`0` 关闭），写明多实例共享 Redis 全局配额、固定窗口边界（窗口后自动恢复）、Redis 故障各实例独立降级放行，以及未启用 `trust proxy` 时反向代理退化为单一 IP 桶的部署边界；仅补注释与文档，零逻辑改动、零迁移、零契约变更，未改 `docs/04` / `docs/05`
