@@ -4,6 +4,7 @@ import { subscribeTaskEvents, type TaskEventStream } from '../ai/ai-client';
 import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 import { getTree } from '../works/writing-client';
 import { plotClient, type CommitGenerationInput, type PlotClient } from './plot-client';
+import { PlotDiffMergeSection } from './plot-diff-merge-section';
 import { plotErrorMessage, usePlotStore } from './plot-state';
 
 interface ChapterOption {
@@ -363,49 +364,53 @@ export function PlotGenerationPreview({
   }
 
   return (
-    <section className="plot-generation" aria-label="自动建树">
-      <h3>自动建树</h3>
-      <form className="plot-form" onSubmit={(event) => void start(event)}>
-        <fieldset>
-          <legend>输入来源</legend>
-          <label className="plot-check">
-            <input type="radio" name="generation-source" checked={source === 'outline'}
-              onChange={() => setSource('outline')} />
-            大纲文本
-          </label>
-          <label className="plot-check">
-            <input type="radio" name="generation-source" checked={source === 'novel_text'}
-              onChange={() => setSource('novel_text')} />
-            章节正文
-          </label>
-        </fieldset>
+    <>
+      <section className="plot-generation" aria-label="自动建树">
+        <h3>自动建树</h3>
+        <form className="plot-form" onSubmit={(event) => void start(event)}>
+          <fieldset>
+            <legend>输入来源</legend>
+            <label className="plot-check">
+              <input type="radio" name="generation-source" checked={source === 'outline'}
+                onChange={() => setSource('outline')} />
+              大纲文本
+            </label>
+            <label className="plot-check">
+              <input type="radio" name="generation-source" checked={source === 'novel_text'}
+                onChange={() => setSource('novel_text')} />
+              章节正文
+            </label>
+          </fieldset>
 
-        {source === 'outline' ? (
-          <label>
-            大纲内容
-            <textarea value={text} rows={6} maxLength={20_000}
-              placeholder="粘贴大纲，至少 10 个字符"
-              onChange={(event) => setText(event.target.value)} />
-          </label>
-        ) : (
-          <label>
-            章节
-            <select value={chapterId} onChange={(event) => setChapterId(event.target.value)}>
-              <option value="">请选择章节</option>
-              {chapters.map((chapter) => (
-                <option key={chapter.id} value={chapter.id}>{chapter.title}</option>
-              ))}
-            </select>
-          </label>
-        )}
+          {source === 'outline' ? (
+            <label>
+              大纲内容
+              <textarea value={text} rows={6} maxLength={20_000}
+                placeholder="粘贴大纲，至少 10 个字符"
+                onChange={(event) => setText(event.target.value)} />
+            </label>
+          ) : (
+            <label>
+              章节
+              <select value={chapterId} onChange={(event) => setChapterId(event.target.value)}>
+                <option value="">请选择章节</option>
+                {chapters.map((chapter) => (
+                  <option key={chapter.id} value={chapter.id}>{chapter.title}</option>
+                ))}
+              </select>
+            </label>
+          )}
 
-        <div className="plot-form-actions">
-          <button type="submit" disabled={busy}>开始解析</button>
-          <button type="button" disabled={busy} onClick={onClose}>取消</button>
-        </div>
-        {status ? <p className="plot-notice" role="status">{status}</p> : null}
-        {error ? <p className="plot-error" role="alert">{error}</p> : null}
-      </form>
-    </section>
+          <div className="plot-form-actions">
+            <button type="submit" disabled={busy}>开始解析</button>
+            <button type="button" disabled={busy} onClick={onClose}>取消</button>
+          </div>
+          {status ? <p className="plot-notice" role="status">{status}</p> : null}
+          {error ? <p className="plot-error" role="alert">{error}</p> : null}
+        </form>
+      </section>
+      {/* D-3=A：增量差异合并入口挂在既有生成预览内，plot.diffMerge 关闭时不渲染、零请求 */}
+      <PlotDiffMergeSection workId={workId} chapters={chapters} client={client} />
+    </>
   );
 }
