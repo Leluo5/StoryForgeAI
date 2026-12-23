@@ -1192,6 +1192,9 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   // W22 选区菜单：可发现性提示与粒度扩展独立灰度（默认关）
   const selectionDiscoverabilityEnabled = readFeatureFlag('editor.selectionDiscoverability');
   const selectionGranularityEnabled = readFeatureFlag('editor.selectionGranularity');
+  // D-1=A：节点「起草本章」入口认 plot.nodeDraft（与后端 PLOT_NODE_DRAFT dual），
+  // 不再借 editor.selectionGranularity；后者只负责段落粒度（把手/段落命令组）
+  const plotNodeDraftEnabled = readFeatureFlag('plot.nodeDraft');
   // M-Ed-6 T06：正文批注与知识引用（默认关）；关闭时不请求聚合、不渲染边注点，数据保留（D17）
   const annotationLayerEnabled = readFeatureFlag('editor.annotationLayer');
   const annotationState = useChapterAnnotations({
@@ -1947,8 +1950,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     );
   }
 
-  // W22 剧情节点右键「起草本章」：按当前打开章节创建节点起草任务（W17 T08 既有端点，
-  // 结果只进修订集、不直接写正文）；未打开章节时由命令项禁用兜底。
+  // 剧情节点右键「起草本章」：按当前打开章节创建节点起草任务（W17 T08 既有端点，
+  // 结果只进修订集、不直接写正文）；入口由 plot.nodeDraft 控制，未开启时不注册该命令。
   async function draftChapterFromNode(nodeId: string): Promise<void> {
     const plot = client.plot ?? plotClient;
     await plot.createNodeDraft(workId, nodeId, { chapter_id: activeChapterId });
@@ -2513,8 +2516,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         <div hidden={currentTab !== 'plot'} className="plot-tab-layout">
           <PlotWorkspace
             focusNodeId={searchParams.get('plotNode')}
-            nodeMenuEnabled={selectionGranularityEnabled}
-            onDraftChapter={selectionGranularityEnabled ? draftChapterFromNode : undefined}
+            nodeMenuEnabled={selectionGranularityEnabled || plotNodeDraftEnabled}
+            onDraftChapter={plotNodeDraftEnabled ? draftChapterFromNode : undefined}
           />
           {/* W20 T01：剧情不再占右栏，检查器随中央剧情页签就地展示；
               W25a 的伏笔/时间线/一致性入口一并留在这里（与工作台「体检」共用同一页面）。 */}

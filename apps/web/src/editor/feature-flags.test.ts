@@ -154,6 +154,10 @@ describe('readAllFeatureFlags', () => {
       'plot.anchorLifecycle': false,
       'plot.draftTrace': false,
       'work.backup': false,
+      // D-1=A：节点起草 / 分叉推衍 / 增量差异合并三项前端对默认关
+      'plot.nodeDraft': false,
+      'plot.deriveFork': false,
+      'plot.diffMerge': false,
       // W22：选区菜单四项独立开关默认关
       'editor.selectionSemantic': false,
       'editor.selectionEntity': false,
@@ -306,6 +310,37 @@ describe('readAllFeatureFlags', () => {
       expect(enabled[key]).toBe(true);
       expect(Object.values(enabled).filter(Boolean)).toHaveLength(4);
     }
+  });
+
+  it('D-1=A：plot.nodeDraft / plot.deriveFork / plot.diffMerge 默认关，逐个开启只影响自身', () => {
+    const keys = ['plot.nodeDraft', 'plot.deriveFork', 'plot.diffMerge'] as const;
+    for (const key of keys) {
+      expect(DEFAULT_FEATURE_FLAGS[key]).toBe(false);
+      expect(readAllFeatureFlags(storage({}))[key]).toBe(false);
+      expect(readFeatureFlag(key, storage({ [key]: '1' }))).toBe(true);
+      expect(readFeatureFlag(key, storage({ [key]: '0' }))).toBe(false);
+      // 三个键互相独立：开一个不会带开另外两个
+      const enabled = readAllFeatureFlags(storage({ [key]: '1' }));
+      expect(enabled[key]).toBe(true);
+      for (const other of keys) {
+        if (other !== key) expect(enabled[other]).toBe(false);
+      }
+    }
+  });
+
+  it('D-1=A：三个 dual 键可被服务端生效快照覆盖，且不影响 editor.selectionGranularity', () => {
+    setServerFeatureFlagSnapshot({ 'plot.nodeDraft': true, 'plot.deriveFork': true, 'plot.diffMerge': true });
+    const all = readAllFeatureFlags(storage({ 'editor.selectionGranularity': '1' }));
+    expect(all['plot.nodeDraft']).toBe(true);
+    expect(all['plot.deriveFork']).toBe(true);
+    expect(all['plot.diffMerge']).toBe(true);
+    // editor.selectionGranularity 仍只由自身决定（本机开即开，与三个剧情键无联动）
+    expect(all['editor.selectionGranularity']).toBe(true);
+
+    setServerFeatureFlagSnapshot({ 'plot.nodeDraft': false });
+    const serverOff = readAllFeatureFlags(storage({ 'plot.nodeDraft': '1', 'editor.selectionGranularity': '0' }));
+    expect(serverOff['plot.nodeDraft']).toBe(false);
+    expect(serverOff['editor.selectionGranularity']).toBe(false);
   });
 });
 

@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.52 · 状态：生效（2026-12-24）
+> 版本：v5.53 · 状态：生效（2026-12-24）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -98,6 +98,7 @@
 
 ## 四、最近变更
 
+- v5.53（2026-12-24）剧情规格闭环决策回写与 D-1=A 开关成对（基线 `main` @ `ac46d49`）：[剧情规格闭环规划方案](./03-规划与路线/剧情-规格闭环规划方案.md) 升 v1.1，§3.4 拍板 D-1=A、D-2=B、D-3=A、D-4=A、D-5=A、D-6=A、D-7=A、D-8=A，§四 T0.2 / T0.3 / T1.1 / T1.2 改判完成、T1.4 / T1.5 改判部分完成，F-05（起草入口归属）与 F-08（台账错列）改判已修复；按 D-1=A 在 `feature-flags.ts` 新增 `plot.nodeDraft`、`plot.deriveFork`、`plot.diffMerge` 三个默认关前端键，`runtime-flags.ts` 中 `PLOT_NODE_DRAFT` / `PLOT_DERIVE_FORK` / `PLOT_DIFF_MERGE` 由 service-only 改 dual，剧情节点「起草本章」入口改认 `plot.nodeDraft`（`editor.selectionGranularity` 仍只管段落粒度）；按 D-6=A [灰度放量计划](./07-上线与运维/灰度放量计划-2026-12-20.md) 升 v1.6，补 3 个 dual 前端对与 2 个 service-only 键归属并删除不存在的 `plot.deriveFork`（如有）；补 Web 定向用例 5 例、API 断言改判 1 例，`pnpm -r typecheck` 与定向 vitest 通过；零迁移，未改 `docs/04` / `docs/05`
 - v5.52（2026-12-24）剧情规格闭环规划落档（基线 `main` @ `5b65e07`，取远端真实 HEAD；评估文档 `59bbb23` 已落后不沿用）：新增 [剧情规格闭环规划方案](./03-规划与路线/剧情-规格闭环规划方案.md) v1.0，登记 13 项 F 条目（12 个前端开关与 15 个服务端键默认关、分叉推衍与增量合并后端已交付但前端无入口、自动建树草稿无列表与重开、`PLOT_NODE_DRAFT` 起草入口借 `editor.selectionGranularity`、`plot.chatRoom` 无服务端门禁、大树整树渲染无窗口化、灰度台账错列 `plot.deriveFork`、真实模型未抽样、真实库与开启态 E2E 未复跑、一致性与体检容量无基线、§2.12 草稿追溯口径错位），划批次 0–3 与验收批次 A / B / C、D-1 至 D-8 全部「待拍板」；功能域评估总览升 v1.5，§一 与 §二 的 03 行补规划链接（仅文档，零代码、零迁移、未改 `docs/04` / `docs/05`）
 
 - v5.51（2026-12-24）知识库与智能推荐批次 3 T3.2 抽屉推荐条（基线 `main` @ `5ff2b90`，D-5=A）：规划方案升 v1.5，`packages/contracts` 的 `RECOMMEND_SURFACES` 末尾追加 `drawer`（`editor` / `plot` / `role_map` / `roleplay` 四值顺序与语义不变），知识库抽屉复用 `RecommendationPanel`（`surface='drawer'`，新增 `autoOpen` 挂载即展开）并与工作台右栏共用同一上下文快照与 `fetchRecommend` 数据层；抽屉未打开或 `knowledge.recommend` 关闭时不挂载、零推荐请求，标题栏关闭即卸载；补契约 1 例改判、面板 1 例、抽屉 5 例、工作台装配 1 例，定向 vitest 与 `tsc --noEmit` 通过；F-07 改判已落地（抽屉部分），T3.2 / T3.3 改判已完成；后端零改动（`drawer` 随契约校验生效，`TYPE_FIT` 已有 `?? 0.5` 回落）、零迁移，未改 `docs/04` / `docs/05`

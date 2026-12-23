@@ -138,15 +138,18 @@ describe('effective 告警（§5.1 半边开启检测）', () => {
     const snapshot = snapshotOf([
       row({ flag_key: 'PLOT_FORESHADOW', scope_type: 'author', scope_id: AUTHOR, enabled: false }),
       row({ flag_key: 'PLOT_TIMELINE', scope_type: 'author', scope_id: AUTHOR, enabled: true }),
-      row({ flag_key: 'PLOT_DERIVE_FORK', scope_type: 'author', scope_id: AUTHOR, enabled: true })
+      row({ flag_key: 'PLOT_DERIVE_FORK', scope_type: 'author', scope_id: AUTHOR, enabled: true }),
+      row({ flag_key: 'KNOWLEDGE_RECALL_LAYERED', scope_type: 'author', scope_id: AUTHOR, enabled: true })
     ]);
     const built = buildEffectiveFlags(snapshot, { authorId: AUTHOR }, { envReading, forcedEnv: false });
     const codes = built.warnings.map((warning) => `${warning.code}:${warning.flag_key}`);
     expect(codes).toContain('ENV_ON_RUNTIME_OFF:PLOT_FORESHADOW');
     expect(codes).toContain('RUNTIME_ON_ENV_OFF:PLOT_TIMELINE');
-    // service-only（无 web 映射）开启 → NO_WEB_FLAG；dual（PLOT_TIMELINE）不应出现
-    expect(codes).toContain('NO_WEB_FLAG:PLOT_DERIVE_FORK');
+    // service-only（无 web 映射）开启 → NO_WEB_FLAG；dual（PLOT_TIMELINE / PLOT_DERIVE_FORK）不应出现
+    expect(codes).toContain('NO_WEB_FLAG:KNOWLEDGE_RECALL_LAYERED');
     expect(codes).not.toContain('NO_WEB_FLAG:PLOT_TIMELINE');
+    // D-1=A：PLOT_DERIVE_FORK 已改 dual（plot.deriveFork），不再报半边
+    expect(codes).not.toContain('NO_WEB_FLAG:PLOT_DERIVE_FORK');
   });
 
   it('敏感开关开启 → SENSITIVE_ACTIVE（带到期时间）；service-only 无 web 名 → NO_WEB_FLAG', () => {

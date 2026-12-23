@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import type { Chapter, TreeResponse } from '@storyforge/contracts';
+import type { Chapter, PlotNode, PlotTree, TreeResponse } from '@storyforge/contracts';
 import { createEmptyDocument } from '@storyforge/editor-schema';
 import { WorkbenchRoute, type WorkbenchClient } from './workbench-page';
 import { generationSelectionStore } from './generation-selection';
@@ -457,6 +457,59 @@ describe('WorkbenchRoute F6 聊天室入口', () => {
     expect(await screen.findByRole('heading', { name: '剧情推衍聊天室' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: '新建会话' })).toBeInTheDocument();
     await waitFor(() => expect(chatRooms.listRooms).toHaveBeenCalledWith(workId));
+  });
+});
+
+describe('WorkbenchRoute D-1=A 剧情节点「起草本章」归属', () => {
+  beforeEach(() => localStorage.clear());
+
+  const plotTreeId = crypto.randomUUID();
+  const plotNodeId = crypto.randomUUID();
+  const plotTree: PlotTree = {
+    id: plotTreeId, work_id: workId, title: '主线', source: 'manual',
+    schema_version: 1, version: 1, created_at: now, updated_at: now
+  };
+  const plotNode: PlotNode = {
+    id: plotNodeId, title: '雨夜相遇', tree_id: plotTreeId, parent_id: null, sibling_order: 0,
+    summary: null, content: '', attributes: {}, position: { x: 40, y: 40 }, group_id: null,
+    origin: 'manual', created_at: now, updated_at: now
+  };
+
+  function plotClientWithNode(): NonNullable<WorkbenchClient['plot']> {
+    return {
+      fetchTree: vi.fn(async () => ({ tree: plotTree, nodes: [plotNode], links: [], groups: [] })),
+      listAnchors: vi.fn(async () => ({ anchors: [] })),
+      createNodeDraft: vi.fn(async () => ({ draft: { id: crypto.randomUUID() } }))
+    } as unknown as NonNullable<WorkbenchClient['plot']>;
+  }
+
+  it('plot.nodeDraft 关闭（且粒度关）时节点菜单不注册起草命令', async () => {
+    const plot = plotClientWithNode();
+    renderPage({ ...client(), plot }, `/works/${workId}/write/${chapterId}?tab=plot&panel=recommend`);
+    await screen.findByRole('heading', { name: '深链作品' });
+    fireEvent.contextMenu(await screen.findByRole('button', { name: /雨夜相遇/ }));
+    expect(screen.queryByRole('menu', { name: '剧情节点操作' })).toBeNull();
+    expect(plot.createNodeDraft).not.toHaveBeenCalled();
+  });
+
+  it('仅 editor.selectionGranularity 打开时菜单可见，但「起草本章」不可用（不再借用粒度开关）', async () => {
+    localStorage.setItem('editor.selectionGranularity', '1');
+    const plot = plotClientWithNode();
+    renderPage({ ...client(), plot }, `/works/${workId}/write/${chapterId}?tab=plot&panel=recommend`);
+    await screen.findByRole('heading', { name: '深链作品' });
+    fireEvent.contextMenu(await screen.findByRole('button', { name: /雨夜相遇/ }));
+    expect(await screen.findByRole('menuitem', { name: /起草本章/ })).toBeDisabled();
+    expect(plot.createNodeDraft).not.toHaveBeenCalled();
+  });
+
+  it('plot.nodeDraft 打开（粒度关）时「起草本章」可用并创建节点起草任务', async () => {
+    localStorage.setItem('plot.nodeDraft', '1');
+    const plot = plotClientWithNode();
+    renderPage({ ...client(), plot }, `/works/${workId}/write/${chapterId}?tab=plot&panel=recommend`);
+    await screen.findByRole('heading', { name: '深链作品' });
+    fireEvent.contextMenu(await screen.findByRole('button', { name: /雨夜相遇/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /起草本章/ }));
+    await waitFor(() => expect(plot.createNodeDraft).toHaveBeenCalledWith(workId, plotNodeId, { chapter_id: chapterId }));
   });
 });
 
