@@ -71,13 +71,15 @@ interface ConfirmGraphChange {
   /** edge_upsert 的 character_id 口径：关系源角色 */
   relationSourceId: string | null;
   /**
-   * 批次 5 T5.1（D-4=A）：关系候选的 type_code 缺失或未知而回退到首个可用类型时，
-   * 记录回退原因与原始类型，随确认审计落库；未回退或未建边时不出现该键。
+   * 批次 5 T5.1（D-4=A）：关系候选的 type_code 缺失 / 未知 / 停用而回退到首个可用类型时，
+   * 记录回退原因与原始类型，随确认审计落库；未回退或命中去重不建边时不出现该键。
+   * 批次 3 T3.6（P2-3）：停用类型不作为回退目标；没有任何可用类型时跳过建边，
+   * 以 reason=no_available_type 与 fallback_type_code=null 记录跳过。
    */
   typeFallback?: {
-    reason: 'missing' | 'unknown';
+    reason: 'missing' | 'unknown' | 'disabled' | 'no_available_type';
     raw_type: string | null;
-    fallback_type_code: string;
+    fallback_type_code: string | null;
   };
 }
 
@@ -663,23 +665,36 @@ export class CharacterAiService {
     if (!sourceId || !targetId) return emptyGraphChange();
     if (sourceId === targetId) return emptyGraphChange();
 
-    let chosen: CharacterRelationTypeEntity | undefined;
-    if (typeof payload.type_code === 'string') {
-      const t = await typeRepo.findOneBy({ work_id: workId, code: payload.type_code });
-      if (t) chosen = t;
+    const rawType =
+      typeof payload.type_code === 'string' && payload.type_code.trim()
+        ? payload.type_code.trim()
+        : null;
+    // 批次 3 T3.4 / T3.6（D-3=A、D-4=A）：停用类型不参与新建边，也不作为回退目标；
+    // 回退只在启用类型内按 sort_order 取首个，与 CharacterMapTaskHandler 同口径。
+    const enabledTypes = await typeRepo.find({
+      where: { work_id: workId, is_disabled: false },
+      order: { sort_order: 'ASC' }
+    });
+    let chosen = rawType ? enabledTypes.find((t) => t.code === rawType) : undefined;
+    let disabledHit = false;
+    if (rawType && !chosen) {
+      disabledHit = (await typeRepo.findOneBy({ work_id: workId, code: rawType, is_disabled: true })) !== null;
     }
-    // 回退口径（D-4=A）：type_code 缺失或未知都保留回退，但要记录原因与原始类型
     let typeFallback: ConfirmGraphChange['typeFallback'];
     if (!chosen) {
-      const t = await typeRepo.findOne({ where: { work_id: workId } });
-      if (!t) return emptyGraphChange();
-      chosen = t;
-      const rawType =
-        typeof payload.type_code === 'string' && payload.type_code.trim() ? payload.type_code : null;
+      const fallback = enabledTypes[0];
+      if (!fallback) {
+        // 没有任何可用类型：跳过该边（不建边），把跳过原因写入确认审计
+        return {
+          ...emptyGraphChange(),
+          typeFallback: { reason: 'no_available_type', raw_type: rawType, fallback_type_code: null }
+        };
+      }
+      chosen = fallback;
       typeFallback = {
-        reason: rawType ? 'unknown' : 'missing',
+        reason: rawType ? (disabledHit ? 'disabled' : 'unknown') : 'missing',
         raw_type: rawType,
-        fallback_type_code: t.code
+        fallback_type_code: fallback.code
       };
     }
     const typeId = chosen.id;
