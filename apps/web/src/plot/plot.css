@@ -256,6 +256,12 @@
 .plot-list-row:focus-visible { outline: 2px solid var(--brand-500); outline-offset: -2px; }
 .plot-list-title { flex: 1 1 auto; font-weight: var(--fw-medium); }
 .plot-list-meta { color: var(--text-secondary); font-size: var(--fs-caption); }
+/* T3.3 窗口化：>50 节点时行高固定，滚动位置才能换算成渲染窗口；文字改省略号不换行 */
+.plot-list-row.is-virtualized { height: 40px; }
+.plot-list-row.is-virtualized .plot-list-title,
+.plot-list-row.is-virtualized .plot-list-meta {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .plot-list-delete { min-height: 28px; }
 .plot-list-empty { padding: var(--sp-4); color: var(--text-secondary); }
 
