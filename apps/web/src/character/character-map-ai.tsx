@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
-import type { AiTask, AiTaskStatus, CharacterMapTask, CharacterMapTaskSummary } from '@storyforge/contracts';
+import {
+  CHARACTER_MAP_TYPE_FALLBACK_SAMPLE_LIMIT,
+  type AiTask,
+  type AiTaskStatus,
+  type CharacterMapTask,
+  type CharacterMapTaskSummary
+} from '@storyforge/contracts';
 import { retryAiTask } from '../ai/ai-client';
 import type { CharacterClient } from './character-client';
 import { characterErrorMessage } from './character-state';
@@ -65,6 +71,26 @@ function summaryText(summary: CharacterMapTaskSummary | null): string | null {
     summary.relations_skipped_dup +
     summary.relations_skipped_unknown_type;
   return `新增 ${summary.relations_created} 条 / 跳过 ${skipped} 条`;
+}
+
+/**
+ * 批次 5 T5.1：类型回退与输入截断的可观测提示。
+ * 两个字段均为可选，缺省时不产生任何条目，旧事件展示与改造前一致。
+ */
+function observabilityNotices(summary: CharacterMapTaskSummary | null): string[] {
+  if (!summary) return [];
+  const notices: string[] = [];
+  const fallback = summary.type_fallbacks;
+  if (fallback) {
+    const samples = fallback.samples.slice(0, CHARACTER_MAP_TYPE_FALLBACK_SAMPLE_LIMIT);
+    notices.push(
+      `有 ${fallback.count} 条关系的原始类型无法识别，已按首个可用类型建边（原始类型：${samples.join('、')}）`
+    );
+  }
+  if (summary.input_truncated) {
+    notices.push('本次建图角色清单超过单次上限，输入已截断，仅部分角色参与生成');
+  }
+  return notices;
 }
 
 export function CharacterMapAi(props: Props): JSX.Element | null {
@@ -212,6 +238,7 @@ export function CharacterMapAi(props: Props): JSX.Element | null {
   const insufficient = characters.length < 2;
   const statusText = task ? STATUS_LABEL[task.status] : '正在提交建图任务';
   const successSummary = task?.summary ? summaryText(task.summary) : null;
+  const notices = phase === 'succeeded' ? observabilityNotices(task?.summary ?? null) : [];
 
   if (!open) return null;
 
@@ -255,6 +282,13 @@ export function CharacterMapAi(props: Props): JSX.Element | null {
             ? `建图完成：${successSummary}，版图已刷新。`
             : '建图完成，版图已刷新。若没有新增连线，可能是关系已存在或本次没有可用结果。'}
         </p>
+      ) : null}
+      {notices.length > 0 ? (
+        <ul className="character-map-ai__notices" aria-label="建图补充说明">
+          {notices.map((notice) => (
+            <li key={notice}>{notice}</li>
+          ))}
+        </ul>
       ) : null}
       {phase === 'stalled' ? (
         <p className="character-map-ai__status" role="status">

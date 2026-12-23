@@ -267,4 +267,75 @@ describe('CharacterMapAi · M4-T8 AI 建图', () => {
     expect(await screen.findByText(/建图完成，版图已刷新/)).toBeVisible();
     expect(onCompleted).toHaveBeenCalledTimes(1);
   });
+
+  // 批次 5 T5.1：建图统计的可选观测字段（type_fallbacks / input_truncated）
+  it('成功统计含类型回退时展示回退边数与原始类型样本', async () => {
+    const client = makeClient({
+      getCharacterMapTask: vi.fn(async () => makeTask({
+        status: 'succeeded',
+        summary: makeSummary({
+          relations_created: 2,
+          type_fallbacks: { count: 2, samples: ['莫须有', '另一个未知'] }
+        })
+      }))
+    });
+    renderPanel(client);
+
+    await userEvent.click(screen.getByRole('button', { name: '开始建图' }));
+
+    expect(await screen.findByText(/有 2 条关系的原始类型无法识别/)).toBeVisible();
+    expect(screen.getByText(/原始类型：莫须有、另一个未知/)).toBeVisible();
+    // 既有完成文案与统计不受新增字段影响
+    expect(screen.getByText('建图完成：新增 2 条 / 跳过 0 条，版图已刷新。')).toBeVisible();
+  });
+
+  it('原始类型样本按契约上限最多展示 5 个', async () => {
+    const client = makeClient({
+      getCharacterMapTask: vi.fn(async () => makeTask({
+        status: 'succeeded',
+        summary: makeSummary({
+          type_fallbacks: { count: 5, samples: ['甲型', '乙型', '丙型', '丁型', '戊型'] }
+        })
+      }))
+    });
+    renderPanel(client);
+
+    await userEvent.click(screen.getByRole('button', { name: '开始建图' }));
+
+    expect(await screen.findByText(/有 5 条关系的原始类型无法识别/)).toBeVisible();
+    expect(screen.getByText(/原始类型：甲型、乙型、丙型、丁型、戊型/)).toBeVisible();
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('输入被截断时展示截断提示', async () => {
+    const client = makeClient({
+      getCharacterMapTask: vi.fn(async () => makeTask({
+        status: 'succeeded',
+        summary: makeSummary({ input_truncated: true })
+      }))
+    });
+    renderPanel(client);
+
+    await userEvent.click(screen.getByRole('button', { name: '开始建图' }));
+
+    expect(await screen.findByText(/输入已截断，仅部分角色参与生成/)).toBeVisible();
+    expect(screen.queryByText(/原始类型无法识别/)).toBeNull();
+  });
+
+  it('没有 type_fallbacks / input_truncated 时不渲染补充说明，旧事件展示不变', async () => {
+    const client = makeClient({
+      getCharacterMapTask: vi.fn(async () => makeTask({
+        status: 'succeeded',
+        summary: makeSummary({ relations_considered: 2, relations_created: 2 })
+      }))
+    });
+    renderPanel(client);
+
+    await userEvent.click(screen.getByRole('button', { name: '开始建图' }));
+
+    expect(await screen.findByText('建图完成：新增 2 条 / 跳过 0 条，版图已刷新。')).toBeVisible();
+    expect(screen.queryByRole('list', { name: '建图补充说明' })).toBeNull();
+    expect(screen.queryByText(/原始类型无法识别/)).toBeNull();
+    expect(screen.queryByText(/输入已截断/)).toBeNull();
+  });
 });
