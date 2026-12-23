@@ -292,6 +292,34 @@ export interface EditorCommand {
   childItems?: (ctx: EditorCommandContext) => readonly MenuItemModel[];
 }
 
+/**
+ * W22 实体子菜单「搜索优先」候选（D-2=C）：
+ * 来源为已下发的全量角色索引，只在前端本地过滤，不进契约。
+ */
+export interface EntitySearchOption {
+  /** 实体 id（选中后作为 entityId 交给父命令） */
+  id: string;
+  /** 展示文案（名字 · 身份） */
+  label: string;
+  /** 本地过滤文本：名字 / 别名 / 身份（不区分大小写的包含匹配） */
+  keywords: readonly string[];
+}
+
+/**
+ * W22 实体子菜单「搜索优先」（D-2=C）：
+ * 子菜单首项「搜索角色…」进入后，用全量索引在菜单内本地过滤。
+ */
+export interface EntitySearchModel {
+  /** 搜索框可访问名称（读屏播报用） */
+  label: string;
+  /** 无命中时的空态文案 */
+  emptyLabel: string;
+  /** 选中候选时执行的父命令（以 entityId 携带目标） */
+  parentId: CommandId;
+  /** 全量候选（≤ 角色索引条数；推荐候选仍只保留 ≤5 条） */
+  options: readonly EntitySearchOption[];
+}
+
 /** 菜单项渲染模型（useEditorCommands 产物；§2.2 MenuItem） */
 export interface MenuItemModel {
   id: CommandId;
@@ -319,6 +347,11 @@ export interface MenuItemModel {
   recommended?: boolean;
   /** W22 实体子菜单项：执行父命令时携带的目标 id */
   entityId?: string;
+  /**
+   * W22 实体子菜单「搜索优先」：存在时该项不执行命令，
+   * 而是在菜单内展开本地过滤面板（D-2=C）。
+   */
+  search?: EntitySearchModel;
 }
 
 /** 菜单组（§2.2 MenuGroup） */

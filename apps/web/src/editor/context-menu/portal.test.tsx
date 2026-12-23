@@ -235,3 +235,100 @@ describe('EditorContextMenuPortal', () => {
     expect(status).toHaveTextContent('已执行：复制');
   });
 });
+
+// ───────────── W22 D-2=C：实体子菜单「搜索优先」接入 ─────────────
+
+/** 60 个角色：第 6 名起只能通过菜单内搜索定位 */
+function characterGroups(): { groups: MenuGroupModel[]; entries: { id: string; name: string }[] } {
+  const entries = Array.from({ length: 60 }, (_, index) => ({
+    id: crypto.randomUUID(),
+    name: `角色${String(index + 1).padStart(2, '0')}`
+  }));
+  const children: MenuItemModel[] = [
+    {
+      id: 'character.search' as MenuItemModel['id'],
+      label: '搜索角色…',
+      available: true,
+      hidden: false,
+      search: {
+        label: '搜索角色',
+        emptyLabel: '未找到匹配角色',
+        parentId: 'character.card',
+        options: entries.map((entry) => ({ id: entry.id, label: entry.name, keywords: [entry.name] }))
+      }
+    },
+    ...entries.slice(0, 5).map((entry) => ({
+      id: `character.card:${entry.id}` as MenuItemModel['id'],
+      label: entry.name,
+      available: true,
+      hidden: false,
+      parentId: 'character.card' as const,
+      entityId: entry.id
+    }))
+  ];
+  return {
+    entries,
+    groups: [
+      {
+        id: 'knowledge',
+        label: '知识与角色',
+        items: [item('character.card', '打开角色卡：角色01', { children })]
+      }
+    ]
+  };
+}
+
+describe('D-2=C 实体子菜单搜索优先（Portal 接入）', () => {
+  it('子菜单首项进入搜索面板：不执行命令也不关闭菜单', async () => {
+    const user = userEvent.setup();
+    const { groups: searchGroups } = characterGroups();
+    const { onInvoke, onClose } = renderPortal({ groups: searchGroups });
+
+    screen.getByRole('menuitem', { name: /打开角色卡/ }).focus();
+    await user.keyboard('{ArrowRight}');
+    const searchEntry = screen.getByRole('menuitem', { name: /搜索角色…/ });
+    expect(searchEntry).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    const input = screen.getByRole('searchbox', { name: '搜索角色' });
+    expect(input).toHaveFocus();
+    expect(screen.getAllByRole('option')).toHaveLength(60);
+    expect(onInvoke).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('搜索过滤后回车：以 entityId 打开第 6 名以后的角色并关闭菜单', async () => {
+    const user = userEvent.setup();
+    const { groups: searchGroups, entries } = characterGroups();
+    const { onInvoke, onClose } = renderPortal({ groups: searchGroups });
+
+    screen.getByRole('menuitem', { name: /打开角色卡/ }).focus();
+    await user.keyboard('{ArrowRight}');
+    await user.keyboard('{Enter}');
+    await user.type(screen.getByRole('searchbox', { name: '搜索角色' }), '角色57');
+    await user.keyboard('{Enter}');
+
+    expect(onInvoke).toHaveBeenCalledTimes(1);
+    expect(onInvoke).toHaveBeenCalledWith(
+      expect.objectContaining({ parentId: 'character.card', entityId: entries[56]!.id, label: '角色57' })
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('搜索无命中：空态可读，Esc 返回候选列表且菜单不关闭', async () => {
+    const user = userEvent.setup();
+    const { groups: searchGroups } = characterGroups();
+    const { onClose } = renderPortal({ groups: searchGroups });
+
+    screen.getByRole('menuitem', { name: /打开角色卡/ }).focus();
+    await user.keyboard('{ArrowRight}');
+    await user.keyboard('{Enter}');
+    await user.type(screen.getByRole('searchbox', { name: '搜索角色' }), '查无此人');
+    expect(screen.getByText('未找到匹配角色')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: /搜索角色…/ })).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
