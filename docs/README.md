@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.42 · 状态：生效（2026-12-23）
+> 版本：v5.43 · 状态：生效（2026-12-23）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -94,6 +94,7 @@
 
 ## 四、最近变更
 
+- v5.43（2026-12-23）写作工作台规格闭环拍板回写与批次 1 性能落地（基线 `main` @ `13efae4`）：D-1=A（优化实现、维持本地 4 ms / CI 12 ms 门禁）、D-2=C（角色子菜单搜索优先）、D-3=A（沿用灰度五批）、D-4=A（只认 CI 必需检查）已写入规划方案 §3.4，规划升 v1.1 并更新 §四 任务状态与变更记录；按 D-1=A 改 `annotation-index.ts` 段落索引为「按文档缓存 + 未变块结构共享」，`annotation-gutter.ts` 聚合前按视口裁剪、widget 预算为 0 时提前返回，阈值未放宽，门禁用例加 P95 实测日志（本地实测 P95 0.38–0.47 ms，原评估机 4.56 ms），新增索引失效正确性用例 8 例；按 D-3=A 把 7 项未归属默认关开关（`editor.multiTab`、`palette.enabled`、`workbench.rhythm` 批次 1；`nav.health`、`nav.panels` 批次 2；`workbench.voice` 批次 3；`editor.annotationLayer` 批次 4 白名单）回写灰度放量计划 v1.4；零迁移、零契约变更，未改 `docs/04` / `docs/05`
 - v5.42（2026-12-23）接口契约补 429 限流口径（仅文档）：`接口契约.md` 升 v1.3.19 并新增 §1.4——统一 429 envelope（`error.code=RATE_LIMITED` + `details.subcode=AUTH_RATE_LIMITED` + `retry_after_seconds` / `max` / `window_seconds` + `Retry-After` 头），登记 login / login-or-register（ip + account 双键）、session / logout（ip）与 experience verify（work + ip）的键口径与配额 env（`AUTH_RATE_LIMIT_PER_MINUTE` / `EXPERIENCE_VERIFY_RATE_LIMIT_PER_MINUTE`，默认 10，`0` 关闭），写明多实例共享 Redis 全局配额、固定窗口边界（窗口后自动恢复）、Redis 故障各实例独立降级放行，以及未启用 `trust proxy` 时反向代理退化为单一 IP 桶的部署边界；仅补注释与文档，零逻辑改动、零迁移、零契约变更，未改 `docs/04` / `docs/05`
 - v5.41（2026-12-23）写作工作台规格闭环规划落档：基于 `main` @ `e02b65a` 与 02 功能域评估，登记 12 项 F 条目（边注点性能门禁与阈值口径、每帧重建段落索引、角色子菜单 5 个候选上限、26 项默认关开关与灰度未覆盖的 7 项、浏览器 E2E 与批注层真实链路未复跑、发布说明缺位、全量回归宣称口径），划批次 0–2 与 D-1 至 D-4 待拍板决策，真机项单列；功能域评估总览升 v1.3，§二 的 02 行补规划链接（仅文档，零代码、零迁移，未改 `docs/04` / `docs/05`）
 - v5.40（2026-12-23）账号与安全规格闭环批次 1 落地（D-1 至 D-5 拍板为 B 单作者内网 / A 运维脚本重置 / C HttpOnly Cookie / A 生产启动失败 / B 运行态开关灰度）：体验令牌密钥治理（`EXPERIENCE_TOKEN_SECRET` 进 env schema，`NODE_ENV=production` 缺失即启动失败，开发测试降级为进程级随机密钥并告警，删除源码固定字符串）；认证限流（`auth-rate-limit` 固定窗口，覆盖 login / login-or-register / session / logout 与访问码 verify，超限 429 + `Retry-After`，Redis 故障降级放行，按 socket IP 不采信 `X-Forwarded-For`）；访问码改恒时比较；新增 `reset:password` 运维脚本（复用 `orUpdate`、同事务吊销会话并写 `audit_logs`）；体验令牌改 HttpOnly Cookie（后端完成，前端清单见规划 §4.2.1）；补单测与 e2e，零迁移、零契约变更，未改 `docs/04` / `docs/05`

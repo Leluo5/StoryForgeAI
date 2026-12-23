@@ -153,6 +153,43 @@ describe('buildAnnotationGutter', () => {
   });
 });
 
+describe('边注点随文档变更重建（T1.3）', () => {
+  it('rebuilds widget positions after an edit and matches a cold build', () => {
+    const doc = documentWith(['AAA', 'BBB', 'CCC']);
+    const index = buildParagraphIndex(doc);
+    const viewport = { from: index.paragraphs[0]!.from, to: index.paragraphs[2]!.to };
+    const refs = [makeRef(PIDS[0]!), makeRef(PIDS[1]!)];
+    const source = new AnnotationGutterSource();
+    source.setAnnotations(refs);
+    const state = EditorState.create({ doc });
+    const first = source.decorations(state, { range: viewport });
+    expect(first.find()).toHaveLength(2);
+
+    // 首段插入文本：后段整体位移，索引缓存必须失效到新文档
+    const edited = state.apply(state.tr.insertText('ZZ', index.paragraphs[0]!.from));
+    const rebuilt = source.decorations(edited, { range: viewport });
+    expect(rebuilt).not.toBe(first);
+    const cold = buildAnnotationGutter(edited.doc, refs, { range: viewport });
+    expect(rebuilt.find().map((decoration) => decoration.from)).toEqual(cold.find().map((decoration) => decoration.from));
+    expect(rebuilt.find()).toHaveLength(2);
+    expect(rebuilt.find()[1]!.from).toBe(index.paragraphs[1]!.from + 2);
+  });
+
+  it('hides the widget once an edit turns the anchor stale', () => {
+    const doc = documentWith(['AAA', 'BBB']);
+    const index = buildParagraphIndex(doc);
+    const refs = [makeRef(PIDS[0]!, { anchor: { type: 'paragraph', pid: PIDS[0]!, excerpt: 'AAA' } }), makeRef(PIDS[1]!)];
+    const source = new AnnotationGutterSource();
+    source.setAnnotations(refs);
+    const state = EditorState.create({ doc });
+    expect(source.decorations(state).find()).toHaveLength(2);
+    // 首段正文改掉后摘录校验失败，边注点按 D19 不再渲染
+    const edited = state.apply(state.tr.insertText('QQQ', index.paragraphs[0]!.from, index.paragraphs[0]!.to));
+    const rebuilt = source.decorations(edited);
+    expect(rebuilt.find().map((decoration) => decoration.from)).toEqual([index.paragraphs[1]!.from]);
+  });
+});
+
 describe('边注点性能门禁（D06）', () => {
   it('2 万字 / 500 锚点在视口内构建 P95 达标（本地 4ms / CI 放宽）', () => {
     const texts = Array.from({ length: 500 }, (_, index) => `${String(index).padStart(3, '0')}${'雪'.repeat(37)}`);
@@ -185,6 +222,11 @@ describe('边注点性能门禁（D06）', () => {
     for (let i = 0; i < 3; i += 1) run();
     const samples = Array.from({ length: 30 }, run).sort((a, b) => a - b);
     const p95Index = Math.max(0, Math.ceil(samples.length * 0.95) - 1);
-    expect(samples[p95Index]).toBeLessThan(p95BudgetMs);
+    const p95 = samples[p95Index]!;
+    // 实测值先落日志，出口回执可直接引用（T1.2）；打印不改变断言口径
+    console.info(
+      `[annotation-gutter] P95=${p95.toFixed(2)}ms budget=${p95BudgetMs}ms samples=${samples.length} ci=${isCi ? 'yes' : 'no'}`
+    );
+    expect(p95).toBeLessThan(p95BudgetMs);
   });
 });

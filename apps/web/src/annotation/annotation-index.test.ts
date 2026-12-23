@@ -1,5 +1,7 @@
 import { parseDocument } from '@storyforge/editor-schema';
 import type { AnnotationRef } from '@storyforge/contracts';
+import type { Node } from 'prosemirror-model';
+import { EditorState, TextSelection, type Transaction } from 'prosemirror-state';
 import { describe, expect, it } from 'vitest';
 import {
   buildParagraphIndex,
@@ -66,6 +68,136 @@ describe('buildParagraphIndex / paragraphAt', () => {
     expect(paragraphAt(index, index.paragraphs[1]!.from + 1)?.pid).toBe(PIDS[1]);
     // 段间隔（块边界）归到前一段
     expect(paragraphAt(index, index.paragraphs[0]!.to + 1)?.pid).toBe(PIDS[0]);
+  });
+});
+
+/**
+ * 优化前的全量遍历实现，作为「增量结果与全量重建一致」的参照口径（T1.3）。
+ * 不引用被测模块的缓存逻辑，任何结构共享/位移错误都会在这里暴露。
+ */
+function referenceIndex(doc: Node) {
+  const paragraphs: { pid: string; from: number; to: number; text: string }[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name !== 'paragraph' && node.type.name !== 'heading') return true;
+    const pid = typeof node.attrs.pid === 'string' ? (node.attrs.pid as string) : null;
+    if (!pid) return false;
+    paragraphs.push({ pid, from: pos + 1, to: pos + 1 + node.content.size, text: node.textContent });
+    return false;
+  });
+  return paragraphs;
+}
+
+function expectMatchesFullRebuild(doc: Node) {
+  const index = buildParagraphIndex(doc);
+  const reference = referenceIndex(doc);
+  expect(index.paragraphs).toEqual(reference);
+  expect([...index.byPid.keys()]).toEqual(reference.map((paragraph) => paragraph.pid));
+  for (const paragraph of reference) {
+    expect(index.byPid.get(paragraph.pid)).toEqual(paragraph);
+  }
+}
+
+function applyEdit(doc: Node, edit: (tr: Transaction) => void) {
+  const tr = EditorState.create({ doc }).tr;
+  edit(tr);
+  return tr.doc;
+}
+
+describe('段落索引缓存与失效（T1.3）', () => {
+  it('reuses the same index for an unchanged document', () => {
+    const doc = documentWith(['AAA', 'BBB', 'CCC']);
+    const first = buildParagraphIndex(doc);
+    // ProseMirror 文档不可变：同一实例重复构建不再遍历全文
+    expect(buildParagraphIndex(doc)).toBe(first);
+  });
+
+  it('keeps paragraph ranges correct after an edit shifts later blocks', () => {
+    const doc = documentWith(['AAA', 'BBB', 'CCC']);
+    const before = buildParagraphIndex(doc);
+    const edited = applyEdit(doc, (tr) => tr.insertText('ZZ', before.paragraphs[0]!.from));
+    const index = buildParagraphIndex(edited);
+    expect(index).not.toBe(before);
+    expectMatchesFullRebuild(edited);
+    expect(index.byPid.get(PIDS[0]!)?.text).toBe('ZZAAA');
+    // 后两段位置整体后移 2，索引必须跟着位移（结构共享不能沿用旧绝对偏移）
+    expect(index.byPid.get(PIDS[1]!)?.from).toBe(before.byPid.get(PIDS[1]!)!.from + 2);
+    expect(index.byPid.get(PIDS[2]!)?.text).toBe('CCC');
+    // 位移后批注仍按 pid 命中改后的段落
+    const shifted = indexAnnotations(edited, [makeRef({ anchor: { type: 'paragraph', pid: PIDS[0]!, excerpt: 'AAA' } })], index);
+    expect(shifted.get(PIDS[0]!)?.total).toBe(1);
+
+    // 段内文本整体替换后，按摘录校验的 getter 应转为 stale（计数不刷新即视为缓存失效错误）
+    const cleared = applyEdit(doc, (tr) => tr.insertText('QQQ', before.paragraphs[0]!.from, before.paragraphs[0]!.to));
+    const clearedGroups = indexAnnotations(
+      cleared,
+      [makeRef({ anchor: { type: 'paragraph', pid: PIDS[0]!, excerpt: 'AAA' } })],
+      buildParagraphIndex(cleared)
+    );
+    expect(clearedGroups.get(PIDS[0]!)?.total).toBe(0);
+    expect(clearedGroups.get(PIDS[0]!)?.hasInactive).toBe(true);
+  });
+
+  it('drops deleted paragraphs and renumbers the rest', () => {
+    const doc = documentWith(['AAA', 'BBB', 'CCC']);
+    const before = buildParagraphIndex(doc);
+    const second = before.paragraphs[1]!;
+    const removed = applyEdit(doc, (tr) => tr.delete(second.from - 1, second.to + 1));
+    const index = buildParagraphIndex(removed);
+    expectMatchesFullRebuild(removed);
+    expect(index.byPid.has(PIDS[1]!)).toBe(false);
+    // 删除中段后，后一段顶上来占据同一文档位置
+    expect(index.paragraphs[1]?.pid).toBe(PIDS[2]);
+    expect(index.byPid.get(PIDS[2]!)?.from).toBe(second.from);
+    expect(index.byPid.get(PIDS[2]!)?.text).toBe('CCC');
+  });
+
+  it('keeps the index valid when only the selection changes', () => {
+    const doc = documentWith(['AAA', 'BBB']);
+    const before = buildParagraphIndex(doc);
+    const state = EditorState.create({ doc });
+    const moved = state.apply(state.tr.setSelection(TextSelection.create(doc, before.paragraphs[1]!.from)));
+    expect(moved.doc).toBe(doc);
+    expect(buildParagraphIndex(moved.doc)).toBe(before);
+    expectMatchesFullRebuild(moved.doc);
+  });
+
+  it('matches a full rebuild for nested blocks (lists)', () => {
+    const doc = parseDocument({
+      type: 'doc',
+      content: [
+        { type: 'paragraph', attrs: { pid: PIDS[0]! }, content: [{ type: 'text', text: 'AAA' }] },
+        {
+          type: 'bullet_list',
+          content: [
+            { type: 'list_item', content: [{ type: 'paragraph', attrs: { pid: PIDS[1]! }, content: [{ type: 'text', text: 'B1' }] }] },
+            { type: 'list_item', content: [{ type: 'paragraph', attrs: { pid: PIDS[2]! }, content: [{ type: 'text', text: 'B2' }] }] }
+          ]
+        },
+        { type: 'paragraph', attrs: { pid: PIDS[3]! }, content: [{ type: 'text', text: 'CCC' }] }
+      ]
+    });
+    expectMatchesFullRebuild(doc);
+    const index = buildParagraphIndex(doc);
+    const edited = applyEdit(doc, (tr) => tr.insertText('!', index.byPid.get(PIDS[1]!)!.from));
+    expectMatchesFullRebuild(edited);
+  });
+});
+
+describe('indexAnnotations 视口裁剪（T1.1）', () => {
+  it('only aggregates paragraphs intersecting the requested range', () => {
+    const doc = documentWith(['AAA', 'BBB', 'CCC']);
+    const index = buildParagraphIndex(doc);
+    const refs = [
+      makeRef({ anchor: { type: 'paragraph', pid: PIDS[0]!, excerpt: 'AAA' } }),
+      makeRef({ anchor: { type: 'paragraph', pid: PIDS[1]!, excerpt: 'BBB' } }),
+      makeRef({ anchor: { type: 'paragraph', pid: PIDS[2]!, excerpt: 'CCC' } })
+    ];
+    const all = indexAnnotations(doc, refs, index);
+    const second = index.paragraphs[1]!;
+    const scoped = indexAnnotations(doc, refs, index, { range: { from: second.from, to: second.to } });
+    expect([...scoped.keys()]).toEqual([PIDS[1]]);
+    // 裁剪只影响聚合范围，命中段的计数与全篇一致
+    expect(scoped.get(PIDS[1]!)).toEqual(all.get(PIDS[1]!));
   });
 });
 

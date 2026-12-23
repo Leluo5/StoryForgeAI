@@ -43,11 +43,6 @@ function normalizeRange(doc: Node, range: DecorationRange | undefined): Decorati
   return { from, to };
 }
 
-function intersects(group: ParagraphAnnotations, range: DecorationRange): boolean {
-  // 空段落（from === to）按点判断；非空段落按区间相交
-  return group.to >= range.from && group.from <= range.to;
-}
-
 function createGutterWidget(group: ParagraphAnnotations, onOpen?: (pid: string) => void): HTMLElement {
   const button = document.createElement('button');
   button.type = 'button';
@@ -80,6 +75,7 @@ function createGutterWidget(group: ParagraphAnnotations, onOpen?: (pid: string) 
 /**
  * 纯函数：生成段落边注点装饰。不修改 doc，也不创建 transaction。
  * 只渲染 active 且非 stale 的批注；stale / 已解除 / 来源缺失只在统一面板可见（D19）。
+ * 索引按文档复用，聚合时先按视口裁剪段落，2 万字 / 500 锚点也不因滚动整篇重建（F-03）。
  */
 export function buildAnnotationGutter(
   doc: Node,
@@ -87,16 +83,16 @@ export function buildAnnotationGutter(
   options: BuildAnnotationGutterOptions = {}
 ): DecorationSet {
   if (!annotations || annotations.length === 0) return DecorationSet.empty;
-  const index = buildParagraphIndex(doc);
-  const groups = indexAnnotations(doc, annotations, index);
-  if (groups.size === 0) return DecorationSet.empty;
   const { from, to } = normalizeRange(doc, options.range);
   const maxWidgets = options.maxWidgets === undefined ? Number.POSITIVE_INFINITY : Math.max(0, Math.floor(options.maxWidgets));
   if (maxWidgets === 0) return DecorationSet.empty;
+  const index = buildParagraphIndex(doc);
+  const groups = indexAnnotations(doc, annotations, index, { range: { from, to } });
+  if (groups.size === 0) return DecorationSet.empty;
 
   // Map 按批注首次出现顺序插入；按段落位置排序保证装饰顺序稳定
   const ordered = [...groups.values()]
-    .filter((group) => group.total > 0 && intersects(group, { from, to }))
+    .filter((group) => group.total > 0)
     .sort((a, b) => a.from - b.from);
   const decorations: Decoration[] = [];
   for (const group of ordered) {
