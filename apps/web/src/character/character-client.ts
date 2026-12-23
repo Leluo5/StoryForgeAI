@@ -88,6 +88,17 @@ const characterListResultSchema = z.object({
   next_cursor: z.string().nullable()
 });
 
+// RA-4 关系时序（D-1=B）：按章查询复用关系实体，附加生效区间字段。
+// 契约未定义专用响应，故在前端就地增量校验；`valid_range` 等库内字段由对象解析丢弃。
+const chapterRelationSchema = characterRelationSchema.and(
+  z.object({
+    valid_from_position: z.number().int().positive().nullable().optional(),
+    valid_to_position: z.number().int().positive().nullable().optional()
+  })
+);
+
+export type ChapterRelation = z.infer<typeof chapterRelationSchema>;
+
 const characterDetailResultSchema = z.object({
   character: characterSchema,
   relation_summary: z.object({ total: z.number().int().nonnegative() }),
@@ -194,6 +205,8 @@ export interface CharacterClient {
   createRelation(workId: string, input: z.input<typeof createCharacterRelationRequestSchema>): Promise<{ id: string; created: boolean }>;
   updateRelation(workId: string, relationId: string, patch: z.input<typeof updateCharacterRelationRequestSchema>): Promise<CharacterRelation>;
   deleteRelation(workId: string, relationId: string): Promise<{ deleted: true }>;
+  /** RA-4 关系时序：按章查询该角色此刻生效的关系；chapterId 缺省时返回全书视图（只读） */
+  listChapterRelations(workId: string, characterId: string, chapterId?: string): Promise<ChapterRelation[]>;
 
   // T23 视图 8 端点
   listViews(workId: string): Promise<CharacterView[]>;
@@ -333,6 +346,10 @@ export const characterClient: CharacterClient = {
   },
   deleteRelation(workId, relationId) {
     return apiRequest(`${root}/${part(workId)}/character-relations/${part(relationId)}`, deletedResultSchema, { method: 'DELETE' });
+  },
+  listChapterRelations(workId, characterId, chapterId) {
+    const qs = chapterId ? `?chapterId=${part(chapterId)}` : '';
+    return apiRequest(`${root}/${part(workId)}/characters/${part(characterId)}/relations${qs}`, z.array(chapterRelationSchema));
   },
 
   // T23 视图

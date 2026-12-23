@@ -123,6 +123,46 @@
   color: var(--tag-text, #4b5563);
 }
 
+/* 批次 4（D-1=B）：按章只读视图 */
+.character-relation-chapter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 8px;
+}
+
+.character-relation-chapter-hint,
+.character-relation-chapter-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-secondary, #666);
+}
+
+.character-relation-chapter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.character-relation-chapter-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.character-relation-range {
+  font-size: 11px;
+  color: var(--text-secondary, #666);
+}
+
 .character-relation-delete {
   flex: 0 0 auto;
 }

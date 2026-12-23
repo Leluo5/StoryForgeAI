@@ -59,7 +59,10 @@ export function CharacterRolePanel({ workId, characterId, chapters, client = cha
       </div>
       <div className="character-role-body" role="tabpanel">
         {tab === 'dossier' ? <CharacterInspector workId={workId} characterId={characterId} client={client} /> : null}
-        {tab === 'relations' ? <CharacterRelationPanel workId={workId} characterId={characterId} client={client} /> : null}
+        {tab === 'relations' ? (
+          <CharacterRelationPanel workId={workId} characterId={characterId} client={client}
+            {...(chapters ? { chapters } : {})} />
+        ) : null}
         {tab === 'growth' ? (
           <CharacterGrowthPanel workId={workId} characterId={characterId} client={client}
             onOpenChapter={onOpenChapter} />

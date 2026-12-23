@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type JSX } from 'react';
 import type { Character, CharacterRelation, CharacterRelationType, RelationLineStyle } from '@storyforge/contracts';
-import { characterClient, type CharacterClient } from './character-client';
+import { characterClient, type ChapterRelation, type CharacterClient } from './character-client';
 import { characterErrorMessage } from './character-state';
 import './character-relation-panel.css';
 
@@ -11,6 +11,8 @@ interface Props {
   client?: CharacterClient;
   /** 传入则直接进入该关系的编辑态 */
   relationId?: string | null;
+  /** 批次 4（D-1=B）：章节列表；缺省时不渲染按章查看（仅全时段），也不发按章请求 */
+  chapters?: { id: string; title: string }[] | undefined;
 }
 
 interface RelationForm {
@@ -41,9 +43,19 @@ const LINE_STYLE_LABEL: Record<RelationLineStyle, string> = {
 
 const LINE_STYLES: RelationLineStyle[] = ['solid', 'dashed', 'dotted'];
 
+/** 生效区间文案：区间缺失按全书（全时段）表述，与后端「忽略区间」的降级口径一致 */
+function rangeText(relation: ChapterRelation): string {
+  const from = relation.valid_from_position ?? null;
+  const to = relation.valid_to_position ?? null;
+  if (from === null && to === null) return '全时段';
+  if (to === null) return `第 ${from} 章起`;
+  if (from === null) return `至第 ${to} 章`;
+  return `第 ${from} 章至第 ${to} 章`;
+}
+
 /** 角色关系面板：关系列表 + 新建/编辑/删除，方向由关系类型决定（T35） */
 export function CharacterRelationPanel(props: Props): JSX.Element {
-  const { workId, characterId, client = characterClient, relationId = null } = props;
+  const { workId, characterId, client = characterClient, relationId = null, chapters } = props;
   const baseId = `character-relation-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
   const [relations, setRelations] = useState<CharacterRelation[]>([]);
@@ -57,6 +69,11 @@ export function CharacterRelationPanel(props: Props): JSX.Element {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // 批次 4（D-1=B）：按章只读视图；空串表示全书（全部时段）
+  const [chapterId, setChapterId] = useState('');
+  const [chapterRelations, setChapterRelations] = useState<ChapterRelation[]>([]);
+  const [chapterLoading, setChapterLoading] = useState(false);
+  const [chapterError, setChapterError] = useState('');
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true);
@@ -84,6 +101,37 @@ export function CharacterRelationPanel(props: Props): JSX.Element {
     void load();
   }, [load]);
 
+  // 批次 4（D-1=B）：选定章节后只读拉取「此刻生效」的关系；未选章节不发请求
+  useEffect(() => {
+    if (!chapterId) {
+      setChapterRelations([]);
+      setChapterError('');
+      setChapterLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setChapterLoading(true);
+    setChapterError('');
+    client
+      .listChapterRelations(workId, characterId, chapterId)
+      .then((rows) => {
+        if (!cancelled) setChapterRelations(rows);
+      })
+      .catch((cause: unknown) => {
+        // 降级：按章查询失败时回退全时段（上方列表保持可读可编辑）
+        if (!cancelled) {
+          setChapterRelations([]);
+          setChapterError(characterErrorMessage(cause));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setChapterLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [chapterId, characterId, client, workId]);
+
   const nameById = useMemo(
     () => new Map(characters.map((character) => [character.id, character.name])),
     [characters]
@@ -94,6 +142,18 @@ export function CharacterRelationPanel(props: Props): JSX.Element {
       relation.source_id === characterId ? relation.target_id : relation.source_id,
     [characterId]
   );
+
+  const directionTextOf = useCallback(
+    (relation: CharacterRelation): string =>
+      relation.directed
+        ? relation.source_id === characterId ? '本角色 → 对方' : '对方 → 本角色'
+        : '双向',
+    [characterId]
+  );
+
+  // 章节列表缺省时按全时段展示（不渲染章节选择）；有章节才提供按章只读视图
+  const chapterOptions = chapters ?? [];
+  const selectedChapter = chapterOptions.find((chapter) => chapter.id === chapterId) ?? null;
 
   const openCreate = useCallback((): void => {
     setEditingId(null);
@@ -237,6 +297,62 @@ export function CharacterRelationPanel(props: Props): JSX.Element {
       {error ? <p className="character-relation-error" role="alert">{error}</p> : null}
       {notice ? <p className="character-relation-notice" role="status">{notice}</p> : null}
 
+      {chapterOptions.length > 0 ? (
+        <section className="character-relation-chapter" aria-label="按章查看关系">
+          <p className="character-relation-field">
+            <label htmlFor={`${baseId}-chapter`}>按章查看</label>
+            <select
+              id={`${baseId}-chapter`}
+              value={chapterId}
+              onChange={(event) => setChapterId(event.target.value)}
+            >
+              <option value="">全书（全部时段）</option>
+              {chapterOptions.map((chapter) => (
+                <option key={chapter.id} value={chapter.id}>{chapter.title}</option>
+              ))}
+            </select>
+          </p>
+
+          {chapterId ? (
+            chapterLoading ? (
+              <p className="character-relation-status" role="status">正在加载本章生效关系…</p>
+            ) : chapterError ? (
+              <p className="character-relation-error" role="alert">按章查询失败，已回退为全时段展示：{chapterError}</p>
+            ) : chapterRelations.length === 0 ? (
+              <p className="character-relation-empty" role="status">
+                {selectedChapter?.title ?? '该章'}暂无生效的关系
+              </p>
+            ) : (
+              <>
+                <p className="character-relation-chapter-hint">
+                  {selectedChapter?.title ?? '该章'}此刻生效的关系（只读）
+                </p>
+                <ul className="character-relation-chapter-list" aria-label="本章生效关系">
+                  {chapterRelations.map((relation) => {
+                    const otherName = nameById.get(otherCharacterIdOf(relation)) ?? '未知角色';
+                    const typeLabel = types.find((type) => type.id === relation.type_id)?.label ?? '未知类型';
+                    return (
+                      <li key={relation.id} className="character-relation-chapter-item" data-relation-id={relation.id}>
+                        <span className="character-relation-other">{otherName}</span>
+                        <span className="character-relation-type">{typeLabel}</span>
+                        <span className="character-relation-label">{relation.label}</span>
+                        <span className="character-relation-direction">{directionTextOf(relation)}</span>
+                        <span className="character-relation-range">{rangeText(relation)}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )
+          ) : null}
+
+          {/* 沿用 CHARACTER_TEMPORAL_RELATIONS 既有降级口径：开关关闭时服务端忽略区间、返回全时段 */}
+          <p className="character-relation-chapter-note">
+            关系时序由服务端开关控制：关闭时忽略生效区间，按全时段返回。
+          </p>
+        </section>
+      ) : null}
+
       {!loading && relations.length === 0 ? (
         <p className="character-relation-empty" role="status">暂无关系</p>
       ) : null}
@@ -247,9 +363,7 @@ export function CharacterRelationPanel(props: Props): JSX.Element {
             const otherId = otherCharacterIdOf(relation);
             const otherName = nameById.get(otherId) ?? '未知角色';
             const typeLabel = types.find((type) => type.id === relation.type_id)?.label ?? '未知类型';
-            const direction = relation.directed
-              ? relation.source_id === characterId ? '本角色 → 对方' : '对方 → 本角色'
-              : '双向';
+            const direction = directionTextOf(relation);
             return (
               <li key={relation.id} className="character-relation-item" data-relation-id={relation.id}>
                 <button
