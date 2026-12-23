@@ -22,7 +22,7 @@ import {
   type KnowledgeTypeGroup
 } from '@storyforge/contracts';
 import { knowledgeClient } from './knowledge-client';
-import { knowledgeInitialState, knowledgeReducer, knowledgeErrorMessage, type KnowledgeState } from './knowledge-state';
+import { knowledgeInitialState, knowledgeReducer, knowledgeErrorMessage, appendKnowledgeEntries, type KnowledgeState } from './knowledge-state';
 import { readFeatureFlag } from '../editor/feature-flags';
 import { TagManager } from './tag-manager';
 import { EntryCreate } from './entry-create';
@@ -973,32 +973,94 @@ export function KnowledgeManager(): JSX.Element {
   // R14：关键词 300ms 防抖（useDeferredValue 延迟触发，筛选 effect 只依赖防抖值）
   const deferredKeyword = useDeferredValue(keyword);
 
+  // 列表查询条件（首屏与续页共用，避免两处参数漂移导致游标错页）
+  const listFilters = useMemo(() => {
+    const types = activeType === 'all' ? undefined : [activeType];
+    return {
+      types,
+      timeFrom: timeRangeFrom(timeRange, customFrom),
+      timeTo: timeRangeTo(timeRange, customTo)
+    };
+  }, [activeType, timeRange, customFrom, customTo]);
+  const listCacheKey = [
+    effectiveScope,
+    workId ?? '',
+    deferredKeyword,
+    listFilters.types?.join(',') ?? '',
+    activeTag ?? '',
+    listFilters.timeFrom ?? ''
+  ].join('|');
+
+  // 续页状态：loadingMore 只影响底部，不整屏替换；loadMoreError 保留游标供重试
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | undefined>(undefined);
+  // 筛选代次：筛选变化后丢弃过期的续页响应（避免把旧页拼到新筛选结果上）
+  const listGenerationRef = useRef(0);
+  const loadingMoreRef = useRef(false);
+
   // 加载列表（筛选变化即时请求；关键词经防抖，时间范围/标签作为服务端参数）
   useEffect(() => {
     let cancelled = false;
+    const generation = ++listGenerationRef.current;
+    loadingMoreRef.current = false;
+    setLoadingMore(false);
+    setLoadMoreError(undefined);
     dispatch({ type: 'LIST_LOADING' });
-    const types = activeType === 'all' ? undefined : [activeType];
-    const timeFrom = timeRangeFrom(timeRange, customFrom);
-    const timeTo = timeRangeTo(timeRange, customTo);
     knowledgeClient.listEntries({
       scope: effectiveScope,
       work_id: workId,
       keyword: deferredKeyword || undefined,
-      types,
+      types: listFilters.types,
       tag_ids: activeTag ? [activeTag] : undefined,
       time_field: sortField === 'title' ? 'updated_at' : sortField,
-      ...(timeFrom !== undefined ? { time_from: timeFrom } : {}),
-      ...(timeTo !== undefined ? { time_to: timeTo } : {}),
+      ...(listFilters.timeFrom !== undefined ? { time_from: listFilters.timeFrom } : {}),
+      ...(listFilters.timeTo !== undefined ? { time_to: listFilters.timeTo } : {}),
       limit: 50
     }).then((res) => {
-      if (cancelled) return;
-      const cacheKey = [effectiveScope, workId ?? '', deferredKeyword, types?.join(',') ?? '', activeTag ?? '', timeFrom ?? ''].join('|');
-      dispatch({ type: 'LIST_LOADED', items: res.items, nextCursor: res.next_cursor, total: res.total, cacheKey });
+      if (cancelled || generation !== listGenerationRef.current) return;
+      dispatch({ type: 'LIST_LOADED', items: res.items, nextCursor: res.next_cursor, total: res.total, cacheKey: listCacheKey });
     }).catch(() => {
-      if (!cancelled) dispatch({ type: 'LIST_ERROR', message: '加载失败' });
+      if (!cancelled && generation === listGenerationRef.current) dispatch({ type: 'LIST_ERROR', message: '加载失败' });
     });
     return () => { cancelled = true; };
-  }, [effectiveScope, workId, activeType, deferredKeyword, sortField, activeTag, timeRange, customFrom, customTo, refreshTick]);
+  }, [effectiveScope, workId, activeType, deferredKeyword, sortField, activeTag, timeRange, customFrom, customTo, refreshTick, listFilters, listCacheKey]);
+
+  // 游标续页：按当前筛选条件取下一页，拼接去重后保持服务端顺序
+  const loadMore = useCallback(() => {
+    const cursor = state.nextCursor;
+    if (!cursor || loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    setLoadMoreError(undefined);
+    const generation = listGenerationRef.current;
+    knowledgeClient.listEntries({
+      scope: effectiveScope,
+      work_id: workId,
+      keyword: deferredKeyword || undefined,
+      types: listFilters.types,
+      tag_ids: activeTag ? [activeTag] : undefined,
+      time_field: sortField === 'title' ? 'updated_at' : sortField,
+      ...(listFilters.timeFrom !== undefined ? { time_from: listFilters.timeFrom } : {}),
+      ...(listFilters.timeTo !== undefined ? { time_to: listFilters.timeTo } : {}),
+      cursor,
+      limit: 50
+    }).then((res) => {
+      if (generation !== listGenerationRef.current) return;
+      dispatch({
+        type: 'LIST_LOADED',
+        items: appendKnowledgeEntries(state.items, res.items),
+        nextCursor: res.next_cursor,
+        total: res.total,
+        cacheKey: listCacheKey
+      });
+    }).catch((cause: unknown) => {
+      if (generation !== listGenerationRef.current) return;
+      setLoadMoreError(knowledgeErrorMessage(cause));
+    }).finally(() => {
+      loadingMoreRef.current = false;
+      if (generation === listGenerationRef.current) setLoadingMore(false);
+    });
+  }, [state.nextCursor, state.items, effectiveScope, workId, deferredKeyword, sortField, activeTag, listFilters, listCacheKey]);
 
   // R14：筛选状态写入 URL（q/type/time_range/tag），支持直达还原与分享；不残留脏参数
   // A-11：补排序与自定义时间范围（time_from/time_to），刷新/回退后与当前筛选一致
@@ -2031,6 +2093,22 @@ export function KnowledgeManager(): JSX.Element {
                       }}
                     />
                   ))}
+                  <div className="kb-mgr__pager" data-testid="kb-pager">
+                    {loadingMore ? (
+                      <Spinner label="正在加载更多…" />
+                    ) : loadMoreError ? (
+                      <>
+                        <p className="kb-mgr__pager-text kb-mgr__pager-text--error" role="alert">
+                          加载更多失败：{loadMoreError}
+                        </p>
+                        <Button variant="secondary" size="sm" onClick={loadMore}>重试</Button>
+                      </>
+                    ) : state.nextCursor ? (
+                      <Button variant="secondary" size="sm" onClick={loadMore}>加载更多</Button>
+                    ) : (
+                      <p className="kb-mgr__pager-text">已加载全部 {state.total} 条</p>
+                    )}
+                  </div>
                 </div>
               )}
             </>

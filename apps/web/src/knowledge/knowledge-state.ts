@@ -132,6 +132,33 @@ export type KnowledgeAction =
   | { type: 'ENTRY_RESTORE'; entryId: string }
   | { type: 'CACHE_INVALIDATE'; cacheKey?: string };
 
+// ───────────────────────────── 游标续页拼接 ─────────────────────────────
+
+/** 列表项身份键：引用行用 ref_id，普通条目用 id（与列表卡片 key 口径一致） */
+function knowledgeEntryKey(item: KnowledgeEntrySummary): string {
+  return item.kind === 'reference' ? item.ref_id ?? item.id : item.id;
+}
+
+/**
+ * 游标续页拼接：按既有顺序追加下一页，按身份键去重。
+ * 服务端游标在数据变动时可能返回与上一页重叠的条目，重复项保留首次出现的位置。
+ */
+export function appendKnowledgeEntries(
+  current: KnowledgeEntrySummary[],
+  incoming: KnowledgeEntrySummary[]
+): KnowledgeEntrySummary[] {
+  if (incoming.length === 0) return current;
+  const seen = new Set(current.map(knowledgeEntryKey));
+  const merged = current.slice();
+  for (const item of incoming) {
+    const key = knowledgeEntryKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
+  }
+  return merged;
+}
+
 // ───────────────────────────── 缓存键 ─────────────────────────────
 
 /** 列表缓存键：scope + workId + 过滤条件，保证库/作品隔离且稳定 */

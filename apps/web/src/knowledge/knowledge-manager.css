@@ -591,6 +591,23 @@
   color: var(--text-secondary, #475569);
   margin: 0;
 }
+
+/* 游标续页：加载更多 / 加载中 / 到底 / 失败重试 */
+.kb-mgr__pager {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2, 8px);
+  padding: var(--sp-3, 12px) 0 var(--sp-1, 4px);
+}
+.kb-mgr__pager-text {
+  margin: 0;
+  font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1.6 var(--font-sans, sans-serif);
+  color: var(--text-tertiary, #94a3b8);
+}
+.kb-mgr__pager-text--error {
+  color: var(--danger-600, #dc2626);
+}
 .kb-mgr__detail-state {
   display: flex;
   align-items: center;
