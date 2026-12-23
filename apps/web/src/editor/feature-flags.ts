@@ -80,8 +80,6 @@ export type FeatureFlagKey =
   | 'editor.selectionEntity'
   | 'editor.selectionGranularity'
   | 'editor.selectionDiscoverability'
-  // M3c-12 T01：命令面板（默认关闭；关时不监听 Ctrl/Cmd+K 与备用键、不渲染入口）
-  | 'palette.enabled'
   // W1–W4 正文编辑器增强（默认关闭；逐项独立灰度，关闭时行为与当前完全一致）
   | 'editor.chapterOutline'
   | 'editor.findReplace'
