@@ -833,6 +833,46 @@ export const updatePlotGenerationDraftRequestSchema = z.object({
   payload: plotTreeDraftPayloadSchema
 });
 
+// D-4=A（剧情规格闭环 T3.1）：草稿列表 GET /works/:workId/plot-tree/generations。
+// 只读、按 created_at 倒序；分页沿用 ai-tasks / 修订集的 page + page_size 口径。
+// 只回传实体既有字段 + payload 节点数，不回传 input_text / payload，避免列表载荷过大。
+export const plotGenerationListQuerySchema = z.object({
+  // 逗号分隔（如 pending,succeeded）；缺省 = 本路由下全部状态（含 committed / discarded）
+  status: z
+    .string()
+    .min(1)
+    .transform((value) =>
+      value
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0)
+    )
+    .pipe(z.array(plotGenerationStatusSchema).min(1).max(plotGenerationStatusSchema.options.length))
+    .optional(),
+  page: z.coerce.number().int().positive().optional(),
+  page_size: z.coerce.number().int().positive().max(100).optional()
+});
+
+export const plotGenerationDraftSummarySchema = z.object({
+  id,
+  work_id: id,
+  source: plotGenerationSourceSchema,
+  input_chapter_id: id.nullable(),
+  // committed = 已采纳，discarded = 已丢弃；pending / failed 草稿尚未产出 payload
+  status: plotGenerationStatusSchema,
+  task_id: id.nullable(),
+  node_count: z.number().int().nonnegative(),
+  created_at: timestamp,
+  updated_at: timestamp
+});
+
+export const plotGenerationListResponseSchema = z.object({
+  drafts: z.array(plotGenerationDraftSummarySchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  page_size: z.number().int().positive()
+});
+
 // ───────────────────────────── 模板落树（M3c-6 T18，节拍表落树设计 §4.1 / §5.1） ─────────────────────────────
 
 export const PLOT_TEMPLATE_MAX_BEATS = 60;
@@ -1242,6 +1282,9 @@ export type PlotForkCompareResponse = z.infer<typeof plotForkCompareResponseSche
 export type AdoptPlotForkResponse = z.infer<typeof adoptPlotForkResponseSchema>;
 export type PlotGenerationSource = z.infer<typeof plotGenerationSourceSchema>;
 export type PlotGenerationDraft = z.infer<typeof plotGenerationDraftSchema>;
+export type PlotGenerationDraftSummary = z.infer<typeof plotGenerationDraftSummarySchema>;
+export type PlotGenerationListQuery = z.infer<typeof plotGenerationListQuerySchema>;
+export type PlotGenerationListResponse = z.infer<typeof plotGenerationListResponseSchema>;
 export type PlotGenerationSourceRange = z.infer<typeof plotGenerationSourceRangeSchema>;
 export type PlotGenerationDiffChange = z.infer<typeof plotGenerationDiffChangeSchema>;
 export type PlotGenerationMatchReason = z.infer<typeof plotGenerationMatchReasonSchema>;
