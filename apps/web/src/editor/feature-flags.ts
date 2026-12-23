@@ -10,6 +10,9 @@
 //   knowledge-tag-v2  关 —— 标签治理（管理页分类/搜索/合并/禁用 + 建议区）：关时隐藏治理入口与建议区，保持旧行为
 //   knowledge-injection 关 —— M3c-5 T10 生成前知识注入：关时抽屉不渲染「加入生成」、不渲染生成前确认条（D18）
 //   knowledge-refs      关 —— M3c-5 T13 引用展示：关时卡片/详情不显示引用信息，删除不预检引用（与改造前一致，D18）
+//   plot.nodeDraft      关 —— 节点右键「起草本章」（与后端 PLOT_NODE_DRAFT dual）：关时不注册该命令、零请求
+//   plot.deriveFork     关 —— 分叉推衍入口（与后端 PLOT_DERIVE_FORK dual）：关时不渲染入口、零请求
+//   plot.diffMerge      关 —— 增量建树差异合并入口（与后端 PLOT_DIFF_MERGE dual）：关时不渲染入口、零请求
 // 本文件为纯函数 + 常量，不依赖 React；storage 可注入以便测试。
 
 export type FeatureFlagKey =
@@ -75,6 +78,10 @@ export type FeatureFlagKey =
   | 'plot.anchorLifecycle'
   | 'plot.draftTrace'
   | 'work.backup'
+  // D-1=A：剧情 service-only 键补齐同名前端对（与后端 PLOT_* dual；关闭时对应入口不渲染、零请求）
+  | 'plot.nodeDraft'
+  | 'plot.deriveFork'
+  | 'plot.diffMerge'
   // W22 选区菜单 P1/P2 四项独立开关（默认关闭；关闭时菜单与实现前一致，D12 回滚口径）
   | 'editor.selectionSemantic'
   | 'editor.selectionEntity'
@@ -139,6 +146,10 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'plot.anchorLifecycle': false,
   'plot.draftTrace': false,
   'work.backup': false,
+  // D-1=A：节点起草 / 分叉推衍 / 增量差异合并，三项独立灰度、默认关
+  'plot.nodeDraft': false,
+  'plot.deriveFork': false,
+  'plot.diffMerge': false,
   // W22：语义化 / 实体联动 / 粒度扩展 / 可发现性，四项独立灰度
   'editor.selectionSemantic': false,
   'editor.selectionEntity': false,
@@ -237,6 +248,9 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'plot.anchorLifecycle': readFeatureFlag('plot.anchorLifecycle', storage),
     'plot.draftTrace': readFeatureFlag('plot.draftTrace', storage),
     'work.backup': readFeatureFlag('work.backup', storage),
+    'plot.nodeDraft': readFeatureFlag('plot.nodeDraft', storage),
+    'plot.deriveFork': readFeatureFlag('plot.deriveFork', storage),
+    'plot.diffMerge': readFeatureFlag('plot.diffMerge', storage),
     'editor.selectionSemantic': readFeatureFlag('editor.selectionSemantic', storage),
     'editor.selectionEntity': readFeatureFlag('editor.selectionEntity', storage),
     'editor.selectionGranularity': readFeatureFlag('editor.selectionGranularity', storage),

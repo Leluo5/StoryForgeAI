@@ -549,7 +549,7 @@ export function PlotStoreProvider({ workId, enabled = true, client = plotClient,
 export interface PlotWorkspaceProps {
   /** 外部定位目标：反查段落点击节点后，切到剧情页签并定位该节点 */
   focusNodeId?: string | null | undefined;
-  /** W22 粒度扩展：节点右键菜单开关（editor.selectionGranularity） */
+  /** W22 粒度扩展：节点右键菜单开关（宿主按 `editor.selectionGranularity || plot.nodeDraft` 组合） */
   nodeMenuEnabled?: boolean | undefined;
   /** W22 起草本章：宿主动作（未接线时菜单项禁用，不臆造链路） */
   onDraftChapter?: ((nodeId: string) => void | Promise<void>) | undefined;
