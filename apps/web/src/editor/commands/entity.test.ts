@@ -1,13 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SelectionCharacterEntry, SelectionKnowledgeEntry } from '@storyforge/contracts';
 import type { EditorCommandContext, EditorCommandHost } from '../types';
-import { createEntityCommands, characterCandidateLabel, orderedCharacters } from './entity';
+import { filterEntitySearchOptions } from '../context-menu/entity-search';
+import {
+  CHARACTER_SEARCH_ITEM_ID,
+  characterCandidateLabel,
+  characterSearchOptions,
+  createEntityCommands,
+  orderedCharacters
+} from './entity';
 
-const character = (name: string, identity: string | null): SelectionCharacterEntry => ({
+const character = (name: string, identity: string | null, aliases: string[] = []): SelectionCharacterEntry => ({
   id: crypto.randomUUID(),
   name,
   identity,
-  aliases: [],
+  aliases,
   last_appearance: null
 });
 
@@ -38,8 +45,9 @@ function makeContext(options: {
     recommendation: {
       type: characters.length > 0 ? 'name' : entries.length > 0 ? 'setting' : 'description',
       confidence: 1,
-      character_ids: characters.map((entry) => entry.id),
-      knowledge_entry_ids: entries.map((entry) => entry.id),
+      // 与 semantic.ts 口径一致：推荐 id 最多 5 个（全量索引仍全量下发）
+      character_ids: characters.slice(0, 5).map((entry) => entry.id),
+      knowledge_entry_ids: entries.slice(0, 5).map((entry) => entry.id),
       passed_threshold: options.passed ?? true,
       skipped: false
     },
@@ -146,5 +154,90 @@ describe('W22 实体联动命令', () => {
   it('命令成本均为短（只读/本地动作）', () => {
     for (const command of commands) expect(command.cost).toBe('short');
     for (const command of commands) expect(command.recommended).toBe(true);
+  });
+});
+
+/** 全量角色索引夹具：第 57 名带别名、每 10 名带身份（用于 >50 的定位场景） */
+function roster(count: number): SelectionCharacterEntry[] {
+  return Array.from({ length: count }, (_, index) => {
+    const entry = character(
+      `角色${String(index + 1).padStart(2, '0')}`,
+      index % 10 === 0 ? '掌门' : null,
+      index === 56 ? ['策老'] : []
+    );
+    return entry;
+  });
+}
+
+describe('D-2=C 角色子菜单「搜索优先」', () => {
+  it('全量索引 >50：首项「搜索角色…」，推荐仍只保留 5 条', () => {
+    const entries = roster(60);
+    const ctx = makeContext({ characters: entries, host: { openCharacterCard: vi.fn() } });
+
+    const children = byId('character.card').childItems!(ctx);
+    expect(children[0]).toMatchObject({
+      id: CHARACTER_SEARCH_ITEM_ID,
+      label: '搜索角色…',
+      available: true,
+      hidden: false
+    });
+    // 全量索引进搜索面板（零请求），推荐候选仍是 5 条
+    expect(children[0]!.search?.options).toHaveLength(60);
+    expect(children[0]!.search?.parentId).toBe('character.card');
+    expect(orderedCharacters(ctx)).toHaveLength(5);
+    expect(children.slice(1)).toHaveLength(5);
+    expect(children[1]!.label).toBe('角色01 · 掌门');
+    // 第 6 名及以后只能通过搜索定位
+    expect(children.slice(1).map((child) => child.entityId)).not.toContain(entries[56]!.id);
+  });
+
+  it('全量索引 >50：搜索可按名字 / 别名 / 身份命中', () => {
+    const entries = roster(60);
+    const options = characterSearchOptions(entries);
+
+    expect(filterEntitySearchOptions(options, '角色57')).toEqual([
+      { id: entries[56]!.id, label: '角色57', keywords: ['角色57', '策老'] }
+    ]);
+    expect(filterEntitySearchOptions(options, '策老').map((option) => option.id)).toEqual([entries[56]!.id]);
+    expect(filterEntitySearchOptions(options, '掌门')).toHaveLength(6);
+    expect(filterEntitySearchOptions(options, '掌门')[0]!.label).toBe('角色01 · 掌门');
+    expect(filterEntitySearchOptions(options, '查无此人')).toEqual([]);
+  });
+
+  it('全量索引 ≤5：不出现搜索项，候选与改造前逐字节一致', () => {
+    const five = roster(5);
+    const fiveCtx = makeContext({ characters: five, host: { openCharacterCard: vi.fn() } });
+    const fiveChildren = byId('character.card').childItems!(fiveCtx);
+    expect(fiveChildren.map((child) => child.id)).toEqual(
+      five.map((entry) => `character.card:${entry.id}`)
+    );
+    expect(fiveChildren.some((child) => child.search)).toBe(false);
+
+    const twoCtx = makeContext({ characters: five.slice(0, 2), host: { openCharacterCard: vi.fn() } });
+    expect(byId('character.card').childItems!(twoCtx)).toHaveLength(2);
+
+    // 单候选：改造前不出子菜单，改造后同样不出
+    const oneCtx = makeContext({ characters: five.slice(0, 1), host: { openCharacterCard: vi.fn() } });
+    expect(byId('character.card').childItems!(oneCtx)).toEqual([]);
+  });
+
+  it('零候选 / 索引缺失：不出现搜索项也不出子菜单', () => {
+    const empty = makeContext({});
+    expect(byId('character.card').childItems!(empty)).toEqual([]);
+    const noIndex: EditorCommandContext = { ...makeContext({}), selectionEntities: undefined };
+    expect(byId('character.card').childItems!(noIndex)).toEqual([]);
+  });
+
+  it('5 条推荐行为不回归：标签、payload 与子项顺序保持原样', () => {
+    const entries = roster(5);
+    const openCharacterCard = vi.fn();
+    const ctx = makeContext({ characters: entries, host: { openCharacterCard } });
+
+    expect(byId('character.card').labelFor!(ctx)).toBe('打开角色卡：角色01 · 掌门');
+    void byId('character.card').run(ctx);
+    expect(openCharacterCard).toHaveBeenCalledWith({
+      id: entries[0]!.id,
+      candidates: entries.map((entry) => ({ id: entry.id, label: characterCandidateLabel(entry) }))
+    });
   });
 });

@@ -156,3 +156,29 @@
   color: var(--text-tertiary);
   font-size: var(--fs-small);
 }
+
+/* W22 实体子菜单「搜索优先」（D-2=C）：就地替换子菜单的本地过滤面板 */
+.editor-entity-search {
+  min-width: 220px;
+  max-width: 320px;
+  max-height: min(70vh, 520px);
+  overflow: hidden;
+  padding: var(--sp-1);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-md, 0 12px 32px rgb(15 23 42 / 18%));
+  color: var(--text-primary);
+  font-size: var(--fs-small);
+}
+
+.editor-entity-search-count {
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--text-tertiary);
+  font-size: var(--fs-caption);
+}
+
+.editor-entity-search-list {
+  max-height: min(50vh, 360px);
+  overflow-y: auto;
+}

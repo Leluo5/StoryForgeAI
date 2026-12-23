@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { MenuCloseReason, MenuGroupModel, MenuItemModel, SelectionSnapshot } from '../types';
+import type { EntitySearchModel, MenuCloseReason, MenuGroupModel, MenuItemModel, SelectionSnapshot } from '../types';
 import { placeMenu, placeSubmenu, type AnchorRect, type Size } from '../lib/place-menu';
+import { EntitySearchSurface } from './entity-search';
 import { MenuSurface } from './menu-surface';
 
 // ───────────────────────────── 菜单 Portal（T07） ─────────────────────────────
@@ -68,6 +69,8 @@ export function EditorContextMenuPortal({
   const [activeSubmenuId, setActiveSubmenuId] = useState<string | null>(null);
   // 子菜单是否由键盘打开（决定是否抢焦点，C-08/C-09）
   const [submenuFocus, setSubmenuFocus] = useState(false);
+  // W22 实体子菜单「搜索优先」：展开本地过滤面板时持有全量候选（D-2=C）
+  const [entitySearch, setEntitySearch] = useState<EntitySearchModel | null>(null);
   // 动作结果播报（A-05）：菜单关闭后仍保留，供读屏播报
   const [announcement, setAnnouncement] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
@@ -89,6 +92,7 @@ export function EditorContextMenuPortal({
       setQuery('');
       setActiveSubmenuId(null);
       setSubmenuFocus(false);
+      setEntitySearch(null);
       setAnnouncement('');
     }
     clearHoverTimer();
@@ -201,6 +205,13 @@ export function EditorContextMenuPortal({
 
   const handleInvoke = useCallback(
     (item: MenuItemModel) => {
+      // W22「搜索优先」（D-2=C）：搜索项不执行命令，在菜单内展开本地过滤面板
+      if (item.search) {
+        // 已进入输入态：返回候选列表时由 MenuSurface 恢复焦点（键盘可继续操作）
+        setSubmenuFocus(true);
+        setEntitySearch(item.search);
+        return;
+      }
       restoreRef.current?.();
       // A-05：动作结果经 aria-live 播报（失败提示由命令层 Toast 承担）
       setAnnouncement(`已执行：${item.label}`);
@@ -217,6 +228,11 @@ export function EditorContextMenuPortal({
     if (!parentGroup || !parent?.children?.length) return null;
     return { label: parent.label, items: parent.children };
   }, [activeSubmenuId, groups]);
+
+  // W22「搜索优先」：切换 / 收起子菜单时退出搜索面板（面板只在当前子菜单内有效）
+  useEffect(() => {
+    setEntitySearch(null);
+  }, [activeSubmenuId]);
 
   if (!open || !snapshot || !anchor) {
     // DoD D07：菜单不残留；播报节点独立保留（A-05），供读屏收到已关闭动作结果
@@ -262,17 +278,27 @@ export function EditorContextMenuPortal({
               style={submenuPosition ? { top: submenuPosition.top, left: submenuPosition.left } : undefined}
               data-placement={submenuPosition?.placement}
             >
-              <MenuSurface
-                groups={[{ id: 'edit', label: submenu.label, items: submenu.items }]}
-                searchActive={false}
-                query=""
-                onQueryChange={() => {}}
-                onClose={handleClose}
-                onEscape={closeSubmenu}
-                onBack={closeSubmenu}
-                onInvoke={handleInvoke}
-                autoFocus={submenuFocus}
-              />
+              {entitySearch ? (
+                // W22「搜索优先」：子菜单在就地切换为本地过滤面板（不产生三级菜单）
+                <EntitySearchSurface
+                  model={entitySearch}
+                  onInvoke={handleInvoke}
+                  onBack={() => setEntitySearch(null)}
+                  onClose={handleClose}
+                />
+              ) : (
+                <MenuSurface
+                  groups={[{ id: 'edit', label: submenu.label, items: submenu.items }]}
+                  searchActive={false}
+                  query=""
+                  onQueryChange={() => {}}
+                  onClose={handleClose}
+                  onEscape={closeSubmenu}
+                  onBack={closeSubmenu}
+                  onInvoke={handleInvoke}
+                  autoFocus={submenuFocus}
+                />
+              )}
             </div>
           )}
         </div>,

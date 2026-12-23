@@ -1,0 +1,189 @@
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import type {
+  CommandId,
+  EntitySearchModel,
+  EntitySearchOption,
+  MenuCloseReason,
+  MenuItemModel
+} from '../types';
+
+// ───────────────────────────── 实体子菜单「搜索优先」面板（D-2=C） ─────────────────────────────
+// 真源：写作工作台-规格闭环规划方案 §3.4 D-2=C。
+// 边界：
+//  - 只过滤菜单打开瞬间拿到的全量索引（零请求、零契约变更）；
+//  - 保留菜单既有键盘模型：↑/↓ 移动、Enter 确认、Esc/← 返回候选列表；
+//  - 读屏：搜索框以 aria-activedescendant 指向当前项，命中数量经 aria-live 播报；
+//  - 无命中给出明确空态，不做静默回退。
+
+/** 本地过滤：名字 / 别名 / 身份（不区分大小写的包含匹配；空查询返回全量） */
+export function filterEntitySearchOptions(
+  options: readonly EntitySearchOption[],
+  query: string
+): EntitySearchOption[] {
+  const keyword = query.trim().toLowerCase();
+  if (!keyword) return [...options];
+  return options.filter((option) =>
+    option.keywords.some((text) => text.toLowerCase().includes(keyword))
+  );
+}
+
+/** 命中数量文案（可见 + 读屏共用） */
+export function entitySearchCountLabel(count: number): string {
+  return `匹配 ${count} 个角色`;
+}
+
+/** 候选 → 菜单项（回查父命令，以 entityId 携带目标） */
+function toMenuItem(model: EntitySearchModel, option: EntitySearchOption): MenuItemModel {
+  return {
+    id: `${model.parentId}:${option.id}` as CommandId,
+    label: option.label,
+    available: true,
+    hidden: false,
+    parentId: model.parentId,
+    entityId: option.id
+  };
+}
+
+export interface EntitySearchSurfaceProps {
+  /** 搜索面板模型（全量候选 + 空态文案） */
+  model: EntitySearchModel;
+  /** 选中候选：由 Portal 走父命令（携带 entityId） */
+  onInvoke: (item: MenuItemModel) => void;
+  /** 返回候选列表（Esc / ← / 返回按钮） */
+  onBack: () => void;
+  /** Tab 退出菜单（与菜单既有 Tab 关闭口径一致） */
+  onClose?: ((reason?: MenuCloseReason) => void) | undefined;
+  /** 挂载时聚焦搜索框 */
+  autoFocus?: boolean;
+}
+
+/**
+ * 搜索面板：输入即本地过滤，↑/↓ 循环移动高亮，Enter 确认，Esc/← 返回。
+ * 输入法组合期间不拦截按键（回车用于上屏，不触发选中）。
+ */
+export function EntitySearchSurface({
+  model,
+  onInvoke,
+  onBack,
+  onClose,
+  autoFocus = true
+}: EntitySearchSurfaceProps) {
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const countId = `${listId}-count`;
+  const activeOptionId = (id: string): string => `${listId}-option-${id}`;
+
+  const matches = useMemo(() => filterEntitySearchOptions(model.options, query), [model.options, query]);
+  const active = matches[activeIndex] ?? null;
+
+  const move = (delta: number): void => {
+    if (matches.length === 0) return;
+    const next = (activeIndex + delta + matches.length) % matches.length;
+    setActiveIndex(next);
+    const target = matches[next];
+    const element = target
+      ? listRef.current?.querySelector<HTMLElement>(`[data-entity-search-item="${target.id}"]`)
+      : null;
+    element?.scrollIntoView?.({ block: 'nearest' });
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    // 输入法组合中（中文拼音上屏）不拦截按键
+    if (event.nativeEvent.isComposing) return;
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        move(1);
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        move(-1);
+        break;
+      case 'Home':
+        event.preventDefault();
+        setActiveIndex(0);
+        break;
+      case 'End':
+        event.preventDefault();
+        if (matches.length > 0) setActiveIndex(matches.length - 1);
+        break;
+      case 'Enter':
+        event.preventDefault();
+        if (active) onInvoke(toMenuItem(model, active));
+        break;
+      case 'Escape':
+      case 'ArrowLeft':
+        event.preventDefault();
+        onBack();
+        break;
+      case 'Tab':
+        onClose?.('tab');
+        break;
+      default:
+        break;
+    }
+  };
+
+  return (
+    <div
+      className="editor-entity-search"
+      role="group"
+      aria-label={model.label}
+      onKeyDown={handleKeyDown}
+    >
+      <input
+        className="editor-menu-search"
+        role="searchbox"
+        type="search"
+        aria-label={model.label}
+        aria-controls={listId}
+        aria-describedby={countId}
+        aria-activedescendant={active ? activeOptionId(active.id) : undefined}
+        placeholder={`${model.label}（名字 / 别名 / 身份）`}
+        value={query}
+        autoFocus={autoFocus}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          // 输入即从首个命中重新开始，避免高亮停在上一次过滤的残留下标
+          setActiveIndex(0);
+        }}
+      />
+      <p
+        className={matches.length === 0 ? 'editor-menu-empty' : 'editor-entity-search-count'}
+        id={countId}
+        role="status"
+        aria-live="polite"
+        data-entity-search-count
+      >
+        {matches.length === 0 ? model.emptyLabel : entitySearchCountLabel(matches.length)}
+      </p>
+      <div
+        className="editor-entity-search-list"
+        id={listId}
+        role="listbox"
+        aria-label={model.label}
+        ref={listRef}
+      >
+        {matches.map((option, index) => (
+          <div
+            key={option.id}
+            id={activeOptionId(option.id)}
+            role="option"
+            aria-selected={index === activeIndex}
+            data-entity-search-item={option.id}
+            className={`editor-menu-item${index === activeIndex ? ' is-active' : ''}`}
+            onMouseEnter={() => setActiveIndex(index)}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => onInvoke(toMenuItem(model, option))}
+          >
+            <span className="editor-menu-item-label">{option.label}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default EntitySearchSurface;
