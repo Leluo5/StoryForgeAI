@@ -142,6 +142,7 @@ import { generationSelectionStore } from './generation-selection';
 import type { GenerationSelectionItem } from './generation-selection';
 import { buildKnowledgePack } from './knowledge-pack';
 import { RecommendationPanel } from './recommendation/recommendation-panel';
+import { sceneCharacterIdsForChapter } from './recommendation/scene-characters';
 import { AgentPanel } from '../agent/agent-panel';
 import { PlotWorkspace, PlotStoreProvider } from '../plot/plot-workspace';
 import { PlotInspector } from '../plot/plot-inspector';
@@ -1223,15 +1224,24 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const injectionEnabled = readAllFeatureFlags()['knowledge-injection'];
   // M-Rec-1 T01：智能推荐开关（recommendation.v1 默认关闭，灰度按作者开启，T08）
   const recommendEnabled = readFeatureFlag('knowledge.recommend');
-  // 推荐上下文版本号：章节切换即触发面板防抖刷新（T06 将补全 work/chapter tags 与出场角色采集）
+  // D-4=B：当前场景角色取「选区索引里最近出场章节 = 当前章节」的角色（去重、保持索引顺序），
+  // 供推荐请求填 scene_character_ids；text_window 按 D-4=B 暂不填。
+  // 开关关闭时不请求、不读缓存（与改造前一致）；索引数据源复用选区索引，不新增接口。
+  const recommendSceneIndex = useSelectionIndex(workId, recommendEnabled);
+  const sceneCharacterIds = useMemo(
+    () => sceneCharacterIdsForChapter(recommendSceneIndex?.characters, activeChapterId),
+    [recommendSceneIndex, activeChapterId]
+  );
+  const sceneCharacterKey = sceneCharacterIds.join(',');
+  // 推荐上下文版本号：章节切换或场景角色集合变化即触发面板防抖刷新
   const recommendContextVersion = useMemo(() => {
     let hash = 0;
-    const key = `${workId}:${chapterId}`;
+    const key = `${workId}:${activeChapterId}:${sceneCharacterKey}`;
     for (let index = 0; index < key.length; index += 1) {
       hash = (hash * 31 + key.charCodeAt(index)) >>> 0;
     }
     return hash;
-  }, [workId, chapterId]);
+  }, [workId, activeChapterId, sceneCharacterKey]);
   // 本轮「已选待带入条目」store 订阅（跨抽屉与工作台的共享单例）
   const generationSelection = useSyncExternalStore(
     useCallback((listener) => generationSelectionStore.subscribe(listener), []),
@@ -2068,10 +2078,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         {recommendEnabled
           ? <RecommendationPanel
             workId={workId}
-            chapterId={chapterId || null}
+            chapterId={activeChapterId || null}
             surface="editor"
             enabled={recommendEnabled}
-            context={{ sceneCharacterIds: [] }}
+            context={{ sceneCharacterIds }}
             contextVersion={recommendContextVersion}
             onOpen={(entryId) => openKnowledgeDrawer(entryId)}
             onEnterContent={() => openKnowledgeDrawer()}

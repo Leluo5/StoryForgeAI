@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { Chapter, TreeResponse } from '@storyforge/contracts';
 import { createEmptyDocument } from '@storyforge/editor-schema';
 import { WorkbenchRoute, type WorkbenchClient } from './workbench-page';
@@ -528,5 +528,106 @@ describe('WorkbenchRoute W19 工作台六项接入', () => {
     expect(urls.some((url) => url.includes('/annotations'))).toBe(false);
     expect(screen.queryByRole('heading', { name: '批注' })).toBeNull();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('WorkbenchPage 推荐上下文接线（D-4=B）', () => {
+  const otherChapterId = crypto.randomUUID();
+  const inChapter = {
+    id: crypto.randomUUID(),
+    name: '沈青',
+    identity: null,
+    aliases: [],
+    last_appearance: { chapter_id: chapterId, chapter_title: '第一章', chapter_position: 0 }
+  };
+  const outOfChapter = {
+    id: crypto.randomUUID(),
+    name: '陆离',
+    identity: null,
+    aliases: [],
+    last_appearance: { chapter_id: otherChapterId, chapter_title: '第二章', chapter_position: 1 }
+  };
+
+  function envelope(payload: unknown): Response {
+    return new Response(JSON.stringify({ data: payload, request_id: 'req-rec-ctx' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  }
+
+  function stubFetch(characters: unknown[]): { fetchMock: Mock; urls: string[] } {
+    const urls: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+      const url = String(input);
+      urls.push(url);
+      if (url.includes('/characters/index')) {
+        return envelope({
+          work_id: workId, version: '1', thresholds: { semantic: 0.6, name: 0.7 }, characters
+        });
+      }
+      if (url.includes('/knowledge/index')) {
+        return envelope({ work_id: workId, version: '1', thresholds: { semantic: 0.6, name: 0.7 }, entries: [] });
+      }
+      if (url.endsWith('/recommend')) {
+        return envelope({ req_id: 'server-req', items: [], pool_size: 0, degraded: false, reasons: [], empty_reason: 'no_hint' });
+      }
+      return envelope({});
+    });
+    return { fetchMock, urls };
+  }
+
+  function recommendBody(fetchMock: Mock): Record<string, unknown> {
+    const call = fetchMock.mock.calls.find(([input]) => String(input).endsWith('/recommend'));
+    expect(call).toBeDefined();
+    return JSON.parse(String((call?.[1] as RequestInit | undefined)?.body)) as Record<string, unknown>;
+  }
+
+  it('场景有角色时请求体携带去重后的当前章节角色，text_window 为空', async () => {
+    localStorage.setItem('knowledge.recommend', '1');
+    const { fetchMock } = stubFetch([inChapter, outOfChapter, inChapter]);
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      renderPage(client());
+      await screen.findByRole('heading', { name: '深链作品' });
+      await userEvent.click(await screen.findByRole('button', { name: /智能推荐/ }));
+      await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/recommend'))).toBe(true));
+      const body = recommendBody(fetchMock);
+      expect(body.scene_character_ids).toEqual([inChapter.id]);
+      expect(body.text_window).toBe('');
+      expect(body.chapter_id).toBe(chapterId);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('当前章节无已识别角色时保持空数组（与改造前一致）', async () => {
+    localStorage.setItem('knowledge.recommend', '1');
+    const { fetchMock } = stubFetch([outOfChapter]);
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      renderPage(client());
+      await screen.findByRole('heading', { name: '深链作品' });
+      await userEvent.click(await screen.findByRole('button', { name: /智能推荐/ }));
+      await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/recommend'))).toBe(true));
+      const body = recommendBody(fetchMock);
+      expect(body.scene_character_ids).toEqual([]);
+      expect(body.text_window).toBe('');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('推荐开关关闭时不请求推荐与角色索引（改造前行为）', async () => {
+    const { fetchMock, urls } = stubFetch([inChapter]);
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      renderPage(client());
+      await screen.findByRole('heading', { name: '深链作品' });
+      expect(screen.getByText(/智能推荐未开启/)).toBeInTheDocument();
+      expect(urls.some((url) => url.endsWith('/recommend'))).toBe(false);
+      expect(urls.some((url) => url.includes('/characters/index'))).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

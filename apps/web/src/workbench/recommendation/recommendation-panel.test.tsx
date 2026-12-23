@@ -324,6 +324,36 @@ describe('RecommendationPanel', () => {
     expect(fetchRecommend.mock.calls.length).toBe(before + 1);
   });
 
+  it('D-4=B：请求体携带当前场景角色，text_window 保持为空；切换场景后随新角色刷新', async () => {
+    const first = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+    const { rerender } = renderPanel({ context: { textWindow: '', sceneCharacterIds: first } });
+    await openPanel();
+    const initial = fetchRecommend.mock.calls[0]![1] as { scene_character_ids: string[]; text_window: string };
+    expect(initial.scene_character_ids).toEqual(first);
+    expect(initial.text_window).toBe('');
+
+    // 切换场景：角色集合变化（contextVersion 递增）后按新集合重新请求
+    const next = ['33333333-3333-4333-8333-333333333333'];
+    rerender(
+      <RecommendationPanel
+        workId={WORK_ID}
+        chapterId={CHAPTER_ID}
+        surface="editor"
+        enabled
+        context={{ textWindow: '', sceneCharacterIds: next }}
+        contextVersion={2}
+        onOpen={() => {}}
+      />
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(CHARACTER_DEBOUNCE_MS);
+    });
+    await tick();
+    const latest = fetchRecommend.mock.calls.at(-1)![1] as { scene_character_ids: string[]; text_window: string };
+    expect(latest.scene_character_ids).toEqual(next);
+    expect(latest.text_window).toBe('');
+  });
+
   it('引用：走 createRefs 通路并上报 cite，成功后标「已引用」', async () => {
     renderPanel();
     await openPanel();
