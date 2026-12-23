@@ -10,6 +10,13 @@
 //   `X-Forwarded-For`（否则可伪造头绕过限流）；内网直连场景下 socket 地址即真实来源。
 // - 登录类端点同时按 IP 与邮箱账号双键计数：同 NAT 多标签页不互相挤占，单账号爆破仍被拦。
 // - 访问码 verify 另按「作品 + IP」计数，避免一个热门作品把全站体验入口打成 429。
+//
+// 多实例 / 部署边界（对外口径见 docs/02-技术与架构/接口契约.md §1.4）：
+// - 计数在 Redis，同部署多实例共享同一键空间，配额是全局口径，扩容不放大配额。
+// - 固定窗口而非滑动窗口，窗口边界最多 2×max 瞬时通过；多键逐个 INCR 非原子，极端并发允许少量越界。
+// - Redis 不可达时退出本函数契约：每个实例各自降级放行，限流整体失效（不是各算一份配额）。
+// - 未开启 trust proxy，前置 Nginx 反向代理会让所有访客退化为同一代理 IP（IP 维度变全局单桶），
+//   公网多作者部署前必须另行评估取 IP 口径，不能直接沿用当前默认阈值。
 import { HttpException, HttpStatus, Logger } from '@nestjs/common';
 import type Redis from 'ioredis';
 import { env } from '../config/env';
