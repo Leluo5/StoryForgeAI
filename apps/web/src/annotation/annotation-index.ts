@@ -5,6 +5,7 @@
 //     range 锚点按 offsetBase（doc / paragraph）换算，评论无 pid 时用文档偏移反查段落；
 //   - 用锚点摘录校验原文，不一致标 stale（D19：stale 评论不显示边注点）；
 //   - 多段覆盖：≤5 段时每段一个边注点，超过 5 段只在起止段显示，避免长评论刷屏；
+//   - 段落索引按文档缓存 + 未变块结构共享，编辑后只重算被改块（F-03）；
 //   - 不修改 doc、不产生 transaction；服务端不解析位置，全部在前端完成。
 import type { AnnotationKind, AnnotationRef } from '@storyforge/contracts';
 import type { Node } from 'prosemirror-model';
@@ -68,17 +69,93 @@ export function emptyAnnotationCounts(): AnnotationCounts {
   };
 }
 
-/** 建立段落 pid → 文档区间索引（一次遍历） */
-export function buildParagraphIndex(doc: Node): ParagraphIndex {
-  const paragraphs: ParagraphRange[] = [];
-  doc.descendants((node, pos) => {
-    if (!PID_BLOCK_TYPES.has(node.type.name)) return true;
-    const pid = typeof node.attrs.pid === 'string' ? (node.attrs.pid as string) : null;
+/** 子树内段落（偏移相对子树内容起点，便于换位置后直接平移） */
+interface RelativeParagraphRange {
+  pid: string;
+  from: number;
+  to: number;
+  text: string;
+}
+
+interface SubtreeIndexEntry {
+  /** 上次物化时的内容起点（绝对位置） */
+  base: number;
+  relative: readonly RelativeParagraphRange[];
+  /** 按 base 算好的绝对区间；base 不变时直接复用，避免重复建对象 */
+  absolute: readonly ParagraphRange[];
+}
+
+/** 同一文档实例只建一次索引（ProseMirror 文档不可变，doc 身份即内容身份） */
+const documentIndexCache = new WeakMap<Node, ParagraphIndex>();
+
+/** 块级子树缓存：编辑只换掉个别块，未变块直接复用相对偏移与文本 */
+const subtreeIndexCache = new WeakMap<Node, SubtreeIndexEntry>();
+
+function pidOf(node: Node): string | null {
+  if (!PID_BLOCK_TYPES.has(node.type.name)) return null;
+  const pid = node.attrs.pid;
+  return typeof pid === 'string' && pid !== '' ? pid : null;
+}
+
+/** 采集子树内的 pid 段落，偏移以子树内容起点为 0（与全文遍历同一口径） */
+function collectRelativeRanges(node: Node): RelativeParagraphRange[] {
+  const ranges: RelativeParagraphRange[] = [];
+  node.descendants((child, pos) => {
+    if (!PID_BLOCK_TYPES.has(child.type.name)) return true;
+    const pid = pidOf(child);
+    // 段落 / 标题内不再嵌套带 pid 的块，无需继续下钻
     if (!pid) return false;
-    paragraphs.push({ pid, from: pos + 1, to: pos + 1 + node.content.size, text: node.textContent });
+    ranges.push({ pid, from: pos + 1, to: pos + 1 + child.content.size, text: child.textContent });
     return false;
   });
-  return { paragraphs, byPid: new Map(paragraphs.map((paragraph) => [paragraph.pid, paragraph])) };
+  return ranges;
+}
+
+/** 取子树段落的绝对区间：同块同起点复用，起点变化只平移偏移（不重算 textContent） */
+function subtreeRanges(node: Node, base: number): readonly ParagraphRange[] {
+  const cached = subtreeIndexCache.get(node);
+  if (cached && cached.base === base) return cached.absolute;
+  const relative = cached ? cached.relative : collectRelativeRanges(node);
+  const absolute = relative.map((range) => ({
+    pid: range.pid,
+    from: base + range.from,
+    to: base + range.to,
+    text: range.text
+  }));
+  subtreeIndexCache.set(node, { base, relative, absolute });
+  return absolute;
+}
+
+/**
+ * 建立段落 pid → 文档区间索引。
+ * 同文档实例命中缓存；文档变更时按块结构共享增量重建——只有被编辑的块重算文本，
+ * 其余块复用上次的相对偏移，整篇不再逐段重跑 `textContent`（F-03）。
+ */
+export function buildParagraphIndex(doc: Node): ParagraphIndex {
+  const cached = documentIndexCache.get(doc);
+  if (cached) return cached;
+  const paragraphs: ParagraphRange[] = [];
+  const content = doc.content;
+  let pos = 0;
+  for (let i = 0; i < content.childCount; i += 1) {
+    const child = content.child(i);
+    const start = pos;
+    pos += child.nodeSize;
+    if (PID_BLOCK_TYPES.has(child.type.name)) {
+      const pid = pidOf(child);
+      // 段落 / 标题内不再嵌套带 pid 的块，取到文本即可，不必下钻
+      if (pid) paragraphs.push({ pid, from: start + 1, to: start + 1 + child.content.size, text: child.textContent });
+      continue;
+    }
+    if (child.content.size === 0) continue;
+    for (const range of subtreeRanges(child, start + 1)) paragraphs.push(range);
+  }
+  const index: ParagraphIndex = {
+    paragraphs,
+    byPid: new Map(paragraphs.map((paragraph) => [paragraph.pid, paragraph]))
+  };
+  documentIndexCache.set(doc, index);
+  return index;
 }
 
 /** 文档位置反查段落：命中位置所在段；越界时取最近的段（保证评论偏移可降级解析） */
@@ -198,21 +275,41 @@ function locateAnnotation(index: ParagraphIndex, doc: Node, ref: AnnotationRef):
   return { paragraphs: [], stale: false, startOffset: 0, endOffset: 0 };
 }
 
+/** 聚合时的段落裁剪区间（文档位置）；缺省聚合全篇 */
+export interface ParagraphFilterRange {
+  from: number;
+  to: number;
+}
+
+export interface IndexAnnotationsOptions {
+  /** 只聚合与该区间相交的段落（边注点按视口裁剪）；缺省聚合全篇 */
+  range?: ParagraphFilterRange | undefined;
+}
+
+function intersectsRange(paragraph: ParagraphRange, range: ParagraphFilterRange): boolean {
+  // 空段落（from === to）按点判断；非空段落按区间相交
+  return paragraph.to >= range.from && paragraph.from <= range.to;
+}
+
 /**
  * 按段落聚合批注（纯函数）。
  * counts/total 只统计 active 且非 stale 的批注；refs 保留全部命中项供面板筛选。
+ * 传 `options.range` 时只聚合与该区间相交的段落，视口外的段落不建对象（边注点路径）。
  */
 export function indexAnnotations(
   doc: Node,
   annotations: readonly AnnotationRef[],
-  index: ParagraphIndex = buildParagraphIndex(doc)
+  index: ParagraphIndex = buildParagraphIndex(doc),
+  options: IndexAnnotationsOptions = {}
 ): Map<string, ParagraphAnnotations> {
+  const range = options.range;
   const result = new Map<string, ParagraphAnnotations>();
   for (const ref of annotations) {
     const located = locateAnnotation(index, doc, ref);
     if (located.paragraphs.length === 0) continue;
     const active = ref.state === 'active' && !ref.stale && !located.stale;
     for (const paragraph of located.paragraphs) {
+      if (range && !intersectsRange(paragraph, range)) continue;
       let group = result.get(paragraph.pid);
       if (!group) {
         group = {
