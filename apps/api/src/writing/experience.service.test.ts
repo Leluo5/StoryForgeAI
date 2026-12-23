@@ -1,6 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createHmac } from 'node:crypto';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import type { HttpException } from '@nestjs/common';
 import type { Response } from 'express';
+import type { DataSource } from 'typeorm';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
 import { WorkEntity } from '../database/work.entity';
 import {
@@ -193,5 +196,73 @@ describe('体验令牌密钥（T1.1 / D-4=A）', () => {
     expect(secret).toMatch(/^[0-9a-f]{64}$/);
     // 同进程内稳定复用（否则一次 verify 的 token 在下一次 chat 就失效）
     expect(resolveExperienceTokenSecret()).toBe(secret);
+  });
+});
+
+describe('显式配置 EXPERIENCE_TOKEN_SECRET 时（T1.1 / D-4=A）', () => {
+  const SECRET_CURRENT = 'a1b2c3d4'.repeat(8);
+  const SECRET_ROTATED = 'e5f6a7b8'.repeat(8);
+  const work = {
+    id: crypto.randomUUID(),
+    is_public: true,
+    access_code: 'SUN',
+    coze_bot_id: null,
+    pat_token: null
+  } as WorkEntity;
+
+  afterEach(() => {
+    delete process.env.EXPERIENCE_TOKEN_SECRET;
+    vi.resetModules();
+  });
+
+  /**
+   * 密钥在 env 解析时读取，只有重新导入模块图才会生效，故 resetModules 后动态导入。
+   * DataSource 用替身：本组只验证令牌签发与校验，不落库。
+   */
+  async function loadService(secret: string): Promise<ExperienceService> {
+    process.env.EXPERIENCE_TOKEN_SECRET = secret;
+    vi.resetModules();
+    const mod = await import('./experience.service');
+    const dataSource = { getRepository: () => ({ findOneBy: async () => work }) } as unknown as DataSource;
+    return new mod.ExperienceService(dataSource);
+  }
+
+  function chatParams(accessToken: string) {
+    return {
+      workId: work.id,
+      input: { user_id: 'visitor_1', message: 'hi', conversation_id: null },
+      accessToken,
+      response: mockResponse().response
+    };
+  }
+
+  it('按配置密钥签发并可校验；轮换密钥后旧令牌 403', async () => {
+    const withCurrent = await loadService(SECRET_CURRENT);
+    const verified = await withCurrent.verifyAccess(work.id, { access_code: 'SUN' });
+    const token = verified.token as string;
+    expect(token).toBeTruthy();
+
+    // 签名密钥取自 env，而不是进程级随机密钥
+    const [tokenWorkId, tokenExpiresAt, signature] = token.split('.');
+    expect(tokenWorkId).toBe(work.id);
+    expect(signature).toBe(
+      createHmac('sha256', SECRET_CURRENT).update(`${tokenWorkId}.${tokenExpiresAt}`).digest('hex')
+    );
+
+    // 校验通过：越过访问码闸门，落到「未配置对话能力」（不是 403）
+    await expect(withCurrent.chatStream(chatParams(token))).rejects.toThrow('该作品未配置对话能力');
+
+    // 轮换密钥后旧令牌签名不匹配，按 403 拒绝
+    const withRotated = await loadService(SECRET_ROTATED);
+    let status: number | undefined;
+    let message = '';
+    try {
+      await withRotated.chatStream(chatParams(token));
+    } catch (error) {
+      status = (error as HttpException).getStatus();
+      message = (error as Error).message;
+    }
+    expect(status).toBe(403);
+    expect(message).toBe('需要验证访问码');
   });
 });
