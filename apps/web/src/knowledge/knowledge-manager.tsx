@@ -22,6 +22,8 @@ import {
   type KnowledgeTypeGroup
 } from '@storyforge/contracts';
 import { knowledgeClient } from './knowledge-client';
+import { KnowledgeSearchBar } from './knowledge-search-bar';
+import type { ResolvedKnowledgeQuery } from './knowledge-query';
 import { knowledgeInitialState, knowledgeReducer, knowledgeErrorMessage, appendKnowledgeEntries, type KnowledgeState } from './knowledge-state';
 import { readFeatureFlag } from '../editor/feature-flags';
 import { TagManager } from './tag-manager';
@@ -1130,6 +1132,16 @@ export function KnowledgeManager(): JSX.Element {
     setReferenceError(undefined);
   }, [urlWorkId]);
 
+  // T1.1 检索语法：前缀解析结果落到既有筛选状态。类型/标签面板目前均为单值，
+  // 同名多值取首个（与面板展示一致），不另开契约字段。
+  const handleSearchQuery = useCallback((query: ResolvedKnowledgeQuery) => {
+    setKeyword(query.keyword);
+    const type = query.types[0];
+    if (type !== undefined) setActiveType(type);
+    const tagId = query.tagIds[0];
+    if (tagId !== undefined) setActiveTag(tagId);
+  }, []);
+
   const handleToggleFavorite = useCallback((detail: KnowledgeEntryDetail) => {
     knowledgeClient.setEntryFlags(detail.id, { favorite: !detail.favorite }).catch(() => {
       // 静默失败，保持一致性由下次加载修正
@@ -1914,13 +1926,16 @@ export function KnowledgeManager(): JSX.Element {
           {paneIsLibrary ? (
             <>
               <div className="kb-mgr__toolbar">
-                <input
-                  type="search"
-                  className="kb-mgr__toolbar-search"
-                  placeholder="关键词搜索…"
-                  value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
-                  aria-label="列表关键词"
+                <KnowledgeSearchBar
+                  key={`${effectiveScope}|${workId ?? ''}`}
+                  inputId="kb-mgr-list-search"
+                  label="列表关键词"
+                  placeholder="关键词搜索…（支持 tag: / type:）"
+                  inputClassName="kb-mgr__toolbar-search"
+                  initialValue={keyword}
+                  onSearch={handleSearchQuery}
+                  scope={effectiveScope}
+                  {...(workId !== undefined ? { workId } : {})}
                 />
                 <select
                   className="kb-mgr__select"

@@ -1,0 +1,73 @@
+/* 知识库检索栏（T1.1 / T1.3）：输入框 + 清空 + 最近搜索下拉 */
+.knowledge-search-bar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1, 4px);
+}
+
+.knowledge-search-bar__recent {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  min-width: 200px;
+  max-width: 320px;
+  padding: var(--sp-2, 8px);
+  background: var(--bg-secondary, #fff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: var(--radius-md, 8px);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+.knowledge-search-bar__recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2, 8px);
+  padding: 0 4px var(--sp-1, 4px);
+  color: var(--text-tertiary, #94a3b8);
+  font: var(--fw-medium, 500) var(--fs-caption, 12px) / 1.4 var(--font-sans, sans-serif);
+}
+
+.knowledge-search-bar__recent-clear {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary, #475569);
+  font: inherit;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm, 4px);
+}
+
+.knowledge-search-bar__recent-clear:hover {
+  background: var(--bg-tertiary, #f1f5f9);
+}
+
+.knowledge-search-bar__recent-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.knowledge-search-bar__recent-item {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm, 4px);
+  color: var(--text-primary, #0f172a);
+  font: var(--fs-body, 14px) / 1.4 var(--font-sans, sans-serif);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.knowledge-search-bar__recent-item:hover {
+  background: var(--bg-tertiary, #f1f5f9);
+}
