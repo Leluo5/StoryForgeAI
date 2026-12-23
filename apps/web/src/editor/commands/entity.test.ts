@@ -241,3 +241,63 @@ describe('D-2=C 角色子菜单「搜索优先」', () => {
     });
   });
 });
+
+/** T1.5 大索引夹具：120 个角色，前 30 名共用「云隐」前缀（前缀命中 30），其余为独立名字 */
+function largeRoster(): SelectionCharacterEntry[] {
+  const clan = Array.from({ length: 30 }, (_, index) =>
+    character(`云隐${String(index + 1).padStart(2, '0')}`, index % 3 === 0 ? '云隐弟子' : null)
+  );
+  const rest = Array.from({ length: 90 }, (_, index) =>
+    character(`散修${String(index + 1).padStart(2, '0')}`, null)
+  );
+  return [...clan, ...rest];
+}
+
+describe('T1.5 120 角色场景（D-2=C 搜索优先）', () => {
+  it('搜索项覆盖全量 120 条，推荐仍只保留 5 条，第 6 名及以后只能靠搜索定位', () => {
+    const entries = largeRoster();
+    expect(entries).toHaveLength(120);
+    const openCharacterCard = vi.fn();
+    const ctx = makeContext({ characters: entries, host: { openCharacterCard } });
+
+    const children = byId('character.card').childItems!(ctx);
+    // 首项搜索项 + 5 条推荐候选
+    expect(children).toHaveLength(6);
+    expect(children[0]).toMatchObject({ id: CHARACTER_SEARCH_ITEM_ID, label: '搜索角色…' });
+    expect(children[0]!.search?.options).toHaveLength(120);
+    expect(children.slice(1).map((child) => child.entityId)).toEqual(entries.slice(0, 5).map((entry) => entry.id));
+    // 第 6 名（下标 5）及之后不在推荐子菜单内
+    expect(children.slice(1).map((child) => child.entityId)).not.toContain(entries[5]!.id);
+
+    // payload 语义不变：id 取推荐首位，candidates 仍是 ≤5 的推荐候选
+    void byId('character.card').run(ctx);
+    expect(openCharacterCard).toHaveBeenCalledWith({
+      id: entries[0]!.id,
+      candidates: entries.slice(0, 5).map((entry) => ({ id: entry.id, label: characterCandidateLabel(entry) }))
+    });
+  });
+
+  it('前缀命中 30 个：第 6 名及以后（含第 30 名）可按名字精确定位', () => {
+    const entries = largeRoster();
+    const options = characterSearchOptions(entries);
+
+    const prefixHits = filterEntitySearchOptions(options, '云隐');
+    expect(prefixHits).toHaveLength(30);
+    expect(prefixHits.map((option) => option.id)).toEqual(entries.slice(0, 30).map((entry) => entry.id));
+
+    // 第 6 名与第 30 名（推荐子菜单都不可见）都能按名字唯一命中
+    expect(filterEntitySearchOptions(options, '云隐06').map((option) => option.id)).toEqual([entries[5]!.id]);
+    expect(filterEntitySearchOptions(options, '云隐30').map((option) => option.id)).toEqual([entries[29]!.id]);
+    // 身份同样参与过滤：只有每 3 名带「云隐弟子」
+    expect(filterEntitySearchOptions(options, '云隐弟子')).toHaveLength(10);
+  });
+
+  it('前缀命中 30 个：别名与身份仍可命中原角色（120 条索引不退化）', () => {
+    const entries = largeRoster();
+    entries[79] = { ...entries[79]!, aliases: ['策老'] };
+    const options = characterSearchOptions(entries);
+
+    expect(filterEntitySearchOptions(options, '策老').map((option) => option.id)).toEqual([entries[79]!.id]);
+    expect(filterEntitySearchOptions(options, '查无此人')).toEqual([]);
+  });
+});
