@@ -389,6 +389,44 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 .plot-generation-nodes label { display: flex; flex-direction: column; gap: 4px; font-size: 0.875rem; }
 .plot-generation-nodes input, .plot-generation-nodes select { min-height: 32px; }
 
+/* ── 自动建树草稿抽屉（D-4=A / T3.2）：倒序列表 + 加载更多 + 只读重开 ── */
+.plot-drafts {
+  display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3);
+  max-height: 360px; overflow-y: auto;
+  background: var(--bg-secondary); border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+.plot-drafts-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.plot-drafts-head h3 { margin: 0; font-size: 1rem; color: var(--text-primary); }
+.plot-drafts-error { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+.plot-drafts-list { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.plot-drafts-item {
+  display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center;
+  padding: var(--sp-1) var(--sp-2); background: var(--bg-tertiary);
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+  font-size: var(--fs-caption); color: var(--text-primary);
+}
+.plot-drafts-source { font-weight: 600; }
+.plot-drafts-status { color: var(--text-secondary); }
+.plot-drafts-status.is-pending { color: var(--brand-600); }
+[data-theme='dark'] .plot-drafts-status.is-pending { color: var(--brand-400); }
+.plot-drafts-count, .plot-drafts-time { color: var(--text-secondary); }
+.plot-drafts-actions { display: flex; gap: var(--sp-1); margin-left: auto; }
+.plot-drafts-preview {
+  display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2);
+  background: var(--bg-primary); border: 1px dashed var(--border-color);
+  border-radius: var(--radius-sm);
+}
+.plot-drafts-preview h4 { margin: 0; font-size: var(--fs-caption); color: var(--text-secondary); }
+.plot-drafts-nodes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding-left: var(--sp-2); list-style: none; }
+.plot-drafts-node {
+  display: flex; flex-direction: column; gap: 2px; padding: var(--sp-1);
+  background: var(--bg-secondary); border-radius: var(--radius-sm); font-size: 0.875rem;
+}
+.plot-drafts-node-title { font-weight: 600; color: var(--text-primary); }
+.plot-drafts-node-summary { color: var(--text-secondary); font-size: var(--fs-caption); }
+.plot-drafts-node-content { margin: 0; color: var(--text-secondary); font-size: var(--fs-caption); white-space: pre-wrap; }
+
 /* ── 正文锚点入口（M3c-4 T15） ── */
 .plot-anchor { gap: var(--sp-1); }
 .plot-anchor-group { display: flex; flex-direction: column; gap: var(--sp-1); }

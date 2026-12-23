@@ -30,6 +30,8 @@ import {
   plotDeriveForkSchema,
   plotForkCompareResponseSchema,
   plotGenerationDraftSchema,
+  plotGenerationListQuerySchema,
+  plotGenerationListResponseSchema,
   plotTemplateCommitResponseSchema,
   plotTemplateDraftSchema,
   plotTemplatePreviewRequestSchema,
@@ -61,6 +63,8 @@ import {
   type PlotBranch,
   type PlotBranchScope,
   type PlotGenerationDraft,
+  type PlotGenerationListResponse,
+  type PlotGenerationStatus,
   type PlotGroup,
   type PlotLink,
   type PlotNode,
@@ -151,6 +155,16 @@ export interface CommitGenerationInput {
   parent_node_id?: string | null | undefined;
   confirm_overwrite: boolean;
 }
+
+/** D-4=A（T3.2）：草稿列表分页入参；status 多值在客户端拼成逗号串并复用契约校验 */
+export interface PlotGenerationListInput {
+  status?: PlotGenerationStatus[] | undefined;
+  page?: number | undefined;
+  page_size?: number | undefined;
+}
+
+/** 草稿列表默认每页条数：与契约 `page_size` 缺省值一致（1 / 20） */
+export const PLOT_GENERATION_LIST_PAGE_SIZE = 20;
 
 export type PlotNodeResult = { node: PlotNode; version: number };
 export type PlotBranchListResult = { branches: PlotBranch[]; version: number; createdId?: string | undefined };
@@ -357,6 +371,8 @@ export interface PlotClient {
     input: CommitGenerationInput
   ): Promise<{ draft: PlotGenerationDraft; version: number }>;
   discardGeneration(workId: string, draftId: string): Promise<{ draft: PlotGenerationDraft }>;
+  /** D-4=A（T3.2）：草稿列表，服务端 created_at 倒序 + page / page_size 分页 */
+  listGenerations(workId: string, input?: PlotGenerationListInput): Promise<PlotGenerationListResponse>;
 }
 
 export const plotClient: PlotClient = {
@@ -636,6 +652,18 @@ export const plotClient: PlotClient = {
       generationDraftResultSchema,
       { method: 'POST' }
     );
+  },
+  listGenerations(workId, input) {
+    const parsed = plotGenerationListQuerySchema.parse({
+      status: input?.status?.length ? input.status.join(',') : undefined,
+      page: input?.page,
+      page_size: input?.page_size
+    });
+    const query = new URLSearchParams();
+    if (parsed.status?.length) query.set('status', parsed.status.join(','));
+    query.set('page', String(parsed.page ?? 1));
+    query.set('page_size', String(parsed.page_size ?? PLOT_GENERATION_LIST_PAGE_SIZE));
+    return apiRequest(`${root(workId)}/generations?${query.toString()}`, plotGenerationListResponseSchema);
   },
   previewTemplateDraft(workId, input) {
     return apiRequest(

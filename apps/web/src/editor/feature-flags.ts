@@ -13,6 +13,8 @@
 //   plot.nodeDraft      关 —— 节点右键「起草本章」（与后端 PLOT_NODE_DRAFT dual）：关时不注册该命令、零请求
 //   plot.deriveFork     关 —— 分叉推衍入口（与后端 PLOT_DERIVE_FORK dual）：关时不渲染入口、零请求
 //   plot.diffMerge      关 —— 增量建树差异合并入口（与后端 PLOT_DIFF_MERGE dual）：关时不渲染入口、零请求
+//   plot.generationDrafts 关 —— D-4=A 自动建树草稿抽屉（纯前端键，列表端点无服务端开关）：
+//                          关时不渲染工具栏「建树草稿」入口、不请求 generations 列表
 // 本文件为纯函数 + 常量，不依赖 React；storage 可注入以便测试。
 
 export type FeatureFlagKey =
@@ -82,6 +84,8 @@ export type FeatureFlagKey =
   | 'plot.nodeDraft'
   | 'plot.deriveFork'
   | 'plot.diffMerge'
+  // D-4=A：自动建树草稿抽屉（纯前端键，默认关闭）
+  | 'plot.generationDrafts'
   // W22 选区菜单 P1/P2 四项独立开关（默认关闭；关闭时菜单与实现前一致，D12 回滚口径）
   | 'editor.selectionSemantic'
   | 'editor.selectionEntity'
@@ -150,6 +154,8 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'plot.nodeDraft': false,
   'plot.deriveFork': false,
   'plot.diffMerge': false,
+  // D-4=A：自动建树草稿抽屉默认关闭（关闭时不渲染入口、零请求）
+  'plot.generationDrafts': false,
   // W22：语义化 / 实体联动 / 粒度扩展 / 可发现性，四项独立灰度
   'editor.selectionSemantic': false,
   'editor.selectionEntity': false,
@@ -251,6 +257,7 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'plot.nodeDraft': readFeatureFlag('plot.nodeDraft', storage),
     'plot.deriveFork': readFeatureFlag('plot.deriveFork', storage),
     'plot.diffMerge': readFeatureFlag('plot.diffMerge', storage),
+    'plot.generationDrafts': readFeatureFlag('plot.generationDrafts', storage),
     'editor.selectionSemantic': readFeatureFlag('editor.selectionSemantic', storage),
     'editor.selectionEntity': readFeatureFlag('editor.selectionEntity', storage),
     'editor.selectionGranularity': readFeatureFlag('editor.selectionGranularity', storage),

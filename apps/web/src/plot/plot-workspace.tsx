@@ -21,6 +21,8 @@ import { PlotNodeList } from './plot-node-list';
 import { PlotToolbar } from './plot-toolbar';
 import { PlotBranchSwitcher } from './plot-branch-switcher';
 import { PlotGenerationPreview } from './plot-generation-preview';
+import { PlotGenerationDrafts } from './plot-generation-drafts';
+import { readFeatureFlag } from '../editor/feature-flags';
 import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 import {
   PlotStoreContext,
@@ -581,6 +583,9 @@ export function PlotWorkspace({ focusNodeId, nodeMenuEnabled = false, onDraftCha
   const [pan, setPan] = useState({ x: 40, y: 40 });
   const [linking, setLinking] = useState(false);
   const [generating, setGenerating] = useState(false);
+  // D-4=A（T3.2）：草稿抽屉入口随 plot.generationDrafts 开关，关闭时不渲染入口、零请求
+  const [draftsEnabled] = useState<boolean>(() => readFeatureFlag('plot.generationDrafts'));
+  const [draftsOpen, setDraftsOpen] = useState(false);
   const [linkSourceId, setLinkSourceId] = useState<string | null>(null);
   const [linkType, setLinkType] = useState<PlotLink['type']>('linear');
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
@@ -806,6 +811,7 @@ export function PlotWorkspace({ focusNodeId, nodeMenuEnabled = false, onDraftCha
         onExport={handleExport}
         onImport={() => fileRef.current?.click()}
         onGenerate={() => setGenerating(true)}
+        onOpenDrafts={draftsEnabled ? () => setDraftsOpen(true) : undefined}
         includeArchivedOwner={store.includeArchivedOwner}
         onIncludeArchivedOwner={(next) => void store.setIncludeArchivedOwner(next)}
         causalOnly={causalOnly}
@@ -824,6 +830,14 @@ export function PlotWorkspace({ focusNodeId, nodeMenuEnabled = false, onDraftCha
         onMove={store.moveBranch}
       />
       <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={handleImportFile} />
+
+      {draftsOpen && draftsEnabled ? (
+        <PlotGenerationDrafts
+          workId={store.workId}
+          client={store.client}
+          onClose={() => setDraftsOpen(false)}
+        />
+      ) : null}
 
       {pendingImport ? (
         <div className="plot-confirm" role="alertdialog" aria-label="确认导入">
