@@ -2642,6 +2642,13 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     ) : null}
     {/* 知识库抽屉（T29）：浮层覆盖，不改三栏宽度；关闭后焦点归还「知识库」触发按钮，正文编辑器保持挂载（D01） */}
     <KnowledgeDrawer ref={knowledgeDrawer} workId={workId}
+      recommendation={{
+        enabled: recommendEnabled,
+        chapterId: activeChapterId || null,
+        // D-5=A（T3.2）：与右栏推荐共用同一上下文快照与版本号，不另拼请求
+        context: { sceneCharacterIds },
+        contextVersion: recommendContextVersion
+      }}
       onClose={() => {
         // 布局避让 §3.2：抽屉关闭即解除临时让路，右栏按用户上次意图恢复（TC-LAY-003）
         setKnowledgeOpen(false);

@@ -631,4 +631,28 @@ describe('WorkbenchPage 推荐上下文接线（D-4=B）', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('抽屉打开后以 surface=drawer 复用同一上下文请求推荐', async () => {
+    localStorage.setItem('knowledge.recommend', '1');
+    const { fetchMock } = stubFetch([inChapter, outOfChapter]);
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      renderPage(client());
+      await screen.findByRole('heading', { name: '深链作品' });
+      await userEvent.click(await screen.findByRole('button', { name: '知识库' }));
+      // 右栏推荐保持折叠不发请求，抽屉推荐条按 surface='drawer' 发起
+      const drawerCall = () => fetchMock.mock.calls.find(([input, init]) =>
+        String(input).endsWith('/recommend')
+        && String((init as RequestInit | undefined)?.body ?? '').includes('"drawer"'));
+      await waitFor(() => expect(drawerCall()).toBeDefined());
+      const body = JSON.parse(String((drawerCall()?.[1] as RequestInit | undefined)?.body)) as Record<string, unknown>;
+      expect(body.surface).toBe('drawer');
+      expect(body.chapter_id).toBe(chapterId);
+      expect(body.scene_character_ids).toEqual([inChapter.id]);
+      // 右栏折叠条带未自动请求：抽屉只发一次推荐
+      expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/recommend'))).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.50 · 状态：生效（2026-12-24）
+> 版本：v5.51 · 状态：生效（2026-12-24）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -97,6 +97,7 @@
 
 ## 四、最近变更
 
+- v5.51（2026-12-24）知识库与智能推荐批次 3 T3.2 抽屉推荐条（基线 `main` @ `5ff2b90`，D-5=A）：规划方案升 v1.5，`packages/contracts` 的 `RECOMMEND_SURFACES` 末尾追加 `drawer`（`editor` / `plot` / `role_map` / `roleplay` 四值顺序与语义不变），知识库抽屉复用 `RecommendationPanel`（`surface='drawer'`，新增 `autoOpen` 挂载即展开）并与工作台右栏共用同一上下文快照与 `fetchRecommend` 数据层；抽屉未打开或 `knowledge.recommend` 关闭时不挂载、零推荐请求，标题栏关闭即卸载；补契约 1 例改判、面板 1 例、抽屉 5 例、工作台装配 1 例，定向 vitest 与 `tsc --noEmit` 通过；F-07 改判已落地（抽屉部分），T3.2 / T3.3 改判已完成；后端零改动（`drawer` 随契约校验生效，`TYPE_FIT` 已有 `?? 0.5` 回落）、零迁移，未改 `docs/04` / `docs/05`
 - v5.50（2026-12-24）知识库与智能推荐批次 3 T3.3 surface 契约校验（基线 `main` @ `e58ade3`）：规划方案升 v1.4，契约侧锁定 `RECOMMEND_SURFACES` 既有四值（`editor` / `plot` / `role_map` / `roleplay`）向后兼容且新增只能追加、四值均可被上下文原值透传、省略回落 `editor` 并拒绝枚举外取值；Web 侧补 `fetchRecommend` 逐 surface 透传与请求体契约解析用例、`RecommendationPanel` 按传入 surface 透传（未写死 `editor`）用例，T3.1 工作台装配补 `surface='editor'` 断言；定向 17 + 49 例、`pnpm --filter @storyforge/contracts build`、`tsc --noEmit` 通过；D-5=A 抽屉推荐条待单独确认，T3.2 未启动，出口判据 2 与判据 3 的契约新增部分本轮不判定；零契约取值变更、零后端改动、零迁移，未改 `docs/04` / `docs/05`
 - v5.49（2026-12-23）知识库与智能推荐批次 2 规模交互（基线 `main` @ `38a0c45`，D-3=B）：规划方案升 v1.3，管理页列表按三档密度固定行高窗口化（56 / 104 / 184，overscan 8，`ResizeObserver` 测高），`localStorage=off` 可回退整批渲染；列表容器补 `j` / `k` 导航（`Enter` 选开、`Esc` 清除，输入类元素放行）、容器 `role="group"` + 卡片 `aria-current` 与命中序号读屏文案；新增 `knowledge-list-virtual.ts` 与 13 例定向用例，`vitest run src/knowledge` 443 例、`tsc --noEmit` 通过；F-04、F-05 改判已落地；零契约变更、零后端改动、零迁移，未改 `docs/04` / `docs/05`
 - v5.48（2026-12-23）知识库与智能推荐批次 3 T3.1 推荐上下文接线（基线 `main` @ `66130b9`）：规划方案升 v1.2，工作台按 D-4=B 用选区索引中「最近出场章节 = 当前章节」的角色填 `scene_character_ids`（按索引顺序去重），`text_window` 保持空串，`contextVersion` 随章节与角色集合变化刷新，`knowledge.recommend` 关闭时不请求推荐与角色索引；新增 `scene-characters.ts` 纯函数与 Web 定向用例 8 例（纯函数 4 / 面板请求体 1 / 工作台装配 3）；F-06 改判已落地、T3.3 部分完成；零契约变更、零后端改动、零迁移，未改 `docs/04` / `docs/05`
