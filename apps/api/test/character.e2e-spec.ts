@@ -406,6 +406,42 @@ describe('character endpoints (real PostgreSQL)', () => {
       await del(`${workUrl()}/character-relations/${relId}`).expect(200);
     });
 
+    // 批次 3 T3.6：停用类型后新建关系 409 RELATION_TYPE_DISABLED，恢复后可正常新建
+    it('rejects creating a relation with a disabled type (409) and allows it after restore', async () => {
+      const charA = await createCharacter('林昭');
+      const charB = await createCharacter('苏晚');
+      const types = await get(`${workUrl()}/character-relation-types`).expect(200);
+      const type = (types.body.data as Array<{ id: string; is_disabled: boolean }>)[0]!;
+      expect(type.is_disabled).toBe(false);
+
+      const disabled = await patch(`${workUrl()}/character-relation-types/${type.id}`, {
+        is_disabled: true
+      }).expect(200);
+      expect(disabled.body.data.is_disabled).toBe(true);
+
+      const blocked = await post(`${workUrl()}/character-relations`, {
+        source_id: charA,
+        target_id: charB,
+        type_id: type.id,
+      }).expect(409);
+      expect(blocked.body.error.details.code).toBe('RELATION_TYPE_DISABLED');
+
+      const listed = await get(`${workUrl()}/character-relations`).expect(200);
+      expect(listed.body.data).toHaveLength(0);
+
+      const restored = await patch(`${workUrl()}/character-relation-types/${type.id}`, {
+        is_disabled: false
+      }).expect(200);
+      expect(restored.body.data.is_disabled).toBe(false);
+
+      const created = await post(`${workUrl()}/character-relations`, {
+        source_id: charA,
+        target_id: charB,
+        type_id: type.id,
+      }).expect(201);
+      expect(created.body.data.id).toBeTruthy();
+    });
+
     it('rejects self reference (409) and cross-work target (404)', async () => {
       const charA = await createCharacter('林昭');
       const types = await get(`${workUrl()}/character-relation-types`).expect(200);

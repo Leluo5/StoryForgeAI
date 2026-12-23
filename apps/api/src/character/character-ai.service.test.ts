@@ -25,6 +25,21 @@ beforeEach(async () => {
 
 afterEach(() => destroyWritingFixture(fixture));
 
+async function makeCharacter(name: string): Promise<string> {
+  const repo = fixture.dataSource.getRepository(CharacterEntity);
+  const saved = await repo.save(
+    repo.create({
+      id: randomUUID(), work_id: fixture.workId, name, name_key: name,
+      identity: null, age: 20, gender: '男', personality: '', experience: '',
+      country_region: null, faith: null, faction: null, race: null, occupation: null,
+      age_band: 'young', attributes: [], avatar_asset_id: null,
+      status: 'active', merged_into_id: null, archived_at: null, archived_by: null,
+      origin: 'manual', version: 1
+    })
+  );
+  return saved.id;
+}
+
 // ──────────────────── 1. 草稿发起 ────────────────────
 
 describe('T17 CharacterAiService', () => {
@@ -236,6 +251,110 @@ describe('T17 CharacterAiService', () => {
         const type = await typeRepo.findOneByOrFail({ id: rel.type_id });
         expect(fallbackByReason.get(reasonBySource.get(rel.source_id)!)!.fallback_type_code).toBe(type.code);
       }
+    });
+
+    // 批次 3 T3.6（P2-3）：停用类型不再被候选确认写入，回退只在启用类型内选择
+    it('relation 候选 type_code 命中停用类型：回退到启用类型，不产生停用类型边并写审计', async () => {
+      const typeRepo = fixture.dataSource.getRepository(CharacterRelationTypeEntity);
+      const disabled = await typeRepo.findOneByOrFail({ work_id: fixture.workId, code: 'kinship_spouse' });
+      await typeRepo.update({ id: disabled.id }, { is_disabled: true });
+      const a = await makeCharacter('甲');
+      const b = await makeCharacter('乙');
+
+      const d = await service.startDraft(fixture.authorId, fixture.workId, {
+        kind: 'characters_relations', input_scope: 'work', idempotency_key: 'e8'
+      });
+      await service.commitTaskResult(fixture.authorId, fixture.workId, d.id, [
+        {
+          kind: 'relation',
+          payload: { label: '夫妻', source_id: a, target_id: b, type_code: 'kinship_spouse' },
+          dependencies: []
+        }
+      ]);
+      await service.confirmItem(fixture.authorId, fixture.workId, d.id, 0);
+
+      const rels = await fixture.dataSource
+        .getRepository(CharacterRelationEntity)
+        .find({ where: { work_id: fixture.workId } });
+      expect(rels).toHaveLength(1);
+      expect(rels[0]!.type_id).not.toBe(disabled.id);
+      const chosenType = await typeRepo.findOneByOrFail({ id: rels[0]!.type_id });
+      expect(chosenType.is_disabled).toBe(false);
+
+      const confirm = auditMock.record.mock.calls.find((call) => call[1] === 'character_ai_item_confirm');
+      expect(confirm?.[4]).toMatchObject({
+        type_fallback: {
+          reason: 'disabled',
+          raw_type: 'kinship_spouse',
+          fallback_type_code: chosenType.code
+        }
+      });
+    });
+
+    it('未知类型回退只在启用类型内选择，跳过排在最前的停用类型', async () => {
+      const typeRepo = fixture.dataSource.getRepository(CharacterRelationTypeEntity);
+      const firstByOrder = await typeRepo.findOneByOrFail({
+        work_id: fixture.workId,
+        code: 'kinship_father_child'
+      });
+      await typeRepo.update({ id: firstByOrder.id }, { is_disabled: true });
+      const a = await makeCharacter('甲');
+      const b = await makeCharacter('乙');
+
+      const d = await service.startDraft(fixture.authorId, fixture.workId, {
+        kind: 'characters_relations', input_scope: 'work', idempotency_key: 'e9'
+      });
+      await service.commitTaskResult(fixture.authorId, fixture.workId, d.id, [
+        {
+          kind: 'relation',
+          payload: { label: '同行', source_id: a, target_id: b, type_code: '不存在的类型' },
+          dependencies: []
+        }
+      ]);
+      await service.confirmItem(fixture.authorId, fixture.workId, d.id, 0);
+
+      const rel = await fixture.dataSource
+        .getRepository(CharacterRelationEntity)
+        .findOneByOrFail({ work_id: fixture.workId });
+      expect(rel.type_id).not.toBe(firstByOrder.id);
+      const chosenType = await typeRepo.findOneByOrFail({ id: rel.type_id });
+      expect(chosenType.is_disabled).toBe(false);
+
+      const confirm = auditMock.record.mock.calls.find((call) => call[1] === 'character_ai_item_confirm');
+      expect(confirm?.[4]).toMatchObject({
+        type_fallback: { reason: 'unknown', raw_type: '不存在的类型', fallback_type_code: chosenType.code }
+      });
+    });
+
+    it('没有任何可用类型时跳过建边，审计记录 no_available_type', async () => {
+      const typeRepo = fixture.dataSource.getRepository(CharacterRelationTypeEntity);
+      await typeRepo.update({ work_id: fixture.workId }, { is_disabled: true });
+      const a = await makeCharacter('甲');
+      const b = await makeCharacter('乙');
+
+      const d = await service.startDraft(fixture.authorId, fixture.workId, {
+        kind: 'characters_relations', input_scope: 'work', idempotency_key: 'e10'
+      });
+      await service.commitTaskResult(fixture.authorId, fixture.workId, d.id, [
+        {
+          kind: 'relation',
+          payload: { label: '旧识', source_id: a, target_id: b, type_code: 'kinship_spouse' },
+          dependencies: []
+        }
+      ]);
+      const confirmed = await service.confirmItem(fixture.authorId, fixture.workId, d.id, 0);
+
+      expect(confirmed.status).toBe('confirmed');
+      expect(confirmed.resolved_entity_id).toBeNull();
+      const rels = await fixture.dataSource
+        .getRepository(CharacterRelationEntity)
+        .find({ where: { work_id: fixture.workId } });
+      expect(rels).toHaveLength(0);
+
+      const confirm = auditMock.record.mock.calls.find((call) => call[1] === 'character_ai_item_confirm');
+      expect(confirm?.[4]).toMatchObject({
+        type_fallback: { reason: 'no_available_type', raw_type: 'kinship_spouse', fallback_type_code: null }
+      });
     });
 
     it('confirm 幂等重放返回首次 confirmed 实体', async () => {
