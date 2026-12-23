@@ -82,6 +82,18 @@ describe('character-client · 关系 / 视图 / 布局', () => {
     expect(calls[0]!.url).toContain(`character_id=${characterId}`);
     expect(calls[0]!.url).toContain('include_archived=false');
   });
+  it('queries chapter-scoped relations with chapterId, and book view without it', async () => {
+    await characterClient.listChapterRelations(workId, characterId, chapterId);
+    expect(calls[0]).toMatchObject({
+      method: 'GET',
+      url: `/api/v1/works/${workId}/characters/${characterId}/relations?chapterId=${chapterId}`
+    });
+    await characterClient.listChapterRelations(workId, characterId);
+    expect(calls[1]).toMatchObject({
+      method: 'GET',
+      url: `/api/v1/works/${workId}/characters/${characterId}/relations`
+    });
+  });
   it('creates relations with correct required fields', async () => {
     await characterClient.createRelation(workId, { source_id: uuidA, target_id: uuidB, type_id: uuidC, directed: true, label: '师徒' });
     expect(calls[0]).toMatchObject({ method: 'POST', url: `/api/v1/works/${workId}/character-relations` });

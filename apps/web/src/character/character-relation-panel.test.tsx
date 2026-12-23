@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, expect, it, vi } from 'vitest';
 import type { Character, CharacterRelation, CharacterRelationType } from '@storyforge/contracts';
 import { ApiError } from '../api/client';
-import type { CharacterClient } from './character-client';
+import type { ChapterRelation, CharacterClient } from './character-client';
 import { CharacterRelationPanel } from './character-relation-panel';
 
 const workId = '11111111-1111-4111-8111-111111111111';
@@ -91,6 +91,7 @@ function makeClient(overrides: Partial<Record<keyof CharacterClient, unknown>> =
       items: [makeCharacter(), makeCharacter({ id: otherId, name: '沈星河' })],
       next_cursor: null
     })),
+    listChapterRelations: vi.fn(async () => [] as ChapterRelation[]),
     createRelation: vi.fn(async () => ({ id: uid(500), created: true })),
     updateRelation: vi.fn(async () => makeRelation()),
     deleteRelation: vi.fn(async () => ({ deleted: true }))
@@ -98,9 +99,19 @@ function makeClient(overrides: Partial<Record<keyof CharacterClient, unknown>> =
   return { ...base, ...overrides } as unknown as CharacterClient;
 }
 
-function renderPanel(client: CharacterClient, id: string | null = null) {
+function renderPanel(
+  client: CharacterClient,
+  id: string | null = null,
+  chapterList?: { id: string; title: string }[]
+) {
   return render(
-    <CharacterRelationPanel workId={workId} characterId={selfId} client={client} relationId={id} />
+    <CharacterRelationPanel
+      workId={workId}
+      characterId={selfId}
+      client={client}
+      relationId={id}
+      {...(chapterList ? { chapters: chapterList } : {})}
+    />
   );
 }
 
@@ -246,5 +257,88 @@ describe('CharacterRelationPanel T35', () => {
     expect(within(createSelect).queryByRole('option', { name: '师徒' })).toBeNull();
     expect(within(createSelect).getByRole('option', { name: '挚友' })).toBeVisible();
     expect(screen.getByText(/已停用 1 个关系类型/)).toBeVisible();
+  });
+});
+
+// 批次 4（D-1=B）：关系面板按章只读；不改 board 语义、不提供时序写入 UI
+describe('CharacterRelationPanel 批次 4 按章只读', () => {
+  const chapterA = uid(40);
+  const chapterB = uid(41);
+  const chapters = [
+    { id: chapterA, title: '第一章' },
+    { id: chapterB, title: '第二章' }
+  ];
+
+  function makeChapterRelation(overrides: Partial<ChapterRelation> = {}): ChapterRelation {
+    return { ...makeRelation(), valid_from_position: null, valid_to_position: null, ...overrides };
+  }
+
+  it('默认全书不发按章请求，选定章节后按 chapterId 拉取并只读展示生效关系', async () => {
+    const listChapterRelations = vi.fn(async (_workId: string, _characterId: string, chapterId?: string) =>
+      chapterId === chapterB
+        ? [makeChapterRelation({ id: uid(700), label: '同门', valid_from_position: 3, valid_to_position: null })]
+        : [makeChapterRelation({ id: uid(701), valid_from_position: 1, valid_to_position: 2 })]
+    );
+    const client = makeClient({ listChapterRelations });
+    renderPanel(client, null, chapters);
+
+    await screen.findByRole('button', { name: /编辑与沈星河的关系/ });
+    expect(screen.getByLabelText('按章查看')).toHaveValue('');
+    expect(listChapterRelations).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('按章查看'), { target: { value: chapterB } });
+
+    await waitFor(() => expect(listChapterRelations).toHaveBeenCalledWith(workId, selfId, chapterB));
+    const list = await screen.findByRole('list', { name: '本章生效关系' });
+    expect(within(list).getByText('沈星河')).toBeVisible();
+    expect(within(list).getByText('师徒')).toBeVisible();
+    expect(within(list).getByText('同门')).toBeVisible();
+    expect(within(list).getByText('第 3 章起')).toBeVisible();
+    // 只读：按章区块不带编辑 / 删除按钮
+    expect(within(list).queryByRole('button')).toBeNull();
+
+    // 切换章节后重新按新章节查询
+    fireEvent.change(screen.getByLabelText('按章查看'), { target: { value: chapterA } });
+    await waitFor(() => expect(listChapterRelations).toHaveBeenLastCalledWith(workId, selfId, chapterA));
+    const switched = await screen.findByRole('list', { name: '本章生效关系' });
+    expect(within(switched).getByText('第 1 章至第 2 章')).toBeVisible();
+  });
+
+  it('本章无生效关系时展示空态', async () => {
+    const client = makeClient({ listChapterRelations: vi.fn(async () => []) });
+    renderPanel(client, null, chapters);
+
+    await screen.findByRole('button', { name: /编辑与沈星河的关系/ });
+    fireEvent.change(screen.getByLabelText('按章查看'), { target: { value: chapterB } });
+
+    expect(await screen.findByText('第二章暂无生效的关系')).toBeVisible();
+    expect(screen.queryByRole('list', { name: '本章生效关系' })).toBeNull();
+  });
+
+  it('未提供章节列表时降级为全时段：不渲染按章选择，也不请求按章接口', async () => {
+    const listChapterRelations = vi.fn(async () => [makeChapterRelation()]);
+    const client = makeClient({ listChapterRelations });
+    renderPanel(client);
+
+    await screen.findByRole('button', { name: /编辑与沈星河的关系/ });
+    expect(screen.queryByLabelText('按章查看')).toBeNull();
+    expect(screen.queryByText(/关系时序由服务端开关控制/)).toBeNull();
+    expect(listChapterRelations).not.toHaveBeenCalled();
+  });
+
+  it('按章查询失败时回退全时段并提示，全时段列表仍可编辑', async () => {
+    const listChapterRelations = vi.fn(async () => {
+      throw new ApiError(404, 'NOT_FOUND', '章节不存在', {}, 'req-2');
+    });
+    const client = makeClient({ listChapterRelations });
+    renderPanel(client, null, chapters);
+
+    await screen.findByRole('button', { name: /编辑与沈星河的关系/ });
+    fireEvent.change(screen.getByLabelText('按章查看'), { target: { value: chapterA } });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('按章查询失败，已回退为全时段展示');
+    expect(screen.queryByRole('list', { name: '本章生效关系' })).toBeNull();
+    expect(screen.getByRole('button', { name: /编辑与沈星河的关系/ })).toBeEnabled();
   });
 });
