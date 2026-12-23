@@ -691,12 +691,10 @@ function EntryCard({ item, selected, checked, density, previewEnabled, onSelect,
   return (
     <article
       id={`kb-entry-${item.id}`}
-      role="option"
       className={`kb-mgr__card${selected ? ' kb-mgr__card--selected' : ''}${checked ? ' kb-mgr__card--checked' : ''}`}
       data-entry-id={item.id}
       data-density={density}
       onClick={onSelect}
-      aria-selected={selected}
       aria-current={selected ? 'true' : undefined}
     >
       <div className="kb-mgr__card-top">
@@ -2187,9 +2185,8 @@ export function KnowledgeManager(): JSX.Element {
                 >
                   <div
                     className="kb-mgr__listbox"
-                    role="listbox"
+                    role="group"
                     aria-label="知识条目列表"
-                    aria-activedescendant={selectedId ? `kb-entry-${selectedId}` : undefined}
                     tabIndex={0}
                     onKeyDown={handleListKeyDown}
                   >
@@ -2206,7 +2203,7 @@ export function KnowledgeManager(): JSX.Element {
                         previewEnabled={previewEnabled}
                         onSelect={() => {
                           handleSelectEntry(item.id);
-                          listRef.current?.querySelector<HTMLElement>('[role="listbox"]')?.focus();
+                          listRef.current?.querySelector<HTMLElement>('.kb-mgr__listbox')?.focus();
                         }}
                         onToggleCheck={() => {
                           setCheckedIds((prev) => {
@@ -2222,12 +2219,12 @@ export function KnowledgeManager(): JSX.Element {
                       <div style={{ height: listWindow.paddingBottom }} aria-hidden="true" />
                     )}
                   </div>
-                  {/* T2.2：命中序号写入读屏文案（listbox 的 aria-activedescendant 同步播报） */}
-                  <p className="kb-mgr__sr-only" role="status" aria-live="polite">
-                    {selectedIndex >= 0
-                      ? `第 ${selectedIndex + 1} / ${state.items.length} 条：${state.items[selectedIndex]?.title ?? ''}`
-                      : ''}
-                  </p>
+                  {/* T2.2：命中序号写入读屏文案（选中态同时由卡片的 aria-current 标记） */}
+                  {selectedIndex >= 0 && (
+                    <p className="kb-mgr__sr-only" role="status" aria-live="polite">
+                      第 {selectedIndex + 1} / {state.items.length} 条：{state.items[selectedIndex]?.title ?? ''}
+                    </p>
+                  )}
                   <div className="kb-mgr__pager" data-testid="kb-pager">
                     {loadingMore ? (
                       <Spinner label="正在加载更多…" />

@@ -81,12 +81,12 @@ function cards(container: HTMLElement): Element[] {
   return [...container.querySelectorAll('.kb-mgr__card')];
 }
 
-function listbox(): HTMLElement {
-  return screen.getByRole('listbox', { name: '知识条目列表' });
+function listRegion(): HTMLElement {
+  return screen.getByRole('group', { name: '知识条目列表' });
 }
 
 function statusText(): string {
-  const status = screen.getAllByRole('status').find((node) => node.textContent?.startsWith('第 '));
+  const status = screen.queryAllByRole('status').find((node) => node.textContent?.startsWith('第 '));
   return status?.textContent ?? '';
 }
 
@@ -125,7 +125,7 @@ describe('KnowledgeManager · 规模交互（F-04 / F-05）', () => {
     const last = await screen.findByText('条目 500');
     fireEvent.click(last);
     await waitFor(() => expect(fetchEntry).toHaveBeenCalledWith('e500'));
-    expect(listbox().getAttribute('aria-activedescendant')).toBe('kb-entry-e500');
+    expect(container.querySelector('[data-entry-id="e500"]')?.getAttribute('aria-current')).toBe('true');
   });
 
   it('j / k 可从首条遍历到末条，边界不越界', async () => {
@@ -133,26 +133,26 @@ describe('KnowledgeManager · 规模交互（F-04 / F-05）', () => {
     renderManager();
     await screen.findByText('条目 1');
 
-    fireEvent.keyDown(listbox(), { key: 'j' });
+    fireEvent.keyDown(listRegion(), { key: 'j' });
     await waitFor(() => expect(fetchEntry).toHaveBeenCalledWith('e1'));
     expect(statusText()).toContain('第 1 / 3 条');
 
-    fireEvent.keyDown(listbox(), { key: 'j' });
+    fireEvent.keyDown(listRegion(), { key: 'j' });
     await waitFor(() => expect(fetchEntry).toHaveBeenCalledWith('e2'));
     expect(statusText()).toContain('第 2 / 3 条');
 
-    fireEvent.keyDown(listbox(), { key: 'k' });
+    fireEvent.keyDown(listRegion(), { key: 'k' });
     await waitFor(() => expect(statusText()).toContain('第 1 / 3 条'));
 
     // 首条再按 k 不越界
-    fireEvent.keyDown(listbox(), { key: 'k' });
+    fireEvent.keyDown(listRegion(), { key: 'k' });
     expect(statusText()).toContain('第 1 / 3 条');
 
     // 末条再按 j 不越界
-    fireEvent.keyDown(listbox(), { key: 'j' });
-    fireEvent.keyDown(listbox(), { key: 'j' });
+    fireEvent.keyDown(listRegion(), { key: 'j' });
+    fireEvent.keyDown(listRegion(), { key: 'j' });
     await waitFor(() => expect(statusText()).toContain('第 3 / 3 条'));
-    fireEvent.keyDown(listbox(), { key: 'j' });
+    fireEvent.keyDown(listRegion(), { key: 'j' });
     expect(statusText()).toContain('第 3 / 3 条');
   });
 
@@ -161,16 +161,16 @@ describe('KnowledgeManager · 规模交互（F-04 / F-05）', () => {
     renderManager();
     await screen.findByText('条目 1');
 
-    fireEvent.keyDown(listbox(), { key: 'j' });
+    fireEvent.keyDown(listRegion(), { key: 'j' });
     await waitFor(() => expect(statusText()).toContain('第 1 / 3 条'));
 
     const checkbox = screen.getByRole('checkbox', { name: '选中 条目 1' });
     fireEvent.keyDown(checkbox, { key: 'j' });
     expect(statusText()).toContain('第 1 / 3 条');
 
-    fireEvent.keyDown(listbox(), { key: 'Escape' });
-    await waitFor(() => expect(listbox().getAttribute('aria-activedescendant')).toBeNull());
-    expect(statusText()).toBe('');
+    fireEvent.keyDown(listRegion(), { key: 'Escape' });
+    await waitFor(() => expect(statusText()).toBe(''));
+    expect(document.querySelector('.kb-mgr__card[aria-current="true"]')).toBeNull();
   });
 
   it('关闭虚拟化（localStorage=off）时整批渲染，DOM 与改造前一致', async () => {
