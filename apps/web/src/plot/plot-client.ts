@@ -11,6 +11,7 @@ import {
   createDerivationSessionRequestSchema,
   createPlotBranchRequestSchema,
   createPlotForksRequestSchema,
+  createPlotGenerationDiffRequestSchema,
   createPlotGenerationRequestSchema,
   createPlotGroupRequestSchema,
   createPlotLinkRequestSchema,
@@ -24,11 +25,14 @@ import {
   derivationStepSchema,
   exportPlotTreeSchema,
   importPlotTreeRequestSchema,
+  mergePlotGenerationDiffRequestSchema,
+  mergePlotGenerationDiffResponseSchema,
   movePlotNodeRequestSchema,
   plotAnchorStatusSchema,
   plotBranchSchema,
   plotDeriveForkSchema,
   plotForkCompareResponseSchema,
+  plotGenerationDiffSchema,
   plotGenerationDraftSchema,
   plotGenerationListQuerySchema,
   plotGenerationListResponseSchema,
@@ -61,7 +65,9 @@ import {
   updatePlotTreeRequestSchema,
   type PlotCausalCheckupResponse,
   type PlotBranch,
+  type MergePlotGenerationDiffResponse,
   type PlotBranchScope,
+  type PlotGenerationDiff,
   type PlotGenerationDraft,
   type PlotGenerationListResponse,
   type PlotGenerationStatus,
@@ -373,6 +379,19 @@ export interface PlotClient {
   discardGeneration(workId: string, draftId: string): Promise<{ draft: PlotGenerationDraft }>;
   /** D-4=A（T3.2）：草稿列表，服务端 created_at 倒序 + page / page_size 分页 */
   listGenerations(workId: string, input?: PlotGenerationListInput): Promise<PlotGenerationListResponse>;
+  /** W17 T04：按章节区间重新解析，产出新增 / 修改 / 待删三类差异（草稿 status 为 pending） */
+  createDiff(
+    workId: string,
+    input: z.input<typeof createPlotGenerationDiffRequestSchema>
+  ): Promise<{ draft: PlotGenerationDraft }>;
+  /** W17 T04：差异预览；解析未完成时服务端返回 PLOT_GENERATION_NOT_READY */
+  getDiff(workId: string, draftId: string): Promise<PlotGenerationDiff>;
+  /** W17 T05：按勾选项逐条合并；合并前服务端在同一事务内存版，响应带 pre_merge_version 供撤销 */
+  mergeDiff(
+    workId: string,
+    draftId: string,
+    input: z.input<typeof mergePlotGenerationDiffRequestSchema>
+  ): Promise<MergePlotGenerationDiffResponse>;
 }
 
 export const plotClient: PlotClient = {
@@ -664,6 +683,23 @@ export const plotClient: PlotClient = {
     query.set('page', String(parsed.page ?? 1));
     query.set('page_size', String(parsed.page_size ?? PLOT_GENERATION_LIST_PAGE_SIZE));
     return apiRequest(`${root(workId)}/generations?${query.toString()}`, plotGenerationListResponseSchema);
+  },
+  createDiff(workId, input) {
+    return apiRequest(
+      `${root(workId)}/generate/diff`,
+      generationDraftResultSchema,
+      json('POST', createPlotGenerationDiffRequestSchema.parse(input))
+    );
+  },
+  getDiff(workId, draftId) {
+    return apiRequest(`${root(workId)}/generate/diff/${part(draftId)}`, plotGenerationDiffSchema);
+  },
+  mergeDiff(workId, draftId, input) {
+    return apiRequest(
+      `${root(workId)}/generate/diff/${part(draftId)}/merge`,
+      mergePlotGenerationDiffResponseSchema,
+      json('POST', mergePlotGenerationDiffRequestSchema.parse(input))
+    );
   },
   previewTemplateDraft(workId, input) {
     return apiRequest(

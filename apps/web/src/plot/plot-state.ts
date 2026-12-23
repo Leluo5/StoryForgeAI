@@ -297,6 +297,17 @@ const ERROR_LABEL: Record<string, string> = {
   PLOT_FORK_STEP_LIMIT: '该步骤的分叉数已达上限（最多 3 条）',
   PLOT_FORK_SESSION_LIMIT: '本会话的分叉数已达上限（最多 12 条）',
   PLOT_DERIVE_FORK_DISABLED: '分叉推衍功能未开启',
+  PLOT_DIFF_DISABLED: '增量建树（差异合并）功能未开启',
+  PLOT_DIFF_ALREADY_MERGED: '该批差异已合并，不能重复提交',
+  PLOT_DIFF_ITEM_NOT_FOUND: '差异项已失效，请重新解析区间',
+  PLOT_DIFF_ITEM_NOT_APPENDABLE: '只追加模式只支持新增项，修改与删除需逐条勾选',
+  PLOT_DIFF_PARENT_NOT_FOUND: '新增节点的父级未被应用，请连同父级差异一起勾选',
+  PLOT_DIFF_TARGET_REQUIRED: '待改 / 待删项缺少目标节点，请重新解析区间',
+  PLOT_DIFF_DUPLICATE_TARGET: '多条差异指向同一节点，请只保留一项',
+  PLOT_DIFF_NODE_NOT_LEAF: '只有叶子节点可以删除，请先处理其子节点',
+  PLOT_DIFF_RANGE_INVALID: '章节区间无效：起始章节不能晚于结束章节',
+  PLOT_DIFF_RANGE_TOO_LARGE: '章节区间过大：一次最多解析 20 章',
+  PLOT_GENERATION_NOT_READY: '区间解析尚未完成，请稍后重试',
   AI_TOOL_DISABLED: '剧情推衍工具已停用，请在 Agent 管理中开启'
 };
 

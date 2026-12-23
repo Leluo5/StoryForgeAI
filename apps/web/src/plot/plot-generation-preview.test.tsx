@@ -1,12 +1,25 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PlotGenerationDraft, PlotNode, PlotTree } from '@storyforge/contracts';
 import type { SubscribeOptions, TaskEvent } from '../ai/ai-client';
 import { subscribeTaskEvents } from '../ai/ai-client';
+import type { FeatureFlagKey } from '../editor/feature-flags';
 import type { PlotClient } from './plot-client';
 import { PlotStoreProvider } from './plot-workspace';
 import { PlotGenerationPreview } from './plot-generation-preview';
+
+// D-3=A（T2.2）：增量差异合并入口挂在既有生成预览内，受 plot.diffMerge 控制
+const flagState = vi.hoisted(() => ({ diffMerge: false }));
+
+vi.mock('../editor/feature-flags', async () => {
+  const actual = await vi.importActual<typeof import('../editor/feature-flags')>('../editor/feature-flags');
+  return {
+    ...actual,
+    readFeatureFlag: (key: FeatureFlagKey) =>
+      key === 'plot.diffMerge' ? flagState.diffMerge : actual.readFeatureFlag(key)
+  };
+});
 
 const workId = '11111111-1111-4111-8111-111111111111';
 const treeId = '22222222-2222-4222-8222-222222222222';
@@ -228,5 +241,22 @@ describe('PlotGenerationPreview', () => {
     await waitFor(() => expect(mocks.createGeneration).toHaveBeenCalledWith(workId, {
       source: 'novel_text', chapter_id: 'ch-1'
     }));
+  });
+
+  it('plot.diffMerge 打开时在生成预览内渲染「增量重建」入口，未点击不发差异请求', async () => {
+    flagState.diffMerge = true;
+    const mocks = makeMocks(draft('pending'));
+    renderPreview(mocks);
+    await waitFor(() => expect(mocks.client.fetchTree).toHaveBeenCalled());
+
+    expect(await screen.findByRole('region', { name: '增量重建' })).toBeVisible();
+    expect(screen.getByLabelText('起始章节')).toHaveValue('');
+    expect(screen.getByLabelText('结束章节')).toHaveValue('');
+    expect(screen.getByRole('button', { name: '解析区间差异' })).toBeDisabled();
+    expect(mocks.createGeneration).not.toHaveBeenCalled();
+  });
+
+  afterEach(() => {
+    flagState.diffMerge = false;
   });
 });
