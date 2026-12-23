@@ -9,6 +9,7 @@ vi.mock('../../api/client', async (importOriginal) => {
 });
 
 import { fetchRecommend, reportEvents } from './recommendation-client';
+import { RECOMMEND_SURFACES, recommendContextSchema } from '@storyforge/contracts';
 
 const baseContext = {
   text_window: '光标前的文字',
@@ -66,6 +67,24 @@ downranked: false
   it('apiRequest 抛错时原样透传（fail-open 由上层处理）', async () => {
     apiRequestMock.mockRejectedValue(new Error('网络断开'));
     await expect(fetchRecommend('work-abc', baseContext)).rejects.toThrow('网络断开');
+  });
+
+  it('surface 契约校验：每个契约 surface 原样透传且请求体可被契约解析', async () => {
+    apiRequestMock.mockResolvedValue({
+      req_id: 'r1',
+      items: [],
+      pool_size: 0,
+      degraded: false,
+      reasons: [],
+      empty_reason: 'no_hint'
+    });
+    for (const [index, surface] of RECOMMEND_SURFACES.entries()) {
+      await fetchRecommend('work-abc', { ...baseContext, surface });
+      const body = JSON.parse(apiRequestMock.mock.calls[index]![2].body) as Record<string, unknown>;
+      expect(body.surface).toBe(surface);
+      // 前端请求体必须始终是契约可解析的形状（越界 surface 无法通过 schema）
+      expect(recommendContextSchema.safeParse(body).success).toBe(true);
+    }
   });
 });
 

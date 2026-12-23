@@ -18,6 +18,7 @@ import {
   RECOMMEND_POOL_SOFT_CAP,
   RECOMMEND_RETURN_MAX,
   RECOMMEND_SAME_TYPE_MAX,
+  RECOMMEND_SURFACES,
   RECOMMEND_TOP_MIN_TYPES,
   RECOMMEND_TOP_WINDOW,
   RECOMMEND_WEIGHTS,
@@ -32,7 +33,8 @@ import {
   recommendFeedbackStateSchema,
   recommendItemSchema,
   recommendPanelStateSchema,
-  recommendResponseSchema
+  recommendResponseSchema,
+  recommendSurfaceSchema
 } from './recommendation';
 
 const uuid = () => crypto.randomUUID();
@@ -210,6 +212,26 @@ describe('recommendation contracts', () => {
       expect(recommendPanelStateSchema.safeParse(state).success).toBe(true);
     }
     expect(recommendPanelStateSchema.safeParse('partial').success).toBe(false);
+  });
+
+  it('surface 枚举向后兼容：四个既有值固定，新增只能追加', () => {
+    // T3.3 契约校验：既有 surface 值不可删除、不可改名，新增（如后续抽屉）只能追加到末尾。
+    expect(RECOMMEND_SURFACES).toEqual(['editor', 'plot', 'role_map', 'roleplay']);
+    expect(recommendSurfaceSchema.options).toEqual([...RECOMMEND_SURFACES]);
+  });
+
+  it('surface 枚举全部可被上下文接受，且原值透传不回落', () => {
+    for (const surface of RECOMMEND_SURFACES) {
+      expect(recommendSurfaceSchema.safeParse(surface).success).toBe(true);
+      expect(recommendContextSchema.parse({ surface }).surface).toBe(surface);
+    }
+  });
+
+  it('surface 省略回落 editor，枚举外取值被拒绝', () => {
+    expect(recommendContextSchema.parse({}).surface).toBe('editor');
+    for (const unknown of ['sidebar', 'Editor', 'ROLE_MAP', 'editor ']) {
+      expect(recommendContextSchema.safeParse({ surface: unknown }).success).toBe(false);
+    }
   });
 });
 

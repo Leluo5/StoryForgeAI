@@ -595,6 +595,7 @@ describe('WorkbenchPage 推荐上下文接线（D-4=B）', () => {
       expect(body.scene_character_ids).toEqual([inChapter.id]);
       expect(body.text_window).toBe('');
       expect(body.chapter_id).toBe(chapterId);
+      expect(body.surface).toBe('editor');
     } finally {
       vi.unstubAllGlobals();
     }
