@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  adoptPlotForkRequestSchema,
+  adoptPlotForkResponseSchema,
   aiTaskSchema,
   assignPlotNodeGroupRequestSchema,
   characterStatusSchema,
@@ -8,6 +10,7 @@ import {
   createDerivationCandidateRequestSchema,
   createDerivationSessionRequestSchema,
   createPlotBranchRequestSchema,
+  createPlotForksRequestSchema,
   createPlotGenerationRequestSchema,
   createPlotGroupRequestSchema,
   createPlotLinkRequestSchema,
@@ -24,6 +27,8 @@ import {
   movePlotNodeRequestSchema,
   plotAnchorStatusSchema,
   plotBranchSchema,
+  plotDeriveForkSchema,
+  plotForkCompareResponseSchema,
   plotGenerationDraftSchema,
   plotGenerationListQuerySchema,
   plotGenerationListResponseSchema,
@@ -103,6 +108,9 @@ const stepTaskResultSchema = z.object({ task: aiTaskSchema, session: derivationS
 const stepResultSchema = z.object({ step: derivationStepSchema });
 const candidateResultSchema = z.object({ candidate: derivationCandidateSchema });
 const confirmResultSchema = z.object({ nodes: z.array(plotNodeSchema), version: z.number().int() });
+// W17 分叉推衍（D-2=B 最小入口）：创建/续推/丢弃返回单条，列表走 compare 端点
+const forkListResultSchema = z.object({ forks: z.array(plotDeriveForkSchema) });
+const forkResultSchema = z.object({ fork: plotDeriveForkSchema });
 const generationDraftResultSchema = z.object({ draft: plotGenerationDraftSchema });
 const templateDraftResultSchema = z.object({ draft: plotTemplateDraftSchema });
 const generationCommitResultSchema = z.object({ draft: plotGenerationDraftSchema, version: z.number().int() });
@@ -169,6 +177,10 @@ export type PlotSessionDetail = {
   steps: Array<z.output<typeof derivationStepSchema>>;
   candidates: Array<z.output<typeof derivationCandidateSchema>>;
 };
+export type PlotDeriveFork = z.output<typeof plotDeriveForkSchema>;
+export type PlotForkCompareResult = z.output<typeof plotForkCompareResponseSchema>;
+export type PlotForkAdoptResult = z.output<typeof adoptPlotForkResponseSchema>;
+export type PlotForkCreateResult = { forks: PlotDeriveFork[] };
 
 export interface PlotClient {
   /** 读取整树；includeArchivedOwner 沿用旧签名，branch 省略即主线作用域 */
@@ -327,6 +339,22 @@ export interface PlotClient {
     sessionId: string,
     candidateId: string
   ): Promise<{ candidate: z.output<typeof derivationCandidateSchema> }>;
+  /** W17 分叉推衍（D-2=B）：在暂停点最新步骤创建 2–3 条分叉 */
+  createForks(
+    workId: string,
+    sessionId: string,
+    input: z.input<typeof createPlotForksRequestSchema>
+  ): Promise<PlotForkCreateResult>;
+  /** W17 分叉推衍：会话内全部分叉（含已采纳/已丢弃的只读记录） */
+  compareForks(workId: string, sessionId: string): Promise<PlotForkCompareResult>;
+  /** W17 分叉推衍：采纳一条分叉到主树或剧情分支 */
+  adoptFork(
+    workId: string,
+    forkId: string,
+    input: z.input<typeof adoptPlotForkRequestSchema>
+  ): Promise<PlotForkAdoptResult>;
+  /** W17 分叉推衍：丢弃未采纳分叉（只置只读状态，不写主树） */
+  discardFork(workId: string, forkId: string): Promise<{ fork: PlotDeriveFork }>;
   createGeneration(
     workId: string,
     input: z.input<typeof createPlotGenerationRequestSchema>
@@ -570,6 +598,29 @@ export const plotClient: PlotClient = {
       candidateResultSchema,
       { method: 'POST' }
     );
+  },
+  createForks(workId, sessionId, input) {
+    return apiRequest(
+      `${root(workId)}/derivations/${part(sessionId)}/forks`,
+      forkListResultSchema,
+      json('POST', createPlotForksRequestSchema.parse(input))
+    );
+  },
+  compareForks(workId, sessionId) {
+    return apiRequest(
+      `${root(workId)}/derivations/${part(sessionId)}/forks/compare`,
+      plotForkCompareResponseSchema
+    );
+  },
+  adoptFork(workId, forkId, input) {
+    return apiRequest(
+      `${root(workId)}/forks/${part(forkId)}/adopt`,
+      adoptPlotForkResponseSchema,
+      json('POST', adoptPlotForkRequestSchema.parse(input))
+    );
+  },
+  discardFork(workId, forkId) {
+    return apiRequest(`${root(workId)}/forks/${part(forkId)}/discard`, forkResultSchema, { method: 'POST' });
   },
   createGeneration(workId, input) {
     return apiRequest(
