@@ -67,8 +67,12 @@ export type RecommendWeights = typeof RECOMMEND_WEIGHTS;
 
 // ───────────────────────────── 枚举 ─────────────────────────────
 
-/** 推荐面板来源 surface（技术方案 §2.1） */
-export const RECOMMEND_SURFACES = ['editor', 'plot', 'role_map', 'roleplay'] as const;
+/**
+ * 推荐面板来源 surface（技术方案 §2.1）。
+ * 只允许在末尾追加：既有值不可删除或改名，旧值语义保持不变。
+ * D-5=A：`drawer` 为知识库抽屉内嵌推荐条（T3.2）。
+ */
+export const RECOMMEND_SURFACES = ['editor', 'plot', 'role_map', 'roleplay', 'drawer'] as const;
 export const recommendSurfaceSchema = z.enum(RECOMMEND_SURFACES);
 export type RecommendSurface = z.infer<typeof recommendSurfaceSchema>;
 

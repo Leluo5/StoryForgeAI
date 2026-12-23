@@ -216,8 +216,15 @@ describe('recommendation contracts', () => {
 
   it('surface 枚举向后兼容：四个既有值固定，新增只能追加', () => {
     // T3.3 契约校验：既有 surface 值不可删除、不可改名，新增（如后续抽屉）只能追加到末尾。
-    expect(RECOMMEND_SURFACES).toEqual(['editor', 'plot', 'role_map', 'roleplay']);
+    // T3.2：`drawer` 追加在末尾，前四位及其顺序保持 v1 口径不变。
+    expect(RECOMMEND_SURFACES).toEqual(['editor', 'plot', 'role_map', 'roleplay', 'drawer']);
+    expect(RECOMMEND_SURFACES.slice(0, 4)).toEqual(['editor', 'plot', 'role_map', 'roleplay']);
     expect(recommendSurfaceSchema.options).toEqual([...RECOMMEND_SURFACES]);
+    // 新增值可取，旧值语义不变（解析结果与输入一致，不被改写或回落）
+    expect(recommendSurfaceSchema.parse('drawer')).toBe('drawer');
+    for (const legacy of ['editor', 'plot', 'role_map', 'roleplay']) {
+      expect(recommendSurfaceSchema.parse(legacy)).toBe(legacy);
+    }
   });
 
   it('surface 枚举全部可被上下文接受，且原值透传不回落', () => {

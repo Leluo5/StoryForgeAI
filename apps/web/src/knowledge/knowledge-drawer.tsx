@@ -34,6 +34,10 @@ import { ImportExport } from './import-export';
 import { DrawerEntryCard } from './drawer-entry-card';
 import { DrawerEntryPreview } from './drawer-entry-preview';
 import { generationSelectionStore } from '../workbench/generation-selection';
+import {
+  RecommendationPanel,
+  type RecommendationContextSource
+} from '../workbench/recommendation/recommendation-panel';
 import { readAllFeatureFlags } from '../editor/feature-flags';
 import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 import './knowledge-drawer.css';
@@ -99,6 +103,20 @@ interface Props {
   onClose?: () => void;
   /** W21 T03：作为左栏页签面板内嵌渲染（不弹 dialog，不显示宽度/关闭按钮） */
   embedded?: boolean;
+  /**
+   * D-5=A（T3.2）：抽屉内嵌推荐条。上下文由工作台按当前章节/场景角色下发，
+   * 与右栏推荐共用同一 `RecommendationPanel` 与 `fetchRecommend` 数据层（surface='drawer'）。
+   * 仅在抽屉打开且开关开启时挂载——关闭态零请求。
+   */
+  recommendation?: DrawerRecommendationSource;
+}
+
+/** 抽屉推荐条的数据来源（工作台注入，抽屉不自行拼请求） */
+export interface DrawerRecommendationSource {
+  enabled: boolean;
+  chapterId: string | null;
+  context: RecommendationContextSource;
+  contextVersion: number;
 }
 
 /** 抽屉内部筛选（在 knowledgeReducer 之外，供 Chip 行即时切换） */
@@ -124,7 +142,7 @@ function buildManageHref(filters: DrawerFilters, entryId: string | null): string
  * 左缘 380px 滑出，主内容区不被替换；Esc / 关闭按钮归还焦点到「知识库」触发按钮。
  */
 export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function KnowledgeDrawer(
-  { workId, onClose, embedded = false },
+  { workId, onClose, embedded = false, recommendation },
   ref
 ) {
   // R15：筛选状态 URL 记忆（方案 D §5.4）——打开时从 ?q=&type= 直达还原，变化写回
@@ -362,6 +380,12 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
     });
   }, [activeScope, workId]);
 
+  /** 推荐条「查看」：抽屉内直接选中该条目并加载详情（不跳全页） */
+  const focusRecommendEntry = useCallback((entryId: string) => {
+    setSelectedId(entryId);
+    loadDetail(entryId);
+  }, [loadDetail]);
+
   /** 搜索防抖：输入后按设置的防抖时长应用关键词筛选（默认 300ms） */
   const handleKeywordChange = useCallback((value: string) => {
     if (debounceTimer.current) window.clearTimeout(debounceTimer.current);
@@ -503,6 +527,22 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
             <Button variant="ghost" size="sm" onClick={() => openFullManager(selectedId)}>全屏管理 →</Button>
           </div>
         </div>
+
+        {/* D-5=A（T3.2）：推荐条——仅在抽屉打开且开关开启时挂载，关闭态零请求；surface='drawer' */}
+        {recommendation?.enabled && opened && workId && (
+          <div className="kb-drawer__recommend" data-testid="kb-drawer-recommend">
+            <RecommendationPanel
+              workId={workId}
+              chapterId={recommendation.chapterId}
+              surface="drawer"
+              enabled={recommendation.enabled}
+              context={recommendation.context}
+              contextVersion={recommendation.contextVersion}
+              autoOpen
+              onOpen={focusRecommendEntry}
+            />
+          </div>
+        )}
 
         {/* 库切换：本作品（当前作品引用关系）/ 全局素材库 */}
         <div className="kb-drawer__lib">

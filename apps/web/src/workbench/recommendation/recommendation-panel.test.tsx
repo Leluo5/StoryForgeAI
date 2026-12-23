@@ -141,6 +141,20 @@ describe('RecommendationPanel', () => {
     expect(fetchRecommend).toHaveBeenCalledWith(WORK_ID, expect.objectContaining({ surface: 'role_map' }));
   });
 
+  it('autoOpen（抽屉推荐条）挂载即按 surface=drawer 请求；默认右栏仍从折叠条带开始', async () => {
+    // 默认挂载（右栏）：保持折叠，不请求
+    const collapsed = renderPanel({ surface: 'drawer' });
+    await tick();
+    expect(fetchRecommend).not.toHaveBeenCalled();
+    collapsed.unmount();
+
+    // autoOpen（抽屉）：collapsed → opening → loading，复用同一请求通路
+    renderPanel({ surface: 'drawer', autoOpen: true });
+    for (let round = 0; round < 3; round += 1) await tick();
+    expect(fetchRecommend).toHaveBeenCalledWith(WORK_ID, expect.objectContaining({ surface: 'drawer' }));
+    expect(screen.getByText('魔法体系')).toBeInTheDocument();
+  });
+
   it('折叠态显示条带；点击展开经骨架进入 ready 并渲染卡片', async () => {
     renderPanel();
     expect(screen.getByText('智能推荐')).toBeInTheDocument();

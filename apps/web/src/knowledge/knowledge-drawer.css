@@ -69,6 +69,16 @@ dialog.kb-drawer:not([open]) {
   font-weight: var(--fw-semibold);
 }
 
+/* ─────────────── 推荐条（D-5=A T3.2：抽屉内嵌，surface='drawer'） ───────────────
+   复用工作台右栏的 .recommend-panel 视图，仅在此限高滚动，避免挤压条目列表。 */
+.kb-drawer__recommend {
+  flex: 0 0 auto;
+  max-height: 46%;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-tertiary);
+}
+
 .kb-drawer__actions {
   display: flex;
   align-items: center;

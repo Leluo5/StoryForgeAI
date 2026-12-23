@@ -59,6 +59,8 @@ export interface RecommendationPanelProps {
   contextVersion: number;
   /** 展示原始权重（设置开启） */
   showWeights?: boolean;
+  /** 抽屉内嵌推荐条：挂载即展开并请求（默认 false，右栏仍从折叠条带开始） */
+  autoOpen?: boolean;
   /** 「查看」：打开知识库抽屉并定位条目 */
   onOpen: (entryId: string) => void;
   /** 「去录入」（冷启动）：打开知识库抽屉快速录入 */
@@ -91,6 +93,7 @@ export function RecommendationPanel({
   context,
   contextVersion,
   showWeights = false,
+  autoOpen = false,
   onOpen,
   onEnterContent
 }: RecommendationPanelProps) {
@@ -162,6 +165,13 @@ export function RecommendationPanel({
     // 仅在一轮 ready 后上报一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.status, state.items]);
+
+  // 抽屉推荐条：挂载即展开（collapsed → opening），随后复用同一「首次打开」effect 发请求
+  useEffect(() => {
+    if (!enabled || !autoOpen) return;
+    dispatch({ type: 'OPEN' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, autoOpen]);
 
   // 首次打开：立即请求（opening → loading）
   useEffect(() => {
