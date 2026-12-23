@@ -146,4 +146,57 @@ describe('plot node draft (W17 T08, real PostgreSQL)', () => {
       chapter_id: chapterId
     }).expect(404);
   });
+
+  it('开启态：通用修订面板接受起草结果也回写 draft 锚点（真实容器 ModuleRef 接线）', async () => {
+    const [{ env }, { ChapterEntity }, { RevisionSetEntity }, { AiTaskEntity }, { replaceDocumentOperations }] =
+      await Promise.all([
+        import('../src/config/env'),
+        import('../src/database/chapter.entity'),
+        import('../src/database/revision-set.entity'),
+        import('../src/database/ai-task.entity'),
+        import('@storyforge/editor-schema')
+      ]);
+    env.PLOT_NODE_DRAFT = true;
+
+    const created = await post(`/api/v1/works/${workId}/plot-tree/nodes/${nodeId}/draft`, {
+      chapter_id: chapterId
+    }).expect(201);
+    const taskId = created.body.data.draft.task_id as string;
+
+    // 模拟 worker 产出：用候选文档生成 AI 修订集，并把任务标记为成功
+    const chapter = await dataSource.getRepository(ChapterEntity).findOneByOrFail({ id: chapterId });
+    const document = chapter.document as { content?: unknown[] };
+    const candidate = {
+      type: 'doc',
+      content: [
+        ...(document.content ?? []),
+        { type: 'paragraph', content: [{ type: 'text', text: '通用面板接受起草正文。' }] }
+      ]
+    };
+    const steps = replaceDocumentOperations(chapter.document, candidate);
+    const revisionSet = await dataSource.getRepository(RevisionSetEntity).save({
+      id: randomUUID(),
+      chapter_id: chapterId,
+      base_version: chapter.version,
+      actor_type: 'ai',
+      actor_id: null,
+      operations: steps.map((step, index) => ({ index, step, status: 'pending' })),
+      status: 'pending',
+      ai_set: true
+    });
+    await dataSource.getRepository(AiTaskEntity).update(
+      { id: taskId },
+      { status: 'succeeded', result_revision_set_id: revisionSet.id }
+    );
+
+    // Web「起草本章」接受走通用修订面板端点（非专用 accept 端点）
+    await post(`/api/v1/works/${workId}/revision-sets/${revisionSet.id}/operations/0/accept`, {
+      decision: 'accept'
+    }).expect(200);
+
+    const anchors = await get(`/api/v1/works/${workId}/plot-tree/nodes/${nodeId}/text-anchors`).expect(200);
+    expect(anchors.body.data.anchors).toHaveLength(1);
+    expect(anchors.body.data.anchors[0].source).toBe('draft');
+    expect(anchors.body.data.anchors[0].paragraph_pid).toBeTruthy();
+  });
 });

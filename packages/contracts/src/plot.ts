@@ -1143,6 +1143,26 @@ export const createPlotNodeDraftRequestSchema = z
   .strict();
 export type CreatePlotNodeDraftRequest = z.infer<typeof createPlotNodeDraftRequestSchema>;
 
+// 上下文快照增量（可选）：渲染 <PLOT_NODE_CONTEXT> 所需的前置节点标题/概要与归属角色名/一句话。
+// 旧任务没有这两个字段时不渲染该块，提示词回落原有 <INPUT_DATA> 行为。
+export const plotNodeDraftPrecedingSnapshotSchema = z
+  .object({
+    node_id: id,
+    title: z.string().max(120),
+    summary: z.string().max(255).nullable()
+  })
+  .strict();
+export type PlotNodeDraftPrecedingSnapshot = z.infer<typeof plotNodeDraftPrecedingSnapshotSchema>;
+
+export const plotNodeDraftCharacterSnapshotSchema = z
+  .object({
+    character_id: id,
+    name: z.string().max(120),
+    one_line: z.string().max(255)
+  })
+  .strict();
+export type PlotNodeDraftCharacterSnapshot = z.infer<typeof plotNodeDraftCharacterSnapshotSchema>;
+
 // 任务上下文快照（落 ai_tasks.input_summary，结果映射与接受回写据此校验来源节点）
 export const plotNodeDraftContextSchema = z
   .object({
@@ -1151,7 +1171,11 @@ export const plotNodeDraftContextSchema = z
     node_title: z.string().max(120),
     node_summary: z.string().max(255).nullable(),
     preceding_node_ids: z.array(id).max(PLOT_NODE_DRAFT_MAX_PRECEDING),
-    character_ids: z.array(id).max(PLOT_NODE_DRAFT_MAX_CHARACTERS)
+    character_ids: z.array(id).max(PLOT_NODE_DRAFT_MAX_CHARACTERS),
+    // W17 T08 增量（可选，向后兼容）：节点正文摘要来源、前置节点快照、归属角色快照
+    node_content: z.string().max(2000).optional(),
+    preceding: z.array(plotNodeDraftPrecedingSnapshotSchema).max(PLOT_NODE_DRAFT_MAX_PRECEDING).optional(),
+    characters: z.array(plotNodeDraftCharacterSnapshotSchema).max(PLOT_NODE_DRAFT_MAX_CHARACTERS).optional()
   })
   .strict();
 export type PlotNodeDraftContext = z.infer<typeof plotNodeDraftContextSchema>;

@@ -4,7 +4,8 @@ import {
   blockTextByPid,
   collectBlockPids,
   draftAnchorExcerpt,
-  pickDraftAnchorPid
+  pickDraftAnchorPid,
+  renderPlotNodeDraftPromptBlock
 } from './plot-node-draft';
 
 // W17 T08 节点起草锚点纯规则：段落集合、段首摘要、接受后锚点挑选。
@@ -61,5 +62,69 @@ describe('plot node draft anchor rules (W17 T08)', () => {
     expect(pickDraftAnchorPid([], [kept, added])).toBe(kept);
     expect(pickDraftAnchorPid([kept, added], [kept, added])).toBe(kept);
     expect(pickDraftAnchorPid([], [])).toBeNull();
+  });
+});
+
+describe('plot node draft prompt context (W17 T08)', () => {
+  const nodeId = randomUUID();
+  const precedingId = randomUUID();
+  const characterId = randomUUID();
+
+  function summary(overrides: Record<string, unknown> = {}) {
+    return {
+      plot_node_draft: {
+        version: 1,
+        node_id: nodeId,
+        node_title: '初遇',
+        node_summary: '主角在旅馆初遇线人',
+        preceding_node_ids: [precedingId],
+        character_ids: [characterId],
+        node_content: '节点正文',
+        preceding: [{ node_id: precedingId, title: '开端', summary: '主角登场' }],
+        characters: [{ character_id: characterId, name: '林远', one_line: '侦探' }],
+        ...overrides
+      }
+    };
+  }
+
+  it('renders Chinese context for plot node draft tasks', () => {
+    expect(renderPlotNodeDraftPromptBlock(summary())).toBe(
+      [
+        '【本章剧情节点】初遇',
+        '概要：主角在旅馆初遇线人',
+        '【前置剧情】',
+        '1. 开端：主角登场',
+        '【归属角色】',
+        '- 林远：侦探'
+      ].join('\n')
+    );
+  });
+
+  it('falls back to node content and tolerates empty snapshot lists', () => {
+    const block = renderPlotNodeDraftPromptBlock(
+      summary({
+        node_summary: null,
+        node_content: '没有概要时用正文兜底',
+        preceding: [],
+        characters: []
+      })
+    );
+    expect(block).toBe(['【本章剧情节点】初遇', '概要：没有概要时用正文兜底'].join('\n'));
+  });
+
+  it('returns an empty block for legacy tasks without snapshot fields', () => {
+    const legacy = {
+      plot_node_draft: {
+        version: 1,
+        node_id: nodeId,
+        node_title: '初遇',
+        node_summary: null,
+        preceding_node_ids: [],
+        character_ids: []
+      }
+    };
+    expect(renderPlotNodeDraftPromptBlock(legacy)).toBe('');
+    expect(renderPlotNodeDraftPromptBlock(null)).toBe('');
+    expect(renderPlotNodeDraftPromptBlock({ plot_node_draft: { node_id: nodeId } })).toBe('');
   });
 });
