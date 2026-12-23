@@ -26,6 +26,8 @@ interface Props {
   onExport: () => void;
   onImport: () => void;
   onGenerate: () => void;
+  /** D-4=A：草稿抽屉入口（开关关闭时由宿主不传，按钮不渲染） */
+  onOpenDrafts?: (() => void) | undefined;
   /** 归档角色剧情开关（本地偏好，按作品持久化） */
   includeArchivedOwner: boolean;
   onIncludeArchivedOwner: (next: boolean) => void;
@@ -49,6 +51,9 @@ export function PlotToolbar(props: Props): JSX.Element {
         <button type="button" onClick={props.onExport} disabled={props.busy}>导出 JSON</button>
         <button type="button" onClick={props.onImport} disabled={props.busy}>导入 JSON</button>
         <button type="button" onClick={props.onGenerate} disabled={props.busy}>自动建树</button>
+        {props.onOpenDrafts ? (
+          <button type="button" onClick={props.onOpenDrafts} disabled={props.busy}>建树草稿</button>
+        ) : null}
       </div>
       <div className="plot-toolbar-group" role="group" aria-label="归档角色剧情">
         <label className="plot-switch">

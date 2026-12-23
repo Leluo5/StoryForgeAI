@@ -158,6 +158,8 @@ describe('readAllFeatureFlags', () => {
       'plot.nodeDraft': false,
       'plot.deriveFork': false,
       'plot.diffMerge': false,
+      // D-4=A：自动建树草稿抽屉（纯前端键）默认关
+      'plot.generationDrafts': false,
       // W22：选区菜单四项独立开关默认关
       'editor.selectionSemantic': false,
       'editor.selectionEntity': false,
