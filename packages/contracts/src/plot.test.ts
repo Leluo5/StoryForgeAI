@@ -54,7 +54,10 @@ import {
   plotNodeDraftSchema,
   acceptPlotNodeDraftRequestSchema,
   plotNodeDraftAcceptResponseSchema,
-  PLOT_NODE_DRAFT_DEFAULT_TOOL
+  PLOT_NODE_DRAFT_DEFAULT_TOOL,
+  plotGenerationListQuerySchema,
+  plotGenerationListResponseSchema,
+  plotGenerationDraftSummarySchema
 } from './plot';
 
 const uuid = () => crypto.randomUUID();
@@ -873,3 +876,59 @@ function plotHealthResponseShape(issue: Record<string, unknown>): boolean {
     summary: { total: 1, errors: 0, warnings: 1, infos: 0 }
   }).success;
 }
+
+// D-4=A（剧情规格闭环 T3.1）：草稿列表查询与响应用例
+describe('plot generation list contracts (D-4=A / T3.1)', () => {
+  const summary = () => ({
+    id: uuid(),
+    work_id: uuid(),
+    source: 'outline',
+    input_chapter_id: null,
+    status: 'succeeded',
+    task_id: uuid(),
+    node_count: 3,
+    created_at: now,
+    updated_at: now
+  });
+
+  it('分页沿用 page + page_size，字符串入参会被强转', () => {
+    expect(plotGenerationListQuerySchema.parse({})).toEqual({});
+    const parsed = plotGenerationListQuerySchema.parse({ page: '2', page_size: '50' });
+    expect(parsed.page).toBe(2);
+    expect(parsed.page_size).toBe(50);
+    expect(plotGenerationListQuerySchema.safeParse({ page: 0 }).success).toBe(false);
+    expect(plotGenerationListQuerySchema.safeParse({ page_size: 101 }).success).toBe(false);
+  });
+
+  it('status 过滤支持逗号分隔多值，未知状态被拒', () => {
+    expect(plotGenerationListQuerySchema.parse({ status: 'pending' }).status).toEqual(['pending']);
+    expect(plotGenerationListQuerySchema.parse({ status: 'pending, succeeded ' }).status).toEqual([
+      'pending',
+      'succeeded'
+    ]);
+    expect(plotGenerationListQuerySchema.safeParse({ status: 'pending,bogus' }).success).toBe(false);
+    expect(plotGenerationListQuerySchema.safeParse({ status: '' }).success).toBe(false);
+  });
+
+  it('列表项只含实体既有字段 + 节点数，状态覆盖已采纳 / 已丢弃', () => {
+    expect(plotGenerationDraftSummarySchema.safeParse(summary()).success).toBe(true);
+    expect(plotGenerationDraftSummarySchema.safeParse({ ...summary(), status: 'committed' }).success).toBe(true);
+    expect(plotGenerationDraftSummarySchema.safeParse({ ...summary(), status: 'discarded' }).success).toBe(true);
+    expect(plotGenerationDraftSummarySchema.safeParse({ ...summary(), node_count: -1 }).success).toBe(false);
+    expect(plotGenerationDraftSummarySchema.safeParse({ ...summary(), status: 'adopted' }).success).toBe(false);
+    // 列表项不携带 input_text / payload：多余键被剥离，不会落进响应
+    expect(plotGenerationDraftSummarySchema.parse({ ...summary(), input_text: '不应出现在列表' })).not.toHaveProperty(
+      'input_text'
+    );
+  });
+
+  it('列表响应回显 total / page / page_size，空列表可解析', () => {
+    const response = { drafts: [summary()], total: 1, page: 1, page_size: 20 };
+    expect(plotGenerationListResponseSchema.safeParse(response).success).toBe(true);
+    expect(plotGenerationListResponseSchema.safeParse({ drafts: [], total: 0, page: 1, page_size: 20 }).success).toBe(
+      true
+    );
+    expect(plotGenerationListResponseSchema.safeParse({ ...response, page: 0 }).success).toBe(false);
+    expect(plotGenerationListResponseSchema.safeParse({ ...response, total: -1 }).success).toBe(false);
+  });
+});

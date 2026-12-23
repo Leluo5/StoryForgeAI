@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import {
   commitPlotGenerationRequestSchema,
   createPlotGenerationRequestSchema,
+  plotGenerationListQuerySchema,
   updatePlotGenerationDraftRequestSchema
 } from '@storyforge/contracts';
 import { CsrfGuard } from '../auth/csrf.guard';
@@ -14,6 +15,7 @@ import { PlotGenerationService } from './plot-generation.service';
 type CreatePlotGenerationRequest = z.infer<typeof createPlotGenerationRequestSchema>;
 type UpdatePlotGenerationDraftRequest = z.infer<typeof updatePlotGenerationDraftRequestSchema>;
 type CommitPlotGenerationRequest = z.infer<typeof commitPlotGenerationRequestSchema>;
+type PlotGenerationListQuery = z.infer<typeof plotGenerationListQuerySchema>;
 
 @Controller('works/:workId/plot-tree/generations')
 @UseGuards(SessionGuard)
@@ -63,6 +65,16 @@ export class PlotGenerationController {
     @Param('draftId') draftId: string
   ) {
     return ok(request, await this.generations.discard(request.author.id, workId, draftId));
+  }
+
+  // D-4=A（T3.1）：草稿列表读取，关闭预览后前端可据此恢复同一 draftId
+  @Get()
+  async list(
+    @Req() request: AuthenticatedRequest,
+    @Param('workId') workId: string,
+    @Query(new ZodValidationPipe(plotGenerationListQuerySchema)) query: PlotGenerationListQuery
+  ) {
+    return ok(request, await this.generations.list(request.author.id, workId, query));
   }
 
   @Get(':draftId')

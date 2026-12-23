@@ -4,6 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { documentToMarkdown } from '@storyforge/editor-schema';
 import type {
   PlotGenerationDraft,
+  PlotGenerationDraftSummary,
+  PlotGenerationListQuery,
+  PlotGenerationListResponse,
   PlotGenerationSource,
   PlotGenerationStatus,
   PlotTreeDraftPayload
@@ -48,6 +51,28 @@ function mapDraft(draft: PlotGenerationDraftEntity): PlotGenerationDraft {
     created_at: draft.created_at.toISOString(),
     updated_at: draft.updated_at.toISOString()
   };
+}
+
+// 列表只取 payload 节点数，不把 payload / input_text 拉回进程（单条 payload 最多 50 个节点）
+const DRAFT_NODE_COUNT_SQL =
+  "CASE WHEN jsonb_typeof(draft.payload -> 'nodes') = 'array' THEN jsonb_array_length(draft.payload -> 'nodes') ELSE 0 END";
+
+const LIST_PAGE_SIZE_DEFAULT = 20;
+
+interface DraftListRow {
+  id: string;
+  work_id: string;
+  source: string;
+  input_chapter_id: string | null;
+  status: string;
+  task_id: string | null;
+  node_count: string | number;
+  created_at: Date | string;
+  updated_at: Date | string;
+}
+
+function toIsoString(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }
 
 @Injectable()
@@ -131,6 +156,67 @@ export class PlotGenerationService {
 
     await this.queue.enqueue(result.task_id!).catch(() => undefined);
     return { draft: mapDraft(result) };
+  }
+
+  /**
+   * D-4=A（剧情规格闭环 T3.1）：按作品列出自动建树草稿。
+   * 只读；默认 created_at 倒序（同时刻按 id 倒序稳定分页）；沿用 page + page_size 分页。
+   * 与单条 GET 同口径：只认 source ∈ {outline, novel_text} 且 source_range 为空，
+   * 模板草稿与区间差异草稿分别由 template-drafts / generate/diff 路径承担。
+   */
+  async list(
+    authorId: string,
+    workId: string,
+    query: PlotGenerationListQuery
+  ): Promise<PlotGenerationListResponse> {
+    const manager = this.dataSource.manager;
+    await this.assertOwnedWork(manager, authorId, workId);
+    const page = query.page ?? 1;
+    const pageSize = query.page_size ?? LIST_PAGE_SIZE_DEFAULT;
+
+    const repository = manager.getRepository(PlotGenerationDraftEntity);
+    const baseQuery = () => {
+      const builder = repository.createQueryBuilder('draft')
+        .where('draft.work_id = :workId', { workId })
+        // M3c-6 T18：模板草稿由 template-drafts 路径处理，旧 /generations 一律不列（B-11）
+        .andWhere("draft.source IN ('outline','novel_text')")
+        // W17：区间差异草稿由 /generate/diff 路径处理
+        .andWhere('draft.source_range IS NULL');
+      if (query.status?.length) {
+        builder.andWhere('draft.status IN (:...statuses)', { statuses: query.status });
+      }
+      return builder;
+    };
+
+    const total = await baseQuery().getCount();
+    const rows = await baseQuery()
+      .select('draft.id', 'id')
+      .addSelect('draft.work_id', 'work_id')
+      .addSelect('draft.source', 'source')
+      .addSelect('draft.input_chapter_id', 'input_chapter_id')
+      .addSelect('draft.status', 'status')
+      .addSelect('draft.task_id', 'task_id')
+      .addSelect(DRAFT_NODE_COUNT_SQL, 'node_count')
+      .addSelect('draft.created_at', 'created_at')
+      .addSelect('draft.updated_at', 'updated_at')
+      .orderBy('draft.created_at', 'DESC')
+      .addOrderBy('draft.id', 'DESC')
+      .offset((page - 1) * pageSize)
+      .limit(pageSize)
+      .getRawMany<DraftListRow>();
+
+    const drafts: PlotGenerationDraftSummary[] = rows.map((row) => ({
+      id: row.id,
+      work_id: row.work_id,
+      source: row.source as PlotGenerationSource,
+      input_chapter_id: row.input_chapter_id,
+      status: row.status as PlotGenerationStatus,
+      task_id: row.task_id,
+      node_count: Number(row.node_count ?? 0),
+      created_at: toIsoString(row.created_at),
+      updated_at: toIsoString(row.updated_at)
+    }));
+    return { drafts, total, page, page_size: pageSize };
   }
 
   async get(authorId: string, workId: string, draftId: string): Promise<{ draft: PlotGenerationDraft }> {
