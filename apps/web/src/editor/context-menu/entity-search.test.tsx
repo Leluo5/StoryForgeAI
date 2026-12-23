@@ -159,3 +159,84 @@ describe('D-2=C 实体子菜单搜索面板', () => {
     expect(onInvoke).not.toHaveBeenCalled();
   });
 });
+
+/** T1.5 大索引夹具：120 个角色，前 30 名共用「云隐」前缀（前缀命中 30） */
+function largeRoster(): SelectionCharacterEntry[] {
+  const clan = Array.from({ length: 30 }, (_, index) =>
+    character(`云隐${String(index + 1).padStart(2, '0')}`, index % 3 === 0 ? '云隐弟子' : null)
+  );
+  const rest = Array.from({ length: 90 }, (_, index) => character(`散修${String(index + 1).padStart(2, '0')}`, null));
+  return [...clan, ...rest];
+}
+
+function makeLargeModel(): { model: EntitySearchModel; entries: SelectionCharacterEntry[] } {
+  const entries = largeRoster();
+  return {
+    entries,
+    model: {
+      label: '搜索角色',
+      emptyLabel: '未找到匹配角色',
+      parentId: 'character.card',
+      options: characterSearchOptions(entries)
+    }
+  };
+}
+
+describe('T1.5 120 角色：菜单内搜索定位', () => {
+  it('进入即列全量 120 条，前缀过滤命中 30 个', async () => {
+    const user = userEvent.setup();
+    const { model } = makeLargeModel();
+    const { input } = renderSurface(model);
+
+    expect(screen.getAllByRole('option')).toHaveLength(120);
+    await user.type(input, '云隐');
+    expect(screen.getAllByRole('option')).toHaveLength(30);
+    expect(screen.getByRole('status')).toHaveTextContent(entitySearchCountLabel(30));
+  });
+
+  it('前缀命中 30 个：↓ 定位第 7 个命中并回车打开正确角色（第 6 名及以后）', async () => {
+    const user = userEvent.setup();
+    const { entries, model } = makeLargeModel();
+    const { onInvoke, input } = renderSurface(model);
+
+    await user.type(input, '云隐');
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
+    const options = screen.getAllByRole('option');
+    expect(options[6]).toHaveAttribute('aria-selected', 'true');
+    expect(input).toHaveAttribute('aria-activedescendant', options[6]!.id);
+
+    await user.keyboard('{Enter}');
+    expect(onInvoke).toHaveBeenCalledWith({
+      id: `character.card:${entries[6]!.id}`,
+      label: '云隐07 · 云隐弟子',
+      available: true,
+      hidden: false,
+      parentId: 'character.card',
+      entityId: entries[6]!.id
+    });
+  });
+
+  it('前缀命中 30 个：End 跳到末个命中并回车打开', async () => {
+    const user = userEvent.setup();
+    const { entries, model } = makeLargeModel();
+    const { onInvoke, input } = renderSurface(model);
+
+    await user.type(input, '云隐');
+    await user.keyboard('{End}{Enter}');
+    expect(onInvoke).toHaveBeenCalledWith(
+      expect.objectContaining({ entityId: entries[29]!.id, label: '云隐30' })
+    );
+  });
+
+  it('无命中仍给空态：120 条索引下不清空为静默回退', async () => {
+    const user = userEvent.setup();
+    const { model } = makeLargeModel();
+    const { onInvoke, input } = renderSurface(model);
+
+    await user.type(input, '查无此人');
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+    expect(screen.getByRole('status')).toHaveTextContent('未找到匹配角色');
+    await user.keyboard('{Enter}');
+    expect(onInvoke).not.toHaveBeenCalled();
+  });
+});
