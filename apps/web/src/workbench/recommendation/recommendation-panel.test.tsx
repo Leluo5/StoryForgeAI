@@ -135,6 +135,12 @@ describe('RecommendationPanel', () => {
     expect(fetchRecommend).not.toHaveBeenCalled();
   });
 
+  it('surface 契约校验：按传入 surface 透传，不写死 editor', async () => {
+    renderPanel({ surface: 'role_map' });
+    await openPanel();
+    expect(fetchRecommend).toHaveBeenCalledWith(WORK_ID, expect.objectContaining({ surface: 'role_map' }));
+  });
+
   it('折叠态显示条带；点击展开经骨架进入 ready 并渲染卡片', async () => {
     renderPanel();
     expect(screen.getByText('智能推荐')).toBeInTheDocument();

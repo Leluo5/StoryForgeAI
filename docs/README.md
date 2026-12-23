@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.49 · 状态：生效（2026-12-23）
+> 版本：v5.50 · 状态：生效（2026-12-24）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -97,6 +97,7 @@
 
 ## 四、最近变更
 
+- v5.50（2026-12-24）知识库与智能推荐批次 3 T3.3 surface 契约校验（基线 `main` @ `e58ade3`）：规划方案升 v1.4，契约侧锁定 `RECOMMEND_SURFACES` 既有四值（`editor` / `plot` / `role_map` / `roleplay`）向后兼容且新增只能追加、四值均可被上下文原值透传、省略回落 `editor` 并拒绝枚举外取值；Web 侧补 `fetchRecommend` 逐 surface 透传与请求体契约解析用例、`RecommendationPanel` 按传入 surface 透传（未写死 `editor`）用例，T3.1 工作台装配补 `surface='editor'` 断言；定向 17 + 49 例、`pnpm --filter @storyforge/contracts build`、`tsc --noEmit` 通过；D-5=A 抽屉推荐条待单独确认，T3.2 未启动，出口判据 2 与判据 3 的契约新增部分本轮不判定；零契约取值变更、零后端改动、零迁移，未改 `docs/04` / `docs/05`
 - v5.49（2026-12-23）知识库与智能推荐批次 2 规模交互（基线 `main` @ `38a0c45`，D-3=B）：规划方案升 v1.3，管理页列表按三档密度固定行高窗口化（56 / 104 / 184，overscan 8，`ResizeObserver` 测高），`localStorage=off` 可回退整批渲染；列表容器补 `j` / `k` 导航（`Enter` 选开、`Esc` 清除，输入类元素放行）、容器 `role="group"` + 卡片 `aria-current` 与命中序号读屏文案；新增 `knowledge-list-virtual.ts` 与 13 例定向用例，`vitest run src/knowledge` 443 例、`tsc --noEmit` 通过；F-04、F-05 改判已落地；零契约变更、零后端改动、零迁移，未改 `docs/04` / `docs/05`
 - v5.48（2026-12-23）知识库与智能推荐批次 3 T3.1 推荐上下文接线（基线 `main` @ `66130b9`）：规划方案升 v1.2，工作台按 D-4=B 用选区索引中「最近出场章节 = 当前章节」的角色填 `scene_character_ids`（按索引顺序去重），`text_window` 保持空串，`contextVersion` 随章节与角色集合变化刷新，`knowledge.recommend` 关闭时不请求推荐与角色索引；新增 `scene-characters.ts` 纯函数与 Web 定向用例 8 例（纯函数 4 / 面板请求体 1 / 工作台装配 3）；F-06 改判已落地、T3.3 部分完成；零契约变更、零后端改动、零迁移，未改 `docs/04` / `docs/05`
 - v5.47（2026-12-23）知识库与智能推荐批次 0 决策回写与批次 1 游标翻页（基线 `main` @ `371d7cd`）：规划方案升 v1.1，§3.4 拍板 D-1=B、D-2=B、D-3=B、D-4=B、D-5=A、D-6=A、D-7=A、D-8=C，§四 T0.1–T0.3、T1.2 改判已完成；按 D-6=A 灰度放量计划升 v1.5，追加 `KNOWLEDGE_TAG_V2`、`KNOWLEDGE_INJECTION`、`KNOWLEDGE_RECALL_LAYERED` 三个服务端开关与 `knowledge-tag-v2`、`knowledge-injection`、`knowledge-refs`、`knowledge.recommend`、`knowledge.preview` 五个前端开关键的五批归属；管理页消费 `next_cursor` 支持续页（加载更多 / 加载中 / 到底 / 失败重试，筛选变化重置游标，拼接按身份键去重保序），补 Web 定向用例；零迁移、零契约变更，未改 `docs/04` / `docs/05`
