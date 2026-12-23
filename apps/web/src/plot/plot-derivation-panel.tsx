@@ -4,6 +4,7 @@ import { subscribeTaskEvents, type TaskEventStream } from '../ai/ai-client';
 import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 import { plotClient, type PlotClient, type PlotSessionDetail } from './plot-client';
 import { PlotCharacterPicker } from './plot-character-picker';
+import { PlotForkSection } from './plot-fork-section';
 import { plotErrorMessage, usePlotStore } from './plot-state';
 
 interface Props {
@@ -451,6 +452,16 @@ export function PlotDerivationPanel({
           </ul>
         </section>
       ) : null}
+
+      {/* D-2=B：分叉推衍最小入口（plot.deriveFork 关闭时整块不渲染、零请求） */}
+      <PlotForkSection
+        workId={workId}
+        sessionId={detail.session.id}
+        latestStepId={lastStep ? lastStep.id : null}
+        paused={detail.session.status === 'paused'}
+        client={client}
+        pollIntervalMs={pollIntervalMs}
+      />
 
       {error ? <p className="plot-error" role="alert">{error}</p> : null}
     </section>
