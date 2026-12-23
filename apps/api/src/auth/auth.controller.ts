@@ -1,9 +1,19 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Post, Req, Res, UnprocessableEntityException, UseGuards } from '@nestjs/common';
 import { loginRequestSchema, type SessionResponse } from '@storyforge/contracts';
 import type { CookieOptions, Response } from 'express';
+import type Redis from 'ioredis';
 import { env } from '../config/env';
 import { ok, type AuthenticatedRequest, type RequestWithId, type SuccessEnvelope } from '../common/http';
 import { CSRF_COOKIE, SESSION_COOKIE } from './auth.constants';
+import {
+  AUTH_RATE_LIMIT_CONFIG,
+  AUTH_RATE_LIMITER,
+  authRateLimitAccountKey,
+  authRateLimitIp,
+  authRateLimitKey,
+  enforceAuthRateLimit,
+  type AuthRateLimitConfig
+} from './auth-rate-limit';
 import { AuthService } from './auth.service';
 import { CsrfGuard } from './csrf.guard';
 import { SessionGuard } from './session.guard';
@@ -19,7 +29,11 @@ function cookieOptions(httpOnly: boolean): CookieOptions {
 
 @Controller('auth')
 export class AuthController {
-  constructor(@Inject(AuthService) private readonly auth: AuthService) {}
+  constructor(
+    @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(AUTH_RATE_LIMITER) private readonly rateLimiter: Redis | null,
+    @Inject(AUTH_RATE_LIMIT_CONFIG) private readonly rateLimit: AuthRateLimitConfig
+  ) {}
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
@@ -35,6 +49,9 @@ export class AuthController {
         details: { fields: parsed.error.flatten().fieldErrors }
       });
     }
+
+    // T1.2：IP + 账号双键限流，防止无限次试密码（窗口内超限 → 429 + Retry-After）
+    await this.limitByIpAndAccount('login', request, response, parsed.data.email);
 
     const result = await this.auth.login(parsed.data.email, parsed.data.password);
     const maxAge = env.SESSION_TTL_SECONDS * 1000;
@@ -58,6 +75,9 @@ export class AuthController {
       });
     }
 
+    // T1.2：登录或注册会创建账号，同样按 IP + 账号限流（防止批量注册 / 爆破）
+    await this.limitByIpAndAccount('login-or-register', request, response, parsed.data.email);
+
     const result = await this.auth.loginOrRegister(parsed.data.email, parsed.data.password);
     const maxAge = env.SESSION_TTL_SECONDS * 1000;
     response.cookie(SESSION_COOKIE, result.sessionToken, { ...cookieOptions(true), maxAge });
@@ -67,10 +87,13 @@ export class AuthController {
 
   @Get('session')
   @UseGuards(SessionGuard)
-  session(
+  async session(
     @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response
-  ): SuccessEnvelope<SessionResponse> {
+  ): Promise<SuccessEnvelope<SessionResponse>> {
+    // T1.2：会话探测同样计入 IP 配额（本端点已在 SessionGuard 之后，未登录请求不计入）
+    await this.limitByIp('session', request, response);
+
     let csrfToken = request.cookies[CSRF_COOKIE] as string | undefined;
     if (!csrfToken) {
       csrfToken = this.auth.createRawToken();
@@ -89,9 +112,42 @@ export class AuthController {
     @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response
   ): Promise<SuccessEnvelope<{ logged_out: true }>> {
+    // T1.2：注销按 IP 限流（同样在守卫之后，避免影响未登录请求的 401 语义）
+    await this.limitByIp('logout', request, response);
+
     await this.auth.logout(request.cookies[SESSION_COOKIE] as string);
     response.clearCookie(SESSION_COOKIE, cookieOptions(true));
     response.clearCookie(CSRF_COOKIE, cookieOptions(false));
     return ok(request, { logged_out: true });
+  }
+
+  private async limitByIp(
+    scope: string,
+    request: RequestWithId,
+    response: Response
+  ): Promise<void> {
+    await enforceAuthRateLimit(
+      this.rateLimiter,
+      response,
+      [authRateLimitKey(scope, 'ip', authRateLimitIp(request))],
+      { max: this.rateLimit.perMinute, windowSeconds: this.rateLimit.windowSeconds }
+    );
+  }
+
+  private async limitByIpAndAccount(
+    scope: string,
+    request: RequestWithId,
+    response: Response,
+    email: string
+  ): Promise<void> {
+    await enforceAuthRateLimit(
+      this.rateLimiter,
+      response,
+      [
+        authRateLimitKey(scope, 'ip', authRateLimitIp(request)),
+        authRateLimitKey(scope, 'account', authRateLimitAccountKey(email))
+      ],
+      { max: this.rateLimit.perMinute, windowSeconds: this.rateLimit.windowSeconds }
+    );
   }
 }

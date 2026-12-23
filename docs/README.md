@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.39 · 状态：生效（2026-12-23）
+> 版本：v5.40 · 状态：生效（2026-12-23）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -93,6 +93,7 @@
 
 ## 四、最近变更
 
+- v5.40（2026-12-23）账号与安全规格闭环批次 1 落地（D-1 至 D-5 拍板为 B 单作者内网 / A 运维脚本重置 / C HttpOnly Cookie / A 生产启动失败 / B 运行态开关灰度）：体验令牌密钥治理（`EXPERIENCE_TOKEN_SECRET` 进 env schema，`NODE_ENV=production` 缺失即启动失败，开发测试降级为进程级随机密钥并告警，删除源码固定字符串）；认证限流（`auth-rate-limit` 固定窗口，覆盖 login / login-or-register / session / logout 与访问码 verify，超限 429 + `Retry-After`，Redis 故障降级放行，按 socket IP 不采信 `X-Forwarded-For`）；访问码改恒时比较；新增 `reset:password` 运维脚本（复用 `orUpdate`、同事务吊销会话并写 `audit_logs`）；体验令牌改 HttpOnly Cookie（后端完成，前端清单见规划 §4.2.1）；补单测与 e2e，零迁移、零契约变更，未改 `docs/04` / `docs/05`
 - v5.39（2026-12-23）W17 T08 三处真实残余点从保留分支 `trae/agent-ba2013085ce7dc49`（tip `fdaaf0c`）移植到 `main`（基线 `6d53e0e`，未整包应用、未重放迁移 `1762800001000`）：①章节提示词新增 `<PLOT_NODE_CONTEXT>` 数据段（本章节点标题与概要、前置剧情标题与概要、归属角色名与一句话），上下文快照以可选字段增量（`node_content` / `preceding` / `characters`），旧任务缺字段时不插块、回落 `<INPUT_DATA>`；②通用修订接受路径（Web「起草本章」走通用修订面板）在受理事务内按 `pickDraftAnchorPid` 回写 `source='draft'` 锚点，统一经 `PlotAnchorService.createAnchorWithin` 做 pid 存在校验、章节 pid 缓存清理、超限抛 `PLOT_ANCHOR_LIMIT`（留痕但回滚正文），`ModuleRef` 惰性取服务避免 PlotModule↔RevisionModule 双向依赖；③补 500 节点线性树体检 P95 基线用例；复用 `PLOT_NODE_DRAFT`（runtime-flags），零新增开关、零迁移、不改前端，补契约 / 纯函数 / Provider / 服务单测
 - v5.38（2026-12-23）账号与安全规格闭环规划落档：基于 `main` @ `6d53e0e` 与 01、07 功能域评估，登记 12 项 F 条目（体验令牌密钥回退、认证限流与账号生命周期、访问码校验、体验令牌存储、备份入口与恢复、真实 Coze 联调与 SSE 回执），划批次 0–2 与 D-1 至 D-5 待拍板决策，标注需真机与真实凭据的部分；功能域评估总览升 v1.2，§一 与 §二 的 01 行补规划链接（仅文档，零代码、零迁移，未改 `docs/04` / `docs/05`）
 - v5.37（2026-12-23）`角色图谱规格闭环规划方案` 头注版本号对齐：头注仍为 v1.13、变更记录已含 v1.14，统一为 v1.14，只改头注版本号、不动正文（仅文档，零代码、零迁移、未改 `docs/04` / `docs/05`）

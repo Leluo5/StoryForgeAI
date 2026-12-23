@@ -3,7 +3,11 @@ import { ForbiddenException, NotFoundException, UnauthorizedException } from '@n
 import type { Response } from 'express';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
 import { WorkEntity } from '../database/work.entity';
-import { ExperienceService } from './experience.service';
+import {
+  accessCodeMatches,
+  ExperienceService,
+  resolveExperienceTokenSecret
+} from './experience.service';
 
 let fixture: WritingFixture;
 let service: ExperienceService;
@@ -131,5 +135,63 @@ describe('ExperienceService', () => {
     expect(all).toContain('event: done');
     expect(all).toContain('conv-9');
     vi.restoreAllMocks();
+  });
+
+  it('verify 颁发的 token 可直接用于 chat 访问控制', async () => {
+    const work = await insertWork({ access_code: 'SUN', coze_bot_id: 'bot-1', pat_token: 'pat-1' });
+    const verified = await service.verifyAccess(work.id, { access_code: 'SUN' });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      headers: { get: () => 'text/event-stream' },
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(
+            'event: conversation.chat.completed\ndata: {"data":{"conversation_id":"conv-cookie"}}\n\n'
+          ));
+          controller.close();
+        }
+      })
+    } as unknown as globalThis.Response);
+
+    const { response, writes } = mockResponse();
+    await service.chatStream({
+      workId: work.id,
+      input: { user_id: 'visitor_1', message: 'hi', conversation_id: null },
+      accessToken: verified.token,
+      response
+    });
+    expect(writes.join('')).toContain('conv-cookie');
+    vi.restoreAllMocks();
+  });
+});
+
+describe('访问码恒时比较（T1.3 / F-06）', () => {
+  it('相同访问码通过；等长不同、非等长与空值均拒绝', () => {
+    expect(accessCodeMatches('SUN', 'SUN')).toBe(true);
+    expect(accessCodeMatches('SUN', 'SUNSET')).toBe(false); // 长度不等直接拒绝
+    expect(accessCodeMatches('SUNSET', 'SUN')).toBe(false);
+    expect(accessCodeMatches('SUN', 'SIN')).toBe(false); // 等长不同
+    expect(accessCodeMatches('SUN', '')).toBe(false);
+  });
+
+  it('多字节访问码按 UTF-8 字节比较，不受字符长度差异影响', () => {
+    expect(accessCodeMatches('秘密口令', '秘密口令')).toBe(true);
+    expect(accessCodeMatches('秘密口令', '秘密')).toBe(false);
+  });
+
+  it('verifyAccess 对错误访问码仍返回 401 与原文案（比较路径改造不改语义）', async () => {
+    const work = await insertWork({ access_code: 'SUN' });
+    await expect(service.verifyAccess(work.id, { access_code: 'BAD' })).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(service.verifyAccess(work.id, { access_code: 'SUNX' })).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+});
+
+describe('体验令牌密钥（T1.1 / D-4=A）', () => {
+  it('测试环境缺省时降级为进程级随机密钥，不再使用源码固定字符串', () => {
+    const secret = resolveExperienceTokenSecret();
+    expect(secret).not.toBe('storyforge-experience-token-secret');
+    expect(secret).toMatch(/^[0-9a-f]{64}$/);
+    // 同进程内稳定复用（否则一次 verify 的 token 在下一次 chat 就失效）
+    expect(resolveExperienceTokenSecret()).toBe(secret);
   });
 });

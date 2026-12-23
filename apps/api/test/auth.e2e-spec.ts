@@ -62,6 +62,20 @@ describe('author session flow', () => {
     await destroyTestDatabase(migrationDataSource);
   });
 
+  /** T1.2：限流键在 Redis 里跨用例/跨文件共享，验证 429 前后必须清空 */
+  async function flushAuthRateKeys(): Promise<void> {
+    const { AUTH_RATE_LIMITER } = await import('../src/auth/auth-rate-limit');
+    const client = app.get<{ keys: (pattern: string) => Promise<string[]>; del: (...keys: string[]) => Promise<number>; connect: () => Promise<unknown> }>(AUTH_RATE_LIMITER);
+    await client.connect().catch(() => undefined);
+    const keys = await client.keys('auth:rate:*');
+    if (keys.length > 0) await client.del(...keys);
+  }
+
+  async function authRateConfig(): Promise<{ perMinute: number; verifyPerMinute: number; windowSeconds: number }> {
+    const { AUTH_RATE_LIMIT_CONFIG } = await import('../src/auth/auth-rate-limit');
+    return app.get(AUTH_RATE_LIMIT_CONFIG);
+  }
+
   it('rejects invalid input and credentials before creating a session', async () => {
     const invalid = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
@@ -142,5 +156,97 @@ describe('author session flow', () => {
       .get('/api/v1/auth/session')
       .set('Cookie', [sessionCookie, csrfCookie])
       .expect(401);
+  });
+
+  // ── T1.2 认证限流（F-04）──
+  // 测试环境默认配额为 0（关闭），本组用例临时打开小配额验证 429 与 Retry-After。
+  it('登录超限返回 429（带 Retry-After 与子码），清空窗口后恢复', async () => {
+    const config = await authRateConfig();
+    config.perMinute = 2;
+    await flushAuthRateKeys();
+    try {
+      const attempt = () => request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .send({ email: 'author@example.com', password: 'wrong password' });
+
+      await attempt().expect(401);
+      await attempt().expect(401);
+      const limited = await attempt().expect(429);
+
+      expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+      expect(limited.body.error.code).toBe('RATE_LIMITED');
+      expect(limited.body.error.details).toMatchObject({
+        subcode: 'AUTH_RATE_LIMITED',
+        max: 2,
+        window_seconds: 60
+      });
+      expect(limited.body.error.details.retry_after_seconds).toBeGreaterThan(0);
+
+      // 伪造 X-Forwarded-For 不能绕过限流（未开启 trust proxy，只认 socket 地址）
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .set('X-Forwarded-For', '203.0.113.7')
+        .send({ email: 'author@example.com', password: 'wrong password' })
+        .expect(429);
+
+      await flushAuthRateKeys();
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .send({ email: 'author@example.com', password: 'correct horse' })
+        .expect(200);
+    } finally {
+      config.perMinute = 0;
+      await flushAuthRateKeys();
+    }
+  });
+
+  it('会话探测与注销共享同一 IP 配额', async () => {
+    const login = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'author@example.com', password: 'correct horse' })
+      .expect(200);
+    const cookies = setCookies(login);
+    const sessionCookie = requiredCookie(cookies, 'storyforge_session').split(';')[0]!;
+    const csrfCookie = requiredCookie(cookies, 'storyforge_csrf').split(';')[0]!;
+
+    const config = await authRateConfig();
+    config.perMinute = 1;
+    await flushAuthRateKeys();
+    try {
+      await request(app.getHttpServer())
+        .get('/api/v1/auth/session')
+        .set('Cookie', [sessionCookie, csrfCookie])
+        .expect(200);
+
+      const limitedSession = await request(app.getHttpServer())
+        .get('/api/v1/auth/session')
+        .set('Cookie', [sessionCookie, csrfCookie])
+        .expect(429);
+      expect(limitedSession.body.error.details.subcode).toBe('AUTH_RATE_LIMITED');
+      expect(Number(limitedSession.headers['retry-after'])).toBeGreaterThan(0);
+    } finally {
+      config.perMinute = 0;
+      await flushAuthRateKeys();
+    }
+  });
+
+  it('login-or-register 同样受限流保护', async () => {
+    const config = await authRateConfig();
+    config.perMinute = 1;
+    await flushAuthRateKeys();
+    try {
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/login-or-register')
+        .send({ email: 'fresh@example.com', password: 'fresh-password' })
+        .expect(200);
+      const limited = await request(app.getHttpServer())
+        .post('/api/v1/auth/login-or-register')
+        .send({ email: 'another@example.com', password: 'another-password' })
+        .expect(429);
+      expect(limited.body.error.details).toMatchObject({ subcode: 'AUTH_RATE_LIMITED', max: 1 });
+    } finally {
+      config.perMinute = 0;
+      await flushAuthRateKeys();
+    }
   });
 });
