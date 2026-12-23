@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DerivationCandidate, DerivationSession, DerivationStep, PlotNode, PlotTree } from '@storyforge/contracts';
 import type { SubscribeOptions, TaskEvent } from '../ai/ai-client';
 import { subscribeTaskEvents } from '../ai/ai-client';
@@ -9,6 +9,18 @@ import type { PlotClient, PlotRosterSuggestion, PlotSessionDetail } from './plot
 import { usePlotStore } from './plot-state';
 import { PlotStoreProvider } from './plot-workspace';
 import { PlotDerivationPanel } from './plot-derivation-panel';
+
+// D-2=B：分叉入口默认关闭，只有本文件新增的用例打开 plot.deriveFork
+const flagState = vi.hoisted(() => ({ deriveFork: false }));
+
+vi.mock('../editor/feature-flags', async () => {
+  const actual = await vi.importActual<typeof import('../editor/feature-flags')>('../editor/feature-flags');
+  return {
+    ...actual,
+    readFeatureFlag: (key: string) =>
+      key === 'plot.deriveFork' ? flagState.deriveFork : actual.readFeatureFlag(key as never)
+  };
+});
 
 const workId = '11111111-1111-4111-8111-111111111111';
 const treeId = '22222222-2222-4222-8222-222222222222';
@@ -87,9 +99,12 @@ function makeMocks(detail: PlotSessionDetail, taskId = '', suggestions: PlotRost
     return { nodes: [confirmed], version: 2 };
   });
   const rejectCandidate = vi.fn(async () => ({ candidate: { ...candidate('rejected') } }));
+  // D-2=B：分叉入口只在开关打开时请求，默认返回空列表
+  const compareForks = vi.fn(async () => ({ session_id: 'sess-1', forks: [] }));
   const base = {
     fetchTree, createDerivation, getDerivation, generateStep, updateStep,
-    confirmCandidate, rejectCandidate,
+    confirmCandidate, rejectCandidate, compareForks,
+    createForks: vi.fn(), adoptFork: vi.fn(), discardFork: vi.fn(),
     createTree: vi.fn(), updateTree: vi.fn(), createNode: vi.fn(), updateNode: vi.fn(),
     deleteNode: vi.fn(), moveNode: vi.fn(), assignGroup: vi.fn(),
     updatePositions: vi.fn(async () => ({ updated: 0 })),
@@ -136,6 +151,35 @@ function renderPanel(
 }
 
 describe('PlotDerivationPanel', () => {
+  beforeEach(() => {
+    flagState.deriveFork = false;
+  });
+
+  /** 起点 → 发起推衍，进入会话视图（分叉入口只在会话视图出现） */
+  async function enterSession(): Promise<void> {
+    await screen.findByRole('button', { name: '开始推衍' });
+    await userEvent.type(screen.getByLabelText('场所'), '客栈');
+    await userEvent.type(screen.getByLabelText('核心背景'), '主角被追杀');
+    await userEvent.type(screen.getByLabelText('角色 1 名称'), '林澈');
+    await userEvent.click(screen.getByRole('button', { name: '开始推衍' }));
+    await screen.findByRole('heading', { name: '第 1 步' });
+  }
+
+  it('plot.deriveFork 关闭时推衍面板不渲染分叉入口且零请求', async () => {
+    const mocks = renderPanel({ session, steps: [step], candidates: [] });
+    await enterSession();
+    expect(screen.queryByLabelText('分叉推衍')).toBeNull();
+    expect(mocks.client.compareForks).not.toHaveBeenCalled();
+  });
+
+  it('plot.deriveFork 打开时在推衍面板内渲染分叉入口并读取会话分叉', async () => {
+    flagState.deriveFork = true;
+    const mocks = renderPanel({ session, steps: [step], candidates: [] });
+    await enterSession();
+    expect(await screen.findByLabelText('分叉推衍')).toBeInTheDocument();
+    await waitFor(() => expect(mocks.client.compareForks).toHaveBeenCalledWith(workId, 'sess-1'));
+  });
+
   it('requires place and background before starting', async () => {
     const mocks = renderPanel();
     const form = (await screen.findByRole('button', { name: '开始推衍' })).closest('form')!;

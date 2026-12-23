@@ -287,6 +287,16 @@ const ERROR_LABEL: Record<string, string> = {
   PLOT_BRANCH_NOT_EMPTY: '分支内仍有节点或子分支，不能删除',
   PLOT_ROLLBACK_CONFIRM_REQUIRED: '回滚需要二次确认',
   PLOT_NO_STEPS: '尚无推衍步骤',
+  PLOT_FORK_NOT_READY: '该分叉还没有生成结果，请等待生成完成',
+  PLOT_FORK_ADOPTED: '该分叉已采纳，不能重复操作',
+  PLOT_FORK_DISCARDED: '该分叉已丢弃',
+  PLOT_FORK_RUNNING: '该分叉仍在生成中，请稍后',
+  PLOT_FORK_NOT_PAUSED: '只有暂停中的推衍会话可以分叉',
+  PLOT_FORK_NOT_AT_PAUSE: '只能在最新一步创建分叉',
+  PLOT_FORK_PARENT_MISSING: '分叉的父步骤已不存在，请刷新后重试',
+  PLOT_FORK_STEP_LIMIT: '该步骤的分叉数已达上限（最多 3 条）',
+  PLOT_FORK_SESSION_LIMIT: '本会话的分叉数已达上限（最多 12 条）',
+  PLOT_DERIVE_FORK_DISABLED: '分叉推衍功能未开启',
   AI_TOOL_DISABLED: '剧情推衍工具已停用，请在 Agent 管理中开启'
 };
 
