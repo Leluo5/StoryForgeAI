@@ -1,4 +1,5 @@
 import type { DataSource } from 'typeorm';
+import { vi } from 'vitest';
 import type { PasswordService } from '../src/auth/password.service';
 import { assertTestDatabaseUrl, clearAuthTables, destroyTestDatabase, testDatabaseUrl } from './test-database';
 
@@ -25,6 +26,10 @@ describe('bootstrap author command', () => {
     process.env.AUTHOR_DISPLAY_NAME = 'Bootstrap Author';
     process.env.AUTHOR_PASSWORD = BOOTSTRAP_PASSWORD;
 
+    // vitest 配置为 singleFork + isolate:false，模块注册表跨文件复用：若更早的用例已经
+    // 解析过 config/env（此时 DATABASE_URL 还是开发默认值），这里拿到的是缓存的旧实例。
+    // 先 resetModules 强制用刚写入的 TEST 连接串重新解析，避免用例失败依赖文件执行顺序。
+    vi.resetModules();
     const [{ bootstrapAuthor: author }, passwordModule, { env }, { createDataSource }] = await Promise.all([
       import('../src/auth/bootstrap-author'),
       import('../src/auth/password.service'),

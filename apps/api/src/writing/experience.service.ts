@@ -1,11 +1,12 @@
 import {
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   UnauthorizedException
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Response } from 'express';
 import { DataSource } from 'typeorm';
 import type {
@@ -17,10 +18,44 @@ import type {
 import { WorkEntity } from '../database/work.entity';
 import { env } from '../config/env';
 
-// F3 访问 token 签名密钥（进程级随机；重启后旧 token 失效，由客户端重新 verify）
-const ACCESS_TOKEN_SECRET = process.env.EXPERIENCE_TOKEN_SECRET
-  ?? 'storyforge-experience-token-secret';
-const ACCESS_TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12h（对齐旧 C-001 过期语义）
+/** D-3=C（HttpOnly Cookie）体验访问令牌的 Cookie 名；chat 优先读 Cookie，兼容 X-Access-Token */
+export const EXPERIENCE_TOKEN_COOKIE = 'storyforge_experience_token';
+
+/** 访问令牌有效期 12h（对齐旧 C-001 过期语义） */
+export const EXPERIENCE_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+
+const secretLogger = new Logger('ExperienceTokenSecret');
+let cachedSecret: string | null = null;
+
+/**
+ * 体验令牌签名密钥（T1.1 / D-4=A）。
+ * - 生产：env 层已强制要求 EXPERIENCE_TOKEN_SECRET，缺失即启动失败；
+ * - 开发 / 测试：显式降级为「进程级随机密钥」并告警——不再使用源码固定字符串，
+ *   否则任何人都能用仓库里的常量伪造任意作品的体验令牌。
+ * 随机密钥的代价：多进程不共享（只有 api 进程签发与校验，worker 不参与），重启后旧令牌失效，
+ * 客户端重新 verify 即可。
+ */
+export function resolveExperienceTokenSecret(): string {
+  if (cachedSecret) return cachedSecret;
+  if (env.EXPERIENCE_TOKEN_SECRET) {
+    cachedSecret = env.EXPERIENCE_TOKEN_SECRET;
+    return cachedSecret;
+  }
+  cachedSecret = randomBytes(32).toString('hex');
+  secretLogger.warn(
+    '未配置 EXPERIENCE_TOKEN_SECRET：已降级为进程级随机密钥（重启后旧体验令牌失效）。生产环境必须显式配置（≥32 位）。'
+  );
+  return cachedSecret;
+}
+
+/** 访问码恒时比较（T1.3）：长度不等直接拒绝，避免逐字符比较泄露前缀信息 */
+export function accessCodeMatches(expected: string, provided: string): boolean {
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(provided, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
 
 /** 体验端公开作品视图（隐藏 pat_token / access_code） */
 function toPublicWork(work: WorkEntity): PublicWork {
@@ -49,9 +84,9 @@ function toPublicWork(work: WorkEntity): PublicWork {
 
 /** 签名访问 token：`<workId>.<expiresAtMs>.<hmac>`，服务端无状态校验，防伪造 */
 function signAccessToken(workId: string): string {
-  const expiresAt = Date.now() + ACCESS_TOKEN_TTL_MS;
+  const expiresAt = Date.now() + EXPERIENCE_TOKEN_TTL_MS;
   const payload = `${workId}.${expiresAt}`;
-  const sig = createHmac('sha256', ACCESS_TOKEN_SECRET).update(payload).digest('hex');
+  const sig = createHmac('sha256', resolveExperienceTokenSecret()).update(payload).digest('hex');
   return `${payload}.${sig}`;
 }
 
@@ -65,7 +100,7 @@ function isAccessTokenValid(token: string, workId: string): boolean {
   if (payloadWorkId !== workId) return false;
   const expiresAt = Number(expiresAtStr);
   if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) return false;
-  const expected = createHmac('sha256', ACCESS_TOKEN_SECRET).update(`${workId}.${expiresAtStr}`).digest('hex');
+  const expected = createHmac('sha256', resolveExperienceTokenSecret()).update(`${workId}.${expiresAtStr}`).digest('hex');
   const a = Buffer.from(sig, 'hex');
   const b = Buffer.from(expected, 'hex');
   return a.length === b.length && timingSafeEqual(a, b);
@@ -75,7 +110,8 @@ function isAccessTokenValid(token: string, workId: string): boolean {
  * F3 在线体验服务：公开列表 / 详情 / 访问码验证 / SSE 流式聊天。
  * 访问控制语义对齐旧架构 require_work_access：
  *  - 作品未公开 → 403
- *  - 设了访问码 → 需 X-Access-Token 为 verify 颁发的签名 token
+ *  - 设了访问码 → 需 verify 颁发的签名 token（D-3=C：来自 HttpOnly Cookie，
+ *    过渡期兼容 X-Access-Token 请求头；token 与 workId 绑定，跨作品无效）
  */
 @Injectable()
 export class ExperienceService {
@@ -94,13 +130,13 @@ export class ExperienceService {
     return toPublicWork(work);
   }
 
-  /** 访问码验证：无码直接放行；有码比对，通过后颁发签名 token */
+  /** 访问码验证：无码直接放行；有码比对（恒时），通过后颁发签名 token */
   async verifyAccess(workId: string, input: VerifyWorkAccessRequest): Promise<{ granted: boolean; token: string | null }> {
     const work = await this.findPublicWork(workId);
     if (!work.access_code) {
       return { granted: true, token: null };
     }
-    if (work.access_code !== input.access_code) {
+    if (!accessCodeMatches(work.access_code, input.access_code)) {
       throw new UnauthorizedException('访问码错误');
     }
     return { granted: true, token: signAccessToken(workId) };

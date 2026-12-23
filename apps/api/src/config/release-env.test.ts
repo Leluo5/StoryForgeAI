@@ -1,6 +1,8 @@
 // M6 T04 启动必填校验与发布相关开关（设计 02 §二）
 // 口径：production 必须显式注入 DATABASE_URL / REDIS_URL，缺失即启动失败；
 //       开发/测试保持本地默认值；HOST 默认回环，容器内通过环境变量改 0.0.0.0。
+// 账号与安全批次 1（T1.1 / D-4=A）：EXPERIENCE_TOKEN_SECRET 与连接串同口径，
+//       production 缺失即启动失败，且不再有源码固定字符串兜底。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const KEYS = [
@@ -9,8 +11,13 @@ const KEYS = [
   'HOST',
   'QUEUE_WORKERS_ENABLED',
   'OPS_METRICS_TOKEN',
+  'EXPERIENCE_TOKEN_SECRET',
+  'AUTH_RATE_LIMIT_PER_MINUTE',
+  'EXPERIENCE_VERIFY_RATE_LIMIT_PER_MINUTE',
   'NODE_ENV'
 ] as const;
+
+const VALID_SECRET = 'experience-token-secret-for-unit-test-32';
 
 async function loadEnv(overrides: Partial<Record<(typeof KEYS)[number], string>> = {}) {
   vi.resetModules();
@@ -41,11 +48,13 @@ describe('M6 发布环境变量', () => {
     const { env } = await loadEnv({
       NODE_ENV: 'production',
       DATABASE_URL: 'postgresql://u:p@postgres:5432/storyforge',
-      REDIS_URL: 'redis://redis:6379'
+      REDIS_URL: 'redis://redis:6379',
+      EXPERIENCE_TOKEN_SECRET: VALID_SECRET
     });
     expect(env.DATABASE_URL).toBe('postgresql://u:p@postgres:5432/storyforge');
     expect(env.REDIS_URL).toBe('redis://redis:6379');
     expect(env.HOST).toBe('127.0.0.1');
+    expect(env.EXPERIENCE_TOKEN_SECRET).toBe(VALID_SECRET);
   });
 
   it('空字符串连接串按未配置处理：开发回落默认、生产报缺失', async () => {
@@ -75,5 +84,66 @@ describe('M6 发布环境变量', () => {
     await expect(loadEnv({ OPS_METRICS_TOKEN: 'short' })).rejects.toBeDefined();
     const { env: withToken } = await loadEnv({ OPS_METRICS_TOKEN: '0123456789abcdef' });
     expect(withToken.OPS_METRICS_TOKEN).toBe('0123456789abcdef');
+  });
+});
+
+describe('T1.1 体验令牌密钥治理（D-4=A）', () => {
+  const productionBase = {
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://u:p@postgres:5432/storyforge',
+    REDIS_URL: 'redis://redis:6379'
+  } as const;
+
+  it('production 缺 EXPERIENCE_TOKEN_SECRET → 启动失败且指向该变量', async () => {
+    await expect(loadEnv({ ...productionBase, EXPERIENCE_TOKEN_SECRET: '' })).rejects.toMatchObject({
+      issues: expect.arrayContaining([
+        expect.objectContaining({
+          path: ['EXPERIENCE_TOKEN_SECRET'],
+          message: expect.stringContaining('EXPERIENCE_TOKEN_SECRET')
+        })
+      ])
+    });
+  });
+
+  it('production 配置短于 32 位 → 格式校验失败（不静默接受弱密钥）', async () => {
+    await expect(
+      loadEnv({ ...productionBase, EXPERIENCE_TOKEN_SECRET: 'too-short-secret' })
+    ).rejects.toMatchObject({
+      issues: expect.arrayContaining([expect.objectContaining({ path: ['EXPERIENCE_TOKEN_SECRET'] })])
+    });
+  });
+
+  it('开发/测试允许缺省（由服务层显式降级为进程级随机密钥并告警）', async () => {
+    const dev = await loadEnv({ EXPERIENCE_TOKEN_SECRET: '' });
+    expect(dev.env.EXPERIENCE_TOKEN_SECRET).toBeUndefined();
+    const test = await loadEnv({ NODE_ENV: 'test', EXPERIENCE_TOKEN_SECRET: '' });
+    expect(test.env.EXPERIENCE_TOKEN_SECRET).toBeUndefined();
+  });
+});
+
+describe('T1.2 认证限流配额（0 = 关闭）', () => {
+  it('测试环境默认关闭，生产默认 10 次/分钟', async () => {
+    const test = await loadEnv({ NODE_ENV: 'test' });
+    expect(test.env.AUTH_RATE_LIMIT_PER_MINUTE).toBe(0);
+    expect(test.env.EXPERIENCE_VERIFY_RATE_LIMIT_PER_MINUTE).toBe(0);
+
+    const production = await loadEnv({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://u:p@postgres:5432/storyforge',
+      REDIS_URL: 'redis://redis:6379',
+      EXPERIENCE_TOKEN_SECRET: VALID_SECRET
+    });
+    expect(production.env.AUTH_RATE_LIMIT_PER_MINUTE).toBe(10);
+    expect(production.env.EXPERIENCE_VERIFY_RATE_LIMIT_PER_MINUTE).toBe(10);
+  });
+
+  it('显式配置覆盖默认值；空字符串按未配置处理', async () => {
+    const { env } = await loadEnv({
+      NODE_ENV: 'test',
+      AUTH_RATE_LIMIT_PER_MINUTE: '3',
+      EXPERIENCE_VERIFY_RATE_LIMIT_PER_MINUTE: ''
+    });
+    expect(env.AUTH_RATE_LIMIT_PER_MINUTE).toBe(3);
+    expect(env.EXPERIENCE_VERIFY_RATE_LIMIT_PER_MINUTE).toBe(0);
   });
 });

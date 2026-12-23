@@ -47,6 +47,27 @@ const envSchema = z.object({
     z.string().url().startsWith('redis://').default('redis://127.0.0.1:6380')
   ),
   SESSION_TTL_SECONDS: z.coerce.number().int().positive().max(2_592_000).default(604_800),
+  // ── 账号与安全批次 1（T1.1 / D-4=A）：在线体验访问令牌的签名密钥 ──
+  // 长度下限 32；NODE_ENV=production 缺失即启动失败（见下方 superRefine）。
+  // 开发/测试允许缺省，此时 experience.service 显式降级为「进程级随机密钥」并告警，
+  // 不再回退源码固定字符串（旧口径可被任意人伪造体验令牌）。
+  EXPERIENCE_TOKEN_SECRET: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().min(32).optional()
+  ),
+  // ── 账号与安全批次 1（T1.2 / D-1=B）：认证面固定窗口限流（次/分钟；0 = 关闭）──
+  // 覆盖 login / login-or-register / session / logout（按 IP，登录类再按邮箱账号），
+  // 访问码 verify 独立配额（EXPERIENCE_VERIFY_RATE_LIMIT_PER_MINUTE）。
+  // 测试环境默认 0（关闭）：同 IP 串行跑 e2e 时计数器在 Redis 里共享，
+  // 保留正配额会让后置用例被前序用例的登录次数挤占；限流用例自行覆盖配置。
+  AUTH_RATE_LIMIT_PER_MINUTE: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().nonnegative().max(6000).default(process.env.NODE_ENV === 'test' ? 0 : 10)
+  ),
+  EXPERIENCE_VERIFY_RATE_LIMIT_PER_MINUTE: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().nonnegative().max(6000).default(process.env.NODE_ENV === 'test' ? 0 : 10)
+  ),
   ARKCLAW_A2A_ENDPOINT: z.preprocess(
     (value) => value === '' ? undefined : value,
     z.string().url().optional()
@@ -484,6 +505,15 @@ const envWithReleaseChecks = envSchema.superRefine((value, ctx) => {
         message: `${key} 在 NODE_ENV=production 时必须显式配置（不允许使用本地默认值）`
       });
     }
+  }
+  // 账号与安全批次 1（T1.1 / D-4=A）：体验令牌密钥与连接串同口径——生产缺失即启动失败，
+  // 避免静默使用可预测密钥签发体验访问令牌。
+  if (!process.env.EXPERIENCE_TOKEN_SECRET || process.env.EXPERIENCE_TOKEN_SECRET.trim() === '') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['EXPERIENCE_TOKEN_SECRET'],
+      message: 'EXPERIENCE_TOKEN_SECRET 在 NODE_ENV=production 时必须显式配置（≥32 位，无源码默认值）'
+    });
   }
 });
 
