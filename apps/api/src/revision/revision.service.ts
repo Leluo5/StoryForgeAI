@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, NotFoundException, ConflictException, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { applyOperations, canonicalizeContent } from '@storyforge/editor-schema';
@@ -16,12 +17,24 @@ import { RevisionSetEntity } from '../database/revision-set.entity';
 import { WorkEntity } from '../database/work.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { VersionSnapshotEntity } from '../database/version-snapshot.entity';
+import { PLOT_NODE_DRAFT_WRITER, type PlotNodeDraftWriter } from '../plot/plot-node-draft.writer';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
+import { env } from '../config/env';
 import { AuditService } from './audit.service';
 import { DraftOriginService } from './draft-origin.service';
 import { CommentAnchorLifecycleService } from './comment-anchor.service';
 import { extractPlainText, normalizePlainText } from '../writing/chapter-text';
 
 export const OP_STATUS = ['pending', 'accepted', 'rejected'] as const;
+
+/** resolveOperation 可选项（W17 T08 增量，默认行为不变） */
+export interface ResolveOperationOptions {
+  /**
+   * 通用接受路径默认按「节点起草任务来源」回写 `source='draft'` 锚点；
+   * 专用接受端点（PlotNodeDraftService.acceptDraft）在全部操作结束后统一回写，逐条接受时置 false。
+   */
+  writeDraftAnchor?: boolean;
+}
 
 interface StoredOperation {
   index: number;
@@ -90,7 +103,12 @@ export class RevisionService {
     // W25b §2.12：接受 AI 修订后写段落来源（开关关闭时 no-op；单测可省略）
     @Optional() @Inject(DraftOriginService) private readonly draftOrigins?: DraftOriginService,
     // P1-12：接受 AI 修订写入正文后自动处理本章评论锚点（异步、失败不影响修订）
-    @Optional() @Inject(CommentAnchorLifecycleService) private readonly commentAnchors?: CommentAnchorLifecycleService
+    @Optional() @Inject(CommentAnchorLifecycleService) private readonly commentAnchors?: CommentAnchorLifecycleService,
+    // W17 T08：通用接受路径回写节点起草锚点。PlotModule 已依赖 RevisionModule，
+    // 这里用 ModuleRef 惰性取服务，避免 RevisionModule ↔ PlotModule 双向依赖。
+    @Optional() @Inject(ModuleRef) private readonly moduleRef?: ModuleRef,
+    // 开关判定与其它写路径一致：优先运行态开关，缺省回落 PLOT_NODE_DRAFT 环境值
+    @Optional() @Inject(RuntimeFlagsService) private readonly runtimeFlags?: RuntimeFlagsService
   ) {}
 
   /**
@@ -152,7 +170,8 @@ export class RevisionService {
     workId: string,
     revisionSetId: string,
     opIndex: number,
-    decision: ResolveOperationRequest['decision']
+    decision: ResolveOperationRequest['decision'],
+    options: ResolveOperationOptions = {}
   ): Promise<{ revision_set: RevisionSet; operation: RevisionOperation }> {
     let reconcileChapterId: string | null = null;
     const result = await this.dataSource.transaction(async (manager) => {
@@ -186,6 +205,9 @@ export class RevisionService {
 
       target.status = decision === 'accept' ? 'accepted' : 'rejected';
 
+      // W17 T08：记录接受前后正文，供通用路径按新增段落回写起草锚点（占位/非法 step 不记录）
+      let draftAnchorDocs: { before: unknown; after: unknown } | null = null;
+
       // 接受 AI 修订：把该条 step 应用到章节正文（版本+1、content_hash）。
       // 与 M2 手工修订不同（仅标记状态），M3a D4 要求接受 AI 修订即真正写入正文。
       // 自动快照已在上面 ensureAutoSnapshot 完成（记录的是接受前的正文，作为回滚基准）。
@@ -202,6 +224,7 @@ export class RevisionService {
             chapter.search_text = normalizePlainText(extractPlainText(nextDoc.toJSON()));
             chapter.last_edited_at = new Date();
             await manager.save(chapter);
+            draftAnchorDocs = { before: beforeDocument, after: chapter.document };
             // P1-12：正文已真正写入，提交后异步处理本章评论锚点
             reconcileChapterId = chapter.id;
             // W25b §2.12：接受 AI 修订写来源（ai_task + 任务 id）；保存点隔离，失败不回滚正文
@@ -238,6 +261,18 @@ export class RevisionService {
             // 仅推进修订集状态，不写正文、不改版本。真实 AI replace step 才走上方写入分支。
           }
         }
+      }
+
+      // W17 T08：通用修订面板接受「起草本章」结果时也回写 draft 锚点（专用端点自行回写时跳过）
+      if (draftAnchorDocs && options.writeDraftAnchor !== false) {
+        await this.writeDraftAnchor(manager, {
+          authorId,
+          workId,
+          revisionSetId: revisionSet.id,
+          chapterId: revisionSet.chapter_id,
+          beforeDocument: draftAnchorDocs.before,
+          afterDocument: draftAnchorDocs.after
+        });
       }
 
       const pendingCount = stored.filter((item) => item.status === 'pending').length;
@@ -293,6 +328,60 @@ export class RevisionService {
         page_size: pageSize
       };
     });
+  }
+
+  /**
+   * W17 T08：接受 AI 修订后回写节点起草锚点（在受理事务内执行）。
+   * 开关关闭 / 服务不可用 / 非节点起草任务时静默跳过；回写失败只留痕，不影响正文接受。
+   */
+  private async writeDraftAnchor(
+    manager: EntityManager,
+    input: {
+      authorId: string;
+      workId: string;
+      revisionSetId: string;
+      chapterId: string;
+      beforeDocument: unknown;
+      afterDocument: unknown;
+    }
+  ): Promise<void> {
+    const writer = this.resolvePlotNodeDraft();
+    if (!writer) return;
+    try {
+      const enabled = this.runtimeFlags
+        ? await this.runtimeFlags.isEnabled('PLOT_NODE_DRAFT', {
+            authorId: input.authorId,
+            workId: input.workId
+          })
+        : env.PLOT_NODE_DRAFT;
+      if (!enabled) return;
+      await writer.writeAcceptedAnchors(manager, input);
+    } catch {
+      // 锚点回写是接受的附带动作：失败（如 PLOT_ANCHOR_LIMIT / pid 缺失）不阻断正文接受
+      try {
+        await this.auditService.record(
+          input.authorId,
+          'plot_anchor_write_failed',
+          'chapter',
+          input.chapterId,
+          { revision_set_id: input.revisionSetId },
+          input.workId,
+          manager
+        );
+      } catch {
+        // 事务已不可写时留痕也失败：不向上抛，保持接受结果
+      }
+    }
+  }
+
+  /** PlotModule 依赖本模块，用令牌 + ModuleRef 全量查找取服务，避免模块/文件双向依赖 */
+  private resolvePlotNodeDraft(): PlotNodeDraftWriter | undefined {
+    if (!this.moduleRef) return undefined;
+    try {
+      return this.moduleRef.get<PlotNodeDraftWriter>(PLOT_NODE_DRAFT_WRITER, { strict: false });
+    } catch {
+      return undefined;
+    }
   }
 
   /** 首次接受 AI 修订前自动快照：已存在同版本快照则跳过；同一修订集只建一个（UNIQUE 兜底） */

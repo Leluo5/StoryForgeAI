@@ -50,6 +50,7 @@ import {
   updatePlotNodeStatusRequestSchema,
   updatePlotNodeStatusResponseSchema,
   createPlotNodeDraftRequestSchema,
+  plotNodeDraftContextSchema,
   plotNodeDraftSchema,
   acceptPlotNodeDraftRequestSchema,
   plotNodeDraftAcceptResponseSchema,
@@ -446,6 +447,45 @@ describe('plot contracts', () => {
     expect(plotNodeDraftAcceptResponseSchema.safeParse(accepted).success).toBe(true);
     expect(plotNodeDraftAcceptResponseSchema.safeParse({ ...accepted, anchor: null, anchor_created: false, anchor_skipped_reason: 'no_paragraph' }).success).toBe(true);
     expect(plotNodeDraftAcceptResponseSchema.safeParse({ ...accepted, anchor_skipped_reason: 'bogus' }).success).toBe(false);
+  });
+
+  it('accepts optional node draft snapshot fields and stays backward compatible', () => {
+    const nodeId = uuid();
+    const precedingId = uuid();
+    const characterId = uuid();
+    const legacy = {
+      version: 1,
+      node_id: nodeId,
+      node_title: '初遇',
+      node_summary: '主角在旅馆初遇线人',
+      preceding_node_ids: [precedingId],
+      character_ids: [characterId]
+    };
+    // 旧上下文（无快照增量字段）仍可解析
+    expect(plotNodeDraftContextSchema.safeParse(legacy).success).toBe(true);
+
+    const withSnapshot = {
+      ...legacy,
+      node_content: '节点正文',
+      preceding: [{ node_id: precedingId, title: '开端', summary: '主角登场' }],
+      characters: [{ character_id: characterId, name: '林远', one_line: '侦探' }]
+    };
+    const parsed = plotNodeDraftContextSchema.parse(withSnapshot);
+    expect(parsed.preceding).toHaveLength(1);
+    expect(parsed.characters?.[0]?.name).toBe('林远');
+    // 快照字段内部形状严格校验
+    expect(
+      plotNodeDraftContextSchema.safeParse({
+        ...withSnapshot,
+        preceding: [{ node_id: precedingId, title: '开端', summary: '主角登场', extra: 1 }]
+      }).success
+    ).toBe(false);
+    expect(
+      plotNodeDraftContextSchema.safeParse({
+        ...withSnapshot,
+        characters: [{ character_id: characterId, name: '林远' }]
+      }).success
+    ).toBe(false);
   });
 
   it('dedupes character_refs and enforces the 6-ref cap with combined limit', () => {

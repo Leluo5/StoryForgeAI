@@ -30,6 +30,7 @@ import { AiModelError, type AiModelProvider, type AiModelContext, AI_MODEL_PROVI
 import { AiTaskEventBus, AI_TASK_EVENT_BUS } from './ai-task.sse';
 import { DerivationSessionEntity } from '../database/derivation-session.entity';
 import { buildCharacterRefContext } from '../plot/plot-character-roster';
+import { renderPlotNodeDraftPromptBlock } from '../plot/plot-node-draft';
 import { PlotGenerationDraftEntity } from '../database/plot-generation-draft.entity';
 import { PlotNodeEntity } from '../database/plot-node.entity';
 import {
@@ -567,7 +568,9 @@ export class AiTaskProcessor {
         knowledgePromptBlock: started.context.knowledgePromptBlock,
         memoryPromptBlock: renderCharacterMemoryPromptBlock(started.context.memoryInjection),
         // M3c-7 T08 / P0-3：ContextPort 子图块优先，回落任务创建时快照；空串不插入标题
-        subgraphPromptBlock: started.context.subgraphPromptBlock
+        subgraphPromptBlock: started.context.subgraphPromptBlock,
+        // W17 T08：节点起草上下文（本章节点 / 前置剧情 / 归属角色）；普通章节任务为空串
+        plotNodePromptBlock: renderPlotNodeDraftPromptBlock(started.context.inputSummary)
       });
       const outcome = await this.finishSucceeded(started.context, candidate.candidateDocument);
       if (outcome.skipped) return; // 执行期间被取消

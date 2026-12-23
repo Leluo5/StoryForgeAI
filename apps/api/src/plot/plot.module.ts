@@ -75,6 +75,7 @@ import { PlotHealthController } from './plot-health.controller';
 import { PlotHealthService } from './plot-health.service';
 import { PlotNodeDraftController } from './plot-node-draft.controller';
 import { PlotNodeDraftService } from './plot-node-draft.service';
+import { PLOT_NODE_DRAFT_WRITER } from './plot-node-draft.writer';
 import { RevisionModule } from '../revision/revision.module';
 import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
 
@@ -138,6 +139,8 @@ import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
     PlotDiffService,
     PlotHealthService,
     PlotNodeDraftService,
+    // W17 T08：通用修订接受路径按令牌回写锚点（RevisionService 用 ModuleRef 惰性获取）
+    { provide: PLOT_NODE_DRAFT_WRITER, useExisting: PlotNodeDraftService },
     PlotAnchorLifecycleService,
     ForeshadowService,
     TimelineService,
@@ -165,6 +168,6 @@ import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
     TimelineController,
     ConsistencyController
   ],
-  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotAnchorLifecycleService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService, PlotTemplateService, ReaderFeedbackService, PlotForkService, PlotDiffService, PlotHealthService, PlotNodeDraftService]
+  exports: [PlotTreeService, PlotBranchService, PlotVersionService, PlotAnchorService, PlotAnchorLifecycleService, PlotDerivationService, PlotOwnerService, PlotGenerationService, PlotHooksService, PlotFactsService, PlotTemplateService, ReaderFeedbackService, PlotForkService, PlotDiffService, PlotHealthService, PlotNodeDraftService, PLOT_NODE_DRAFT_WRITER]
 })
 export class PlotModule {}

@@ -104,7 +104,20 @@ export class PlotAnchorService {
     nodeId: string,
     input: CreatePlotAnchorInput
   ): Promise<PlotAnchorCreateResult> {
-    const manager = this.dataSource.manager;
+    return this.createAnchorWithin(this.dataSource.manager, authorId, workId, nodeId, input);
+  }
+
+  /**
+   * 事务内建立关联（W17 T08：通用修订接受事务复用同一入口）。
+   * 校验、幂等与上限口径与 createAnchor 完全一致；传入事务 manager 以读到同事务内的正文变更。
+   */
+  async createAnchorWithin(
+    manager: EntityManager,
+    authorId: string,
+    workId: string,
+    nodeId: string,
+    input: CreatePlotAnchorInput
+  ): Promise<PlotAnchorCreateResult> {
     await this.assertOwnedWork(manager, authorId, workId);
     const { tree, node } = await this.requireNode(manager, workId, nodeId);
     const chapter = await this.requireChapter(manager, workId, input.chapter_id);
@@ -148,7 +161,8 @@ export class PlotAnchorService {
       'plot_text_anchor',
       saved.id,
       { node_id: node.id, chapter_id: chapter.id, paragraph_pid: input.paragraph_pid, source: saved.source },
-      workId
+      workId,
+      manager
     );
     // W17 T06：锚点建立后重算落笔状态（手改状态不受影响）
     await this.health?.recomputeDerivedStatus(manager, workId, [node.id]);

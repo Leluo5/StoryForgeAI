@@ -1,6 +1,6 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
-import { DataSource } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import type {
   CreatePlotNodeDraftRequest,
   PlotNodeDraft,
@@ -15,6 +15,7 @@ import {
 } from '@storyforge/contracts';
 import { AiTaskEntity } from '../database/ai-task.entity';
 import { ChapterEntity } from '../database/chapter.entity';
+import { CharacterEntity } from '../database/character.entity';
 import { PlotNodeCharacterOwnerEntity } from '../database/plot-node-character-owner.entity';
 import { PlotNodeTextAnchorEntity } from '../database/plot-node-text-anchor.entity';
 import { PlotNodeEntity } from '../database/plot-node.entity';
@@ -24,9 +25,19 @@ import { WorkEntity } from '../database/work.entity';
 import { AiTaskService } from '../ai/ai-task.service';
 import { RevisionService } from '../revision/revision.service';
 import { PlotAnchorService } from './plot-anchor.service';
+import { oneLineOf } from './plot-character-roster';
 import { blockTextByPid, collectBlockPids, draftAnchorExcerpt, pickDraftAnchorPid } from './plot-node-draft';
+import type {
+  AcceptedDraftAnchorInput,
+  AcceptedDraftAnchorResult,
+  PlotNodeDraftWriter
+} from './plot-node-draft.writer';
 
 export const PLOT_NODE_DRAFT_DISABLED = 'PLOT_NODE_DRAFT_DISABLED';
+
+/** 上下文快照字段时间上限（与契约 plotNodeDraftContextSchema 对齐） */
+const NODE_CONTENT_MAX = 2000;
+const CHARACTER_ONE_LINE_MAX = 255;
 
 /**
  * W17 T08 节点到正文（剧情强化设计 §五 5.1/5.2）。
@@ -37,7 +48,7 @@ export const PLOT_NODE_DRAFT_DISABLED = 'PLOT_NODE_DRAFT_DISABLED';
  *   `plot_node_text_anchors`（source='draft'），拒绝/未接受不建锚点。
  */
 @Injectable()
-export class PlotNodeDraftService {
+export class PlotNodeDraftService implements PlotNodeDraftWriter {
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(AiTaskService) private readonly tasks: AiTaskService,
@@ -60,13 +71,27 @@ export class PlotNodeDraftService {
       .findOneBy({ id: input.chapter_id, work_id: workId });
     if (!chapter) throw new NotFoundException('章节不存在');
 
+    const preceding = await this.loadPrecedingNodes(manager, node);
+    const characters = await this.loadOwnerCharacters(manager, workId, node.id);
     const context: PlotNodeDraftContext = {
       version: PLOT_NODE_DRAFT_CONTEXT_VERSION,
       node_id: node.id,
       node_title: node.title,
       node_summary: node.summary,
-      preceding_node_ids: await this.precedingNodeIds(manager, node),
-      character_ids: await this.ownerCharacterIds(manager, workId, node.id)
+      preceding_node_ids: preceding.map((item) => item.id),
+      character_ids: characters.map((character) => character.id),
+      // 快照增量：供 <PLOT_NODE_CONTEXT> 渲染本章节点 / 前置剧情 / 归属角色中文上下文
+      node_content: node.content ? node.content.slice(0, NODE_CONTENT_MAX) : '',
+      preceding: preceding.map((item) => ({
+        node_id: item.id,
+        title: item.title,
+        summary: item.summary ?? null
+      })),
+      characters: characters.map((character) => ({
+        character_id: character.id,
+        name: character.name,
+        one_line: oneLineOf(character).slice(0, CHARACTER_ONE_LINE_MAX)
+      }))
     };
     // 幂等键缺省按「节点 + 章节 + 章节基准版本」派生：同版本重复点击复用同一任务，改稿后版本变化可重新起草
     const idempotencyKey =
@@ -138,7 +163,10 @@ export class PlotNodeDraftService {
     const beforePids = collectBlockPids(chapter.document);
     const pendingIndexes = pendingOperationIndexes(revisionSet.operations);
     for (const index of pendingIndexes) {
-      await this.revisions.resolveOperation(authorId, workId, revisionSet.id, index, 'accept');
+      // 专用接受路径在全部操作结束后统一回写锚点，逐条接受时跳过通用路径的回写，避免重复
+      await this.revisions.resolveOperation(authorId, workId, revisionSet.id, index, 'accept', {
+        writeDraftAnchor: false
+      });
     }
 
     const updated = await manager
@@ -206,33 +234,94 @@ export class PlotNodeDraftService {
     };
   }
 
+  /**
+   * 通用修订接受路径的锚点回写（W17 T08 增量）：在 M-Ed-2 接受事务内调用。
+   *
+   * - 只在任务上下文能解析出节点、且与修订集同章时回写，来源固定 `draft`；
+   * - 目标段落复用 `pickDraftAnchorPid`（显式段落 → 新增首段 → 首段兜底）；
+   * - 一律走 `PlotAnchorService.createAnchorWithin` 单一入口：重复锚点幂等、超限抛
+   *   `PLOT_ANCHOR_LIMIT`、pid 不存在抛 `PLOT_ANCHOR_PID_NOT_FOUND`；
+   * - 无来源节点 / 无新增段落时静默跳过，返回 created=false。
+   */
+  async writeAcceptedAnchors(
+    manager: EntityManager,
+    input: AcceptedDraftAnchorInput
+  ): Promise<AcceptedDraftAnchorResult> {
+    const none: AcceptedDraftAnchorResult = { created: false, anchor_id: null };
+    const task = await manager.getRepository(AiTaskEntity).findOneBy({
+      work_id: input.workId,
+      result_revision_set_id: input.revisionSetId
+    });
+    // 任务必须与修订集同章，避免把起草结果锚到别的章
+    if (!task || task.chapter_id !== input.chapterId) return none;
+    const context = parseDraftContext(task.input_summary?.plot_node_draft);
+    if (!context) return none;
+
+    const tree = await manager.getRepository(PlotTreeEntity).findOneBy({ work_id: input.workId });
+    if (!tree) return none;
+    const node = await manager
+      .getRepository(PlotNodeEntity)
+      .findOneBy({ id: context.node_id, tree_id: tree.id });
+    if (!node) return none;
+
+    const pid = pickDraftAnchorPid(
+      collectBlockPids(input.beforeDocument),
+      collectBlockPids(input.afterDocument)
+    );
+    if (!pid) return none;
+    // 接受后正文 pid 集合已变化，清掉该章缓存再建锚点，避免命中 60s 旧集合
+    this.anchors.clearChapterPidCache(input.chapterId);
+    const created = await this.anchors.createAnchorWithin(manager, input.authorId, input.workId, node.id, {
+      chapter_id: input.chapterId,
+      paragraph_pid: pid,
+      excerpt: draftAnchorExcerpt(blockTextByPid(input.afterDocument, pid)),
+      source: 'draft'
+    });
+    return {
+      created: created.created,
+      anchor_id: created.created ? created.anchor.id : null
+    };
+  }
+
   /** 前置节点：沿 parent_id 回溯祖先，按根 → 父排序，最多 20 个 */
-  private async precedingNodeIds(manager: EntityManager, node: PlotNodeEntity): Promise<string[]> {
-    const ids: string[] = [];
+  private async loadPrecedingNodes(
+    manager: EntityManager,
+    node: PlotNodeEntity
+  ): Promise<PlotNodeEntity[]> {
+    const chain: PlotNodeEntity[] = [];
+    const seen = new Set<string>([node.id]);
     let parentId = node.parent_id;
-    while (parentId && ids.length < PLOT_NODE_DRAFT_MAX_PRECEDING) {
+    while (parentId && chain.length < PLOT_NODE_DRAFT_MAX_PRECEDING && !seen.has(parentId)) {
       const parent = await manager
         .getRepository(PlotNodeEntity)
         .findOneBy({ id: parentId, tree_id: node.tree_id });
       if (!parent) break;
-      ids.push(parent.id);
+      chain.push(parent);
+      seen.add(parent.id);
       parentId = parent.parent_id;
     }
-    return ids.reverse();
+    return chain.reverse();
   }
 
-  /** 归属角色：节点角色归属表，最多 20 个（作为子图注入的 focus） */
-  private async ownerCharacterIds(
+  /** 归属角色：节点角色归属表，最多 20 个（作为子图注入的 focus）；只取 active 角色 */
+  private async loadOwnerCharacters(
     manager: EntityManager,
     workId: string,
     nodeId: string
-  ): Promise<string[]> {
+  ): Promise<CharacterEntity[]> {
     const owners = await manager.getRepository(PlotNodeCharacterOwnerEntity).find({
       where: { work_id: workId, node_id: nodeId },
       order: { created_at: 'ASC' },
       take: PLOT_NODE_DRAFT_MAX_CHARACTERS
     });
-    return owners.map((owner) => owner.character_id);
+    if (owners.length === 0) return [];
+    const characters = await manager.getRepository(CharacterEntity).find({
+      where: { id: In(owners.map((owner) => owner.character_id)), work_id: workId, status: 'active' }
+    });
+    const byId = new Map(characters.map((character) => [character.id, character]));
+    return owners
+      .map((owner) => byId.get(owner.character_id))
+      .filter((character): character is CharacterEntity => Boolean(character));
   }
 
   private async assertOwnedWork(
