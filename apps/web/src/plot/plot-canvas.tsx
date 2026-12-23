@@ -9,6 +9,13 @@ import {
   archivedNodeMap,
   archivedStubPosition
 } from './plot-archived';
+import {
+  cullNodes,
+  segmentInBounds,
+  shouldVirtualize,
+  viewportBounds,
+  type PlotViewportSize
+} from './plot-virtual';
 
 interface DragState {
   id: string;
@@ -58,6 +65,8 @@ export function PlotCanvas(props: Props): JSX.Element {
     dragRef.current = next;
     setDragState(next);
   }
+  // T3.3 视口窗口化：容器尺寸用于把平移/缩放换算成逻辑坐标下的可视矩形
+  const [viewport, setViewport] = useState<PlotViewportSize>({ width: 0, height: 0 });
   const nodeMap = new Map(props.nodes.map((node) => [node.id, node]));
   const archivedMap = archivedNodeMap(props.archivedNodes ?? []);
   const archivedIds = archivedNodeIds(props.archivedNodes ?? []);
@@ -72,6 +81,28 @@ export function PlotCanvas(props: Props): JSX.Element {
     element.addEventListener('wheel', handle, { passive: false });
     return () => element.removeEventListener('wheel', handle);
   }, [props.onZoom]);
+
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    const measure = () => {
+      setViewport((current) =>
+        current.width === element.clientWidth && current.height === element.clientHeight
+          ? current
+          : { width: element.clientWidth, height: element.clientHeight }
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  // 节点数 ≤ 阈值时整树渲染（与改造前一致）；超过后只渲染可视区 ± 缓冲
+  const windowed = shouldVirtualize(props.nodes.length);
+  const bounds = viewportBounds(viewport, props.pan, props.zoom);
+  const renderedNodes = windowed ? cullNodes(props.nodes, bounds) : props.nodes;
 
   function handlePointerDown(event: ReactPointerEvent<HTMLButtonElement>, node: PlotNode) {
     // 只处理主键拖拽；右键交给 onContextMenu，避免右键按下进入拖拽态
@@ -155,6 +186,8 @@ export function PlotCanvas(props: Props): JSX.Element {
             if (!parent && !archivedParent) return null;
             const to = positioned(node);
             const from = parent ? positioned(parent) : archivedStubPosition(archivedParent, to);
+            // 窗口化：连线包络盒不在可视区内就不进 DOM（两端都在屏外但横穿视口时仍渲染）
+            if (windowed && !segmentInBounds(from, to, bounds, NODE_HEIGHT)) return null;
             const path = `M ${from.x + NODE_WIDTH / 2} ${from.y + NODE_HEIGHT} C ${from.x + NODE_WIDTH / 2} ${from.y + NODE_HEIGHT + 40}, ${to.x + NODE_WIDTH / 2} ${to.y - 40}, ${to.x + NODE_WIDTH / 2} ${to.y}`;
             const archived = !parent;
             return (
@@ -182,6 +215,8 @@ export function PlotCanvas(props: Props): JSX.Element {
               : archivedStubPosition(targetArchived ?? sourceArchived, positioned(source!));
             const midX = (fromSource.x + toTarget.x) / 2;
             const midY = (fromSource.y + toTarget.y) / 2;
+            // 窗口化：连线包络盒不在可视区内就不进 DOM
+            if (windowed && !segmentInBounds(fromSource, toTarget, bounds)) return null;
             if (dashed) {
               const archivedNodeId = source ? link.target_id : link.source_id;
               return (
@@ -233,6 +268,13 @@ export function PlotCanvas(props: Props): JSX.Element {
           const minY = Math.min(...ys) - 44;
           const width = Math.max(...xs) + NODE_WIDTH + 28 - minX;
           const height = Math.max(...ys) + NODE_HEIGHT + 28 - minY;
+          // 窗口化：分组框整体在可视区外时不渲染（成员坐标仍按整树计算，框体几何不变）
+          if (
+            windowed &&
+            (minX >= bounds.maxX || minX + width <= bounds.minX || minY >= bounds.maxY || minY + height <= bounds.minY)
+          ) {
+            return null;
+          }
           return (
             <div
               key={group.id}
@@ -245,7 +287,7 @@ export function PlotCanvas(props: Props): JSX.Element {
           );
         })}
 
-        {props.nodes.map((node) => {
+        {renderedNodes.map((node) => {
           const position = positioned(node);
           const isSelected = props.selectedNodeId === node.id;
           const isHighlight = props.highlightIds.has(node.id);
