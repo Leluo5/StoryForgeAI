@@ -85,7 +85,7 @@ export class NotificationService {
     return { unread };
   }
 
-  /** 我的通知列表：分页 + 未读过滤，按创建时间倒序 */
+  /** 我的通知列表：分页 + 未读 / 类型过滤，按创建时间倒序 */
   async list(authorId: string, query: ListNotificationsQuery): Promise<ListNotificationsResponse> {
     const page = query.page ?? 1;
     const pageSize = query.page_size ?? 20;
@@ -93,6 +93,9 @@ export class NotificationService {
       .where('notification.recipient_id = :authorId', { authorId });
     if (query.unread_only) {
       qb.andWhere('notification.read_at IS NULL');
+    }
+    if (query.type) {
+      qb.andWhere('notification.type = :type', { type: query.type });
     }
     const [notifications, total] = await qb
       .orderBy('notification.created_at', 'DESC')

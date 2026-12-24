@@ -3,9 +3,18 @@ import type { Notification, NotificationType } from '@storyforge/contracts';
 import { listNotifications, markRead, markAllRead, unreadCount } from './collab-client';
 import './notification-center.css';
 
+// 标签与契约的 NotificationType 保持同构：新增 / 下线类型时这里必须同步，
+// 缺键会直接造成类型错误（mention 的下线在 T2.1 分支完成，本分支不改标签集合）。
 const TYPE_LABEL: Record<NotificationType, string> = {
   mention: '提及', assign: '指派', task_result: '任务结果', system: '系统'
 };
+
+const TYPE_FILTERS: ReadonlyArray<{ value: NotificationType | 'all'; label: string }> = [
+  { value: 'all', label: '全部类型' },
+  { value: 'assign', label: TYPE_LABEL.assign },
+  { value: 'task_result', label: TYPE_LABEL.task_result },
+  { value: 'system', label: TYPE_LABEL.system }
+];
 
 function timeOf(value: string): string {
   const date = new Date(value);
@@ -30,11 +39,20 @@ export function NotificationCenter() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string>('');
+  // 筛选：只看未读 + 类型（服务端过滤，避免只在当前页里筛造成假空态）
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [typeFilter, setTypeFilter] = useState<NotificationType | 'all'>('all');
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<void> => {
     try {
       setLoading(true);
-      const [result, count] = await Promise.all([listNotifications(), unreadCount()]);
+      const [result, count] = await Promise.all([
+        listNotifications({
+          ...(unreadOnly ? { unreadOnly: true } : {}),
+          ...(typeFilter === 'all' ? {} : { type: typeFilter })
+        }),
+        unreadCount()
+      ]);
       setNotifications(result.notifications);
       setUnread(count.unread);
       setError('');
@@ -43,7 +61,7 @@ export function NotificationCenter() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [unreadOnly, typeFilter]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -73,13 +91,36 @@ export function NotificationCenter() {
     }
   }
 
-  if (loading) return <section aria-label="通知中心"><p role="status">正在加载通知</p></section>;
+  const filters = <div className="notice-filters">
+    <label className="notice-filter-unread">
+      <input type="checkbox" checked={unreadOnly}
+        onChange={(event) => setUnreadOnly(event.target.checked)} />
+      只看未读
+    </label>
+    <label className="notice-filter-type">
+      类型
+      <select value={typeFilter} aria-label="通知类型筛选"
+        onChange={(event) => setTypeFilter(event.target.value as NotificationType | 'all')}>
+        {TYPE_FILTERS.map((option) => (
+          <option key={option.value} value={option.value}>{option.label}</option>
+        ))}
+      </select>
+    </label>
+  </div>;
+
+  if (loading) {
+    return <section aria-label="通知中心">
+      {filters}
+      <p role="status">正在加载通知</p>
+    </section>;
+  }
 
   return <section aria-label="通知中心">
     <header className="notice-toolbar">
       <h2>通知 <span className="notice-badge" aria-label={`${unread} 条未读`}>{unread}</span></h2>
       <button type="button" disabled={busy !== '' || unread === 0} onClick={() => void doMarkAll()}>全部已读</button>
     </header>
+    {filters}
     {error && <p role="alert">{error}</p>}
     <div className="notice-list">
       {notifications.length === 0 && <p className="notice-empty">暂无通知</p>}

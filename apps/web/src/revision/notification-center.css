@@ -12,6 +12,14 @@
 }
 .notice-toolbar button:disabled { opacity: 0.5; cursor: not-allowed; }
 
+.notice-filters { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-2); color: var(--text-secondary); font-size: var(--fs-sm); }
+.notice-filter-unread { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.notice-filter-type { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.notice-filter-type select {
+  padding: var(--sp-1) var(--sp-2); color: var(--text-primary);
+  background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+}
+
 .notice-list { display: flex; flex-direction: column; gap: var(--sp-2); }
 .notice-item { cursor: pointer; }
 .notice-item:focus-visible { outline: 2px solid var(--brand-400); outline-offset: 2px; border-radius: var(--radius-md); }

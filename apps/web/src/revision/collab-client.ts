@@ -6,6 +6,7 @@ import type {
   ListCommentsResponse,
   ListNotificationsResponse,
   ListTodosResponse,
+  NotificationType,
   ReadAllNotificationsResponse,
   ReadNotificationResponse,
   ReplyCommentResponse,
@@ -111,8 +112,27 @@ export function updateTodoStatus(workId: string, todoId: string, status: string)
 
 // ── 通知（3.5，个人维度）──
 
-export function listNotifications(): Promise<ListNotificationsResponse> {
-  return apiRequest('/api/v1/notifications', listNotificationsResponseSchema, { method: 'GET' });
+export interface ListNotificationsOptions {
+  /** 只看未读；为 false / 缺省时不带该参数（见下方注释） */
+  unreadOnly?: boolean;
+  type?: NotificationType;
+  page?: number;
+  pageSize?: number;
+}
+
+/**
+ * 我的通知列表。
+ * `unread_only` 只在需要过滤时传 `true`：契约里的 `z.coerce.boolean()` 会把 `'false'` 也解析成 true
+ * （F-11，批次 1 T1.5 未交付），因此前端不传 false，缺省即「不过滤」。
+ */
+export function listNotifications(options: ListNotificationsOptions = {}): Promise<ListNotificationsResponse> {
+  const params = new URLSearchParams();
+  if (options.unreadOnly) params.set('unread_only', 'true');
+  if (options.type) params.set('type', options.type);
+  if (options.page) params.set('page', String(options.page));
+  if (options.pageSize) params.set('page_size', String(options.pageSize));
+  const suffix = params.size > 0 ? `?${params.toString()}` : '';
+  return apiRequest(`/api/v1/notifications${suffix}`, listNotificationsResponseSchema, { method: 'GET' });
 }
 
 export function unreadCount(): Promise<UnreadCountResponse> {

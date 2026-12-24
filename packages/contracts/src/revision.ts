@@ -204,6 +204,8 @@ export const listTodosQuerySchema = z.object({
 // 3.5 通知
 export const listNotificationsQuerySchema = z.object({
   unread_only: z.coerce.boolean().optional(),
+  // 类型筛选：可选、只收契约内的类型值；缺省即不过滤（旧客户端不改请求也照常工作）
+  type: notificationTypeSchema.optional(),
   page: z.coerce.number().int().positive().optional(),
   page_size: z.coerce.number().int().positive().max(100).optional()
 });

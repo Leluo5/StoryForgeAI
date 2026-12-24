@@ -1,32 +1,21 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { loginAndOpenChapter, openPanel, expectPanelText, type M2Location } from './m2-helpers';
+import { loginAndOpenChapter, openPanel, expectPanelText } from './m2-helpers';
 
 // M2 变更协作 E2E：修订→版本→对比→回滚→确认；评论全流程；待办状态机；通知未读/已读。
 // 前端评论为手动入口（划词由编辑器选区注入，M2-T11 已注明），E2E 用面板表单走通全流程。
-// 通知触发需要 assignee；前端面板无负责人输入，故用页面内 fetch 预置带 assignee 的待办。
+// 待办负责人由面板「负责人」选择器指派（批次 2 T2.3），通知链路不再需要页面内 fetch 造数。
 
-async function csrfToken(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const cookie = document.cookie.split('; ').find((item) => item.startsWith('storyforge_csrf='));
-    return decodeURIComponent(cookie?.slice('storyforge_csrf='.length) ?? '');
-  });
-}
-
-async function createAssignedTodo(page: Page, location: M2Location): Promise<void> {
-  const token = await csrfToken(page);
-  const result = await page.evaluate(async ({ workId, token }) => {
-    const session = await fetch('/api/v1/auth/session', { credentials: 'include' }).then((r) => r.json());
-    const authorId = session.data.author.id as string;
-    await fetch(`/api/v1/works/${workId}/todos`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json', 'x-csrf-token': token },
-      body: JSON.stringify({ title: '预置通知待办', description: '用于触发 assign 通知', assignee_id: authorId })
-    });
-    return { authorId };
-  }, { workId: location.workId, token });
-  expect(result.authorId).toBeTruthy();
+/** 在待办面板「负责人」里选当前作者（D-1=A 下唯一候选），返回选中的选项文本 */
+async function pickSelfAsAssignee(page: Page): Promise<string> {
+  const select = page.getByLabel('负责人');
+  await expect(select).toBeVisible();
+  // 候选项来自会话拉取：等「我（显示名）」出现后再选，避免会话未返回时只有「不指派」
+  await expect(select.locator('option')).toHaveCount(2);
+  const option = await select.locator('option').nth(1).textContent();
+  expect(option).toBeTruthy();
+  await select.selectOption({ index: 1 });
+  return (option ?? '').trim();
 }
 
 test.describe('M2 变更协作', () => {
@@ -119,21 +108,57 @@ test.describe('M2 变更协作', () => {
     expect(location.workId).toBeTruthy();
   });
 
-  test('通知中心：未读角标 + 标记已读 + 全部已读', async ({ page }) => {
-    const location = await loginAndOpenChapter(page, `M2 通知中心 ${Date.now()}`);
-    await createAssignedTodo(page, location); // 预置带 assignee 待办 → 触发 assign 通知
+  test('待办指派：选负责人 → 创建后提示已通知 → 负责人收到 assign 通知', async ({ page }) => {
+    const location = await loginAndOpenChapter(page, `M2 待办指派 ${Date.now()}`);
+    const todoTitle = `指派校验待办 ${Date.now()}`;
+    await openPanel(page, '待办');
 
-    // 打开通知中心（header 铃铛），应见未读通知（仅 1 条 → 未读 badge=1）
+    await page.getByLabel('标题').fill(todoTitle);
+    await expect(page.getByLabel('负责人')).toBeVisible();
+    const assigneeText = await pickSelfAsAssignee(page);
+    await page.getByRole('button', { name: '创建待办', exact: true }).click();
+    // 创建成功即提示「已创建并通知负责人」，卡片上负责人显示为「我（显示名）」
+    await expect(page.getByRole('status').filter({ hasText: '已创建并通知负责人' })).toBeVisible();
+    await expectPanelText(page, `负责人：${assigneeText}`);
+
+    // 通知中心：被指派人（本作者）收到 assign 通知
     await page.getByRole('button', { name: /^通知/ }).click();
     await expectPanelText(page, '通知中心');
-    await expectPanelText(page, '预置通知待办');
-    await expect(page.getByLabel('1 条未读').first()).toBeVisible();
+    await expect(page.locator('.notice-list').getByText(todoTitle).first()).toBeVisible();
+    await expect(page.locator('.notice-type[data-type="assign"]').filter({ hasText: '指派' }).first()).toBeVisible();
 
-    // 标记已读：点击第一条通知（.notice-item role=button）→ 唯一未读变已读 → badge=0
-    await page.locator('.notice-item').first().click();
+    expect(location.workId).toBeTruthy();
+  });
+
+  test('通知中心：只读未读 + 类型筛选 + 全部已读', async ({ page }) => {
+    const location = await loginAndOpenChapter(page, `M2 通知中心 ${Date.now()}`);
+    const todoTitle = `通知筛选待办 ${Date.now()}`;
+    // 用面板指派自己 → 产生一条未读 assign 通知（不再靠 fetch 造数）
+    await openPanel(page, '待办');
+    await page.getByLabel('标题').fill(todoTitle);
+    await pickSelfAsAssignee(page);
+    await page.getByRole('button', { name: '创建待办', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: '已创建并通知负责人' })).toBeVisible();
+
+    await page.getByRole('button', { name: /^通知/ }).click();
+    await expectPanelText(page, '通知中心');
+    await expect(page.locator('.notice-list').getByText(todoTitle).first()).toBeVisible();
+
+    // 只看未读：勾选后仍能看到该条未读通知
+    await page.getByLabel('只看未读').check();
+    await expect(page.locator('.notice-list').getByText(todoTitle).first()).toBeVisible();
+
+    // 类型筛选：切到「指派」仍可见；切到「系统」时这条不会出现
+    await page.getByLabel('通知类型筛选').selectOption('assign');
+    await expect(page.locator('.notice-list').getByText(todoTitle).first()).toBeVisible();
+    await page.getByLabel('通知类型筛选').selectOption('system');
+    await expect(page.locator('.notice-list').getByText(todoTitle)).toHaveCount(0);
+
+    // 全部已读：切回全部类型后清空未读，角标归零
+    await page.getByLabel('通知类型筛选').selectOption('all');
+    await page.getByLabel('只看未读').uncheck();
+    await page.getByRole('button', { name: '全部已读', exact: true }).click();
     await expect(page.getByLabel('0 条未读').first()).toBeVisible();
-
-    // 全部已读：unread=0 时按钮应 disabled（无可标记项）；断言禁用态即可
     await expect(page.getByRole('button', { name: '全部已读', exact: true })).toBeDisabled();
 
     expect(location.workId).toBeTruthy();
