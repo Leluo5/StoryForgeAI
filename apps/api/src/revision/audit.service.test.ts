@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
+import { AuditLogEntity } from '../database/audit-log.entity';
 import { AuditService } from './audit.service';
 
 let fixture: WritingFixture;
@@ -19,7 +20,40 @@ describe('AuditService', () => {
       base_version: 0
     }, fixture.workId);
     expect(log.action).toBe('revision_create');
+    // T1.2：双写——work_id 列供索引查询，detail.work_id 保留兼容旧读路径
+    expect(log.work_id).toBe(fixture.workId);
     expect(log.detail.work_id).toBe(fixture.workId);
+  });
+
+  it('backfills legacy detail-only rows and keeps column/jsonb queries consistent', async () => {
+    const legacyId = randomUUID();
+    const repository = fixture.dataSource.getRepository(AuditLogEntity);
+    // 模拟迁移前的存量行：只有 detail.work_id，列为 NULL
+    await repository.query(
+      `INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail)
+       VALUES ($1, $2, 'legacy_action', 'todo', NULL, $3::jsonb)`,
+      [legacyId, fixture.authorId, JSON.stringify({ work_id: fixture.workId })]
+    );
+    expect((await repository.findOneByOrFail({ id: legacyId })).work_id).toBeNull();
+
+    // 迁移内的回填语句（幂等）：标准 UUID 才解析，非法/缺失保持 NULL
+    await repository.query(`
+      UPDATE audit_logs
+         SET work_id = (detail->>'work_id')::uuid
+       WHERE work_id IS NULL
+         AND detail ? 'work_id'
+         AND detail->>'work_id' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+    `);
+    expect((await repository.findOneByOrFail({ id: legacyId })).work_id).toBe(fixture.workId);
+
+    // 列过滤与 jsonb 过滤结果一致（G-2）
+    const byColumn = await service.query(fixture.authorId, fixture.workId, { action: 'legacy_action' });
+    const rows = await repository.query<{ count: number }[]>(
+      `SELECT count(*)::int AS count FROM audit_logs WHERE action = 'legacy_action' AND detail->>'work_id' = $1`,
+      [fixture.workId]
+    );
+    expect(byColumn.total).toBe(1);
+    expect(byColumn.total).toBe(rows[0]!.count);
   });
 
   it('queries audit logs within a work scope only', async () => {

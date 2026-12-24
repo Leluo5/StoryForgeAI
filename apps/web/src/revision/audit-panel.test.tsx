@@ -15,6 +15,7 @@ const LOG: AuditLog = {
   action: 'todo_create',
   target_type: 'todo',
   target_id: '44444444-4444-4444-8444-444444444444',
+  work_id: WORK,
   detail: { title: '校对角色口吻', work_id: WORK },
   created_at: '2026-12-24T10:00:00.000Z'
 };
