@@ -99,15 +99,15 @@ export function RevisionPanel({ workId, chapterId }: RevisionPanelProps) {
     } finally { setBusy(null); }
   }
 
-  async function createAiSet(): Promise<void> {
+  async function createSet(): Promise<void> {
     if (busy) return;
     setBusy('create'); setError('');
     try {
-      // AI 修订集：占位操作（真实场景由编辑器差异生成），此处仅创建空修订集演示交互
+      // 占位操作（真实场景由编辑器差异生成），此处仅创建一条演示修订集；
+      // 来源由服务端按端点决定（固定 author），客户端不再指定 actor_type。
       await createRevisionSet(workId, chapterId, {
-        actor_type: 'ai',
         base_version: 0,
-        operations: [{ step: { type: 'placeholder', text: 'AI 修订占位' } }]
+        operations: [{ step: { type: 'placeholder', text: '修订占位' } }]
       });
       await load();
     } catch (cause) {
@@ -149,8 +149,8 @@ export function RevisionPanel({ workId, chapterId }: RevisionPanelProps) {
     <h2>修订</h2>
     {error && <p role="alert">{error}</p>}
     <div className="revision-actions">
-      <button type="button" disabled={busy !== null} onClick={() => void createAiSet()}>
-        {busy === 'create' ? '创建中' : '创建 AI 修订集'}
+      <button type="button" disabled={busy !== null} onClick={() => void createSet()}>
+        {busy === 'create' ? '创建中' : '创建修订集'}
       </button>
     </div>
     <h3>AI 修订</h3>

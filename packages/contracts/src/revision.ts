@@ -141,8 +141,10 @@ export type RevisionOperation = z.infer<typeof revisionOperationSchema>;
 // ───────────────────────────── 请求 Schema ─────────────────────────────
 
 // 3.1 修订集
+// actor_type 由服务端按调用路径决定：手工修订端点固定 author，AI 修订集由 AI 任务链路写入，
+// rollback 只由回滚端点产生。客户端传值不再生效，仅为旧客户端向后兼容保留可选字段。
 export const createRevisionSetRequestSchema = z.object({
-  actor_type: revisionActorTypeSchema,
+  actor_type: revisionActorTypeSchema.optional(),
   base_version: z.number().int().nonnegative(),
   operations: z.array(z.record(z.unknown())).min(1).max(200)
 });

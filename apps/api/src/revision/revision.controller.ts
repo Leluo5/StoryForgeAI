@@ -80,7 +80,12 @@ export class RevisionController {
     @Param('chapterId') chapterId: string,
     @Body(new ZodValidationPipe(createRevisionSetRequestSchema)) input: CreateRevisionSetRequest
   ) {
-    return ok(request, await this.revisionService.createRevisionSet(request.author.id, workId, chapterId, input));
+    // 来源由端点决定：手工修订固定 author，客户端传的 actor_type 一律忽略（AI 集由 AI 任务链路写入，
+    // rollback 只由回滚端点产生），避免客户端自造 actor_type='rollback' 经 confirm-rollback 落正文。
+    return ok(request, await this.revisionService.createRevisionSet(request.author.id, workId, chapterId, {
+      base_version: input.base_version,
+      operations: input.operations
+    }, 'author'));
   }
 
   @Get('chapters/:chapterId/revision-sets')

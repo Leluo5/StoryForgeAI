@@ -18,6 +18,7 @@ import type {
 } from '@storyforge/contracts';
 import { ChapterEntity } from '../database/chapter.entity';
 import { ChapterChangeEntity } from '../database/chapter-change.entity';
+import { AuditLogEntity } from '../database/audit-log.entity';
 import { RevisionSetEntity } from '../database/revision-set.entity';
 import { VersionSnapshotEntity } from '../database/version-snapshot.entity';
 import { extractPlainText, normalizePlainText } from '../writing/chapter-text';
@@ -341,6 +342,17 @@ export class VersionService {
       if (!revisionSet) throw new NotFoundException('Revision set not found');
       if (revisionSet.actor_type !== 'rollback') {
         throw new ConflictException({ message: 'Revision set is not a rollback' });
+      }
+      // 来源校验：回滚修订集只能由 rollback() 产生，而 rollback() 必写一条 version_rollback 审计
+      // （target_id = 修订集 id）。审计只由服务端写路径产生，缺这条留痕即视为伪造来源，
+      // 不落正文——挡住历史客户端直接指定 actor_type='rollback' 的路径。
+      const producedByRollback = await manager.getRepository(AuditLogEntity).createQueryBuilder('audit')
+        .where('audit.action = :action', { action: 'version_rollback' })
+        .andWhere('audit.target_id = :revisionSetId', { revisionSetId })
+        .andWhere('audit.detail->>\'work_id\' = :workId', { workId })
+        .getExists();
+      if (!producedByRollback) {
+        throw new ConflictException({ message: 'Revision set is not produced by rollback' });
       }
 
       // 幂等：已确认直接返回当前章节
