@@ -16,6 +16,7 @@ function toAuditLog(entity: AuditLogEntity): ListAuditLogsResponse['audit_logs']
     action: entity.action,
     target_type: entity.target_type,
     target_id: entity.target_id,
+    work_id: entity.work_id,
     detail: entity.detail,
     created_at: entity.created_at.toISOString()
   };
@@ -29,7 +30,7 @@ export class AuditService {
    * 写审计日志，仅追加不更新。
    * 敏感操作：revision_accept / revision_reject / version_rollback /
    * todo_status / comment_resolve / 迁移 / 权限。
-   * @param workId 所属作品（写入 detail.work_id，供作品内查询过滤；不新增列避免破坏迁移）
+   * @param workId 所属作品（双写 work_id 列 + detail.work_id 保留兼容旧读路径；无作品归属时为空）
    */
   async record(
     actorId: string | null,
@@ -47,6 +48,7 @@ export class AuditService {
     log.action = action;
     log.target_type = targetType;
     log.target_id = targetId;
+    log.work_id = workId ?? null;
     log.detail = workId ? { ...detail, work_id: workId } : detail;
     return repository.save(log);
   }
@@ -54,7 +56,7 @@ export class AuditService {
   /**
    * 作品内审计日志查询（§3.6）：actor/action/target_type/时间范围过滤 + 分页。
    * 只读——写审计由服务层内部调用 record()，不暴露业务写接口。
-   * 作品过滤：detail->>'work_id'（jsonb 内嵌字段，兼容既有迁移）。
+   * 作品过滤：work_id 列（T1.2 列化后可与 created_at 共用索引；detail 里的同名字段保留兼容）。
    * 归属：先校验作品属于 authorId，跨作者一律 404（与修订 / 评论 / 待办越权口径一致，不泄露存在性）。
    */
   async query(authorId: string, workId: string, query: ListAuditLogsQuery): Promise<ListAuditLogsResponse> {
@@ -62,7 +64,7 @@ export class AuditService {
     const page = query.page ?? 1;
     const pageSize = query.page_size ?? 20;
     const qb = this.dataSource.getRepository(AuditLogEntity).createQueryBuilder('audit')
-      .where('audit.detail->>\'work_id\' = :workId', { workId });
+      .where('audit.work_id = :workId', { workId });
     if (query.actor_id) qb.andWhere('audit.actor_id = :actorId', { actorId: query.actor_id });
     if (query.action) qb.andWhere('audit.action = :action', { action: query.action });
     if (query.target_type) qb.andWhere('audit.target_type = :targetType', { targetType: query.target_type });

@@ -122,6 +122,9 @@ export const auditLogSchema = z.object({
   action: z.string().min(1).max(80),
   target_type: z.string().min(1).max(40),
   target_id: id.nullable(),
+  // 07 治理域 T1.2（D-5=B）：审计作品归属列化。新增字段对旧客户端向后兼容
+  // （旧解析器会忽略未知键）；账号级等无作品归属的审计为 null。
+  work_id: id.nullable(),
   detail: z.record(z.unknown()),
   created_at: timestamp
 });
