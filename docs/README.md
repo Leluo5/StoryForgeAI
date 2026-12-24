@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.75 · 状态：生效（2026-12-25）
+> 版本：v5.76 · 状态：生效（2026-12-25）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -101,6 +101,8 @@
 | **测试与质量** | [测试稳定性专项](./04-测试与质量/测试稳定性专项.md) | 抖动定义、复现率门槛与 CI 策略 |
 
 ## 四、最近变更
+
+- v5.76（2026-12-25）07 协作、版本与治理批次 1 T1.4 评论回复审计与锚点校验（F-07）：`replyComment` 写 `comment_reply` 审计（含 `parent_id`、`chapter_id`）；`reAnchorComment` 用 `readSelectionFromDocument` 校验新锚点 `original_text` 与章节当前正文切片一致，不一致返回 422 `COMMENT_ANCHOR_MISMATCH` 且不落库，`comment_reanchor` 审计补 `before` / `after` 偏移；服务层补 3 例、`revision.e2e-spec.ts` 评论主路径补回复审计与 422/200 断言，既有 re-anchor 用例按真实 ProseMirror 位置修正；[协作版本与治理规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) §四 T1.4 改判完成并补回执、§2.2 F-07 改判已落地；`api` typecheck 与本地非 DB 用例通过，真实库用例交 CI；零迁移、零契约变更，未改 `docs/04`、`docs/05`
 
 - v5.75（2026-12-25）07 协作、版本与治理批次 1 T1.5 通知查询契约修正（F-11）：`listNotificationsQuerySchema.unread_only` 由 `z.coerce.boolean()`（非空字符串恒为 true）改为显式解析，只接受布尔值与 `'true'`/`'false'` 字面量，`?unread_only=false` 不再被强转；缺省仍不过滤、旧调用方传布尔值继续可用、非法值拒绝；契约用例补三态与向后兼容（`revision.test.ts` 10 passed），前端 `collab-client` 注释同步；[协作版本与治理规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) §四 T1.5 改判完成并补回执、§2.2 F-11 改判已落地；零迁移、零服务端行为变更，未改 `docs/04`、`docs/05`
 - v5.74（2026-12-25）06 AI 与 Agent 平台 D-1 至 D-10 全量拍板回写（仅文档）：[AI 与 Agent 平台规格闭环规划方案](./03-规划与路线/AI与Agent平台-规格闭环规划方案.md) 升 v1.4，§3.4 逐项写明拍板结果与理由——D-1=B（Coze / Flowise / n8n 三家适配一次做完，按公开协议定型，凭据到位前不得宣称联通）、D-2=B（响应脱敏 + 应用层加密存储 + 密钥 env 登记 + 存量回填 + 轮换演练）、D-3=A（Agent 参数透传，站点 `llm_config` 接管另立安全项）、D-4=A（四能力键，AI 入口 dual、其余 service-only）、D-5=B（最小闭环 + 分组增删改 / 工具开关 / 版本 diff）、D-6=A（usage 记账 + 单作者日上限 429 + 按作者并发）、D-7=A（事件 90 天 / 终态任务 180 天、清理幂等）、D-8=A（Redis Pub/Sub 事件总线）、D-9=B（跨作者隔离矩阵，按迁移公网前基线）、D-10=C（CI 与本地全量双口径）；§3.3 人日按 B/B/A/A/B/A/A/A/B/C 重算为 28.5–46.5（原 14.5–25，验收合计 7–11.5）并逐批给出增量依据；§四 全部任务由「未启动」改「待执行」，批次 4 标注「契约 → 适配抽象 → 三家实现」顺序；新增 §5.1「跨域口径冲突与待同步项」登记 5 项，其中 D-8=A 与 07 域写死单实例口径的冲突只登记、未改 07 文档，D-9=B 按「迁移公网前隔离基线」写、不改 01 部署假设；F-12 保持「已转交（模型配置中心）」，T1.4 解除未启动并限定为三个参数透传与只读标注；零代码、零迁移、零契约变更，未改 `docs/04` / `docs/05`
