@@ -11,6 +11,7 @@ import { AiTaskService } from './ai-task.service';
 import { AgentService } from '../agent/agent.service';
 import { AiTaskEventBus } from './ai-task.sse';
 import { AiTaskEntity } from '../database/ai-task.entity';
+import { AgentEntity } from '../database/agent.entity';
 import { AiTaskEventEntity } from '../database/ai-task-event.entity';
 import { RevisionSetEntity } from '../database/revision-set.entity';
 import { CharacterMapTaskHandler } from '../character/character-map.handler';
@@ -131,6 +132,38 @@ describe('AiTaskProcessor', () => {
     const succeeded = events.find((e) => e.type === 'succeeded')!;
     expect(succeeded.payload.revision_set_id).toBe(stored.result_revision_set_id);
     expect(succeeded.payload.stale).toBe(false);
+  });
+
+  // 06 域 T1.4（D-3=A）：任务绑定 Agent 的三个参数真实透传到 Provider 上下文
+  it('passes Agent model_config temperature / max_tokens / system_prompt to the provider', async () => {
+    const task = await createQueuedTask();
+    expect(task.agent_id).not.toBeNull();
+    const agentRepo = fixture.dataSource.getRepository(AgentEntity);
+    const agent = await agentRepo.findOneByOrFail({ id: task.agent_id! });
+    await agentRepo.update(
+      { id: agent.id },
+      {
+        model_config: {
+          ...(agent.model_config ?? {}),
+          temperature: 0.2,
+          max_tokens: 1234,
+          system_prompt: '你是测试用文风助手'
+        }
+      }
+    );
+
+    const model = new MockAiModelProvider();
+    const generateSpy = vi.spyOn(model, 'generate');
+    processor = new AiTaskProcessor(fixture.dataSource, {
+      record: vi.fn(async () => ({ id: randomUUID() }))
+    } as never, model, makeMapper(), new AiTaskEventBus());
+
+    await processor.process(makeJob(task.id, 0));
+
+    const contextArg = generateSpy.mock.calls[0]?.[0];
+    expect(contextArg?.temperature).toBe(0.2);
+    expect(contextArg?.maxTokens).toBe(1234);
+    expect(contextArg?.systemPrompt).toBe('你是测试用文风助手');
   });
 
   it('renders server-assembled knowledge context into model and records meta on succeeded event (D12 / §5.7.1)', async () => {

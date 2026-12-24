@@ -104,8 +104,23 @@ describe('extractMarkdown', () => {
 });
 
 describe('RealAiModelProvider', () => {
+  /** 记录 chat 入参的替身，便于断言 T1.4 参数透传 */
+  type ChatInput = { system: string; user: string; temperature?: number; maxTokens?: number };
+  function makeChat(reply = '新正文。'): { chat: { chat: (input: ChatInput) => Promise<string> }; calls: ChatInput[] } {
+    const calls: ChatInput[] = [];
+    return {
+      calls,
+      chat: {
+        chat: vi.fn(async (input: ChatInput) => {
+          calls.push(input);
+          return reply;
+        })
+      }
+    };
+  }
+
   it('成功：模型输出 Markdown 转为候选文档', async () => {
-    const chat = { chat: vi.fn(async () => '原文第一段。\n\n续写的新段落。') };
+    const { chat, calls } = makeChat('原文第一段。\n\n续写的新段落。');
     const provider = new RealAiModelProvider(chat);
     const candidate = await provider.generate(makeContext());
 
@@ -113,9 +128,32 @@ describe('RealAiModelProvider', () => {
     const text = documentText(candidate.candidateDocument);
     expect(text).toContain('原文第一段。');
     expect(text).toContain('续写的新段落。');
-    expect(chat.chat).toHaveBeenCalledWith(
-      expect.objectContaining({ system: CHAPTER_SYSTEM_PROMPT, temperature: 0.7 })
+    expect(calls[0]!.system).toBe(CHAPTER_SYSTEM_PROMPT);
+    // T1.4：未配置 Agent 参数时不传 temperature / maxTokens，由客户端回落默认 0.7
+    expect(calls[0]).not.toHaveProperty('temperature');
+    expect(calls[0]).not.toHaveProperty('maxTokens');
+  });
+
+  it('T1.4：Agent 三个参数显式配置时透传到 chat 请求', async () => {
+    const { chat, calls } = makeChat();
+    const provider = new RealAiModelProvider(chat);
+    await provider.generate(
+      makeContext({ temperature: 0.2, maxTokens: 1234, systemPrompt: '  你是古风文风助手。  ' })
     );
+    const input = calls[0]!;
+    expect(input.temperature).toBe(0.2);
+    expect(input.maxTokens).toBe(1234);
+    // 自定义 system_prompt 追加在安全基线之后，不替换数据段防注入约束
+    expect(input.system.startsWith(CHAPTER_SYSTEM_PROMPT)).toBe(true);
+    expect(input.system).toContain('【作者自定义系统提示】');
+    expect(input.system).toContain('你是古风文风助手。');
+  });
+
+  it('T1.4：system_prompt 为空白时回落基础系统提示', async () => {
+    const { chat, calls } = makeChat();
+    const provider = new RealAiModelProvider(chat);
+    await provider.generate(makeContext({ systemPrompt: '   ' }));
+    expect(calls[0]!.system).toBe(CHAPTER_SYSTEM_PROMPT);
   });
 
   it('模型返回代码围栏时仍可解析', async () => {

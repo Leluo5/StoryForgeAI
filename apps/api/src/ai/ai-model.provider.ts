@@ -38,6 +38,14 @@ export interface AiModelContext {
    * 普通章节任务 / 旧任务缺快照字段时为空串，不插入该块。
    */
   plotNodePromptBlock?: string;
+  /**
+   * Agent 模型参数（06 域 T1.4 / D-3=A）：`temperature` / `maxTokens` / `systemPrompt`。
+   * 由 processor 从任务绑定 Agent 的 model_config 解析后传入；未配置时全部省略，
+   * 真实 Provider 回落既有默认值（温度 0.7、不传 max_tokens、使用基础系统提示），行为与改造前一致。
+   */
+  temperature?: number;
+  maxTokens?: number;
+  systemPrompt?: string;
 }
 
 /**
