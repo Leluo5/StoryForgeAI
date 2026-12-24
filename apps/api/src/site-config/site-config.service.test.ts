@@ -1,6 +1,8 @@
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
+import { SiteConfigEntity } from '../database/site-config.entity';
+import { CredentialCrypto, resolveCredentialCryptoConfig } from './credential-crypto';
 import { SiteConfigService } from './site-config.service';
 
 let fixture: WritingFixture;
@@ -78,5 +80,54 @@ describe('SiteConfigService (F4 作者级)', () => {
     const creds = await service.getPlatformCredentials(fixture.authorId);
     expect(creds.fastgpt?.api_key).toBe('fk');
     expect(creds.fastgpt?.dataset_id).toBe('ds1');
+  });
+
+  // 06 域 T1.2（D-2=B）：配置密钥后库内为密文、消费方读到明文、响应仍脱敏
+  it('encrypts secrets at rest and decrypts only for internal consumers', async () => {
+    const crypto = new CredentialCrypto(
+      resolveCredentialCryptoConfig({ CREDENTIAL_ENCRYPTION_KEY: 'test-only-service-key-0123456789' })!
+    );
+    const service = new SiteConfigService(fixture.dataSource, crypto);
+    await service.updateConfig(fixture.authorId, {
+      llm_config: { base_url: 'https://llm', api_key: 'sk-at-rest', model: 'gpt-4o' },
+      platform_credentials: { coze: { base_url: 'https://api.coze.cn', pat: 'pat-at-rest' } }
+    });
+
+    const row = await fixture.dataSource
+      .getRepository(SiteConfigEntity)
+      .findOneByOrFail({ author_id: fixture.authorId });
+    const llm = row.llm_config as Record<string, string>;
+    const platform = row.platform_credentials as Record<string, Record<string, string>>;
+    expect(llm.api_key).toMatch(/^sfenc:v1:/);
+    expect(platform.coze!.pat).toMatch(/^sfenc:v1:/);
+    expect(JSON.stringify(row.llm_config)).not.toContain('sk-at-rest');
+    expect(JSON.stringify(row.platform_credentials)).not.toContain('pat-at-rest');
+
+    // 消费方（channel / client）读取时透明解密
+    const creds = await service.getPlatformCredentials(fixture.authorId);
+    expect(creds.coze?.pat).toBe('pat-at-rest');
+
+    // 读取响应仍是脱敏形状，不含明文也不含密文
+    const masked = await service.getConfig(fixture.authorId);
+    expect(masked.llm_config.api_key_configured).toBe(true);
+    expect(masked.platform_credentials.coze?.pat_configured).toBe(true);
+    expect(JSON.stringify(masked)).not.toContain('sk-at-rest');
+    expect(JSON.stringify(masked)).not.toContain('sfenc:');
+  });
+
+  it('partial update keeps encrypted value without re-encrypting', async () => {
+    const crypto = new CredentialCrypto(
+      resolveCredentialCryptoConfig({ CREDENTIAL_ENCRYPTION_KEY: 'test-only-service-key-0123456789' })!
+    );
+    const service = new SiteConfigService(fixture.dataSource, crypto);
+    await service.updateConfig(fixture.authorId, { platform_credentials: { n8n: { token: 'n8n-at-rest' } } });
+    await service.updateConfig(fixture.authorId, { site_name: '只改名' });
+
+    const row = await fixture.dataSource
+      .getRepository(SiteConfigEntity)
+      .findOneByOrFail({ author_id: fixture.authorId });
+    const token = (row.platform_credentials as Record<string, Record<string, string>>).n8n!.token!;
+    expect(token).toMatch(/^sfenc:v1:/);
+    expect((await service.getPlatformCredentials(fixture.authorId)).n8n?.token).toBe('n8n-at-rest');
   });
 });

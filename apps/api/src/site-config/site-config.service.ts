@@ -1,5 +1,5 @@
 import { InjectDataSource } from '@nestjs/typeorm';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm';
 import { randomUUID } from 'node:crypto';
@@ -9,6 +9,9 @@ import type {
   UpdateSiteConfigRequest
 } from '@storyforge/contracts';
 import { SiteConfigEntity } from '../database/site-config.entity';
+import { env } from '../config/env';
+import { CredentialCrypto } from './credential-crypto';
+import { decryptPlatformSecrets, encryptLlmSecrets, encryptPlatformSecrets } from './credential-fields';
 
 // F4 作者级站点设置：每个作者一条 site_config，作者登录即可访问自己的后台，无独立认证。
 // 站点设置含 llm_config 与 platform_credentials（jsonb），写入接受完整值（含 api_key/pat）。
@@ -83,7 +86,15 @@ function toResponse(entity: SiteConfigEntity): SiteConfigResponse {
 
 @Injectable()
 export class SiteConfigService {
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
+  /** 06 域 T1.2（D-2=B）：密钥字段落库前做应用层加密，消费方读取时解密；未配置密钥时原样透传 */
+  private readonly crypto: CredentialCrypto;
+
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    @Optional() crypto: CredentialCrypto = CredentialCrypto.fromEnv(env)
+  ) {
+    this.crypto = crypto;
+  }
 
   /** 读取作者站点设置；无记录返回默认值（不落库，读时生成） */
   async getConfig(authorId: string): Promise<SiteConfigResponse> {
@@ -111,7 +122,11 @@ export class SiteConfigService {
     if (input.theme !== undefined) patch.theme = input.theme;
     // 嵌套对象逐字段合并：传入 undefined 的键保留原值（partial 更新语义）
     if (input.llm_config !== undefined) {
-      patch.llm_config = { ...(existing?.llm_config ?? {}), ...input.llm_config };
+      // T1.2：密钥字段加密后再落库；已加密的旧值保持不变（幂等）
+      patch.llm_config = encryptLlmSecrets(
+        { ...(existing?.llm_config ?? {}), ...input.llm_config },
+        this.crypto
+      );
     }
     if (input.platform_credentials !== undefined) {
       const merged = { ...(existing?.platform_credentials ?? {}) };
@@ -121,7 +136,7 @@ export class SiteConfigService {
           merged[platform] = { ...existingPlatform, ...creds };
         }
       }
-      patch.platform_credentials = merged;
+      patch.platform_credentials = encryptPlatformSecrets(merged, this.crypto);
     }
 
     if (!existing) {
@@ -137,10 +152,13 @@ export class SiteConfigService {
     return toResponse(await repo.findOneByOrFail({ author_id: authorId }));
   }
 
-  /** 供消费方（channel/client）查平台凭据：无记录返回 {}，由消费方 env 兜底 */
+  /** 供消费方（channel/client）查平台凭据：内部解密后返回完整值；无记录返回 {}，由消费方 env 兜底 */
   async getPlatformCredentials(authorId: string): Promise<PlatformCredentials> {
     const entity = await this.dataSource.getRepository(SiteConfigEntity).findOneBy({ author_id: authorId });
     if (!entity) return {};
-    return (entity.platform_credentials ?? {}) as PlatformCredentials;
+    return decryptPlatformSecrets(
+      (entity.platform_credentials ?? {}) as Record<string, unknown>,
+      this.crypto
+    ) as PlatformCredentials;
   }
 }
