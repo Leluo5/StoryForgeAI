@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.67 · 状态：生效（2026-12-24）
+> 版本：v5.68 · 状态：生效（2026-12-24）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -100,6 +100,7 @@
 
 ## 四、最近变更
 
+- v5.68（2026-12-24）07 协作、版本与治理批次 1 T2.2 待办收件人域校验（基线 `main` @ `27dbd4e`，D-1=A / D-10=A）：`TodoService.createTodo` / `commentToTodo` 在写入前校验 `assignee_id` 属于作品作者域（单人隔离下即作品作者本人），域外一律 `404 Assignee not found` 且待办 / 通知 / 审计均不落库（取代原计划 422 `TODO_ASSIGNEE_INVALID`，取「不泄露账号存在性」口径，与修订 / 评论 / 审计越权一致）；`updateStatus` 写 `task_result` 通知前同口径判定，历史数据里域外负责人的待办照常流转但不写通知；补单测 3 例与 e2e 1 例（跨作者建待办与评论转待办均 404、域外收件人零通知、作品内零待办），既有 2 例按「负责人 = 本作者」口径修正；[协作版本与治理规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) §四 T2.2 改判完成并补回执、§2.2 F-09 后端改判落地（前端指派入口仍待 T2.3）、§六 风险与 §七 验收口径同步为 404；`pnpm typecheck` 通过，真实库用例交 CI；零迁移、零契约变更、未改前端，未改 `docs/04` / `docs/05`
 - v5.67（2026-12-24）07 协作、版本与治理批次 1 T1.3 修订集来源可信（基线 `main` @ `11c6bf9`，D-6=A / D-10=A）：契约 `createRevisionSetRequestSchema.actor_type` 改可选并注明「服务端按端点决定、客户端值不生效」（旧客户端无需改请求体，向后兼容）；`RevisionService.createRevisionSet` 入参收敛为 `CreateRevisionSetInput`（`base_version` + `operations`），来源改为第 5 个位置参数 `actorType`（默认 `author`，只允许可信代码路径显式传入），手工修订端点固定 `author`、AI 修订集仍由 `ai-result.mapper` 写 `ai`；`VersionService.confirmRollback` 在 `actor_type === 'rollback'` 之外增加「由回滚端点产生」校验——按 `audit_logs` 中同作品（`detail->>'work_id'`）、`action='version_rollback'`、`target_id = 修订集 id` 的留痕判定，缺失即 409 且不落正文；Web 修订面板「创建 AI 修订集」改为「创建修订集」（不再传 `actor_type`），`tests/e2e/m2-collaboration.spec.ts` 断言同步；新增契约用例 `packages/contracts/src/revision.test.ts` 3 例、`src/revision/version.service.test.ts` 伪造来源 409 用例、`test/revision.e2e-spec.ts`「请求体 `actor_type='rollback'` → 返回 `author` + confirm 409 + 正文未变」；[协作版本与治理规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) §四 T1.3 改判完成并补回执、§2.2 F-06 改判已落地、§七 契约口径同步；`pnpm typecheck`、契约与 Web 定向 vitest 通过，真实库用例交 CI；零迁移，未改 `docs/04` / `docs/05`
 - v5.66（2026-12-24）07 协作、版本与治理批次 1 T1.1 审计归属校验（基线 `main` @ `e45c7bd`，D-5=B / D-10=A）：`AuditService.query()` 签名改为 `(authorId, workId, query)` 并在查询前 `assertOwnedWork`（`works.id = workId AND works.author_id = authorId`），跨作者与不存在的作品一律 404（不泄露存在性，与修订 / 评论 / 待办同口径），控制器透传 `request.author.id`；补单测 3 例（跨作者 404 含带 `action` 过滤、不存在的作品 404、作者本人正常查询）与 e2e 越权断言 2 处（`GET /works/:workId/audit-logs` 及带 `action`）；[协作版本与治理规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) §四 T1.1 改判完成并补回执、§2.2 F-04 改判已落地；`pnpm --filter @storyforge/api typecheck` 通过，依赖真实 PostgreSQL 的用例按 D-10=A 交 CI；零迁移、零契约变更、未改前端，未改 `docs/04` / `docs/05`
 - v5.65（2026-12-24）07 协作、版本与治理决策拍板回写（基线 `main` @ `8071446`，仅文档）：[协作版本与治理规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) 升 v1.1，§3.4 由「待拍板决策」改为「决策拍板」，D-1 至 D-10 逐项回写「拍板结果」列并写明理由——D-1=A 维持单人隔离、D-2=A 两总开关分批放量、D-3=B 最小运维面板（台账 + 吊销 + reload）、D-4=B 作品内只读审计面板、D-5=B `audit_logs.work_id` 列化 + 回填 + 索引、D-6=A 端点固定 `actor_type`（C 的 `source` 列仅作余量增量）、D-7=A 保留期与幂等清理、D-8=A 下线 `mention` / `system`、D-9=A 扩 `/ops/metrics` 的 `collab` 段、D-10=A 只认 CI 必需检查 + 真机 / 灰度回执单列；§3.3「区间来源」按已拍板口径收敛为约 14–17 人日；§四 T0.2 改判完成，其余任务由「未启动」改为「待执行」（依赖已解除，可进入实施）；零代码、零迁移、零契约变更，未改 `docs/04` / `docs/05`

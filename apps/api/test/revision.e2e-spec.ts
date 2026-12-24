@@ -283,6 +283,34 @@ describe('revision collaboration flow (real PostgreSQL)', () => {
     expect(unread.body.data.unread).toBeGreaterThanOrEqual(1);
   });
 
+  it('rejects assigning a todo to an author outside the work domain (404, nothing written)', async () => {
+    const [{ AuthorEntity }, { PasswordService }, { NotificationEntity }, { TodoEntity }] = await Promise.all([
+      import('../src/database/author.entity'),
+      import('../src/auth/password.service'),
+      import('../src/database/notification.entity'),
+      import('../src/database/todo.entity')
+    ]);
+    const outsider = await dataSource.getRepository(AuthorEntity).save({
+      email: `outsider-${randomUUID()}@example.com`,
+      display_name: 'Outsider',
+      password_hash: await new PasswordService().hash('outsider pass')
+    });
+
+    // 直接建待办：跨作者收件人一律 404
+    await post(`/api/v1/works/${ctx.workId}/todos`, { title: '跨作者指派', assignee_id: outsider.id }).expect(404);
+    // 评论转待办：同口径
+    const comment = await post(`/api/v1/works/${ctx.workId}/chapters/${ctx.chapterId}/comments`, {
+      anchor, content: '跨作者待办来源'
+    }).expect(201);
+    await post(`/api/v1/works/${ctx.workId}/comments/${comment.body.data.comment.id}/todo`, {
+      title: '跨作者指派', assignee_id: outsider.id
+    }).expect(404);
+
+    // 不落库：域外收件人无通知，作品内无待办
+    expect(await dataSource.getRepository(NotificationEntity).countBy({ recipient_id: outsider.id })).toBe(0);
+    expect(await dataSource.getRepository(TodoEntity).countBy({ work_id: ctx.workId })).toBe(0);
+  });
+
   it('converts a comment to a todo via commentToTodo', async () => {
     const comment = await post(`/api/v1/works/${ctx.workId}/chapters/${ctx.chapterId}/comments`, {
       anchor, content: '待办来源'

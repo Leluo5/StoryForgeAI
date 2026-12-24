@@ -68,6 +68,22 @@ async function assertOwnedTodo(manager: EntityManager, workId: string, todoId: s
   return todo;
 }
 
+/**
+ * 校验收件人属于作品作者域（D-1=A 单人隔离下唯一合法收件人就是作品作者本人）。
+ * 跨作者域一律 404，不泄露账号是否存在，且必须在任何写入之前执行。
+ */
+function assertRecipientInWorkDomain(work: WorkEntity, assigneeId: string): void {
+  if (work.author_id !== assigneeId) throw new NotFoundException('Assignee not found');
+}
+
+/** 同域判定（不改状态、不抛错，供历史数据的通知写入前过滤） */
+async function isRecipientInWorkDomain(manager: EntityManager, workId: string, assigneeId: string): Promise<boolean> {
+  return manager.getRepository(WorkEntity).createQueryBuilder('work')
+    .where('work.id = :workId', { workId })
+    .andWhere('work.author_id = :assigneeId', { assigneeId })
+    .getExists();
+}
+
 /** 校验评论线程归属（作品内 + 作者本人） */
 async function assertOwnedComment(manager: EntityManager, workId: string, commentId: string, authorId: string): Promise<CommentThreadEntity> {
   const comment = await manager.getRepository(CommentThreadEntity).createQueryBuilder('comment')
@@ -128,7 +144,8 @@ export class TodoService {
   /** 创建待办：标题/说明/负责人/关联对象；负责人有值产生 assign 通知 + 审计 */
   createTodo(authorId: string, workId: string, input: CreateTodoRequest): Promise<{ todo: Todo }> {
     return this.dataSource.transaction(async (manager) => {
-      await assertOwnedWork(manager, workId, authorId, true);
+      const work = await assertOwnedWork(manager, workId, authorId, true);
+      if (input.assignee_id) assertRecipientInWorkDomain(work, input.assignee_id);
       if (input.chapter_id) await assertLinkedReference(manager, workId, 'chapter', input.chapter_id);
       if (input.revision_set_id) await assertLinkedReference(manager, workId, 'revision_set', input.revision_set_id);
       if (input.comment_id) await assertOwnedComment(manager, workId, input.comment_id, authorId);
@@ -190,8 +207,9 @@ export class TodoService {
         to: next
       }, workId);
 
-      // 状态变化通知（task_result）：仅通知负责人（如有），否则不产生通知
-      if (todo.assignee_id) {
+      // 状态变化通知（task_result）：仅通知负责人（如有），否则不产生通知。
+      // 历史数据里的负责人可能不在作品作者域（本校验上线前写入），这类行一律不写通知，避免跨作者写收件箱。
+      if (todo.assignee_id && await isRecipientInWorkDomain(manager, workId, todo.assignee_id)) {
         await writeNotification(
           manager,
           todo.assignee_id,
@@ -208,7 +226,8 @@ export class TodoService {
   commentToTodo(authorId: string, workId: string, commentId: string, input: CreateTodoRequest): Promise<{ todo: Todo }> {
     return this.dataSource.transaction(async (manager) => {
       const comment = await assertOwnedComment(manager, workId, commentId, authorId);
-      await assertOwnedWork(manager, workId, authorId, true);
+      const work = await assertOwnedWork(manager, workId, authorId, true);
+      if (input.assignee_id) assertRecipientInWorkDomain(work, input.assignee_id);
 
       const entity = manager.getRepository(TodoEntity).create();
       entity.id = randomUUID();
