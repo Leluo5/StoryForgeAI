@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createRevisionSetRequestSchema } from './revision';
+import { createRevisionSetRequestSchema, notificationSchema, notificationTypeSchema } from './revision';
 
 const operation = { type: 'insert', text: '正文' };
 
@@ -26,5 +26,32 @@ describe('createRevisionSetRequestSchema', () => {
       .toBe(false);
     expect(createRevisionSetRequestSchema.safeParse({ base_version: -1, operations: [operation] }).success).toBe(false);
     expect(createRevisionSetRequestSchema.safeParse({ base_version: 0, operations: [] }).success).toBe(false);
+  });
+});
+
+describe('notificationTypeSchema', () => {
+  it('accepts the three types that have a producer', () => {
+    // assign / task_result 由 TodoService 写入，system 由 AuthService 自动注册留存通知写入
+    for (const type of ['assign', 'task_result', 'system'] as const) {
+      expect(notificationTypeSchema.parse(type)).toBe(type);
+    }
+  });
+
+  it('rejects the retired mention type (D-8=A: no producer)', () => {
+    expect(notificationTypeSchema.safeParse('mention').success).toBe(false);
+  });
+
+  it('parses a notification row with a linked_object snapshot', () => {
+    const parsed = notificationSchema.parse({
+      id: '33333333-3333-4333-8333-333333333333',
+      recipient_id: '11111111-1111-4111-8111-111111111111',
+      type: 'assign',
+      linked_object: { kind: 'todo', id: 'todo-1', label: '校对' },
+      content: '你被指派了待办「校对」',
+      read_at: null,
+      created_at: '2026-12-24T10:00:00.000Z'
+    });
+    expect(parsed.type).toBe('assign');
+    expect(parsed.linked_object?.label).toBe('校对');
   });
 });

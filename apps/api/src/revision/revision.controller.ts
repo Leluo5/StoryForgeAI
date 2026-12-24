@@ -66,7 +66,6 @@ export class RevisionController {
     @Inject(VersionService) private readonly versionService: VersionService,
     @Inject(CommentService) private readonly commentService: CommentService,
     @Inject(TodoService) private readonly todoService: TodoService,
-    @Inject(NotificationService) private readonly notificationService: NotificationService,
     @Inject(AuditService) private readonly auditService: AuditService
   ) {}
 
