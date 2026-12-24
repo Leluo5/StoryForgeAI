@@ -33,7 +33,7 @@ export class NotificationService {
 
   /**
    * 记录一条通知（对齐技术方案 §4.5）。
-   * 4 类触发：mention / assign / task_result / system。
+   * 3 类触发：assign / task_result / system；mention 已按 D-8=A 从契约下线。
    * linked_object 为 jsonb 快照（非外键依赖），业务对象删除后仍保留可读历史说明。
    */
   async record(

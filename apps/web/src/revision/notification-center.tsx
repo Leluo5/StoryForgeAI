@@ -4,7 +4,7 @@ import { listNotifications, markRead, markAllRead, unreadCount } from './collab-
 import './notification-center.css';
 
 const TYPE_LABEL: Record<NotificationType, string> = {
-  mention: '提及', assign: '指派', task_result: '任务结果', system: '系统'
+  assign: '指派', task_result: '任务结果', system: '系统'
 };
 
 function timeOf(value: string): string {
