@@ -30,7 +30,7 @@ describe('CommentService', () => {
     expect(comment.parent_id).toBeNull();
   });
 
-  it('replies to a comment thread', async () => {
+  it('replies to a comment thread and records a comment_reply audit', async () => {
     const { comment } = await service.createComment(fixture.authorId, fixture.workId, fixture.chapterId, {
       anchor: anchor('原文'),
       content: '首评'
@@ -38,6 +38,13 @@ describe('CommentService', () => {
     const { reply } = await service.replyComment(fixture.authorId, fixture.workId, comment.id, { content: '回复' });
     expect(reply.parent_id).toBe(comment.id);
     expect(reply.chapter_id).toBe(comment.chapter_id);
+    const audit = await new AuditService(fixture.dataSource).query(fixture.authorId, fixture.workId, {
+      action: 'comment_reply'
+    });
+    expect(audit.total).toBe(1);
+    expect(audit.audit_logs[0]!.target_id).toBe(reply.id);
+    expect(audit.audit_logs[0]!.detail.parent_id).toBe(comment.id);
+    expect(audit.audit_logs[0]!.detail.chapter_id).toBe(comment.chapter_id);
   });
 
   it('resolves and reopens a comment idempotently', async () => {
@@ -53,16 +60,50 @@ describe('CommentService', () => {
     expect(reopened.comment.status).toBe('reopened');
   });
 
-  it('re-anchors a comment to a new position and marks it attached', async () => {
+  it('re-anchors a comment to a verified position and records before / after offsets', async () => {
+    await fixture.dataSource.getRepository(ChapterEntity).update(
+      { id: fixture.chapterId },
+      {
+        document: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '旧位置新位置' }] }] },
+        version: 1
+      }
+    );
     const { comment } = await service.createComment(fixture.authorId, fixture.workId, fixture.chapterId, {
       anchor: anchor('旧位置'),
       content: '评论'
     });
+    // '新位置' 在正文中字符下标 3..6 → ProseMirror 文档位置 4..7
     const moved = await service.reAnchorComment(fixture.authorId, fixture.workId, comment.id, {
-      anchor: anchor('新位置', 5, 9)
+      anchor: anchor('新位置', 4, 7, 1)
     });
     expect(moved.comment.anchor_status).toBe('attached');
     expect(moved.comment.anchor.original_text).toBe('新位置');
+    const audit = await new AuditService(fixture.dataSource).query(fixture.authorId, fixture.workId, {
+      action: 'comment_reanchor'
+    });
+    expect(audit.total).toBe(1);
+    expect(audit.audit_logs[0]!.detail.before).toEqual({ start: 0, end: 3 });
+    expect(audit.audit_logs[0]!.detail.after).toEqual({ start: 4, end: 7 });
+  });
+
+  it('rejects re-anchor when the new original_text does not match the chapter slice (422)', async () => {
+    await fixture.dataSource.getRepository(ChapterEntity).update(
+      { id: fixture.chapterId },
+      {
+        document: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '当前正文' }] }] },
+        version: 1
+      }
+    );
+    const { comment } = await service.createComment(fixture.authorId, fixture.workId, fixture.chapterId, {
+      anchor: anchor('某处'),
+      content: '评论'
+    });
+    await expect(service.reAnchorComment(fixture.authorId, fixture.workId, comment.id, {
+      anchor: anchor('与正文不一致', 1, 7, 1)
+    })).rejects.toMatchObject({ status: 422, response: { code: 'COMMENT_ANCHOR_MISMATCH' } });
+    // 校验失败不落库：评论锚点保持原样
+    const { comments } = await service.listComments(fixture.authorId, fixture.workId, fixture.chapterId);
+    expect(comments.find((c) => c.id === comment.id)!.anchor.original_text).toBe('某处');
   });
 
   it('lists chapter comments with reply tree ordering', async () => {
@@ -107,8 +148,9 @@ describe('CommentService', () => {
       }
     );
     // 通过公开 API 无法直接触发 relocate，这里验证 re-anchor 路径的 attached 语义
+    // '保留文字' 字符下标 2..6 → ProseMirror 文档位置 3..7
     const moved = await service.reAnchorComment(fixture.authorId, fixture.workId, comment.id, {
-      anchor: anchor('保留文字', 2, 6, 1)
+      anchor: anchor('保留文字', 3, 7, 1)
     });
     expect(moved.comment.anchor_status).toBe('attached');
     expect(moved.comment.anchor.version).toBe(1);

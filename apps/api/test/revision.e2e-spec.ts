@@ -245,6 +245,11 @@ describe('revision collaboration flow (real PostgreSQL)', () => {
 
     const reply = await post(`/api/v1/works/${ctx.workId}/comments/${commentId}/replies`, { content: '收到' }).expect(201);
     expect(reply.body.data.reply.parent_id).toBe(commentId);
+    // T1.4：回复写 comment_reply 审计（含 parent_id / chapter_id）
+    const replyAudit = await get(`/api/v1/works/${ctx.workId}/audit-logs?action=comment_reply`).expect(200);
+    expect(replyAudit.body.data.total).toBe(1);
+    expect(replyAudit.body.data.audit_logs[0].detail.parent_id).toBe(commentId);
+    expect(replyAudit.body.data.audit_logs[0].detail.chapter_id).toBe(ctx.chapterId);
 
     await post(`/api/v1/works/${ctx.workId}/comments/${commentId}/resolve`, {}).expect(200);
     const resolved = await get(`/api/v1/works/${ctx.workId}/chapters/${ctx.chapterId}/comments`).expect(200);
@@ -252,12 +257,25 @@ describe('revision collaboration flow (real PostgreSQL)', () => {
 
     await post(`/api/v1/works/${ctx.workId}/comments/${commentId}/reopen`, {}).expect(200);
 
-    // re-anchor 到无法重定位的位置 → 直接置为 attached（服务层手动 re-anchor 恒回 attached，不自动失联）
+    // T1.4：锚点原文必须与章节当前正文切片一致——不一致 422，一致才回 attached
+    const [{ ChapterEntity }] = await Promise.all([import('../src/database/chapter.entity')]);
+    await dataSource.getRepository(ChapterEntity).update(
+      { id: ctx.chapterId },
+      { document: doc('一二三'), version: 1 }
+    );
     await post(`/api/v1/works/${ctx.workId}/comments/${commentId}/re-anchor`, {
-      anchor: { ...anchor, start: 999, end: 1000, original_text: '不存在' }
+      anchor: { ...anchor, start: 2, end: 3, original_text: '不存在', version: 1 }
+    }).expect(422);
+    const reanchored = await post(`/api/v1/works/${ctx.workId}/comments/${commentId}/re-anchor`, {
+      anchor: { ...anchor, start: 2, end: 3, original_text: '二', version: 1 }
     }).expect(200);
+    expect(reanchored.body.data.comment.anchor_status).toBe('attached');
     const after = await get(`/api/v1/works/${ctx.workId}/chapters/${ctx.chapterId}/comments`).expect(200);
     expect(after.body.data.comments.find((c: { id: string }) => c.id === commentId).anchor_status).toBe('attached');
+    // 重新关联写 before / after 偏移审计
+    const reanchorAudit = await get(`/api/v1/works/${ctx.workId}/audit-logs?action=comment_reanchor`).expect(200);
+    expect(reanchorAudit.body.data.total).toBe(1);
+    expect(reanchorAudit.body.data.audit_logs[0].detail.after).toEqual({ start: 2, end: 3 });
   });
 
   it('creates a todo, enforces state machine transitions, and records notification on assignment', async () => {
