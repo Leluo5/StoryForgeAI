@@ -87,4 +87,19 @@ describe('NotificationService', () => {
     expect(paged.notifications).toHaveLength(1);
     expect(paged.total).toBe(2);
   });
+
+  it('filters notifications by type on the server', async () => {
+    // 批次 2 T2.3：类型筛选走 SQL 过滤，total 与分页都按筛选后口径计算
+    await service.record(fixture.authorId, 'assign', { kind: 'todo', id: '1', label: 'L' }, '指派通知');
+    await service.record(fixture.authorId, 'system', { kind: 'x', id: '2', label: 'L' }, '系统通知');
+    await service.record(fixture.otherAuthorId, 'assign', { kind: 'todo', id: '3', label: 'L' }, '他人指派');
+
+    const assignOnly = await service.list(fixture.authorId, { type: 'assign' });
+    expect(assignOnly.total).toBe(1);
+    expect(assignOnly.notifications[0]!.content).toBe('指派通知');
+
+    const systemOnly = await service.list(fixture.authorId, { type: 'system' });
+    expect(systemOnly.total).toBe(1);
+    expect(systemOnly.notifications[0]!.content).toBe('系统通知');
+  });
 });
