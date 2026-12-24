@@ -13,7 +13,12 @@ export const changeTypeSchema = z.enum(['manual', 'auto']);
 export const commentStatusSchema = z.enum(['open', 'resolved', 'reopened']);
 export const anchorStatusSchema = z.enum(['attached', 'orphaned']);
 export const todoStatusSchema = z.enum(['open', 'in_progress', 'done', 'cancelled']);
-export const notificationTypeSchema = z.enum(['mention', 'assign', 'task_result', 'system']);
+// 通知类型与「谁产生」一一对应（D-8=A：无生产者的类型一律下线，不留只渲染不触发的枚举值）：
+//   assign      ← TodoService.createTodo / commentToTodo（指定负责人）
+//   task_result ← TodoService.updateStatus（负责人收到状态变化）
+//   system      ← AuthService.loginOrRegister（自动注册留存账号与初始密码）
+// mention（评论 @ 提及）无生产者，已下线；若产品要做 @ 提醒按 D-8 的 B 方案单独立项。
+export const notificationTypeSchema = z.enum(['assign', 'task_result', 'system']);
 
 export type RevisionActorType = z.infer<typeof revisionActorTypeSchema>;
 export type RevisionStatus = z.infer<typeof revisionStatusSchema>;

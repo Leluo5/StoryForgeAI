@@ -3,10 +3,10 @@ import type { Notification, NotificationType } from '@storyforge/contracts';
 import { listNotifications, markRead, markAllRead, unreadCount } from './collab-client';
 import './notification-center.css';
 
-// 标签与契约的 NotificationType 保持同构：新增 / 下线类型时这里必须同步，
-// 缺键会直接造成类型错误（mention 的下线在 T2.1 分支完成，本分支不改标签集合）。
+// 标签与契约的 NotificationType 保持同构：新增 / 下线类型时这里必须同步，缺键会直接造成类型错误
+// （mention 已随批次 2 T2.1 下线，只剩 assign / task_result / system 三种有生产者的类型）。
 const TYPE_LABEL: Record<NotificationType, string> = {
-  mention: '提及', assign: '指派', task_result: '任务结果', system: '系统'
+  assign: '指派', task_result: '任务结果', system: '系统'
 };
 
 const TYPE_FILTERS: ReadonlyArray<{ value: NotificationType | 'all'; label: string }> = [

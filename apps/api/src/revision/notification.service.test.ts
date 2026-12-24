@@ -20,14 +20,15 @@ describe('NotificationService', () => {
     expect(notification.read_at).toBeNull();
   });
 
-  it('records all four notification types', async () => {
-    const types = ['mention', 'assign', 'task_result', 'system'] as const;
+  it('records all supported notification types', async () => {
+    // mention 已按 D-8=A 下线（无生产者）；剩下三类都有真实写入路径
+    const types = ['assign', 'task_result', 'system'] as const;
     for (const type of types) {
       const n = await service.record(fixture.authorId, type, { kind: 'x', id: '1', label: 'L' }, `${type} content`);
       expect(n.type).toBe(type);
     }
     const { total } = await service.list(fixture.authorId, {});
-    expect(total).toBe(4);
+    expect(total).toBe(3);
   });
 
   it('keeps linked_object readable even without a FK dependency (snapshot semantics)', async () => {
@@ -67,7 +68,7 @@ describe('NotificationService', () => {
   it('counts unread notifications', async () => {
     await service.record(fixture.authorId, 'assign', { kind: 'todo', id: '1', label: 'L' }, '未读1');
     await service.record(fixture.authorId, 'system', { kind: 'x', id: '2', label: 'L' }, '未读2');
-    const n3 = await service.record(fixture.authorId, 'mention', { kind: 'x', id: '3', label: 'L' }, '未读3');
+    const n3 = await service.record(fixture.authorId, 'task_result', { kind: 'x', id: '3', label: 'L' }, '未读3');
     await service.markRead(fixture.authorId, n3.id);
     const { unread } = await service.unreadCount(fixture.authorId);
     expect(unread).toBe(2);
