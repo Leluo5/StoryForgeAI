@@ -396,6 +396,9 @@ describe('revision collaboration flow (real PostgreSQL)', () => {
     const audit = await get(`/api/v1/works/${ctx.workId}/audit-logs?action=revision_create`).expect(200);
     expect(audit.body.data.total).toBe(1);
     expect(audit.body.data.audit_logs[0].detail.work_id).toBe(ctx.workId);
+    // T1.6：work_id 已列化，响应值与 detail 保留值一致（D-5=B）
+    expect(audit.body.data.audit_logs[0].work_id).toBe(ctx.workId);
+    expect(audit.body.data.audit_logs[0].work_id).toBe(audit.body.data.audit_logs[0].detail.work_id);
   });
 
   it('rejects invalid payloads with 422 before reaching the service', async () => {

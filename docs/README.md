@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.76 · 状态：生效（2026-12-25）
+> 版本：v5.77 · 状态：生效（2026-12-25）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -102,6 +102,7 @@
 
 ## 四、最近变更
 
+- v5.77（2026-12-25）07 协作、版本与治理批次 1 收口 T1.6 测试与回执：契约补 `auditLogSchema.work_id` 3 例（合法 uuid / 账号级 null / 非 uuid 拒绝，`revision.test.ts` 13 passed）；API e2e 审计用例补「响应 `work_id` = 作品 id 且与 `detail.work_id` 一致」；新增隔离库迁移用例 `audit-log-work-id.migration.test.ts`，在 CI 真实 PostgreSQL 上执行 **up → down → 再 up**（存量 detail-only 行仅合法 UUID 回填、非法/缺失为 NULL；down 只删列与索引且审计行与 detail 保留；再 up 重建并重新回填，另覆盖 up 幂等），回执登记 [数据库迁移记录](./07-上线与运维/数据库迁移记录.md) §4.21 / §5；[协作版本与治理规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) §四 T1.6 改判完成，批次 1 全部任务（T1.1–T1.6）完成；`contracts build` 与定向 vitest、`api typecheck` 通过，真实库与 e2e 交 CI；同时修复测试隔离：`release-env.test.ts` 清空 `DATABASE_URL` 后未还原、导致单进程（`singleFork` + `isolate:false`）后续 e2e 落入开发默认库（afterEach 还原原值 + `createDataSource` 优先读 `process.env.DATABASE_URL`，生产两者恒等），以及 `w25b-grayscale` 分片内跨文件累积的登录限流键（用例前清理 `auth:rate:*`）；零迁移、零契约结构变更，未改 `docs/04`、`docs/05`
 - v5.76（2026-12-25）07 协作、版本与治理批次 1 T1.4 评论回复审计与锚点校验（F-07）：`replyComment` 写 `comment_reply` 审计（含 `parent_id`、`chapter_id`）；`reAnchorComment` 用 `readSelectionFromDocument` 校验新锚点 `original_text` 与章节当前正文切片一致，不一致返回 422 `COMMENT_ANCHOR_MISMATCH` 且不落库，`comment_reanchor` 审计补 `before` / `after` 偏移；服务层补 3 例、`revision.e2e-spec.ts` 评论主路径补回复审计与 422/200 断言，既有 re-anchor 用例按真实 ProseMirror 位置修正；[协作版本与治理规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) §四 T1.4 改判完成并补回执、§2.2 F-07 改判已落地；`api` typecheck 与本地非 DB 用例通过，真实库用例交 CI；零迁移、零契约变更，未改 `docs/04`、`docs/05`
 
 - v5.75（2026-12-25）07 协作、版本与治理批次 1 T1.5 通知查询契约修正（F-11）：`listNotificationsQuerySchema.unread_only` 由 `z.coerce.boolean()`（非空字符串恒为 true）改为显式解析，只接受布尔值与 `'true'`/`'false'` 字面量，`?unread_only=false` 不再被强转；缺省仍不过滤、旧调用方传布尔值继续可用、非法值拒绝；契约用例补三态与向后兼容（`revision.test.ts` 10 passed），前端 `collab-client` 注释同步；[协作版本与治理规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) §四 T1.5 改判完成并补回执、§2.2 F-11 改判已落地；零迁移、零服务端行为变更，未改 `docs/04`、`docs/05`

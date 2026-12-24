@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  auditLogSchema,
   createRevisionSetRequestSchema,
   listNotificationsQuerySchema,
   notificationSchema,
@@ -88,5 +89,30 @@ describe('listNotificationsQuerySchema', () => {
 
   it('rejects a type outside the enum', () => {
     expect(listNotificationsQuerySchema.safeParse({ type: 'bogus' }).success).toBe(false);
+  });
+});
+
+describe('auditLogSchema', () => {
+  const base = {
+    id: '11111111-1111-4111-8111-111111111111',
+    actor_id: '22222222-2222-4222-8222-222222222222',
+    action: 'comment_reply',
+    target_type: 'comment_thread',
+    target_id: '33333333-3333-4333-8333-333333333333',
+    detail: {},
+    created_at: '2026-12-25T00:00:00.000Z'
+  };
+
+  it('parses a work-scoped audit log with work_id (T1.2 / D-5=B)', () => {
+    const parsed = auditLogSchema.parse({ ...base, work_id: '44444444-4444-4444-8444-444444444444' });
+    expect(parsed.work_id).toBe('44444444-4444-4444-8444-444444444444');
+  });
+
+  it('accepts null work_id for account-level audit logs', () => {
+    expect(auditLogSchema.parse({ ...base, work_id: null }).work_id).toBeNull();
+  });
+
+  it('rejects a non-uuid work_id', () => {
+    expect(auditLogSchema.safeParse({ ...base, work_id: 'not-a-uuid' }).success).toBe(false);
   });
 });
