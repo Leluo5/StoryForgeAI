@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.69 · 状态：生效（2026-12-24）
+> 版本：v5.70 · 状态：生效（2026-12-24）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -79,6 +79,7 @@
 |  | [角色图谱逐功能评估（2026-12-22）](./03-规划与路线/角色图谱逐功能评估-2026-12-22.md) | 13 项功能的实现证据、结论、规划映射与 12-23 收口补记 |
 |  | [功能域评估（2026-12-23）](./03-规划与路线/功能域评估/README.md) | 8 个产品功能域的逐域评估、测试基线与总体建议 |
 |  | [图谱渲染与布局技术路线规划方案](./03-规划与路线/图谱渲染与布局技术路线规划方案.md) | 角色版图 DOM/SVG 自研渲染、d3-force 无头自动布局与知识库全局图独立立项路线 |
+|  | [模型配置中心](./03-规划与路线/模型配置中心/README.md) | 全局、作品、功能三级模型配置与知识库库务 Agent 独立设置的需求与技术方案 |
 |  | [文档盘点（2026-12-01）](./03-规划与路线/文档盘点-2026-12-01.md) | 未评审、未设计与未规划文档盘点 |
 |  | [分支功能留存盘点（2026-12-16）](./03-规划与路线/分支功能留存盘点-2026-12-16.md) | 分支与 PR 的文件级留存核对 |
 | **上线与运维** | [环境与依赖部署手册](./07-上线与运维/环境与依赖部署手册.md) | 软件环境、依赖清单、部署步骤与故障排查 |
@@ -100,6 +101,7 @@
 
 ## 四、最近变更
 
+- v5.70（2026-12-24）模型配置中心需求澄清与技术方案落档：模型模块升级为模型配置中心，按作者级全局、作品级、功能级与知识库库务 Agent 独立设置分层解析；同步修复技术栈与目录结构中模型模块的旧口径，并在 06 域规划补记 F-12 的后续承接关系
 - v5.69（2026-12-24）07 协作、版本与治理批次 2 收口（基线 `main` @ `efcf580`，D-8=A / D-4=B / D-1=A / D-10=A）：三项代码任务各一个 PR 合并（merge commit，不 squash）——**T2.1 通知类型收口**（PR #177 `15a936f`）：`mention` 从 `notificationTypeSchema` 与 `notifications_type_check` 下线（迁移 `1762800003700` 先 `DELETE type='mention'` 再重建 CHECK，`down` 恢复四值），前端删除「提及」标签、删除 `RevisionController` 对 `NotificationService` 的死注入；核对后 `system` 实有生产者（`AuthService.recordRegistrationNotice()` 自动注册留存通知），照字面下线会让自动注册违反 CHECK，故保留并在契约注释标明三类生产者，D-8=A 按此口径落地；**T2.3 待办指派与通知筛选**（PR #178 `53926d4`）：待办面板新增「负责人」（候选来自会话，单人隔离下即本作者）与「已创建并通知负责人」提示，通知中心新增「只看未读」与按类型筛选，筛选走服务端（契约 `listNotificationsQuerySchema` 新增可选 `type`，向前兼容），`m2-collaboration` 删除 fetch 造数改走面板真实链路并补筛选断言；**T2.4 审计只读面板**（PR #179 `e8389eb`）：待处理右栏新增「审计」分组，复用 `GET /works/:workId/audit-logs` 的动作 / 对象类型 / 时间筛选与分页，只读无写入口；[协作版本与治理规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) 升 v1.2，§四 T2.1 / T2.3 / T2.4 / T2.5 改判完成并补回执、§2.2 F-08 / F-09 / F-12 改判已落地、§3.4 D-8 补实施修正、§4.3 出口判据按实际结果标注（G-4 / G-5 达成，浏览器截图留待验收批次 B）；新增组件用例 13 例（待办指派 3、通知筛选 5、审计面板 5）、契约用例 6 例、API 类型过滤 1 例，`contracts build`、`api` / `web` typecheck 与定向 vitest 通过，真实库与浏览器用例在 CI 全绿；新增迁移 1 条并登记 [数据库迁移记录](./07-上线与运维/数据库迁移记录.md) §4.20 与 `data-source.ts`；未改 `docs/04`、`docs/05`
 - v5.68（2026-12-24）07 协作、版本与治理批次 1 T2.2 待办收件人域校验（基线 `main` @ `27dbd4e`，D-1=A / D-10=A）：`TodoService.createTodo` / `commentToTodo` 在写入前校验 `assignee_id` 属于作品作者域（单人隔离下即作品作者本人），域外一律 `404 Assignee not found` 且待办 / 通知 / 审计均不落库（取代原计划 422 `TODO_ASSIGNEE_INVALID`，取「不泄露账号存在性」口径，与修订 / 评论 / 审计越权一致）；`updateStatus` 写 `task_result` 通知前同口径判定，历史数据里域外负责人的待办照常流转但不写通知；补单测 3 例与 e2e 1 例（跨作者建待办与评论转待办均 404、域外收件人零通知、作品内零待办），既有 2 例按「负责人 = 本作者」口径修正；[协作版本与治理规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) §四 T2.2 改判完成并补回执、§2.2 F-09 后端改判落地（前端指派入口仍待 T2.3）、§六 风险与 §七 验收口径同步为 404；`pnpm typecheck` 通过，真实库用例交 CI；零迁移、零契约变更、未改前端，未改 `docs/04` / `docs/05`
 - v5.67（2026-12-24）07 协作、版本与治理批次 1 T1.3 修订集来源可信（基线 `main` @ `11c6bf9`，D-6=A / D-10=A）：契约 `createRevisionSetRequestSchema.actor_type` 改可选并注明「服务端按端点决定、客户端值不生效」（旧客户端无需改请求体，向后兼容）；`RevisionService.createRevisionSet` 入参收敛为 `CreateRevisionSetInput`（`base_version` + `operations`），来源改为第 5 个位置参数 `actorType`（默认 `author`，只允许可信代码路径显式传入），手工修订端点固定 `author`、AI 修订集仍由 `ai-result.mapper` 写 `ai`；`VersionService.confirmRollback` 在 `actor_type === 'rollback'` 之外增加「由回滚端点产生」校验——按 `audit_logs` 中同作品（`detail->>'work_id'`）、`action='version_rollback'`、`target_id = 修订集 id` 的留痕判定，缺失即 409 且不落正文；Web 修订面板「创建 AI 修订集」改为「创建修订集」（不再传 `actor_type`），`tests/e2e/m2-collaboration.spec.ts` 断言同步；新增契约用例 `packages/contracts/src/revision.test.ts` 3 例、`src/revision/version.service.test.ts` 伪造来源 409 用例、`test/revision.e2e-spec.ts`「请求体 `actor_type='rollback'` → 返回 `author` + confirm 409 + 正文未变」；[协作版本与治理规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) §四 T1.3 改判完成并补回执、§2.2 F-06 改判已落地、§七 契约口径同步；`pnpm typecheck`、契约与 Web 定向 vitest 通过，真实库用例交 CI；零迁移，未改 `docs/04` / `docs/05`
