@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import type {
   AnchorStatus,
@@ -14,6 +14,7 @@ import type {
 import { ChapterEntity } from '../database/chapter.entity';
 import { CommentThreadEntity } from '../database/comment-thread.entity';
 import { WorkEntity } from '../database/work.entity';
+import { readSelectionFromDocument } from '../editor/selection-document';
 import { AuditService } from './audit.service';
 
 function toComment(entity: CommentThreadEntity): Comment {
@@ -99,6 +100,10 @@ export class CommentService {
       entity.status = 'open';
       entity.anchor_status = parent.anchor_status as AnchorStatus;
       await manager.save(entity);
+      await this.auditService.record(authorId, 'comment_reply', 'comment_thread', entity.id, {
+        parent_id: parent.id,
+        chapter_id: parent.chapter_id
+      }, workId);
       return { reply: toComment(entity) };
     });
   }
@@ -131,15 +136,34 @@ export class CommentService {
     });
   }
 
-  /** 手动重新关联锚点：anchor_status 回 attached */
+  /**
+   * 手动重新关联锚点：anchor_status 回 attached。
+   * T1.4/F-07：新锚点的 original_text 必须与章节当前正文切片一致，否则 422 提示重新选区，
+   * 避免把评论直接挂到正文任意位置；before / after 偏移写入审计。
+   */
   reAnchorComment(authorId: string, workId: string, commentId: string, input: ReAnchorCommentRequest): Promise<{ comment: Comment }> {
     return this.dataSource.transaction(async (manager) => {
       const comment = await assertOwnedThread(manager, workId, commentId, authorId, true);
+      const chapter = await assertOwnedChapter(manager, workId, comment.chapter_id, authorId);
+      const currentText = readSelectionFromDocument(
+        chapter.document,
+        input.anchor.start,
+        input.anchor.end
+      ).selectionText;
+      if (currentText !== input.anchor.original_text) {
+        throw new UnprocessableEntityException({
+          code: 'COMMENT_ANCHOR_MISMATCH',
+          message: '新锚点原文与章节当前正文不一致，请重新选区'
+        });
+      }
+      const previousAnchor = comment.anchor as CommentAnchor;
       comment.anchor = { ...input.anchor, version: input.anchor.version };
       comment.anchor_status = 'attached';
       await manager.save(comment);
       await this.auditService.record(authorId, 'comment_reanchor', 'comment_thread', commentId, {
-        chapter_id: comment.chapter_id
+        chapter_id: comment.chapter_id,
+        before: { start: previousAnchor.start, end: previousAnchor.end },
+        after: { start: input.anchor.start, end: input.anchor.end }
       }, workId);
       return { comment: toComment(comment) };
     });
