@@ -102,14 +102,14 @@ describe('site-config endpoints (real PostgreSQL)', () => {
     const res = await get('/api/v1/site-config').expect(200);
     expect(res.body.data.config.site_name).toBe('我的创作站');
     expect(res.body.data.config.theme).toBe('light');
-    expect(res.body.data.config.llm_config).toEqual({});
+    expect(res.body.data.config.llm_config).toEqual({ api_key_configured: false });
     expect(res.body.data.config.platform_credentials).toEqual({});
   });
 
-  // ── PUT 保存 + 回读（含 api_key/pat 完整） ──
+  // ── PUT 保存 + 回读（T1.1：密钥原值任何端点都不可回读） ──
 
-  it('saves config and reads it back with sensitive keys intact', async () => {
-    await put('/api/v1/site-config', {
+  it('saves config but only returns masked values with configured flags', async () => {
+    const putRes = await put('/api/v1/site-config', {
       site_name: '我的站',
       site_description: '创作站',
       theme: 'dark',
@@ -122,12 +122,50 @@ describe('site-config endpoints (real PostgreSQL)', () => {
       }
     }).expect(200);
 
+    // 写响应同样是脱敏形状
+    expect(putRes.body.data.config.llm_config).toEqual({
+      base_url: 'https://llm',
+      model: 'gpt-4o',
+      api_key_configured: true
+    });
+
     const res = await get('/api/v1/site-config').expect(200);
     expect(res.body.data.config.site_name).toBe('我的站');
     expect(res.body.data.config.theme).toBe('dark');
-    expect(res.body.data.config.llm_config.api_key).toBe('sk-secret');
-    expect(res.body.data.config.platform_credentials.coze.pat).toBe('pat-secret');
-    expect(res.body.data.config.platform_credentials.n8n.token).toBe('t1');
+    expect(res.body.data.config.llm_config).toEqual({
+      base_url: 'https://llm',
+      model: 'gpt-4o',
+      api_key_configured: true
+    });
+    expect(res.body.data.config.platform_credentials.coze).toEqual({
+      base_url: 'https://api.coze.cn',
+      pat_configured: true
+    });
+    expect(res.body.data.config.platform_credentials.n8n).toEqual({
+      webhook_url: 'https://n8n',
+      token_configured: true
+    });
+    // 响应体（含 JSON 原文本）不得出现任何密钥样例串
+    const raw = JSON.stringify(res.body);
+    for (const secret of ['sk-secret', 'pat-secret', 'fk2', '"t1"']) {
+      expect(raw).not.toContain(secret);
+    }
+  });
+
+  // ── PUT 只传站点信息不清空已配置凭据 ──
+
+  it('keeps credentials configured when updating unrelated fields', async () => {
+    await put('/api/v1/site-config', {
+      llm_config: { api_key: 'sk-keep' },
+      platform_credentials: { coze: { pat: 'pat-keep' } }
+    }).expect(200);
+    await put('/api/v1/site-config', { site_name: '只改站点名' }).expect(200);
+
+    const res = await get('/api/v1/site-config').expect(200);
+    expect(res.body.data.config.llm_config.api_key_configured).toBe(true);
+    expect(res.body.data.config.platform_credentials.coze.pat_configured).toBe(true);
+    expect(JSON.stringify(res.body)).not.toContain('sk-keep');
+    expect(JSON.stringify(res.body)).not.toContain('pat-keep');
   });
 
   // ── PUT 空 body 422 ──

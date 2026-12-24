@@ -19,6 +19,13 @@ interface CredentialsFields {
   n8nToken: string;
 }
 
+interface CredentialConfigured {
+  cozePat: boolean;
+  flowiseApiKey: boolean;
+  fastgptApiKey: boolean;
+  n8nToken: boolean;
+}
+
 const EMPTY_CREDENTIALS: CredentialsFields = {
   cozeBaseUrl: '',
   cozePat: '',
@@ -31,36 +38,56 @@ const EMPTY_CREDENTIALS: CredentialsFields = {
   n8nToken: ''
 };
 
+const EMPTY_CONFIGURED: CredentialConfigured = {
+  cozePat: false,
+  flowiseApiKey: false,
+  fastgptApiKey: false,
+  n8nToken: false
+};
+
+/** 密钥字段的占位文案：已配置时明确「不回显、留空即保持」 */
+function secretPlaceholder(configured: boolean, fallback: string): string {
+  return configured ? '已配置（为安全不回显，留空则保持不变）' : fallback;
+}
+
+/** 读取响应已脱敏：密钥字段不再存在于响应中，这里只取非密钥字段与已配置标记 */
 function fromConfig(config: SiteConfigResponse): {
   siteName: string;
   siteDescription: string;
   theme: 'light' | 'dark';
   llmBaseUrl: string;
-  llmApiKey: string;
   llmModel: string;
+  llmApiKeyConfigured: boolean;
   credentials: CredentialsFields;
+  configured: CredentialConfigured;
 } {
-  const coze = config.platform_credentials.coze ?? {};
-  const flowise = config.platform_credentials.flowise ?? {};
-  const fastgpt = config.platform_credentials.fastgpt ?? {};
-  const n8n = config.platform_credentials.n8n ?? {};
+  const coze = config.platform_credentials.coze;
+  const flowise = config.platform_credentials.flowise;
+  const fastgpt = config.platform_credentials.fastgpt;
+  const n8n = config.platform_credentials.n8n;
   return {
     siteName: config.site_name,
     siteDescription: config.site_description,
     theme: config.theme,
     llmBaseUrl: config.llm_config.base_url ?? '',
-    llmApiKey: config.llm_config.api_key ?? '',
     llmModel: config.llm_config.model ?? '',
+    llmApiKeyConfigured: config.llm_config.api_key_configured,
     credentials: {
-      cozeBaseUrl: coze.base_url ?? '',
-      cozePat: coze.pat ?? '',
-      flowiseBaseUrl: flowise.base_url ?? '',
-      flowiseApiKey: flowise.api_key ?? '',
-      fastgptBaseUrl: fastgpt.base_url ?? '',
-      fastgptApiKey: fastgpt.api_key ?? '',
-      fastgptDatasetId: fastgpt.dataset_id ?? '',
-      n8nWebhookUrl: n8n.webhook_url ?? '',
-      n8nToken: n8n.token ?? ''
+      cozeBaseUrl: coze?.base_url ?? '',
+      cozePat: '',
+      flowiseBaseUrl: flowise?.base_url ?? '',
+      flowiseApiKey: '',
+      fastgptBaseUrl: fastgpt?.base_url ?? '',
+      fastgptApiKey: '',
+      fastgptDatasetId: fastgpt?.dataset_id ?? '',
+      n8nWebhookUrl: n8n?.webhook_url ?? '',
+      n8nToken: ''
+    },
+    configured: {
+      cozePat: coze?.pat_configured ?? false,
+      flowiseApiKey: flowise?.api_key_configured ?? false,
+      fastgptApiKey: fastgpt?.api_key_configured ?? false,
+      n8nToken: n8n?.token_configured ?? false
     }
   };
 }
@@ -76,31 +103,40 @@ export function AdminPage(): JSX.Element {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [llmBaseUrl, setLlmBaseUrl] = useState('');
   const [llmApiKey, setLlmApiKey] = useState('');
+  const [llmApiKeyConfigured, setLlmApiKeyConfigured] = useState(false);
   const [llmModel, setLlmModel] = useState('');
   const [credentials, setCredentials] = useState<CredentialsFields>(EMPTY_CREDENTIALS);
+  const [credentialConfigured, setCredentialConfigured] = useState<CredentialConfigured>(EMPTY_CONFIGURED);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  /** 应用（脱敏后的）服务端配置：密钥输入框一律清空，只保留「已配置」标记 */
+  const applyConfig = useCallback((config: SiteConfigResponse) => {
+    const values = fromConfig(config);
+    setSiteName(values.siteName);
+    setSiteDescription(values.siteDescription);
+    setTheme(values.theme);
+    setLlmBaseUrl(values.llmBaseUrl);
+    setLlmModel(values.llmModel);
+    setLlmApiKey('');
+    setLlmApiKeyConfigured(values.llmApiKeyConfigured);
+    setCredentials(values.credentials);
+    setCredentialConfigured(values.configured);
+  }, []);
+
   const load = useCallback(async () => {
     try {
       const res = await getSiteConfig();
-      const values = fromConfig(res.config);
-      setSiteName(values.siteName);
-      setSiteDescription(values.siteDescription);
-      setTheme(values.theme);
-      setLlmBaseUrl(values.llmBaseUrl);
-      setLlmApiKey(values.llmApiKey);
-      setLlmModel(values.llmModel);
-      setCredentials(values.credentials);
+      applyConfig(res.config);
       setError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '站点设置加载失败');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyConfig]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -144,14 +180,7 @@ export function AdminPage(): JSX.Element {
     setError('');
     try {
       const res = await updateSiteConfig(input);
-      const values = fromConfig(res.config);
-      setSiteName(values.siteName);
-      setSiteDescription(values.siteDescription);
-      setTheme(values.theme);
-      setLlmBaseUrl(values.llmBaseUrl);
-      setLlmApiKey(values.llmApiKey);
-      setLlmModel(values.llmModel);
-      setCredentials(values.credentials);
+      applyConfig(res.config);
       setNotice('已保存');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '保存失败');
@@ -243,8 +272,9 @@ export function AdminPage(): JSX.Element {
                 type="password"
                 value={llmApiKey}
                 onChange={(e) => setLlmApiKey(e.target.value)}
-                placeholder="sk-..."
+                placeholder={secretPlaceholder(llmApiKeyConfigured, 'sk-...')}
               />
+              <p className="admin-field__hint">出于安全不回显完整密钥，留空表示保持原值不变。</p>
             </div>
             <div className="admin-field">
               <label className="admin-field__label" htmlFor="llm-model">模型</label>
@@ -260,7 +290,7 @@ export function AdminPage(): JSX.Element {
 
           <section className="admin-section">
             <h2 className="admin-section__title">平台凭据</h2>
-            <p className="admin-section__hint">作者级凭据，创作功能优先使用此处配置，未配置时回退环境变量。</p>
+            <p className="admin-section__hint">作者级凭据，创作功能优先使用此处配置，未配置时回退环境变量。凭据读取只回传「已配置」状态，不回显原值；留空表示保持原值不变。</p>
             <h3 className="admin-section__subtitle">Coze</h3>
             <div className="admin-field">
               <label className="admin-field__label" htmlFor="coze-base">接口地址</label>
@@ -280,7 +310,7 @@ export function AdminPage(): JSX.Element {
                 type="password"
                 value={credentials.cozePat}
                 onChange={(e) => setCred('cozePat', e.target.value)}
-                placeholder="pat_..."
+                placeholder={secretPlaceholder(credentialConfigured.cozePat, 'pat_...')}
               />
             </div>
 
@@ -303,7 +333,7 @@ export function AdminPage(): JSX.Element {
                 type="password"
                 value={credentials.flowiseApiKey}
                 onChange={(e) => setCred('flowiseApiKey', e.target.value)}
-                placeholder="..."
+                placeholder={secretPlaceholder(credentialConfigured.flowiseApiKey, '...')}
               />
             </div>
 
@@ -326,7 +356,7 @@ export function AdminPage(): JSX.Element {
                 type="password"
                 value={credentials.fastgptApiKey}
                 onChange={(e) => setCred('fastgptApiKey', e.target.value)}
-                placeholder="..."
+                placeholder={secretPlaceholder(credentialConfigured.fastgptApiKey, '...')}
               />
             </div>
             <div className="admin-field">
@@ -359,7 +389,7 @@ export function AdminPage(): JSX.Element {
                 type="password"
                 value={credentials.n8nToken}
                 onChange={(e) => setCred('n8nToken', e.target.value)}
-                placeholder="..."
+                placeholder={secretPlaceholder(credentialConfigured.n8nToken, '...')}
               />
             </div>
           </section>

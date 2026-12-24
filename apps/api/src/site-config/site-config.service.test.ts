@@ -16,11 +16,11 @@ describe('SiteConfigService (F4 作者级)', () => {
     const config = await service.getConfig(fixture.authorId);
     expect(config.site_name).toBe('我的创作站');
     expect(config.theme).toBe('light');
-    expect(config.llm_config).toEqual({});
+    expect(config.llm_config).toEqual({ api_key_configured: false });
     expect(config.platform_credentials).toEqual({});
   });
 
-  it('upserts and merges nested fields', async () => {
+  it('upserts nested fields and never echoes secrets on read', async () => {
     const service = new SiteConfigService(fixture.dataSource);
     await service.updateConfig(fixture.authorId, {
       site_name: '我的站',
@@ -35,9 +35,24 @@ describe('SiteConfigService (F4 作者级)', () => {
 
     const config = await service.getConfig(fixture.authorId);
     expect(config.site_name).toBe('我的站');
-    expect(config.llm_config.api_key).toBe('sk-1');
-    expect(config.platform_credentials.coze?.pat).toBe('pat-1');
+    expect(config.llm_config).toEqual({
+      base_url: 'https://llm',
+      model: 'gpt-4o',
+      api_key_configured: true
+    });
+    expect(config.platform_credentials.coze).toEqual({
+      base_url: 'https://api.coze.cn',
+      pat_configured: true
+    });
+    expect(config.platform_credentials.flowise).toEqual({
+      base_url: 'https://flowise',
+      api_key_configured: true
+    });
     expect(config.platform_credentials.n8n).toBeUndefined();
+    // 响应脱敏：任何密钥字段都不得回读
+    expect(JSON.stringify(config)).not.toContain('sk-1');
+    expect(JSON.stringify(config)).not.toContain('pat-1');
+    expect(JSON.stringify(config)).not.toContain('fk');
   });
 
   it('partial update preserves other fields', async () => {

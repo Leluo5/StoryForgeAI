@@ -53,14 +53,64 @@ export const platformCredentialsSchema = z
   .default({});
 export type PlatformCredentials = z.infer<typeof platformCredentialsSchema>;
 
-// ───────────────────────────── 站点设置响应（完整含 api_key/pat） ─────────────────────────────
+// ───────────────────────────── 读取响应（脱敏：非密钥字段 + 已配置布尔位，F-03 / T1.1） ─────────────────────────────
+
+// 06 域 T1.1（D-2=B）：GET /site-config 与 PUT 响应都不再回传 api_key / pat / token 原值，
+// 只回传「非密钥字段 + *_configured 布尔位」。密钥字段在契约里保持 optional，
+// 因此旧客户端按旧形状解析新响应不会崩（缺失即视为未回传），旧服务端响应也能被新 schema 解析。
+
+export const llmConfigReadSchema = z
+  .object({
+    base_url: z.string().optional(),
+    model: z.string().optional(),
+    /** 是否已配置 API 密钥（不回传原值） */
+    api_key_configured: z.boolean().default(false)
+  })
+  // 缺省（无 llm_config）按「未配置」处理，旧客户端 / 空配置都能解析
+  .default({ api_key_configured: false });
+export type LlmConfigRead = z.infer<typeof llmConfigReadSchema>;
+
+export const cozeCredentialsReadSchema = z.object({
+  base_url: z.string().optional(),
+  /** 是否已配置 PAT（不回传原值） */
+  pat_configured: z.boolean().default(false)
+});
+
+export const flowiseCredentialsReadSchema = z.object({
+  base_url: z.string().optional(),
+  /** 是否已配置 API 密钥（不回传原值） */
+  api_key_configured: z.boolean().default(false)
+});
+
+export const fastgptCredentialsReadSchema = z.object({
+  base_url: z.string().optional(),
+  dataset_id: z.string().optional(),
+  /** 是否已配置 API 密钥（不回传原值） */
+  api_key_configured: z.boolean().default(false)
+});
+
+export const n8nCredentialsReadSchema = z.object({
+  webhook_url: z.string().optional(),
+  /** 是否已配置 Token（不回传原值） */
+  token_configured: z.boolean().default(false)
+});
+
+export const platformCredentialsReadSchema = z
+  .object({
+    coze: cozeCredentialsReadSchema.optional(),
+    flowise: flowiseCredentialsReadSchema.optional(),
+    fastgpt: fastgptCredentialsReadSchema.optional(),
+    n8n: n8nCredentialsReadSchema.optional()
+  })
+  .default({});
+export type PlatformCredentialsRead = z.infer<typeof platformCredentialsReadSchema>;
 
 export const siteConfigResponseSchema = z.object({
   site_name: z.string().trim().min(1).max(120),
   site_description: z.string().max(2000),
   theme: z.enum(['light', 'dark']),
-  llm_config: llmConfigSchema,
-  platform_credentials: platformCredentialsSchema
+  llm_config: llmConfigReadSchema,
+  platform_credentials: platformCredentialsReadSchema
 });
 export type SiteConfigResponse = z.infer<typeof siteConfigResponseSchema>;
 

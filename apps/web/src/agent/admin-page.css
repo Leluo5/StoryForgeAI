@@ -89,6 +89,13 @@
   color: var(--text-primary, #1a1a2e);
 }
 
+/* 密钥字段说明：只提示「已配置/不回显」口径，不承载任何密钥内容 */
+.admin-field__hint {
+  margin: 0;
+  font: var(--fw-regular, 400) var(--fs-sm, 12px) / 1.6 var(--font-sans, sans-serif);
+  color: var(--text-secondary, #475569);
+}
+
 .admin-field__input,
 .admin-field__textarea {
   width: 100%;
