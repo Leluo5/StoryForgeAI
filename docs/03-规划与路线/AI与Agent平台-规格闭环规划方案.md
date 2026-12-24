@@ -1,0 +1,393 @@
+# AI 与 Agent 平台规格闭环规划方案
+
+> 版本：v1.0 · 状态：规划中（D-1 至 D-10 全部「待拍板」；未拍板项不进入对应批次；2026-12-24）
+> 类型：规划与路线
+> 适用范围：AI 任务基座与队列、模型接入与模型管理、Agent 管理（版本 / 生命周期 / 分组 / provision）、工具注册与绑定、工作流管理与运行、Flowise / FastGPT / n8n / Coze 多平台协同、ArkClaw 集成、站点配置凭据、域内开关与灰度归属、真实模型与外部平台验收
+> 基线：`main` @ `b3bf308`（2026-12-24，PR #170 合并后）；评估文档 [06-AI与Agent平台](./功能域评估/06-AI与Agent平台.md) 的 `59bbb23` 已落后，本方案不沿用其行号，仅作对比说明
+> 维护：03-规划与路线｜关联：[AI 与 Agent 平台（评估）](./功能域评估/06-AI与Agent平台.md)、[功能域评估总览](./功能域评估/README.md)、[AI 模型接入](../02-技术与架构/AI模型接入.md)、[总体架构方案](../02-技术与架构/总体架构方案.md)、[灰度放量计划](../07-上线与运维/灰度放量计划-2026-12-20.md)、[默认关能力发布说明](../07-上线与运维/默认关能力发布说明-2026-12-23.md)、[环境与依赖部署手册](../07-上线与运维/环境与依赖部署手册.md)、[回归宣称与证据口径](../08-工作流规范/回归宣称与证据口径.md)、[文档中心](../README.md)
+
+## 一、目标与衡量指标
+
+### 1.1 目标
+
+06 域评估结论为「有条件通过」，登记的 4 类风险与 2 条验证缺口目前只有风险描述与建议动作，没有批次、出口判据与决策记录。本轮按 `b3bf308` 逐条复核后确认：AI 任务基座、队列与 SSE、模型目录 CRUD、Agent 配置/版本/生命周期/分组/provision、工具注册与绑定、工作流 CRUD 与运行、协同通道与 ArkClaw 在**后端与契约侧均已齐备**；真正的缺口集中在五处——**一批后端能力前端零入口**、**域内没有任何运行态/能力开关载体与灰度归属**、**凭据明文入库且可回读**、**模型选型与实际生成链路脱节**、**真实模型与外部平台未在真实凭据下联调**。本方案据此把缺口转成可执行任务，不改写 AI 任务状态机（queued → running → succeeded/failed/cancelled）、不重构队列与修订集映射、不改写 `docs/04`、`docs/05`。
+
+1. 凭据可控：站点设置接口不再回读完整密钥，明文入库保留为用户已决风险但补齐运维与日志约束，外部平台与 AI 变量全部进 `.env.example` 与部署手册。
+2. 能力可关：06 域每个会产生真实模型调用或外部平台调用的能力都有唯一服务端开关键与灰度批次，关闭态端点拒绝、前端入口不渲染、零请求。
+3. 已交付可达：Agent 版本/归档/恢复/分组、provision/角色进度/工具开关、工作流运行与运行状态三组后端能力各有最小前端入口（按 D-5、D-9）。
+4. 运行可传参：工作流运行支持运行参数与客户端幂等键，重复点击不产生多次上游调用。
+5. 成本可计量：AI 任务记录 token 用量，单作者日调用上限可配且超限返回 429，为灰度批次 4 的「成本护栏」提供前提。
+6. 数据有保留：`ai_task_events` 有保留期与清理任务，不再无界增长。
+7. 部署口径明确：单实例 / 多实例对 SSE 的影响写死为显式约束（启动断言或部署文档），不靠口头约定。
+8. 验收可宣称：真实模型与外部平台各完成一次真实凭据冒烟；06 域 API e2e 与四条页面主路径在 CI 与浏览器上复跑。
+
+明确不做的部分：Agent 编排引擎重写（多步 ReAct / 规划器）、工作流可视化编排画布、Workflow 多平台适配器的实现（若 D-1 选扩展，只做契约与适配层设计，不落实现）、`ai_models` 目录驱动的多 Provider 路由重构、外部平台凭据加密存储（若 D-2 选 B 则单列，不并入批次 1）、Coze / Flowise / FastGPT / n8n 的自建替代、多租户与 RBAC。
+
+### 1.2 衡量指标
+
+指标以批次出口判据的形式落到 §四，验收方式一律为可复跑命令、真实凭据回执或 CI 运行记录。
+
+| 编号 | 衡量指标 | 目标值 | 验证方式 |
+| --- | --- | --- | --- |
+| G-1 | 凭据回读 | `GET /api/v1/site-config` 响应零密钥字段（`api_key` / `pat` / `token` 只回布尔已配位） | 契约用例 + API 断言 |
+| G-2 | 能力开关 | 06 域 4 个能力键 100% 有唯一灰度批次与关闭态证据 | 灰度台账与代码键名逐字比对 |
+| G-3 | 已交付可达 | Agent 生命周期、provision、工作流运行各 1 条主路径可在浏览器完成 | 组件测试 + 浏览器 E2E |
+| G-4 | 运行参数 | 运行请求体参数透传到上游；同幂等键重复提交只产生 1 次上游调用 | 契约用例 + API e2e |
+| G-5 | 成本护栏 | 任务记录 `prompt_tokens` / `completion_tokens`；超日上限 100% 返回 429 | 迁移 + API 测试 |
+| G-6 | 数据保留 | `ai_task_events` 保留期可配，清理任务有幂等用例 | 后端用例 + 迁移 |
+| G-7 | 真实联调 | 真实模型 1 条链路 + Flowise / FastGPT / n8n 各 1 次冒烟，回执含 provider 与耗时 | 预发环境留档 |
+| G-8 | 回归可宣称 | 06 域 11 个 API e2e + 1 个浏览器 spec 在对应 commit 上全绿 | CI 运行记录 |
+
+## 二、现状基线与问题
+
+### 2.1 基线核对说明
+
+评估文档基线为 `main` @ `59bbb23`，已落后较多；本轮基线定为 `main` @ `b3bf308`（2026-12-24，合入 PR #170）。以下行号均以 `b3bf308` 解析，未沿用评估基线行号。本轮按任务要求只出规划，未复跑依赖 PostgreSQL `5433`、Redis `6380` 的 API 测试、API e2e、浏览器 E2E 与真实模型用例。
+
+静态基线（本轮实测文件计数，不含运行时用例数）：契约测试 49 个文件（06 域 6 个：`ai-task`、`agent-config`、`workflow`、`collab`、`arkclaw`、`site-config`）；Web 单测 303 个文件（06 域 14 个：`agent/` 9、`collab/` 5）；API 单测 251 个文件（06 域 39 个：`ai/` 10、`agent/` 6、`collab/` 18 含 `channel/` 与 `retrieval/`、`workflow` 2、`model` 1、`arkclaw` 1、`site-config` 1）；API e2e 87 个（06 域 11 个：`ai-task`、`ai-task-consumption-migration`、`agent-config`、`agent-mgmt`、`model`、`workflow`、`collab-writeback`、`arkclaw`、`site-config`、`knowledge-agent-jobs`、`knowledge-agent-job-execution`）；浏览器 spec 29 个（06 域 1 个：`m3a-ai-creation`）；迁移 86 条。评估文档的用例数回执沿用评估时点，差异只说明基线已前进，不改变缺口判定。
+
+已复核的既有交付（本方案直接引用、不重复立项）：AI 任务六端点与 SSE 补取、幂等与 409 状态机（[ai-task.controller.ts:43](../../apps/api/src/ai/ai-task.controller.ts#L43-L137)）、BullMQ 3 次指数退避（[ai-task.queue.ts:19](../../apps/api/src/ai/ai-task.queue.ts#L19-L28)）、并发上限默认 8（[ai-task.processor.ts:271](../../apps/api/src/ai/ai-task.processor.ts#L271-L280)）、协同校验链五步（[collab-task.service.ts:52](../../apps/api/src/collab/collab-task.service.ts#L52-L98)）、可撤销字段写回（[collab-revert.service.ts:1](../../apps/api/src/collab/collab-revert.service.ts#L1-L20)）、ArkClaw 未配置 503（[arkclaw.service.ts:28](../../apps/api/src/arkclaw/arkclaw.service.ts#L28)）。
+
+### 2.2 缺口条目表
+
+F 条目为本方案的最小收口单元，一项只对应一个可验证的改动或回执。状态按本轮代码核对结果给出，不采信评估文档的「已交付」表述。
+
+| 编号 | 条目 | 当前状态 | 证据（文件与行号） | 类型 | 影响 |
+| --- | --- | --- | --- | --- | --- |
+| F-01 | 真实模型与 Flowise / FastGPT / n8n / Coze / ArkClaw 未在真实凭据下联调 | 待验收 | [real-ai-model.provider.ts:184](../../apps/api/src/ai/real-ai-model.provider.ts#L184-L194)、[collab-readiness.service.ts:52](../../apps/api/src/collab/collab-readiness.service.ts#L52-L80)、[arkclaw.service.ts:27](../../apps/api/src/arkclaw/arkclaw.service.ts#L27-L57)、[openai-chat.client.ts:231](../../apps/api/src/ai/openai-chat.client.ts#L231-L244) | 验收 | `NODE_ENV=test` 固定 Mock，凭据缺失一律回退 Mock 并只 `warn`；就绪接口只回布尔值，真实连通性、限流、超时与失败率无样本 |
+| F-02 | 工作流平台枚举只有 `coze`，页面标签也只映射 Coze | 待决策（D-1） | [workflow.ts:20](../../packages/contracts/src/workflow.ts#L20)、[workflow.ts:5](../../packages/contracts/src/workflow.ts#L5-L10)、[workflows-page.tsx:16](../../apps/web/src/agent/workflows-page.tsx#L16)、[workflow-run.handler.ts:21](../../apps/api/src/collab/workflow-run.handler.ts#L21-L21) | 契约/后端 | 契约注释宣称「对齐 F12 概念但精简」，实际只有单值枚举；若产品期望 Flowise / n8n 工作流，需先改契约、再加通道适配器与运行路由，当前无迁移路径 |
+| F-03 | 站点配置凭据明文入库且**接口完整回读** | 待实现（脱敏） | [site-config.ts:4](../../packages/contracts/src/site-config.ts#L4-L5)、[site-config.ts:56](../../packages/contracts/src/site-config.ts#L56-L65)、[site-config.service.ts:13](../../apps/api/src/site-config/site-config.service.ts#L13-L26)、[admin-page.tsx:52](../../apps/web/src/agent/admin-page.tsx#L52-L60) | 契约/后端/前端 | 评估只登记「明文入库」，本轮核实到更硬的点：`GET /site-config` 把 `llm_config.api_key`、`platform_credentials.*.pat/token/api_key` 原样返回并回填到页面输入框，网络层、浏览器缓存、抓包与录屏都可读到长期凭证 |
+| F-04 | Agent / 工具权限边界缺系统性验证（角色 Agent 禁绑知识库工具、停用工具 409、跨作者隔离） | 待补测试 | [knowledge-bindable.ts:6](../../apps/api/src/agent/knowledge-bindable.ts#L6-L18)、[agent.service.ts:319](../../apps/api/src/agent/agent.service.ts#L319-L359)、[agent.service.test.ts:436](../../apps/api/src/agent/agent.service.test.ts#L436-L443) | 后端/测试 | 规则已实现且有单测，但没有覆盖「多作者 + 停用工具 + 角色 Agent」组合的 API e2e；部署边界若从单作者内网改公网（01 域 D-1=B），隔离缺口会直接暴露 |
+| F-05 | 06 域 11 个 API e2e 未在本轮复跑 | 待验收 | `apps/api/test/ai-task.e2e-spec.ts`、`agent-mgmt.e2e-spec.ts`、`workflow.e2e-spec.ts`、`collab-writeback.e2e-spec.ts`、`arkclaw.e2e-spec.ts` 等 11 个 | 验收 | 测试文件齐备，但真实库与 Redis 上的当期结论缺失，无法宣称「全绿」 |
+| F-06 | 06 域没有任何运行态/能力开关载体，AI 任务端点无服务端门禁 | 待实现 | [runtime-flags.ts:97](../../packages/contracts/src/runtime-flags.ts#L97-L182)、[feature-flags.ts:110](../../apps/web/src/editor/feature-flags.ts#L110)、[runtime-flags.ts:151](../../packages/contracts/src/runtime-flags.ts#L151)、[ai-task.controller.ts:53](../../apps/api/src/ai/ai-task.controller.ts#L53-L137) | 配置/后端 | `editor.aiMenu` 是 web-only（默认关）且只挡前端入口；直接调 `POST /works/:workId/chapters/:chapterId/ai-tasks` 仍会真实调用模型并写库。Agent / 模型 / 工作流 / ArkClaw 四页路由无条件挂载（[app.tsx:129](../../apps/web/src/app.tsx#L129-L139)），关闭手段只有改 env 或下线版本 |
+| F-07 | 06 域能力在灰度放量计划中无任何批次归属 | 待实现 | [灰度放量计划:104](../07-上线与运维/灰度放量计划-2026-12-20.md#L104-L113)、[灰度放量计划:185](../07-上线与运维/灰度放量计划-2026-12-20.md#L185-L199) | 文档/配置 | 批次 4 只列 `editor.aiMenu` 等前端键与角色/剧情键；Agent 管理、工具绑定、工作流运行、协同任务、ArkClaw、模型目录均未出现在五批与「暂不放量」清单，等于「无归属即可随时上线、出事无批次可回滚」 |
+| F-08 | Agent 版本 / 归档 / 恢复 / 分组：后端齐备，前端零入口 | 待实现（前端） | [agent-lifecycle.controller.ts:33](../../apps/api/src/agent/agent-lifecycle.controller.ts#L33-L81)、[agent-group.controller.ts:58](../../apps/api/src/agent/agent-group.controller.ts#L58-L141)、[agent-client.ts:57](../../apps/web/src/agent/agent-client.ts#L57-L67) | 前端 | 9 个端点（archive / restore / versions / rollback / 分组树 / 覆盖 / 手动分组 / 设分组）无任何前端调用；作者只能新增与就地编辑，改坏配置无法回滚，Agent 多了无法分组 |
+| F-09 | Agent provision / 角色流程进度 / 工具开关：后端齐备，前端零调用 | 待实现（前端） | [agent-provision.controller.ts:47](../../apps/api/src/agent/agent-provision.controller.ts#L47-L130) | 前端 | 6 个端点（provision、bind-roles、reset-default、progress 读/重置、工具开关）在全仓 Web 侧零引用；角色化 Agent 初始化与流程推进只能靠接口手工调 |
+| F-10 | 工作流运行与运行状态无前端入口 | 待实现（前端） | [workflow.controller.ts:173](../../apps/api/src/workflow/workflow.controller.ts#L173-L189)、[workflow-run.service.ts:22](../../apps/api/src/workflow/workflow-run.service.ts#L22-L39) | 前端 | 后端 202 入队 + 状态查询已就绪，`workflows-page.tsx` 无「运行」按钮、无运行状态视图，作者无法发起也无法看结果 |
+| F-11 | 工作流运行不可传参，且幂等键用时间戳 | 待实现 | [ai-task.service.ts:493](../../apps/api/src/ai/ai-task.service.ts#L493-L497)、[workflow-run.handler.ts:33](../../apps/api/src/collab/workflow-run.handler.ts#L33-L42)、[workflow-run.service.ts:36](../../apps/api/src/workflow/workflow-run.service.ts#L36) | 契约/后端 | 任务 `input_summary` 只落 `workflow_id / platform / platform_config`，处理器读到的 `parameters` 恒为空；幂等键 `workflow-run:{id}:{Date.now()}` 每次提交都唯一，重复点击 = 多次真实上游调用与多次计费 |
+| F-12 | 模型选型与实际生成链路脱节 | 待决策（D-3） | [model.service.ts:93](../../apps/api/src/model/model.service.ts#L93-L118)、[model.entity.ts:7](../../apps/api/src/database/model.entity.ts#L7-L32)、[agent-config.ts:33](../../packages/contracts/src/agent-config.ts#L33-L48)、[real-ai-model.provider.ts:124](../../apps/api/src/ai/real-ai-model.provider.ts#L124-L134)、[site-config.service.ts:23](../../apps/api/src/site-config/site-config.service.ts#L23) | 契约/后端 | `ai_models` 全仓只有自身 CRUD 消费；Agent 的 `model_id` 是自由字符串（默认 `'mock-default'`），`model_config.temperature` 不生效——真实 Provider 把 `temperature` 写死 0.7；`site_config.llm_config` 只写不读（全仓无消费方）。作者在设置页与模型页配的模型不影响任何一次生成 |
+| F-13 | 无成本与用量护栏：不记 token、无单作者日上限、无按作者限流 | 待实现 | [openai-chat.client.ts:185](../../apps/api/src/ai/openai-chat.client.ts#L185-L201)、[ai-task.entity.ts:22](../../apps/api/src/database/ai-task.entity.ts#L22-L41)、[ai-task.processor.ts:276](../../apps/api/src/ai/ai-task.processor.ts#L276-L280) | 后端/迁移 | 响应只取 `choices[0].message.content`，`usage` 直接丢弃；`ai_tasks` 无 usage / cost 列；并发是进程级全局 8，与作者无关。灰度计划批次 4 前置「成本护栏：单作者日调用上限」当前无落点 |
+| F-14 | `ai_task_events` 与历史任务无保留期与清理任务 | 待实现 | [ai-task-event.entity.ts:1](../../apps/api/src/database/ai-task-event.entity.ts#L1-L30)、[ai-task.sse.ts:56](../../apps/api/src/ai/ai-task.sse.ts#L56-L65) | 后端 | 事件按 SSE 补取需求 append-only 写入，全仓无 TTL / 清理任务 / 归档策略；单任务多候选与长任务会线性推高表体积，无容量口径 |
+| F-15 | SSE 事件总线为进程内 EventEmitter，多实例部署不可用 | 待实现（口径） | [ai-task.sse.ts:12](../../apps/api/src/ai/ai-task.sse.ts#L12-L19)、[灰度放量计划:196](../07-上线与运维/灰度放量计划-2026-12-20.md#L196) | 后端/文档 | 任务在 A 实例消费、SSE 连到 B 实例时收不到推送，只能靠断线重连 + `since` 补取兜底；灰度计划已把「B-4 SSE 事件总线外置」列为多实例前置，但当前没有启动断言也没有部署文档写死单实例 |
+| F-16 | ArkClaw 只有单端点：无持久化、无审计、无开关、超时写死、无重试 | 待实现 | [arkclaw.controller.ts:14](../../apps/api/src/arkclaw/arkclaw.controller.ts#L14-L22)、[arkclaw.service.ts:24](../../apps/api/src/arkclaw/arkclaw.service.ts#L24) | 后端 | 问答不入 `ai_tasks`、不写 `audit_logs`、无历史；120s 超时硬编码不可配；`/arkclaw` 页面无条件挂载（[app.tsx:139](../../apps/web/src/app.tsx#L139)），无能力开关，出问题只能摘 Endpoint |
+| F-17 | 外部平台与队列变量未登记：`.env.example` 只登记 `AI_OPENAI_*` 与 `ARKCLAW_A2A_ENDPOINT`，部署手册只有 `AI_OPENAI_*` | 待实现（文档/配置） | [env.ts:71](../../apps/api/src/config/env.ts#L71-L86)、[env.ts:102](../../apps/api/src/config/env.ts#L102-L123)、[.env.example:44](../../.env.example#L44-L59)、[环境与依赖部署手册.md:340](../07-上线与运维/环境与依赖部署手册.md#L340-L348) | 配置/文档 | `COZE_*`、`FLOWISE_*`、`FASTGPT_*`、`N8N_*` 四组在 `.env.example` 与部署手册中均无条目；`AI_TASK_QUEUE_CONCURRENCY` 连 env schema 都没有（直读 `process.env`）。部署方按手册接线必然缺项，能力静默降级为「未配置」 |
+| F-18 | 06 域无浏览器 E2E：Agent / 模型 / 工作流 / ArkClaw 四页与协同面板零覆盖 | 待验收 | [playwright.config.ts:37](../../playwright.config.ts#L37-L62)、[m3a-ai-creation.spec.ts:1](../../tests/e2e/m3a-ai-creation.spec.ts#L1-L16) | 验收 | 唯一的 AI 浏览器 spec 覆盖章节 AI 基座（Mock）；四页与协同面板只有组件测试，主路径（建 Agent → 绑工具 → 跑工作流 → 看结果）从未在浏览器串起来过 |
+
+补充说明（不单独成条）：① 评估 §三-5 的「只写白名单字段、可撤销、ArkClaw 未配置不阻断」属已落地边界，本轮核对与代码一致（[collab-writeback.service.ts:1](../../apps/api/src/collab/collab-writeback.service.ts#L1-L20)、[arkclaw.service.ts:28](../../apps/api/src/arkclaw/arkclaw.service.ts#L28)），不立项；② 协同的「启用」是作品级配置（`collab_settings.enabled`）而非运行态开关，关闭后创建任务返回 `COLLAB_DISABLED`（[collab-task.service.ts:55](../../apps/api/src/collab/collab-task.service.ts#L55-L60)），这与 F-06 的「无能力开关」不冲突：配置关闭挡的是本作品，挡不住「整个能力在灰度批次里没有归属」；③ 评估 §三-4 提到的「多作者部署核对」按 01 域 D-1=B（单作者内网）当前不构成阻断，本方案只做 F-04 的最小验证，公网多作者另立项；④ `knowledge-agent-jobs` 两套 e2e 属 05 域知识库任务，列在 06 域 e2e 计数里仅因走 `ai_tasks`，不重复立项。
+
+### 2.3 与评估文档的映射
+
+评估文档的每条风险与建议动作在本方案都有唯一归属；06 §三-5 的边界说明不在本方案改动范围。
+
+| 评估条目 | 来源 | 本方案归属 | 处理批次 |
+| --- | --- | --- | --- |
+| 真实模型与外部平台未联调 | 06 §三-1、§五-1 | F-01 | 验收批次 A（不计代码人日） |
+| 工作流平台当前仅支持 Coze | 06 §三-2、§五-2 | F-02 | 批次 4（T4.3，按 D-1 只做显式标注） |
+| 外部平台凭据明文入库 | 06 §三-3、§五-3 | F-03、F-17 | 批次 1（T1.1–T1.3） |
+| Agent 初始化与工具权限边界依赖配置 | 06 §三-4、§五-4 | F-04 | 批次 2（T2.4） |
+| 协同时只写白名单字段、可撤销、ArkClaw 不阻断 | 06 §三-5 | 不在本方案 | 边界说明，不立项 |
+| API 测试 / API e2e / 浏览器 E2E 未复跑 | 06 §四 回执 | F-05、F-18 | 验收批次 B（不计代码人日） |
+| 域内无开关载体、AI 端点无服务端门禁 | 本方案核实（F-06） | F-06 | 批次 2（T2.1–T2.2） |
+| 灰度计划无 06 域批次归属 | 本方案核实（F-07） | F-07 | 批次 2（T2.3） |
+| Agent 生命周期 / 分组前端缺失 | 本方案核实（F-08） | F-08 | 批次 3（T3.1） |
+| Agent provision / 进度 / 工具开关前端缺失 | 本方案核实（F-09） | F-09 | 批次 3（T3.2） |
+| 工作流运行与状态前端缺失 | 本方案核实（F-10） | F-10 | 批次 3（T3.3） |
+| 工作流运行不可传参、幂等键漂移 | 本方案核实（F-11） | F-11 | 批次 4（T4.1–T4.2） |
+| 模型目录 / Agent 参数 / 站点 LLM 配置不生效 | 本方案核实（F-12） | F-12 | 批次 1（T1.4，按 D-3） |
+| 无成本与用量护栏 | 本方案核实（F-13） | F-13 | 批次 5（T5.1–T5.2） |
+| 事件表无保留策略 | 本方案核实（F-14） | F-14 | 批次 5（T5.3） |
+| SSE 事件总线单实例 | 本方案核实（F-15）、灰度计划 §四 | F-15 | 批次 6（T6.1） |
+| ArkClaw 单端点无治理 | 本方案核实（F-16） | F-16 | 批次 2（T2.2 的网关键）与批次 5（T5.4 审计） |
+
+## 三、范围与里程碑
+
+### 3.1 本期范围
+
+- 包含：凭据脱敏与配置登记、06 域能力开关与灰度归属、Agent 生命周期/provision/工作流运行三类前端入口、工作流运行参数与幂等、模型口径止血（按 D-3）、token 记账与日上限、事件表保留策略、ArkClaw 审计、单实例与 SSE 口径、配套测试与文档同步。
+- 包含：契约变更（`site-config` 响应脱敏、`workflow` 运行请求、`ai-task` usage 字段、`AiModelContext` 参数透传）——一律先改 `packages/contracts` 再改 `apps/api` / `apps/web`；涉及数据列变更同步 TypeORM 迁移（预期 2 条：`ai_tasks` usage 列、`ai_task_events` 保留索引）。
+- 不改动：`docs/04-功能交付档案`、`docs/05-测试与验收报告`（只读留痕）；不改写 `infra/` 端口与 CI 门禁规则；不改 AI 任务状态机与修订集映射语义。
+
+### 3.2 不做清单
+
+以下事项与本域相关但独立立项，不纳入本方案，避免批次失控。
+
+- Agent 编排引擎（多步规划、工具自调用循环）与对话式 Agent 运行时。
+- 工作流可视化编排画布与本地执行引擎（现实现为「配置 + 上游运行」）。
+- Workflow 多平台适配器的实现（D-1 选扩展时只出契约与适配层设计，代码另立项）。
+- 由 `ai_models` 目录驱动的多 Provider 动态路由（每次生成按模型表选 Provider）。
+- 外部平台凭据加密存储与 KMS 集成（D-2 选 B 时单列，含密钥轮换与迁移）。
+- Coze / Flowise / FastGPT / n8n 的自建替代与协议适配升级。
+- 多租户、RBAC、按作者配额的计费体系。
+- 站点设置页改版与主题/站点信息字段调整。
+
+### 3.3 批次与粗估
+
+可交付代码批次按单人开发计算，含实现、测试与文档同步，单位为「人日」。批次 1 取决于 D-2、D-3，批次 2 取决于 D-4、D-9，批次 3 取决于 D-5、D-9，批次 4 取决于 D-1、D-5，批次 5 取决于 D-6、D-7，批次 6 取决于 D-8。
+
+| 批次 | 主题 | 交付物 | 依赖 | 粗估（人日） |
+| --- | --- | --- | --- | --- |
+| 0 | 决策与基线 | D-1 至 D-10 结论、基线回执、开关归属草案、凭据清单模板、复跑命令清单 | — | 0.5 |
+| 1 | 凭据与配置口径 | 响应脱敏、模型口径止血、env 登记与部署手册 | D-2、D-3 | 2–3.5 |
+| 2 | 能力开关与权限边界 | 4 个能力键、服务端门禁、灰度归属、权限边界用例 | D-4、D-9 | 3–5 |
+| 3 | 已交付能力前端可达 | Agent 生命周期/分组面板、provision/进度面板、工作流运行与状态视图 | D-5、D-9 | 4–7 |
+| 4 | 工作流运行契约与幂等 | 运行请求契约、参数透传、幂等键、平台范围标注 | D-1、D-5 | 1.5–3 |
+| 5 | 成本护栏与数据保留 | usage 列与记账、单作者日上限、事件保留清理、ArkClaw 审计 | D-6、D-7 | 2.5–4 |
+| 6 | 单实例与 SSE 口径 | 启动断言或部署口径、文档与用例 | D-8 | 1–2 |
+| 合计 | — | — | — | 14.5–25 |
+
+验收类任务（真实模型 / 外部平台 / 真机 / 容量）单列，不计入上表代码人日，未取得条件前不计完成：
+
+| 验收批次 | 主题 | 覆盖 F 条目 | 前置条件 | 粗估（人日） |
+| --- | --- | --- | --- | --- |
+| A | 真实模型与外部平台联调 | F-01、G-7 | 预发环境、`AI_OPENAI_*` 全套、`FLOWISE_*`、`FASTGPT_*`、`N8N_*`、`COZE_*`、`ARKCLAW_A2A_ENDPOINT` 与配额、可写测试作品与测试角色 | 2.5–4 |
+| B | 真实库回归与浏览器主路径 | F-05、F-18、G-8 | PostgreSQL `5433`、Redis `6380`、Playwright Chromium、端口 `3002` / `5173` | 1.5–2.5 |
+| C | 成本与容量基线 | F-13、F-14、F-15（效果） | 真实模型样本、可按作者造量的测试库、双实例部署窗口 | 1.5–2.5 |
+
+区间来源：D-2 只做响应脱敏、D-3 选「维持只读目录 + 标注」、D-5 只做最小入口、D-9 只做单作者口径时接近下限；D-2 含加密存储、D-3 选参数透传 + 标注、D-5 含完整运行状态视图（含 SSE 续传）、D-9 含跨作者 e2e 时接近上限。批次 0 为纯决策与基线，零代码、零迁移、零契约变更。
+
+### 3.4 待拍板决策
+
+D-1 至 D-10 未拍板前，对应任务不得进入实施；拍板结论回写「拍板结果」列后，再更新 §四 的任务状态与 §3.3 的区间。
+
+| 编号 | 决策 | 选项 | 影响面 | 推荐与理由 | 拍板结果 |
+| --- | --- | --- | --- | --- | --- |
+| D-1 | 工作流平台范围 | A 只支持 Coze，在契约注释、页面与发布说明显式标注「单平台」；B 本期扩 Flowise / n8n 适配层（契约 + 通道 + 运行路由 + 迁移）；C 下架工作流模块 | A 零实现成本，口径唯一，缺点是无多平台；B 契约、适配器、运行路由、测试四处扩张，且外部平台凭据未联调；C 会丢掉已交付能力 | 选 A：评估 §五-2 的两种出路里，「显式标注」能把不确定变确定，且不阻塞其他批次；B 依赖 F-01 的联调结论，联调未完成就扩平台等于把未验证能力翻倍；C 与「已交付」事实冲突 | 待拍板 |
+| D-2 | 凭据治理范围 | A 只做响应脱敏 + 配置登记 + 运维约束（明文入库保留，用户已决）；B A + 应用层加密存储（迁移 + 密钥 env + 轮换）；C 凭据全部迁回 env，站点页只读 | A 契约与前端各改一处，1 个批次可交付，风险面收窄到「库与备份」；B 需迁移、密钥管理与回滚演练，成本 2–3 倍；C 与「作者级接管」现状冲突，等于回退 F4 能力 | 选 A：本次最硬的漏洞是**接口回读**（F-03），网络与浏览器面先关掉；明文入库是已记录的用户决策，加密应作为独立安全项立项（可与 07 域合并），不塞进本批次 | 待拍板 |
+| D-3 | 模型口径 | A 参数透传：把 Agent `model_config` 的 `temperature` / `max_tokens` / `system_prompt` 传给 Provider，`model_id` 明确为「标识」并标注不参与路由；B 站点 `llm_config` 接管 AI 链路凭据（作者级）；C 维持 env-only，只在设置页与模型页标注「仅记录，不影响生成」 | A 改 `AiModelContext` + Provider + processor，1 条契约增量，作者能真正调参；B 跨 ai/plot/character/knowledge 四处装配改造，凭据来源变两套；C 零代码但留一个「配了不生效」的坑 | 选 C 起步、A 同批可选：本方案批次 1 先落 C 的标注（诚实优先，避免误导），把 A 作为 D-3 拍板 A 时的同批增量（改动集中在真实 Provider 一处，风险可控）；B 另立项 | 待拍板 |
+| D-4 | 06 域开关载体 | A 新增 4 个能力键（`AI_GENERATION`、`COLLAB_AGENT`、`AI_WORKFLOW_RUN`、`ARKCLAW`）并接入运行态访问器，前端 AI 入口为 dual、其余 service-only；B 只加 1 个总开关 `AI_PLATFORM`；C 不加开关，用 env + 部署回滚 | A 4 个键 + 绑定表 + 访问器 + 关闭态用例，回滚粒度最细，与灰度五批一一对应；B 一个键改一个动作，但任一处异常会全关；C 零代码，等于放弃灰度可回滚 | 选 A：灰度计划 §二 原则 5 要求「同一能力前后端开关成对」，且 03 域已按同模式补过 dual；4 个键正好对应四个可独立回滚的能力面（生成 / 协同 / 工作流 / ArkClaw），比总开关更贴近实际事故边界 | 待拍板 |
+| D-5 | 前端可达范围 | A 只补「最小闭环」：Agent 版本/归档/分组只读 + 回滚、provision 一键初始化与进度只读、工作流运行 + 状态轮询；B A + 完整编辑（分组增删改、工具开关、版本 diff）；C 不做前端，发布说明标注 API-only | A 覆盖 F-08/F-09/F-10 的主路径，复用既有组件与客户端封装；B 组件与用例翻倍；C 能力长期不可达 | 选 A：先把「改坏了能回滚、能跑起来、能看结果」三条路径打通，编辑类交互按真实使用反馈再扩；B 的版本 diff 属锦上添花，C 无法解释「后端齐备但作者用不到」 | 待拍板 |
+| D-6 | 成本护栏范围 | A 记 usage + 单作者日上限（超限 429）+ 按作者并发上限；B 只记 usage 与展示，不做上限；C 不做，靠上游配额 | A 1 条迁移 + 记账 + 拦截用例，是灰度批次 4 的前置；B 有观测无拦截；C 事故只能事后发现 | 选 A：灰度计划批次 4 前置明确写了「成本护栏：单作者日调用上限」，没有它就无法扩量；并发上限可与既有全局 8 并存，按作者限流复用 `collab` / 认证现有的固定窗口思路，不新造中间件 | 待拍板 |
+| D-7 | 数据保留口径 | A `ai_task_events` 保留 90 天、终态任务 180 天，定时清理任务幂等可重跑；B 只加索引与容量说明，不清理；C 归档到冷表 | A 需清理 job + 迁移索引 + 用例；B 零风险但表持续膨胀；C 引入第二套存储 | 选 A：事件表是纯派生数据（SSE 只补取，非状态源），清理不影响正确性；按天粒度、批量上限、先删后统计，默认值与上限都进 env 并在部署手册登记 | 待拍板 |
+| D-8 | 多实例与 SSE | A 外置事件总线（Redis Pub/Sub 或 PG `LISTEN`）；B 写死单实例：启动断言 + 部署文档 + 灰度计划口径对齐；C 不做，仅重连补取兜底 | A 有架构收益但要改 SSE 服务与测试；B 零架构风险、明确边界；C 现状，问题被隐藏 | 选 B：当前部署形态是单机（M6 未上真机、无容器编排），A 属 B-4 独立架构项；B 用启动断言把「多实例收不到推送」变成显式失败而非静默丢帧，并把口径写进部署手册，等真需要多实例时再按 A 立项 | 待拍板 |
+| D-9 | 权限与作者边界验证范围 | A 沿 01 域 D-1=B（单作者内网），只补「角色 Agent 禁绑知识库工具」「停用工具 409」「Agent/工作流/模型跨作者 404」三条；B 补完整多作者 e2e 与隔离矩阵；C 不做 | A 3 条用例，覆盖已有实现的真实约束；B 成本高但为公网前置；C 规则无回归保护 | 选 A：与 01 域已拍板的部署边界一致，避免本方案偷偷扩大部署假设；B 待公网多作者立项时一次性做（含 07 域协作与治理） | 待拍板 |
+| D-10 | 验收口径 | A 只认 CI 必需检查 + 真实凭据冒烟回执单列；B 本地全量复跑；C 双口径同时满足 | A 证据唯一、可追溯 commit；B 受本机 PostgreSQL / Redis 与机器负载影响；C 最严但成本最高 | 选 A：沿用 [回归宣称与证据口径](../08-工作流规范/回归宣称与证据口径.md)「只认 CI 必需检查」；真实模型与外部平台无法进 CI，按验收批次 A 单列回执，不混入「全绿」宣称 | 待拍板 |
+
+## 四、任务拆解
+
+以下任务按批次执行；每批完成后在本节补实际文件、命令回执，并把对应 F 条目改判。未拍板的决策不得提前进入任务。
+
+### 4.1 批次 0：决策与基线（只做决策与基线，不改代码）
+
+目标：把 10 项决策拍死，把基线固定到可复跑的程度，避免后续批次边做边改口径。
+
+- T0.1【已完成】基线核对：确认 `main` 为 `b3bf308`；记录静态基线（契约 49 / Web 303（06 域 14）/ API 251（06 域 39）/ API e2e 87（06 域 11）/ 浏览器 spec 29（06 域 1）/ 迁移 86）；注明评估文档 `59bbb23` 已落后。
+- T0.2【待执行】决策拍板：D-1 至 D-10 逐项给结论与一句理由，回写 §3.4 与本文件状态行。
+- T0.3【待执行】开关归属草案：按 D-4 把 4 个能力键（含前端对）写入 [灰度放量计划](../07-上线与运维/灰度放量计划-2026-12-20.md) 的批次归属草案（只出草案，不在批次 0 改文档）。
+- T0.4【待执行】凭据与复跑清单：输出四项——① 外部平台凭据清单模板（平台 / 变量 / 最小权限 / 配额 / 负责人）；② `.env.example` 待补变量表；③ 复跑命令清单（PostgreSQL `5433`、Redis `6380`、API `3002`、Web `5173`）；④ 真机验收环境清单（预发、域名、TLS、出网白名单）。
+
+出口判据：
+
+1. D-1 至 D-10 全部有结论与一句理由；未拍板项在 §四 保持「未启动」。
+2. 基线含 commit、静态文件计数与复跑命令，任何人按命令可复现。
+3. 4 个能力键的键名、作用域（global / author / work）、敏感标记与前端对组合已成表，并与 `runtime-flags.ts` 命名规则一致。
+4. 本批次零代码、零迁移、零契约变更。
+
+### 4.2 批次 1：凭据与配置口径（F-03、F-12、F-17）
+
+目标：先关掉「密钥可回读」与「配了不生效」两个会误导作者的口子。
+
+- T1.1【未启动，依赖 D-2=A】响应脱敏：`siteConfigResponseSchema` 拆成「写入完整 / 读取脱敏」两套形状——读取返回 `llm_config` 与 `platform_credentials` 的**非密钥字段 + 已配置布尔位**（如 `api_key_configured: true`），不再回传 `api_key` / `pat` / `token` 原值；更新仍接受完整值（`undefined` 保留原值语义不变，见 [site-config.service.ts:56](../../apps/api/src/site-config/site-config.service.ts#L56-L69)）。前端设置页改为密码框留空即「不修改」，占位文案显示「已配置」。
+- T1.2【未启动，依赖 D-2】运维约束与日志禁令：在部署手册补「库权限收紧、备份加密或脱敏、访问日志与错误上报禁止回显请求体」三条；核对 `common/http-exception.filter.ts` 与上游错误映射，确认不会把含 `Authorization` / `pat` 的请求体写进日志（错误信息只保留状态码与截断文案）。
+- T1.3【未启动】配置登记：把 `COZE_API_BASE` / `COZE_PAT` / `COZE_BOT_ID`、`FLOWISE_BASE_URL` / `FLOWISE_API_KEY`、`FASTGPT_BASE_URL` / `FASTGPT_API_KEY` / `FASTGPT_DATASET_ID` / `FASTGPT_SEARCH_PATH`、`N8N_ARCHIVE_WEBHOOK_URL` / `N8N_ARCHIVE_TOKEN`、`AI_TASK_QUEUE_CONCURRENCY` 补进 `.env.example`（占位注释，不含真实值）；部署手册变量表补齐全部外部平台变量（含已在 `.env.example` 但手册缺失的 `ARKCLAW_A2A_ENDPOINT`）；`AI_TASK_QUEUE_CONCURRENCY` 同时进 `env.ts` schema 并由访问器读取，替换 `process.env` 直读。
+- T1.4【未启动，依赖 D-3】模型口径止血：按 D-3=C 在设置页「LLM 配置」与模型页顶部加只读说明（「当前生成走服务端 `AI_OPENAI_*` 装配；此处填写仅记录，不影响生成」）；若 D-3 拍板含 A，则同批把 `model_config.temperature` / `max_tokens` 经 `AiModelContext` 透传到真实 Provider（去掉 [real-ai-model.provider.ts:130](../../apps/api/src/ai/real-ai-model.provider.ts#L130) 的写死值），并补「Agent 参数生效」用例。
+- T1.5【未启动】测试与回执：契约用例（读取响应不含密钥字段、写入仍可更新、旧客户端读缺失字段不崩）、设置页组件用例（留空不改、已配置占位、提交不含空密钥）、API 断言（`GET /site-config` 响应体不含 `sk-` / `pat_` 样例串）、`env.ts` 解析用例。
+
+出口判据：
+
+1. `GET /api/v1/site-config` 响应零密钥字段；写入后再次读取只看到已配置布尔位，密钥原值任何端点都不可回读。
+2. `.env.example` 与部署手册覆盖 `COZE_*` / `FLOWISE_*` / `FASTGPT_*` / `N8N_*` / `ARKCLAW_A2A_ENDPOINT` / `AI_TASK_QUEUE_CONCURRENCY` 全部键，且 `.env.example` 无真实值。
+3. 设置页与模型页对「只读记录字段」有可见说明，普通作者不会再误以为改模型即可切换生成模型。
+4. `pnpm --filter @storyforge/contracts build`、`pnpm typecheck`、定向 vitest 与 API 断言通过；零迁移。
+
+### 4.3 批次 2：能力开关与权限边界（F-06、F-07、F-04）
+
+目标：让 06 域每个会产生真实调用的能力都能被单独关掉并可回滚，同时补齐三条权限边界用例。
+
+- T2.1【未启动，依赖 D-4=A】能力键落地：`env.ts` 新增 `AI_GENERATION`、`COLLAB_AGENT`、`AI_WORKFLOW_RUN`、`ARKCLAW` 四个默认 `false` 的能力开关（生产默认关、`NODE_ENV=test` 默认开，与既有能力键口径一致），`runtime-flags.ts` 绑定表登记（`AI_GENERATION` 与前端 `editor.aiMenu` 组 dual；其余 service-only），服务端在任务创建、协同任务创建、工作流运行、ArkClaw 问答四处入口前置校验，关闭态返回 404 或既有关闭码。
+- T2.2【未启动】关闭态与半边收口：核对每个键关闭时前端入口不渲染、服务端拒绝、零外部请求；`editor.aiMenu` 与 `AI_GENERATION` 成对（避免「前端关后端开」的半边，直接用 curl 打端点应得关闭码而非真实生成）。
+- T2.3【未启动，依赖 D-4】灰度归属回写：在 [灰度放量计划](../07-上线与运维/灰度放量计划-2026-12-20.md) 追加「AI 与 Agent 平台能力键归属」小节，把 4 个键按既有五批归位（建议：`AI_GENERATION`、`COLLAB_AGENT`、`AI_WORKFLOW_RUN`、`ARKCLAW` 全入批次 4 真实模型依赖，`ARKCLAW` 若只做只读问答可评估入批次 3），写明放量方式、前置与回滚；同步 [默认关能力发布说明](../07-上线与运维/默认关能力发布说明-2026-12-23.md) 补 06 域段落。
+- T2.4【未启动，依赖 D-9=A】权限边界用例：三条——① 角色身份 Agent（`kind='role_agent'` 或 `character_id` 非空）绑定 `kb.*` 工具返回 409 `AGENT_NOT_BINDABLE`；② 停用工具创建任务返回 409；③ Agent / 工作流 / 模型按 `author_id` 隔离，跨作者读写一律 404。补齐 API e2e（当前只有单测，见 [agent.service.test.ts:436](../../apps/api/src/agent/agent.service.test.ts#L436-L443)）。
+
+出口判据：
+
+1. 4 个能力键在 `env.ts`、`runtime-flags.ts` 与灰度计划三处的键名逐字一致，且 100% 有唯一批次。
+2. 每个键关闭态：端点返回关闭码、前端零请求、无外部平台调用（用替身 fetch 断言零调用）。
+3. 三条权限边界用例通过，且不改变既有 409 文案与 subcode。
+4. `pnpm --filter @storyforge/contracts build`、`pnpm typecheck`、定向 vitest 与 API e2e 通过；零迁移（若 D-4 选敏感标记则走既有敏感开关约束，不加迁移）。
+
+### 4.4 批次 3：已交付能力前端可达（F-08、F-09、F-10）
+
+目标：把「后端齐备、前端零入口」的三组能力接上最小闭环。
+
+- T3.1【未启动，依赖 D-5=A】Agent 生命周期与分组：详情页新增「版本历史」区（版本摘要列表 + 回滚确认）、工具栏新增「归档 / 恢复」；列表页新增分组树侧栏（只读展示 + 按分组筛选），`agent-client.ts` 补 `listVersions` / `rollback` / `archive` / `restore` / `getGroupTree` 五个封装。复用既有 `agent-detail-page.tsx` 布局与错误码映射，不新开页面。
+- T3.2【未启动，依赖 D-5=A】provision 与进度：作品维度的「初始化智能体」入口（`POST /ai-projects/:projectId/provision`）与「角色流程进度」只读面板（`GET /ai-roles/:roleId/progress`），失败给中文提示；`switchTool` 与 `resetProgress` 按 D-5=A 只做只读展示与一次确认式重置，不做完整编辑。
+- T3.3【未启动，依赖 D-5=A】工作流运行与状态：`workflows-page.tsx` 卡片新增「运行」按钮（`POST /ai-workflows/:workflowId/run`，202 后轮询 `GET .../runs/:aiTaskId`），展示 queued / running / succeeded / failed 与错误摘要；未配置 `workflow_id` 或已归档时按钮禁用并给原因（对应后端 409 文案）。
+- T3.4【未启动】测试与回执：组件用例（无权限/未配置/归档三态禁用、轮询到终态停止、失败可读）+ 浏览器 E2E 一条主路径（建 Agent → 绑工具 → 运行工作流 → 看到 succeeded 或可读失败），E2E 归入验收批次 B 执行。
+
+出口判据：
+
+1. G-3：Agent 生命周期、provision、工作流运行各 1 条主路径可在浏览器完成并留截图或 trace。
+2. 关闭态（批次 2 的键关闭）时三组入口均不渲染、零请求。
+3. 不改任何后端语义与契约（仅新增前端调用既有端点）；`pnpm --filter @storyforge/web exec vitest run src/agent src/collab` 与 `tsc --noEmit` 通过。
+
+### 4.5 批次 4：工作流运行契约与幂等（F-11、F-02）
+
+目标：让运行能带参数，且重复点击不重复计费。
+
+- T4.1【未启动，依赖 D-5】运行请求契约：`packages/contracts` 新增 `runWorkflowRequestSchema`（`parameters: z.record(z.unknown()).default({})` + 可选 `idempotency_key`），控制器接收并透传；`workflow-run.service` 把 `parameters` 写入 `input_summary`，处理器读取路径不变（[workflow-run.handler.ts:33](../../apps/api/src/collab/workflow-run.handler.ts#L33-L42)）。
+- T4.2【未启动】幂等键：缺省由客户端生成（`crypto.randomUUID`），前端「运行」按钮在请求期间禁用并复用同一键重试；服务端仍按 `idempotency_key` 唯一约束兜底，重复提交返回既有任务（200）而非新建（201）。
+- T4.3【未启动，依赖 D-1=A】平台范围标注：契约 `workflowPlatformSchema` 保持单值，但在注释、页面平台标签与发布说明显式写「当前仅支持 Coze 工作流运行」；若 D-1 拍板 B，则本任务改为「适配层设计文档 + 契约扩展提案」，不实现。
+- T4.4【未启动】测试与回执：契约用例（缺省参数、非法键拒绝、幂等键透传）、API e2e（同键两次只 1 条任务、参数出现在上游请求体）、前端用例（请求期禁用 + 复用键）。
+
+出口判据：
+
+1. G-4：运行请求参数出现在上游请求体；同幂等键重复提交只产生 1 条 `ai_tasks` 记录与 1 次上游调用。
+2. 平台范围在契约注释、页面与发布说明三处口径一致（D-1=A 时）。
+3. 契约先行：`packages/contracts` 变更单独提交并附向后兼容说明（旧客户端不传 `parameters` 行为不变）。
+4. `pnpm --filter @storyforge/contracts build`、`pnpm typecheck`、定向用例通过；零迁移。
+
+### 4.6 批次 5：成本护栏与数据保留（F-13、F-14、F-16 的审计部分）
+
+目标：有账可算、有上限可拦、有保留期可清。
+
+- T5.1【未启动，依赖 D-6=A】usage 记账：`openai-chat.client` 解析 `usage.prompt_tokens` / `completion_tokens` 并回传（不改既有返回类型语义，新增可选字段）；`ai_tasks` 新增 `prompt_tokens` / `completion_tokens` / `model` 三列（迁移 1 条，默认 0 / `''`），processor 在 succeeded 事件 payload 与任务行同时落账。
+- T5.2【未启动】日上限与按作者并发：新增 `AI_DAILY_TOKEN_LIMIT_PER_AUTHOR`（0 = 关闭）与 `AI_TASK_QUEUE_CONCURRENCY_PER_AUTHOR`；创建任务前按「当日已记账 token + 排队中任务数」双阈值校验，超限返回 429 `AI_QUOTA_EXCEEDED`（复用 01 域 429 envelope 口径，带 `Retry-After`）；关闭（0）时行为与改造前一致。
+- T5.3【未启动，依赖 D-7=A】保留清理：`ai_task_events` 按 `created_at < now - AI_TASK_EVENTS_RETENTION_DAYS`（默认 90）分批删除（每批 ≤5000，可重跑幂等），终态且已消费任务同理（默认 180 天）；新增迁移补 `(task_id, created_at)` 与 `(created_at)` 索引；清理任务只出脚本 / 定时入口，不在请求链路执行。
+- T5.4【未启动】ArkClaw 审计：问答成功与失败各写一条 `audit_logs`（只记长度与状态码，不记正文），并补「Endpoint 未配置 → 503」与「超时 → 504」两条既有行为的回归用例；超时改读 `ARKCLAW_A2A_TIMEOUT_MS`（默认 120000）。
+- T5.5【未启动】测试与回执：迁移 up/down/up、usage 解析（含上游无 usage 字段的降级）、上限拦截 429、清理幂等与批量上限用例。
+
+出口判据：
+
+1. G-5：任务行与 succeeded 事件均含 usage；超日上限 100% 返回 429 且带 `Retry-After`；上限为 0 时行为不变。
+2. G-6：清理任务重跑两次结果一致，且不影响未到期的进行中任务与 SSE 补取。
+3. 迁移可在灰度库 up/down/up 通过，字段默认值对旧数据安全。
+4. `pnpm --filter @storyforge/api exec vitest run src/ai src/arkclaw` 与 `pnpm typecheck` 通过。
+
+### 4.7 批次 6：单实例与 SSE 口径（F-15）
+
+目标：把「多实例下 SSE 收不到推送」从隐性风险变成显式约束。
+
+- T6.1【未启动，依赖 D-8=B】启动断言：`main.ts` 启动时读取显式配置（如 `DEPLOY_INSTANCES` 或 `SSE_EVENT_BUS=in-process`），当声明多实例且仍用进程内总线时启动失败并给出中英双语错误与处置链接；单实例时打印一次 warn 说明口径。
+- T6.2【未启动】文档与灰度台账：部署手册补「SSE 单实例约束」小节（含反向代理与粘性会话说明、断线重连 + `since` 补取兜底行为）；灰度计划 §四「多实例相关（B-4）」条目补「当前以启动断言兜底，B-4 另立项」。
+- T6.3【未启动】测试与回执：单实例启动正常、多实例声明启动失败两条用例；补一条「SSE 断线重连按 `since` 补取不重复不丢序」的既有行为回归。
+
+出口判据：
+
+1. 多实例声明下单进程启动即失败，错误信息指出 `SSE_EVENT_BUS` 与替代方案。
+2. 部署手册与灰度计划口径一致，均指向 B-4 独立立项。
+3. 单实例路径行为与改造前完全一致（零行为变更）。
+
+### 4.8 验收批次 A：真实模型与外部平台联调（F-01）
+
+以下任务需真实凭据与预发环境，单列，不计入代码批次人日。
+
+- TA.1 真实模型冒烟：按 `AI_OPENAI_*` 配置，跑通「创建任务 → 排队 → 生成 → 修订集 → 接受」全链路，记录 provider、模型、耗时 P95、失败率与回退次数（回退必须为 0 才算通过）。
+- TA.2 外部平台冒烟：Flowise 与 Coze 各发起 1 次角色资料协同任务（`role_profile`），验证任务写回白名单字段与撤销；FastGPT 检索 1 次并核对引用映射；n8n 归档 1 次并核对归档状态；ArkClaw 配置 Endpoint 后 1 次问答。
+- TA.3 降级回执：逐项清空凭据复跑，确认就绪接口回 `configured=false`、创建任务返回 `COLLAB_CHANNEL_NOT_CONFIGURED`、AI 章节任务回退 Mock 并 `warn`，前端无未捕获错误。
+- TA.4 凭据清单留档：按 T0.4 模板登记每个平台的最小权限、配额、有效期与负责人（只记变量名与状态，不记密钥明文）。
+
+出口判据：
+
+1. G-7：真实模型 1 条链路 + 四个外部平台各 1 次冒烟，回执含 provider 标识、耗时与错误码样本。
+2. 清空凭据的降级路径可复现，且日志不含密钥原值。
+3. 任一项未执行即判「未完成」，不得以「替身已验证」替代。
+
+### 4.9 验收批次 B：真实库回归与浏览器主路径（F-05、F-18）
+
+- TB.1 API e2e 复跑：06 域 11 个 e2e 在 PostgreSQL `5433` + Redis `6380` 上全量执行并留 CI 链接与 commit。
+- TB.2 浏览器主路径：`m3a-ai-creation` 回归 + 新增一条「建 Agent → 绑工具 → 运行工作流 → 看结果」主路径（批次 3 落地后）；若批次 2 能力键默认关，spec 内显式注入 `AI_GENERATION` 等环境变量（沿用 `playwright.config.ts` 现有注入方式）。
+- TB.3 关闭态回归：能力键关闭时四页入口与请求均为零（与批次 2 出口判据互证）。
+
+出口判据：
+
+1. G-8：11 个 e2e 与 1–2 条浏览器主路径在对应 commit 上全绿，失败重试须标注抖动或环境原因。
+2. 关闭态零请求断言通过。
+3. 证据按 [回归宣称与证据口径](../08-工作流规范/回归宣称与证据口径.md) 三段式留档。
+
+### 4.10 验收批次 C：成本与容量基线（F-13、F-14、F-15）
+
+- TC.1 成本基线：按真实模型跑 30 次生成，统计 token 分布、单次成本与日上限触达点，给出默认上限建议值。
+- TC.2 事件表容量：造 1 万任务 / 10 万事件的测试库，测清理耗时、索引命中与清理前后查询 P95。
+- TC.3 双实例演练：在双实例下验证启动断言生效、单实例 SSE 行为不变，并记录迁移多实例所需的改动清单（作为 B-4 立项输入）。
+
+出口判据：
+
+1. 日上限默认值有数据依据（命中率与误伤率），写入部署手册。
+2. 清理任务在 10 万事件规模下的耗时与影响面有实测值，未达标给出根因。
+3. 多实例演练结论落到 B-4 立项清单，不以「环境不支持」结案。
+
+## 五、依赖与阻塞
+
+1. D-2、D-3 未拍板时 T1.1、T1.4 不启动；D-4 阻塞批次 2 全部任务；D-5 阻塞批次 3 与 T4.1；D-1 阻塞 T4.3；D-6、D-7 阻塞批次 5；D-8 阻塞批次 6；D-9 阻塞 T2.4 与 T3.x 的边界用例；D-10 只影响验收宣称方式。
+2. API 测试与 e2e 需要 PostgreSQL `5433` 与 Redis `6380`；BullMQ Worker 与 SSE 均依赖 Redis，Redis 不可用时任务会停在 queued。
+3. 真实模型依赖 `AI_OPENAI_BASE_URL` / `AI_OPENAI_API_KEY` / `AI_OPENAI_MODEL` 全套（[env.ts:115](../../apps/api/src/config/env.ts#L115-L119)），任一缺失按 `auto` 回退 Mock，抽样会静默变成替身验证。
+4. 外部平台凭据可来自站点设置（作者级接管）或 env 兜底（[collab-readiness.service.ts:52](../../apps/api/src/collab/collab-readiness.service.ts#L52-L80)），两侧口径不一致时以站点设置为准——这意味着「某人能跑通」不代表「另一作者能跑通」，验收回执必须写明凭据来源。
+5. 新增能力键后，`runtime-flags.ts` 的绑定表不变量（`validateRuntimeFlagBindings`）会校验敏感标记与名单一致，新增键若标敏感必须同时进 `RUNTIME_FLAG_SENSITIVE_KEYS`。
+6. 工作流运行的参数契约属 `packages/contracts` 变更，必须先构建契约再改应用，否则 `@storyforge/api` 与 `@storyforge/web` 类型检查会失败。
+
+## 六、风险与应对
+
+回滚口径与风险成对登记；涉及凭据与开关的改动只做前向修复，不做数据回滚。
+
+| 风险 | 影响 | 应对与回滚 |
+| --- | --- | --- |
+| 响应脱敏切断设置页回显 | 作者以为凭据丢失 | 读取返回 `*_configured` 布尔位与末四位掩码；写入 `undefined` 保留原值；设置页文案明确「出于安全不回显完整密钥」 |
+| 脱敏导致旧客户端读空值覆盖 | 凭据被清空 | 更新请求按字段部分合并（现状语义），空串/`undefined` 不落库；契约用例锁定「只传 site_name 不清空凭据」 |
+| 新增能力键默认关导致升级后功能消失 | 作者报「AI 不能用」 | 生产默认值与现有行为对齐（本次建议继续保持「有凭据即可用」的默认开，仅在灰度期按批次切关）；发布说明写清默认值与开关位置 |
+| 4 个键与前端 dual 映射漏配 | 半边开启、入口可见但 404 | 绑定表不变量断言 + 关闭态零请求用例；`AI_GENERATION` 必须与 `editor.aiMenu` 成对 |
+| 前端补齐入口后误触发真实调用 | 成本上涨、误写回 | 入口只调既有端点，不新增写路径；运行按钮请求期禁用 + 幂等键；协同仍受白名单字段与撤销约束 |
+| 工作流参数透传上游不识别 | 运行 400 | 参数按白名单透传并在上游 400 时返回可读错误；契约允许空对象，旧行为不变 |
+| token 记账依赖上游返回 usage | 部分兼容上游无 usage 导致记账为空 | 缺 `usage` 时记 0 并打 `warn`，日上限按「有记账值」计算；回执说明覆盖率 |
+| 日上限误伤正常作者 | 创作中断 | 默认值取验收批次 C 的实测上界，`0` 即关闭；429 带 `Retry-After` 与中文说明；灰度期先只观测不拦截（T5.2 分两步） |
+| SSE 清理删掉进行中任务的补取事件 | 断线重连丢帧 | 只删「终态 + 已消费」任务的过期事件；进行中任务永不清；清理前按任务状态过滤 |
+| 启动断言误伤本地多进程开发 | 开发环境无法启动 | 仅在 `NODE_ENV=production` 断言；测试与开发只 warn |
+| 真实平台联调被 Mock 静默替代 | 验收结论失真 | 回执必须含 provider 标识与调用日志片段；凭据缺失直接判「未执行」 |
+| 范围蔓延到多平台工作流与编排引擎 | 批次失控 | 不做清单已明确；D-1 选 A 时只做标注 |
+
+## 七、验收标准
+
+1. G-1 至 G-8 均有契约用例、API 测试、CI 运行记录或真机回执；对应 F 条目在本方案中改判为「已落地」或「待验收」。
+2. 契约覆盖：`site-config` 脱敏形状、`runWorkflowRequestSchema`、`ai_task` usage 字段、`AiModelContext` 参数透传；旧值向后兼容。
+3. API 覆盖：能力键关闭态（404 / 关闭码 / 零外部调用）、权限边界三条、usage 记账、日上限 429、清理幂等、ArkClaw 审计。
+4. Web 覆盖：设置页脱敏与留空不改、Agent 版本/归档/分组面板、provision 与进度面板、工作流运行三态、关闭态零请求。
+5. 浏览器 E2E 覆盖：`m3a-ai-creation` 回归 + 「建 Agent → 绑工具 → 运行工作流 → 看结果」1 条。
+6. 在仓库根目录执行以下命令并按 [回归宣称与证据口径](../08-工作流规范/回归宣称与证据口径.md) 留回执；API 与 e2e 需 PostgreSQL 与 Redis 可用：
+
+```bash
+pnpm --filter @storyforge/contracts build
+pnpm typecheck
+pnpm lint
+pnpm --filter @storyforge/web exec vitest run src/agent src/collab
+pnpm --filter @storyforge/api exec vitest run src/ai src/agent src/collab src/workflow src/model src/arkclaw src/site-config
+pnpm --filter @storyforge/api test:prepare
+pnpm --filter @storyforge/api exec vitest run test/ai-task.e2e-spec.ts test/agent-mgmt.e2e-spec.ts test/workflow.e2e-spec.ts
+```
+
+7. 实施完成后同步本方案状态、06 评估文档、功能域评估总览、灰度放量计划、默认关能力发布说明与部署手册；`docs/04`、`docs/05` 不改写。
+
+## 八、需要真机、真实模型与凭据的部分
+
+以下任务无法用 Mock 或单机静态检查代替，排期时单独标注，未取得条件前不计入完成；人日已单列在 §3.3 第二张表。
+
+| 任务 | 需要的条件 | 无法用替身的原因 | 产出 |
+| --- | --- | --- | --- |
+| TA.1 真实模型冒烟 | 预发环境、`AI_OPENAI_BASE_URL` / `AI_OPENAI_API_KEY` / `AI_OPENAI_MODEL`（或 `PLOT_OPENAI_MODEL` / `CHARACTER_MAP_OPENAI_MODEL`）、配额、可写测试作品 | 现有用例注入替身 fetcher，只验证回退链与 JSON 容错，不覆盖真实提示词质量、限流与超时分布 | 全链路耗时 P95、失败率、回退次数、样本归档 |
+| TA.2 Flowise / Coze 协同 | `FLOWISE_BASE_URL` + `FLOWISE_API_KEY` + Agent `platform_config.flowise_chatflow_id`；`COZE_API_BASE` + `COZE_PAT` + `COZE_BOT_ID` | 就绪接口只判「变量齐备」，不验证上游可达、鉴权与响应结构 | 各 1 次协同任务回执、写回与撤销结果 |
+| TA.2 FastGPT 检索 | `FASTGPT_BASE_URL` + `FASTGPT_API_KEY` + `FASTGPT_DATASET_ID`（`FASTGPT_SEARCH_PATH` 按部署实际） | 替身只验证响应解析与引用映射 | 检索 1 次、引用行数与命中率 |
+| TA.2 n8n 归档 | `N8N_ARCHIVE_WEBHOOK_URL` + `N8N_ARCHIVE_TOKEN` | 替身不验证 webhook 可达与签名 | 归档 1 次、状态轮询结果 |
+| TA.2 ArkClaw | `ARKCLAW_A2A_ENDPOINT`（A2A JSON-RPC 端点） | 未配置时一律 503，A2A 报文结构无法在替身中证明 | 1 次问答回执、超时与错误映射样本 |
+| TB.1 / TB.2 回归与浏览器 | PostgreSQL `5433`、Redis `6380`、Playwright Chromium、端口 `3002` / `5173`、`playwright.config.ts` 显式注入能力键 | 06 域四页与协同面板从未在浏览器串过主路径；能力键关闭态下入口与端点行为需真机互证 | e2e 报告、失败 trace、关闭态零请求截图 |
+| TC.1 成本基线 | 真实模型 30 次生成额度与计费口径 | token 分布与成本只能在真实上游测得，记账与上限默认值依赖实测 | token 分布、单次成本、日上限建议值 |
+| TC.3 双实例演练 | 两台可互通实例 + 共享 PostgreSQL / Redis | 进程内事件总线的失效只在双实例下可复现 | 断言生效截图、多实例改造清单（B-4 输入） |
+
+## 九、变更记录
+
+| 日期 | 版本 | 变更 |
+| --- | --- | --- |
+| 2026-12-24 | v1.0 | 新建：基线取 `main` @ `b3bf308`（评估文档 `59bbb23` 已落后，不沿用），逐条核实 06 评估的 4 类风险与 2 条验证缺口，并补 12 项代码核实新增缺口，共登记 F-01 至 F-18（真实模型与外部平台未联调、工作流仅 Coze、凭据明文入库且可回读、权限边界验证缺口、API e2e 未复跑、域内无能力开关与灰度归属、Agent 生命周期/分组与 provision/进度前端缺失、工作流运行与状态无入口、运行不可传参且幂等键漂移、模型口径脱节、无成本护栏、事件表无保留、SSE 单实例、ArkClaw 无治理、外部平台变量未登记、06 域无浏览器 E2E）；划批次 0–6 与验收批次 A / B / C、D-1 至 D-10 全部「待拍板」；仅文档，零代码、零迁移、零契约变更，未改 `docs/04`、`docs/05` |
+
+## 十、评审记录
+
+| 日期 | 评审人 | 意见 | 处理 |
+| --- | --- | --- | --- |
+| 2026-12-24 | 维护人（自评） | 初稿完成：评估 6 条与本轮核实的 12 项新增缺口已按 `b3bf308` 逐条核对落点；D-1 至 D-10 全部「待拍板」，未拍板项不进入对应批次 | 已登记 18 项 F 条目、批次 0–6 与验收批次 A / B / C 出口判据、风险与回滚、真机与凭据清单 |
