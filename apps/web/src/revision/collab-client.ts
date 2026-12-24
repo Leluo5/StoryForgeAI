@@ -122,8 +122,8 @@ export interface ListNotificationsOptions {
 
 /**
  * 我的通知列表。
- * `unread_only` 只在需要过滤时传 `true`：契约里的 `z.coerce.boolean()` 会把 `'false'` 也解析成 true
- * （F-11，批次 1 T1.5 未交付），因此前端不传 false，缺省即「不过滤」。
+ * `unread_only` 只在需要过滤时传 `true`，缺省即「不过滤」；契约已在批次 1 T1.5 改为显式解析，
+ * `?unread_only=false` 不再被强转成 true（F-11 已修复），前端仍保持只在过滤时传值。
  */
 export function listNotifications(options: ListNotificationsOptions = {}): Promise<ListNotificationsResponse> {
   const params = new URLSearchParams();

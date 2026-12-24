@@ -210,8 +210,12 @@ export const listTodosQuerySchema = z.object({
 });
 
 // 3.5 通知
+// 查询串里的布尔开关显式解析：`?unread_only=false` 必须解析为 false。
+// Zod 的 `z.coerce.boolean()` 是 `Boolean(input)`，非空字符串恒为 true（F-11），故这里只接受
+// 布尔值与 'true'/'false' 字面量；缺省保持 undefined（不过滤），旧调用方传 true/false 仍可用。
+const booleanQueryFlag = z.union([z.boolean(), z.enum(['true', 'false'])]).transform((value) => value === true || value === 'true');
 export const listNotificationsQuerySchema = z.object({
-  unread_only: z.coerce.boolean().optional(),
+  unread_only: booleanQueryFlag.optional(),
   // 类型筛选：可选、只收契约内的类型值；缺省即不过滤（旧客户端不改请求也照常工作）
   type: notificationTypeSchema.optional(),
   page: z.coerce.number().int().positive().optional(),

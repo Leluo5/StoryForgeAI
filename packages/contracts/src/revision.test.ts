@@ -75,6 +75,17 @@ describe('listNotificationsQuerySchema', () => {
     expect(parsed.unread_only).toBeUndefined();
   });
 
+  it('parses unread_only three states explicitly (F-11)', () => {
+    // T1.5：'false' 必须解析为 false（旧 z.coerce.boolean() 会把它强转成 true）
+    expect(listNotificationsQuerySchema.parse({ unread_only: 'false' }).unread_only).toBe(false);
+    expect(listNotificationsQuerySchema.parse({ unread_only: 'true' }).unread_only).toBe(true);
+    // 缺省不过滤；布尔值保持向后兼容
+    expect(listNotificationsQuerySchema.parse({}).unread_only).toBeUndefined();
+    expect(listNotificationsQuerySchema.parse({ unread_only: true }).unread_only).toBe(true);
+    expect(listNotificationsQuerySchema.parse({ unread_only: false }).unread_only).toBe(false);
+    expect(listNotificationsQuerySchema.safeParse({ unread_only: 'bogus' }).success).toBe(false);
+  });
+
   it('rejects a type outside the enum', () => {
     expect(listNotificationsQuerySchema.safeParse({ type: 'bogus' }).success).toBe(false);
   });
