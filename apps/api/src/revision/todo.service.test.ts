@@ -34,11 +34,11 @@ describe('TodoService', () => {
     const { todo } = await service.createTodo(fixture.authorId, fixture.workId, {
       title: '校对第三章',
       description: '检查时间线矛盾',
-      assignee_id: fixture.otherAuthorId,
+      assignee_id: fixture.authorId,
       chapter_id: fixture.chapterId
     });
     expect(todo.status).toBe('open');
-    expect(todo.assignee_id).toBe(fixture.otherAuthorId);
+    expect(todo.assignee_id).toBe(fixture.authorId);
     expect(todo.chapter_id).toBe(fixture.chapterId);
     expect(await countNotifications('assign')).toBe(1);
     expect(await auditActions('todo_create')).toBe(1);
@@ -88,7 +88,7 @@ describe('TodoService', () => {
   it('emits a task_result notification on status change when assignee is set', async () => {
     const { todo } = await service.createTodo(fixture.authorId, fixture.workId, {
       title: '通知流转',
-      assignee_id: fixture.otherAuthorId
+      assignee_id: fixture.authorId
     });
     await service.updateStatus(fixture.authorId, fixture.workId, todo.id, 'in_progress');
     expect(await countNotifications('task_result')).toBe(1);
@@ -130,5 +130,44 @@ describe('TodoService', () => {
     const { todo } = await service.createTodo(fixture.authorId, fixture.workId, { title: '私有' });
     await expect(service.updateStatus(fixture.otherAuthorId, fixture.workId, todo.id, 'done'))
       .rejects.toMatchObject({ status: 404 });
+  });
+
+  it('rejects a todo assigned outside the work author domain with 404 and writes nothing', async () => {
+    await expect(service.createTodo(fixture.authorId, fixture.workId, {
+      title: '跨作者指派',
+      assignee_id: fixture.otherAuthorId
+    })).rejects.toMatchObject({ status: 404 });
+    // 不落库：既无待办也无通知
+    expect(await fixture.dataSource.getRepository(TodoEntity).count()).toBe(0);
+    expect(await countNotifications()).toBe(0);
+    expect(await auditActions('todo_create')).toBe(0);
+  });
+
+  it('rejects commentToTodo assigned outside the work author domain with 404 and writes nothing', async () => {
+    const commentService = new CommentService(fixture.dataSource, new AuditService(fixture.dataSource));
+    const { comment } = await commentService.createComment(fixture.authorId, fixture.workId, fixture.chapterId, {
+      anchor: { start: 0, end: 2, original_text: '原文', before_text: '', after_text: '', version: 0 },
+      content: '需要改写'
+    });
+    await expect(service.commentToTodo(fixture.authorId, fixture.workId, comment.id, {
+      title: '跨作者指派',
+      assignee_id: fixture.otherAuthorId
+    })).rejects.toMatchObject({ status: 404 });
+    expect(await fixture.dataSource.getRepository(TodoEntity).count()).toBe(0);
+    expect(await countNotifications()).toBe(0);
+  });
+
+  it('skips the task_result notification for a legacy todo whose assignee left the author domain', async () => {
+    const { todo } = await service.createTodo(fixture.authorId, fixture.workId, {
+      title: '历史待办',
+      assignee_id: fixture.authorId
+    });
+    // 模拟本校验上线前写入的历史数据：负责人指向另一位作者
+    await fixture.dataSource.getRepository(TodoEntity).update({ id: todo.id }, { assignee_id: fixture.otherAuthorId });
+
+    const updated = await service.updateStatus(fixture.authorId, fixture.workId, todo.id, 'in_progress');
+    expect(updated.todo.status).toBe('in_progress');
+    // 状态照常流转，但不向域外收件人写通知
+    expect(await countNotifications('task_result')).toBe(0);
   });
 });
