@@ -219,6 +219,23 @@ describe('revision collaboration flow (real PostgreSQL)', () => {
     expect(confirm.body.data.version_no).toBe(2);
   });
 
+  it('ignores client actor_type and rejects confirm-rollback for a set not produced by rollback', async () => {
+    // 客户端自造来源：请求体传 rollback，服务端按端点固定 author
+    const created = await post(`/api/v1/works/${ctx.workId}/chapters/${ctx.chapterId}/revision-sets`, {
+      actor_type: 'rollback', base_version: 0, operations: [op('伪造回滚')]
+    }).expect(201);
+    expect(created.body.data.revision_set.actor_type).toBe('author');
+    expect(created.body.data.revision_set.ai_set).toBe(false);
+
+    // 非回滚端点产生的修订集不能被 confirm-rollback 落正文
+    await post(`/api/v1/works/${ctx.workId}/revision-sets/${created.body.data.revision_set.id}/confirm-rollback`, {})
+      .expect(409);
+    const [{ ChapterEntity }] = await Promise.all([import('../src/database/chapter.entity')]);
+    const chapter = await dataSource.getRepository(ChapterEntity).findOneByOrFail({ id: ctx.chapterId });
+    expect(chapter.version).toBe(0);
+    expect(JSON.stringify(chapter.document)).not.toContain('伪造回滚');
+  });
+
   it('creates a comment thread, replies, resolves, reopens, and marks orphaned on re-anchor failure', async () => {
     const created = await post(`/api/v1/works/${ctx.workId}/chapters/${ctx.chapterId}/comments`, {
       anchor, content: '这里有问题'

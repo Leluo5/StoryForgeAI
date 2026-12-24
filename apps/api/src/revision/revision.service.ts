@@ -5,9 +5,9 @@ import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { applyOperations, canonicalizeContent } from '@storyforge/editor-schema';
 import type {
-  CreateRevisionSetRequest,
   ListRevisionSetsQuery,
   ResolveOperationRequest,
+  RevisionActorType,
   RevisionSet,
   RevisionOperation,
   RevisionStatus
@@ -26,6 +26,15 @@ import { CommentAnchorLifecycleService } from './comment-anchor.service';
 import { extractPlainText, normalizePlainText } from '../writing/chapter-text';
 
 export const OP_STATUS = ['pending', 'accepted', 'rejected'] as const;
+
+/**
+ * 创建修订集的入参：只保留客户端可决定的部分。
+ * 来源（actor_type）由服务端调用路径决定，不在入参里。
+ */
+export interface CreateRevisionSetInput {
+  base_version: number;
+  operations: Array<Record<string, unknown>>;
+}
 
 /** resolveOperation 可选项（W17 T08 增量，默认行为不变） */
 export interface ResolveOperationOptions {
@@ -114,6 +123,9 @@ export class RevisionService {
   /**
    * 创建修订集。
    * - 悲观锁章节行，校验 chapter.version === base_version，否则 409
+   * - `actorType` 只由服务端调用方指定（可信代码路径）：手工修订端点固定 `author`，
+   *   AI 修订集由 AI 任务链路自行写入，`rollback` 只由回滚端点产生；客户端请求体里的
+   *   `actor_type` 不参与判定（见 createRevisionSetRequestSchema）
    * - actor_type='ai' → ai_set=true；AI 结果不混入手工修订集（独立记录）
    * - 插入 revision_sets(status='pending') + 审计 revision_create
    */
@@ -121,7 +133,8 @@ export class RevisionService {
     authorId: string,
     workId: string,
     chapterId: string,
-    input: CreateRevisionSetRequest
+    input: CreateRevisionSetInput,
+    actorType: RevisionActorType = 'author'
   ): Promise<{ revision_set: RevisionSet }> {
     return this.dataSource.transaction(async (manager) => {
       const chapter = await assertOwnedChapter(manager, workId, chapterId, authorId, true);
@@ -135,12 +148,12 @@ export class RevisionService {
         });
       }
 
-      const aiSet = input.actor_type === 'ai';
+      const aiSet = actorType === 'ai';
       const entity = manager.getRepository(RevisionSetEntity).create();
       entity.id = randomUUID();
       entity.chapter_id = chapterId;
       entity.base_version = input.base_version;
-      entity.actor_type = input.actor_type;
+      entity.actor_type = actorType;
       entity.actor_id = null;
       entity.operations = toStoredOperations(input.operations);
       entity.status = 'pending';
@@ -149,7 +162,7 @@ export class RevisionService {
 
       await this.auditService.record(authorId, 'revision_create', 'revision_set', entity.id, {
         chapter_id: chapterId,
-        actor_type: input.actor_type,
+        actor_type: actorType,
         base_version: input.base_version,
         operation_count: input.operations.length
       }, workId);

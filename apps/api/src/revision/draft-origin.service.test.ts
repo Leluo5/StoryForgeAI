@@ -175,9 +175,8 @@ describe('DraftOriginService · 写入点集成', () => {
     const operation = new ReplaceStep(1, 1, new Slice(Fragment.from(schema.text('AI')), 0, 0)).toJSON();
     const created = await revisions.createRevisionSet(fixture.authorId, fixture.workId, fixture.chapterId, {
       base_version: 1,
-      actor_type: 'ai',
       operations: [operation]
-    });
+    }, 'ai');
     await fixture.dataSource.getRepository(AiTaskEntity).update({ id: task.id }, { result_revision_set_id: created.revision_set.id });
     await revisions.resolveOperation(fixture.authorId, fixture.workId, created.revision_set.id, 0, 'accept');
 

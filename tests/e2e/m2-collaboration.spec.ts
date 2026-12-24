@@ -33,10 +33,11 @@ test.describe('M2 变更协作', () => {
   test('修订→版本→对比→回滚→确认 完整链路', async ({ page }) => {
     const location = await loginAndOpenChapter(page, `M2 修订链路 ${Date.now()}`);
 
-    // 1. 修订面板：创建 AI 修订集（面板仅提供 AI 修订集入口），状态待处理 → 接受占位操作 → 已解决
+    // 1. 修订面板：创建修订集（来源由服务端固定为 author，客户端不再能自造 actor_type），
+    //    状态待处理 → 接受占位操作 → 已解决
     await openPanel(page, '修订');
-    await page.getByRole('button', { name: '创建 AI 修订集', exact: true }).click();
-    await expectPanelText(page, 'AI');
+    await page.getByRole('button', { name: '创建修订集', exact: true }).click();
+    await expectPanelText(page, '手工');
     await expectPanelText(page, '待处理');
     await page.getByRole('button', { name: '接受', exact: true }).click();
     await expectPanelText(page, '已解决');
@@ -141,7 +142,7 @@ test.describe('M2 变更协作', () => {
   test('修订面板打开后无严重可访问性违规（axe wcag2aa）', async ({ page }, testInfo) => {
     const location = await loginAndOpenChapter(page, `M2 无障碍 ${Date.now()}`);
     await openPanel(page, '修订');
-    await expect(page.getByRole('button', { name: '创建 AI 修订集', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '创建修订集', exact: true })).toBeVisible();
     const result = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();

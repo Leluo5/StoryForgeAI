@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { ChapterEntity } from '../database/chapter.entity';
 import { VersionSnapshotEntity } from '../database/version-snapshot.entity';
 import { RevisionSetEntity } from '../database/revision-set.entity';
@@ -141,6 +142,33 @@ describe('VersionService', () => {
     const change = await fixture.dataSource.getRepository(ChapterChangeEntity).findOneByOrFail({ chapter_id: fixture.chapterId });
     expect(change.base_version).toBe(2);
     expect(change.server_version).toBe(3);
+  });
+
+  it('rejects confirm when the rollback revision set has no rollback provenance (forged actor_type) with 409', async () => {
+    const chapter = await fixture.dataSource.getRepository(ChapterEntity).findOneByOrFail({ id: fixture.chapterId });
+    // 模拟历史客户端自造来源：直接写一条 actor_type='rollback' 的修订集，但不经 rollback() 端点
+    const revisions = fixture.dataSource.getRepository(RevisionSetEntity);
+    const forged = await revisions.save(revisions.create({
+      id: randomUUID(),
+      chapter_id: fixture.chapterId,
+      base_version: chapter.version,
+      actor_type: 'rollback',
+      actor_id: null,
+      operations: [{ index: 0, step: { type: 'insert', text: '伪造回滚' }, status: 'pending' }],
+      status: 'pending',
+      ai_set: false
+    }));
+    // 别的作品上的 version_rollback 审计不能给这条伪造集背书（来源校验按作品域匹配）
+    await new AuditService(fixture.dataSource).record(
+      fixture.authorId, 'version_rollback', 'revision_set', forged.id, {}, randomUUID()
+    );
+
+    await expect(service.confirmRollback(fixture.authorId, fixture.workId, forged.id))
+      .rejects.toMatchObject({ status: 409 });
+    const after = await fixture.dataSource.getRepository(ChapterEntity).findOneByOrFail({ id: fixture.chapterId });
+    // 正文与版本均未变化
+    expect(after.version).toBe(chapter.version);
+    expect(JSON.stringify(after.document)).not.toContain('伪造回滚');
   });
 
   it('rejects confirm when there are unsaved changes (version mismatch) with 409', async () => {

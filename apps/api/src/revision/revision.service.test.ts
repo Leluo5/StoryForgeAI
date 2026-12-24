@@ -21,7 +21,6 @@ const op = (text: string): Record<string, unknown> => ({ type: 'insert', text })
 describe('RevisionService', () => {
   it('creates a revision set as pending with ordered operations', async () => {
     const created = await service.createRevisionSet(fixture.authorId, fixture.workId, fixture.chapterId, {
-      actor_type: 'author',
       base_version: 0,
       operations: [op('一'), op('二')]
     });
@@ -40,11 +39,11 @@ describe('RevisionService', () => {
 
   it('marks ai-set revision sets separately and never mixes with manual ones', async () => {
     const ai = await service.createRevisionSet(fixture.authorId, fixture.workId, fixture.chapterId, {
-      actor_type: 'ai', base_version: 0, operations: [op('AI 建议')]
-    });
+      base_version: 0, operations: [op('AI 建议')]
+    }, 'ai');
     expect(ai.revision_set.ai_set).toBe(true);
     const manual = await service.createRevisionSet(fixture.authorId, fixture.workId, fixture.chapterId, {
-      actor_type: 'author', base_version: 0, operations: [op('手写')]
+      base_version: 0, operations: [op('手写')]
     });
     expect(manual.revision_set.ai_set).toBe(false);
     // 两个独立记录，不合并
@@ -61,19 +60,19 @@ describe('RevisionService', () => {
       { version: chapter.version + 1 }
     );
     await expect(service.createRevisionSet(fixture.authorId, fixture.workId, fixture.chapterId, {
-      actor_type: 'author', base_version: 0, operations: [op('过期')]
+      base_version: 0, operations: [op('过期')]
     })).rejects.toMatchObject({ status: 409 });
   });
 
   it('rejects a revision set from another author (404)', async () => {
     await expect(service.createRevisionSet(fixture.otherAuthorId, fixture.workId, fixture.chapterId, {
-      actor_type: 'author', base_version: 0, operations: [op('越权')]
+      base_version: 0, operations: [op('越权')]
     })).rejects.toMatchObject({ status: 404 });
   });
 
   it('accepts a single operation and advances status to partially_resolved then resolved', async () => {
     const created = await service.createRevisionSet(fixture.authorId, fixture.workId, fixture.chapterId, {
-      actor_type: 'author', base_version: 0, operations: [op('一'), op('二')]
+      base_version: 0, operations: [op('一'), op('二')]
     });
     const first = await service.resolveOperation(fixture.authorId, fixture.workId, created.revision_set.id, 0, 'accept');
     expect(first.operation.status).toBe('accepted');
@@ -85,7 +84,7 @@ describe('RevisionService', () => {
 
   it('rejects a single operation without marking the set resolved when others remain pending', async () => {
     const created = await service.createRevisionSet(fixture.authorId, fixture.workId, fixture.chapterId, {
-      actor_type: 'author', base_version: 0, operations: [op('一'), op('二')]
+      base_version: 0, operations: [op('一'), op('二')]
     });
     const rejected = await service.resolveOperation(fixture.authorId, fixture.workId, created.revision_set.id, 0, 'reject');
     expect(rejected.operation.status).toBe('rejected');
@@ -94,7 +93,7 @@ describe('RevisionService', () => {
 
   it('is idempotent on resolve: a processed operation returns the same result without re-applying', async () => {
     const created = await service.createRevisionSet(fixture.authorId, fixture.workId, fixture.chapterId, {
-      actor_type: 'author', base_version: 0, operations: [op('一'), op('二')]
+      base_version: 0, operations: [op('一'), op('二')]
     });
     const first = await service.resolveOperation(fixture.authorId, fixture.workId, created.revision_set.id, 0, 'accept');
     const second = await service.resolveOperation(fixture.authorId, fixture.workId, created.revision_set.id, 0, 'reject');
@@ -110,7 +109,7 @@ describe('RevisionService', () => {
 
   it('throws 404 for a missing operation index', async () => {
     const created = await service.createRevisionSet(fixture.authorId, fixture.workId, fixture.chapterId, {
-      actor_type: 'author', base_version: 0, operations: [op('一')]
+      base_version: 0, operations: [op('一')]
     });
     await expect(service.resolveOperation(fixture.authorId, fixture.workId, created.revision_set.id, 5, 'accept'))
       .rejects.toMatchObject({ status: 404 });
@@ -118,11 +117,11 @@ describe('RevisionService', () => {
 
   it('lists revision sets newest first with status filter and pagination', async () => {
     await service.createRevisionSet(fixture.authorId, fixture.workId, fixture.chapterId, {
-      actor_type: 'author', base_version: 0, operations: [op('一')]
+      base_version: 0, operations: [op('一')]
     });
     await service.createRevisionSet(fixture.authorId, fixture.workId, fixture.chapterId, {
-      actor_type: 'import', base_version: 0, operations: [op('二')]
-    });
+      base_version: 0, operations: [op('二')]
+    }, 'import');
     const all = await service.listRevisionSets(fixture.authorId, fixture.workId, fixture.chapterId, {});
     expect(all.total).toBe(2);
     expect(all.revision_sets.map((item) => item.actor_type).sort()).toEqual(['author', 'import']);
@@ -141,8 +140,8 @@ describe('RevisionService', () => {
     // 真实 ProseMirror replace step（整文档替换），applyOperations 可正确应用
     const steps = replaceDocumentOperations(chapter.document, candidate);
     const created = await service.createRevisionSet(fixture.authorId, fixture.workId, fixture.chapterId, {
-      actor_type: 'ai', base_version: 0, operations: steps
-    });
+      base_version: 0, operations: steps
+    }, 'ai');
     await service.resolveOperation(fixture.authorId, fixture.workId, created.revision_set.id, 0, 'accept');
     const after = await fixture.dataSource.getRepository(ChapterEntity).findOneByOrFail({ id: fixture.chapterId });
     // M3a D4：接受 AI 修订 → 正文真正写入 + 版本递增（M2 手工修订仅标记状态，不写正文）
@@ -165,8 +164,8 @@ describe('RevisionService', () => {
     };
     const steps = replaceDocumentOperations(chapter.document, candidate);
     const created = await withComments.createRevisionSet(fixture.authorId, fixture.workId, fixture.chapterId, {
-      actor_type: 'ai', base_version: 0, operations: steps
-    });
+      base_version: 0, operations: steps
+    }, 'ai');
 
     await withComments.resolveOperation(fixture.authorId, fixture.workId, created.revision_set.id, 0, 'accept');
 
