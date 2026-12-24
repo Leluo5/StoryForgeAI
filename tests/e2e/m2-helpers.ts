@@ -5,7 +5,7 @@ export type M2Location = ChapterLocation;
 
 export { loginAndOpenChapter };
 
-export type PendingGroupName = '修订' | '版本' | '评论' | '待办';
+export type PendingGroupName = '修订' | '版本' | '评论' | '待办' | '审计';
 
 /**
  * 切换到右侧「待处理」身份下的指定分组。
