@@ -1,0 +1,43 @@
+.audit-panel h2 { margin: 0 0 var(--sp-1); }
+.audit-hint { margin: 0 0 var(--sp-3); color: var(--text-tertiary); font-size: var(--fs-xs); }
+
+.audit-filters {
+  display: flex; flex-direction: column; gap: var(--sp-1);
+  padding: var(--sp-3); margin-bottom: var(--sp-3);
+  background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: var(--radius-md);
+}
+.audit-filters input {
+  padding: var(--sp-1) var(--sp-2); color: var(--text-primary); background: var(--bg-primary);
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm); font: inherit;
+}
+.audit-filter-actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-1); }
+.audit-filter-actions button {
+  padding: var(--sp-1) var(--sp-2); color: var(--text-primary);
+  background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); cursor: pointer;
+}
+
+.audit-list { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.audit-item {
+  padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--radius-md);
+  background: var(--bg-primary);
+}
+.audit-head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-1); }
+.audit-action {
+  padding: 1px 8px; font-size: var(--fs-xs); border-radius: var(--radius-full);
+  background: var(--brand-100); color: var(--brand-700);
+}
+.audit-head time { margin-left: auto; color: var(--text-tertiary); font-size: var(--fs-xs); }
+.audit-actor, .audit-target, .audit-detail { margin: 0; color: var(--text-secondary); font-size: var(--fs-xs); }
+.audit-detail { overflow-wrap: anywhere; }
+.audit-empty { color: var(--text-tertiary); text-align: center; padding: var(--sp-4); }
+.audit-error { color: var(--danger-600); font-size: var(--fs-sm); }
+.audit-error button {
+  margin-left: var(--sp-2); padding: 1px var(--sp-2); color: var(--text-primary);
+  background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); cursor: pointer;
+}
+.audit-pager { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-3); color: var(--text-tertiary); font-size: var(--fs-xs); }
+.audit-pager button {
+  padding: var(--sp-1) var(--sp-2); color: var(--text-primary);
+  background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); cursor: pointer;
+}
+.audit-pager button:disabled { opacity: 0.5; cursor: not-allowed; }

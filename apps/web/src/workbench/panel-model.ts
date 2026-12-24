@@ -16,7 +16,7 @@ export type AuxPanel =
   | 'chatroom';
 export type PanelKey = WorkbenchPanel | AuxPanel;
 export type CenterTab = 'manuscript' | 'plot' | 'roles' | 'tools';
-export type PendingGroup = 'revisions' | 'todos' | 'comments' | 'versions';
+export type PendingGroup = 'revisions' | 'todos' | 'comments' | 'versions' | 'audit';
 
 export const WORKBENCH_PANELS: readonly WorkbenchPanel[] = ['recommend', 'role', 'ai', 'pending', 'knowledge'];
 export const DEFAULT_PANEL: WorkbenchPanel = 'recommend';
@@ -26,7 +26,8 @@ export const AUX_PANELS: readonly AuxPanel[] = [
   'causal', 'health', 'template', 'feedback', 'plot-version', 'annotation', 'chatroom'
 ];
 
-export const PENDING_GROUPS: readonly PendingGroup[] = ['revisions', 'todos', 'comments', 'versions'];
+// 批次 2 T2.4：审计作为只读分组挂在「待处理」里（复用作品内审计端点，不新增计数）
+export const PENDING_GROUPS: readonly PendingGroup[] = ['revisions', 'todos', 'comments', 'versions', 'audit'];
 
 export const PANEL_LABELS: Record<PanelKey, string> = {
   recommend: '推荐',
@@ -52,7 +53,8 @@ export const PENDING_GROUP_LABELS: Record<PendingGroup, string> = {
   revisions: '修订',
   todos: '待办',
   comments: '评论',
-  versions: '版本'
+  versions: '版本',
+  audit: '审计'
 };
 
 /** 旧 panel → 待处理分组（迁移期保留一个版本，之后删除映射） */

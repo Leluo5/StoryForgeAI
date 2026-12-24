@@ -9,6 +9,8 @@ import {
   getVersionResponseSchema,
   listRevisionSetsQuerySchema,
   listRevisionSetsResponseSchema,
+  listAuditLogsQuerySchema,
+  listAuditLogsResponseSchema,
   listVersionsQuerySchema,
   listVersionsResponseSchema,
   resolveOperationResponseSchema,
@@ -23,6 +25,8 @@ import {
   type GetVersionResponse,
   type ListRevisionSetsQuery,
   type ListRevisionSetsResponse,
+  type ListAuditLogsQuery,
+  type ListAuditLogsResponse,
   type ListVersionsQuery,
   type ListVersionsResponse,
   type ResolveOperationResponse,
@@ -105,5 +109,22 @@ export function confirmRollback(
 ): Promise<ConfirmRollbackResponse> {
   return apiRequest(`${root}/${part(workId)}/revision-sets/${part(revisionSetId)}/confirm-rollback`,
     confirmRollbackResponseSchema, json('POST', {}));
+}
+
+// 3.6 审计（作品内只读）：只有读路径，写审计由服务层内部产生（批次 2 T2.4）
+export function listAuditLogs(
+  workId: string, query: ListAuditLogsQuery = {}
+): Promise<ListAuditLogsResponse> {
+  const parsed = listAuditLogsQuerySchema.parse(query);
+  const q = new URLSearchParams();
+  if (parsed.actor_id) q.set('actor_id', parsed.actor_id);
+  if (parsed.action) q.set('action', parsed.action);
+  if (parsed.target_type) q.set('target_type', parsed.target_type);
+  if (parsed.from) q.set('from', parsed.from);
+  if (parsed.to) q.set('to', parsed.to);
+  if (parsed.page) q.set('page', String(parsed.page));
+  if (parsed.page_size) q.set('page_size', String(parsed.page_size));
+  const suffix = q.size ? `?${q.toString()}` : '';
+  return apiRequest(`${root}/${part(workId)}/audit-logs${suffix}`, listAuditLogsResponseSchema);
 }
 

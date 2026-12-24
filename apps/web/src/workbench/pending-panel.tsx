@@ -6,6 +6,7 @@ import { RevisionPanel } from '../revision/revision-panel';
 import { VersionPanel } from '../revision/version-panel';
 import { CommentPanel } from '../revision/comment-panel';
 import { TodoPanel } from '../revision/todo-panel';
+import { AuditPanel } from '../revision/audit-panel';
 import { PENDING_GROUPS, PENDING_GROUP_LABELS, type PendingGroup } from './panel-model';
 import type { PendingCounts } from './pending-counts';
 
@@ -22,6 +23,7 @@ function groupCount(counts: PendingCounts | null | undefined, group: PendingGrou
   if (group === 'revisions') return counts.revisions;
   if (group === 'todos') return counts.todos;
   if (group === 'comments') return counts.comments;
+  // 版本与审计没有「待处理」语义，不显示计数
   return null;
 }
 
@@ -47,7 +49,9 @@ export function PendingPanel({ workId, chapterId, counts, activeGroup, onChanged
                   : group === 'versions' ? <VersionPanel workId={workId} chapterId={chapterId} />
                     : group === 'comments'
                       ? <CommentPanel workId={workId} chapterId={chapterId} {...(onChanged ? { onChanged } : {})} />
-                      : <TodoPanel workId={workId} />
+                      : group === 'todos'
+                        ? <TodoPanel workId={workId} />
+                        : <AuditPanel workId={workId} />
               )
               : <p className="pending-panel__empty">先选择一个章节</p>}
           </details>
