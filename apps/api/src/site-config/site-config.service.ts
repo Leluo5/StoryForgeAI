@@ -11,17 +11,73 @@ import type {
 import { SiteConfigEntity } from '../database/site-config.entity';
 
 // F4 作者级站点设置：每个作者一条 site_config，作者登录即可访问自己的后台，无独立认证。
-// 站点设置含 llm_config 与 platform_credentials（jsonb），用户选择完整入库含 api_key/pat（风险由用户权衡接受）。
-// 消费方（coze/flowise channel、fastgpt client、collab-readiness）优先从 site_config 读凭据、env 兜底。
+// 站点设置含 llm_config 与 platform_credentials（jsonb），写入接受完整值（含 api_key/pat）。
+// 06 域 T1.1（D-2=B）：读取一律脱敏——只回传非密钥字段与 *_configured 布尔位，密钥原值任何端点都不可回读。
+// 消费方（coze/flowise channel、fastgpt client、collab-readiness）走 getPlatformCredentials 内部读取完整值，
+// 与响应脱敏互不影响；env 兜底逻辑保持不变。
 const DEFAULT_SITE_NAME = '我的创作站';
 
+/** 是否已配置（非空字符串即视为已配置；密文与明文都满足） */
+function isConfigured(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function nonEmpty(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim().length > 0 ? value : undefined;
+}
+
+/** 实体 → 读取响应（脱敏）：密钥字段只留配置状态，不回传原值 */
 function toResponse(entity: SiteConfigEntity): SiteConfigResponse {
+  const llm = (entity.llm_config ?? {}) as Record<string, unknown>;
+  const platform = (entity.platform_credentials ?? {}) as Record<string, Record<string, unknown>>;
+  const coze = platform.coze ?? {};
+  const flowise = platform.flowise ?? {};
+  const fastgpt = platform.fastgpt ?? {};
+  const n8n = platform.n8n ?? {};
   return {
     site_name: entity.site_name,
     site_description: entity.site_description,
     theme: entity.theme === 'dark' ? 'dark' : 'light',
-    llm_config: entity.llm_config as SiteConfigResponse['llm_config'],
-    platform_credentials: entity.platform_credentials as SiteConfigResponse['platform_credentials']
+    llm_config: {
+      ...(nonEmpty(llm.base_url) ? { base_url: llm.base_url as string } : {}),
+      ...(nonEmpty(llm.model) ? { model: llm.model as string } : {}),
+      api_key_configured: isConfigured(llm.api_key)
+    },
+    platform_credentials: {
+      ...(platform.coze
+        ? {
+            coze: {
+              ...(nonEmpty(coze.base_url) ? { base_url: coze.base_url as string } : {}),
+              pat_configured: isConfigured(coze.pat)
+            }
+          }
+        : {}),
+      ...(platform.flowise
+        ? {
+            flowise: {
+              ...(nonEmpty(flowise.base_url) ? { base_url: flowise.base_url as string } : {}),
+              api_key_configured: isConfigured(flowise.api_key)
+            }
+          }
+        : {}),
+      ...(platform.fastgpt
+        ? {
+            fastgpt: {
+              ...(nonEmpty(fastgpt.base_url) ? { base_url: fastgpt.base_url as string } : {}),
+              ...(nonEmpty(fastgpt.dataset_id) ? { dataset_id: fastgpt.dataset_id as string } : {}),
+              api_key_configured: isConfigured(fastgpt.api_key)
+            }
+          }
+        : {}),
+      ...(platform.n8n
+        ? {
+            n8n: {
+              ...(nonEmpty(n8n.webhook_url) ? { webhook_url: n8n.webhook_url as string } : {}),
+              token_configured: isConfigured(n8n.token)
+            }
+          }
+        : {})
+    }
   };
 }
 
@@ -37,7 +93,7 @@ export class SiteConfigService {
         site_name: DEFAULT_SITE_NAME,
         site_description: '',
         theme: 'light',
-        llm_config: {},
+        llm_config: { api_key_configured: false },
         platform_credentials: {}
       };
     }
