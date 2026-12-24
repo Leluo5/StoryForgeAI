@@ -309,6 +309,15 @@ describe('revision collaboration flow (real PostgreSQL)', () => {
       .get(`/api/v1/works/${ctx.workId}/chapters/${ctx.chapterId}/revision-sets`)
       .set('Cookie', [otherSession, otherCsrf])
       .expect(404); // 越权视为不存在
+    // 审计同口径：跨作者读作品内审计一律 404，不泄露作品存在性
+    await request(app.getHttpServer())
+      .get(`/api/v1/works/${ctx.workId}/audit-logs`)
+      .set('Cookie', [otherSession, otherCsrf])
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/works/${ctx.workId}/audit-logs?action=revision_create`)
+      .set('Cookie', [otherSession, otherCsrf])
+      .expect(404);
     await request(app.getHttpServer())
       .post(`/api/v1/works/${ctx.workId}/chapters/${ctx.chapterId}/comments`)
       .set('Cookie', [otherSession, otherCsrf])

@@ -307,7 +307,7 @@ export class RevisionController {
     @Param('workId') workId: string,
     @Query(new ZodValidationPipe(listAuditLogsQuerySchema)) query: ListAuditLogsQuery
   ) {
-    return ok(request, await this.auditService.query(workId, query));
+    return ok(request, await this.auditService.query(request.author.id, workId, query));
   }
 }
 

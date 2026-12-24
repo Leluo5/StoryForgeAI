@@ -3,6 +3,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import type { ListAuditLogsQuery, ListAuditLogsResponse } from '@storyforge/contracts';
 import { AuditLogEntity } from '../database/audit-log.entity';
+import { WorkEntity } from '../database/work.entity';
 
 export interface AuditDetail {
   [key: string]: unknown;
@@ -54,8 +55,10 @@ export class AuditService {
    * 作品内审计日志查询（§3.6）：actor/action/target_type/时间范围过滤 + 分页。
    * 只读——写审计由服务层内部调用 record()，不暴露业务写接口。
    * 作品过滤：detail->>'work_id'（jsonb 内嵌字段，兼容既有迁移）。
+   * 归属：先校验作品属于 authorId，跨作者一律 404（与修订 / 评论 / 待办越权口径一致，不泄露存在性）。
    */
-  async query(workId: string, query: ListAuditLogsQuery): Promise<ListAuditLogsResponse> {
+  async query(authorId: string, workId: string, query: ListAuditLogsQuery): Promise<ListAuditLogsResponse> {
+    await this.assertOwnedWork(authorId, workId);
     const page = query.page ?? 1;
     const pageSize = query.page_size ?? 20;
     const qb = this.dataSource.getRepository(AuditLogEntity).createQueryBuilder('audit')
@@ -71,5 +74,14 @@ export class AuditService {
       .take(pageSize)
       .getManyAndCount();
     return { audit_logs: auditLogs.map(toAuditLog), total, page, page_size: pageSize };
+  }
+
+  /** 作品归属校验：不存在与不属于当前作者一律 404，避免泄露他人作品是否存在 */
+  private async assertOwnedWork(authorId: string, workId: string): Promise<void> {
+    const owned = await this.dataSource.getRepository(WorkEntity).createQueryBuilder('work')
+      .where('work.id = :workId', { workId })
+      .andWhere('work.author_id = :authorId', { authorId })
+      .getExists();
+    if (!owned) throw new NotFoundException('Work not found');
   }
 }
