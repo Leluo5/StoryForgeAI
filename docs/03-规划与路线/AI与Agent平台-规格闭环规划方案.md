@@ -1,6 +1,6 @@
 # AI 与 Agent 平台规格闭环规划方案
 
-> 版本：v1.4 · 状态：已拍板待实施（D-1 至 D-10 已全部拍板，2026-12-25；F-12 的模型选择与执行接入已转交[模型配置中心](./模型配置中心/README.md)，Agent 模型参数透传由本方案 D-3=A 承接；对话式 Agent 运行时另见[Agent 任务浮窗](./Agent任务浮窗/README.md)）
+> 版本：v1.5 · 状态：批次 1 已完成（2026-12-26，T1.1–T1.5 全部合入），批次 2–6 与验收批次 A / B / C 待执行（D-1 至 D-10 已全部拍板，2026-12-25；F-12 的模型选择与执行接入已转交[模型配置中心](./模型配置中心/README.md)，Agent 模型参数透传由本方案 D-3=A 承接；对话式 Agent 运行时另见[Agent 任务浮窗](./Agent任务浮窗/README.md)）
 > 类型：规划与路线
 > 适用范围：AI 任务基座与队列、模型接入与模型管理、Agent 管理（版本 / 生命周期 / 分组 / provision）、工具注册与绑定、工作流管理与运行、Flowise / FastGPT / n8n / Coze 多平台协同、ArkClaw 集成、站点配置凭据、域内开关与灰度归属、真实模型与外部平台验收
 > 基线：`main` @ `b3bf308`（2026-12-24，PR #170 合并后）；评估文档 [06-AI与Agent平台](./功能域评估/06-AI与Agent平台.md) 的 `59bbb23` 已落后，本方案不沿用其行号，仅作对比说明
@@ -189,11 +189,11 @@ D-1 至 D-10 已于 2026-12-25 由维护人全部拍板，结果回写「拍板�
 
 目标：先关掉「密钥可回读」与「配了不生效」两个口子（D-2=B / D-3=A），并把库内明文换成密文。批次内顺序：契约与脱敏 → 加密存储与回填 → 配置登记 → 参数透传 → 测试。
 
-- T1.1【待执行，依赖 D-2=B】响应脱敏（批次内第 1 步，契约先行）：`siteConfigResponseSchema` 拆成「写入完整 / 读取脱敏」两套形状——读取返回 `llm_config` 与 `platform_credentials` 的**非密钥字段 + 已配置布尔位**（如 `api_key_configured: true`），不再回传 `api_key` / `pat` / `token` 原值；更新仍接受完整值（`undefined` 保留原值语义不变，见 [site-config.service.ts:56](../../apps/api/src/site-config/site-config.service.ts#L56-L69)）。前端设置页改为密码框留空即「不修改」，占位文案显示「已配置」。
-- T1.2【待执行，依赖 D-2=B，接 T1.1】应用层加密存储与运维约束：密文字段按 `CREDENTIAL_ENCRYPTION_KEY`（进 `env.ts` schema，生产缺失即启动失败）做 AES-256-GCM 加解密，密钥带版本号以支持轮换；存量明文以一次性回填脚本改写（可重跑、分批、先试跑后落库）；补密钥轮换演练步骤与回滚口径（旧密钥保留解密切换窗口）；部署手册补「库权限收紧、备份加密或脱敏、访问日志与错误上报禁止回显请求体」三条；核对 `common/http-exception.filter.ts` 与上游错误映射，确认不会把含 `Authorization` / `pat` 的请求体写进日志。
-- T1.3【待执行】配置登记：把 `COZE_API_BASE` / `COZE_PAT` / `COZE_BOT_ID`、`FLOWISE_BASE_URL` / `FLOWISE_API_KEY`、`FASTGPT_BASE_URL` / `FASTGPT_API_KEY` / `FASTGPT_DATASET_ID` / `FASTGPT_SEARCH_PATH`、`N8N_ARCHIVE_WEBHOOK_URL` / `N8N_ARCHIVE_TOKEN`、`AI_TASK_QUEUE_CONCURRENCY`、`CREDENTIAL_ENCRYPTION_KEY` 补进 `.env.example`（占位注释，不含真实值）；部署手册变量表补齐全部外部平台变量（含已在 `.env.example` 但手册缺失的 `ARKCLAW_A2A_ENDPOINT`）；`AI_TASK_QUEUE_CONCURRENCY` 同时进 `env.ts` schema 并由访问器读取，替换 `process.env` 直读。
-- T1.4【待执行，依赖 D-3=A，接 T1.2】Agent 参数透传与只读标注：把 `model_config.temperature` / `max_tokens` / `system_prompt` 经 `AiModelContext` 透传到真实 Provider（去掉 [real-ai-model.provider.ts:130](../../apps/api/src/ai/real-ai-model.provider.ts#L130) 的写死值），并补「Agent 参数生效」用例；仅在参数未配置时回落既有默认值，`model_id` 仍为「标识」不参与路由。模型目录与模型管理页的选型、解析与执行接入已转交[模型配置中心](./模型配置中心/02-技术方案.md)，不在 T1.4 范围；T1.4 只处理上述三个参数的透传与只读标注，选项 B（站点 `llm_config` 接管凭据）另立安全项不做。
-- T1.5【待执行】测试与回执：契约用例（读取响应不含密钥字段、写入仍可更新、旧客户端读缺失字段不崩）、设置页组件用例（留空不改、已配置占位、提交不含空密钥）、API 断言（`GET /site-config` 响应体不含 `sk-` / `pat_` 样例串）、`env.ts` 解析用例。
+- T1.1【已完成 2026-12-25，PR #188 / merge `f3ba79d`】响应脱敏（批次内第 1 步，契约先行）：`siteConfigResponseSchema` 拆成「写入完整 / 读取脱敏」两套形状——读取返回 `llm_config` 与 `platform_credentials` 的**非密钥字段 + 已配置布尔位**（如 `api_key_configured: true`），不再回传 `api_key` / `pat` / `token` 原值；更新仍接受完整值（`undefined` 保留原值语义不变，见 [site-config.service.ts:56](../../apps/api/src/site-config/site-config.service.ts#L56-L69)）。前端设置页改为密码框留空即「不修改」，占位文案显示「已配置」。**回执**：读取形状只含 `base_url` / `model` / `dataset_id` / `webhook_url` 与 `*_configured`，`GET` 与 `PUT` 响应同口径；契约 7 例（含旧形状缺字段可解析、误塞密钥被 schema 丢弃）、设置页 5 例（留空不改 / 已配置占位 / 显式传值）、API e2e 6 例（响应原文不含 `sk-*` / `pat-*` 样例串、只改站点信息不清空凭据）；零迁移。
+- T1.2【已完成 2026-12-25，PR #189 / merge `1d0013d`】应用层加密存储与运维约束：密文字段按 `CREDENTIAL_ENCRYPTION_KEY`（进 `env.ts` schema，生产缺失即启动失败）做 AES-256-GCM 加解密，密钥带版本号以支持轮换；存量明文以一次性回填脚本改写（可重跑、分批、先试跑后落库）；补密钥轮换演练步骤与回滚口径（旧密钥保留解密切换窗口）；部署手册补「库权限收紧、备份加密或脱敏、访问日志与错误上报禁止回显请求体」三条；核对 `common/http-exception.filter.ts` 与上游错误映射，确认不会把含 `Authorization` / `pat` 的请求体写进日志。**回执**：新增 `credential-crypto.ts`（Node 内置 `aes-256-gcm`，随机 12 字节 IV + 16 字节 tag + AAD 绑定版本，密文 `sfenc:vX:<iv>:<tag>:<ct>`；KDF `scrypt(N=16384, r=8, p=1)`）、`credential-fields.ts`（只加密 `api_key` / `pat` / `token`）与回填脚本（默认试跑、`--apply` keyset 分批、`--decrypt` 回滚演练，幂等且只输出计数）；部署手册新增 §4.3.6 密钥台账 / 轮换 / 回滚与三条硬约束，数据库迁移记录新增 §6.1 非迁移数据操作（含「无密钥不可逆」边界）；crypto 8 例、回填纯逻辑 5 例本地通过，服务写入密文 / 消费方解密 / 局部更新不重复加密 3 例在真实 PostgreSQL 由 CI 验证；零迁移。
+- T1.3【已完成 2026-12-26，PR #193】配置登记：把 `COZE_API_BASE` / `COZE_PAT` / `COZE_BOT_ID`、`FLOWISE_BASE_URL` / `FLOWISE_API_KEY`、`FASTGPT_BASE_URL` / `FASTGPT_API_KEY` / `FASTGPT_DATASET_ID` / `FASTGPT_SEARCH_PATH`、`N8N_ARCHIVE_WEBHOOK_URL` / `N8N_ARCHIVE_TOKEN`、`AI_TASK_QUEUE_CONCURRENCY`、`CREDENTIAL_ENCRYPTION_KEY` 补进 `.env.example`（占位注释，不含真实值）；部署手册变量表补齐全部外部平台变量（含已在 `.env.example` 但手册缺失的 `ARKCLAW_A2A_ENDPOINT`）；`AI_TASK_QUEUE_CONCURRENCY` 同时进 `env.ts` schema 并由访问器读取，替换 `process.env` 直读。**回执**：`AI_TASK_QUEUE_CONCURRENCY` 收口为 1–32、默认 8、越界启动失败，processor 删除进程内静默收敛 helper；`.env.example` 与 `infra/release.env.example` 增外部平台占位，部署手册补 15 行变量；env 解析 17 例通过，零迁移。
+- T1.4【已完成 2026-12-26，PR #194】Agent 参数透传与只读标注：把 `model_config.temperature` / `max_tokens` / `system_prompt` 经 `AiModelContext` 透传到真实 Provider（去掉 [real-ai-model.provider.ts:130](../../apps/api/src/ai/real-ai-model.provider.ts#L130) 的写死值），并补「Agent 参数生效」用例；仅在参数未配置时回落既有默认值，`model_id` 仍为「标识」不参与路由。模型目录与模型管理页的选型、解析与执行接入已转交[模型配置中心](./模型配置中心/02-技术方案.md)，不在 T1.4 范围；T1.4 只处理上述三个参数的透传与只读标注，选项 B（站点 `llm_config` 接管凭据）另立安全项不做。**回执**：`buildChapterChatInput` 缺省不传 `temperature` / `max_tokens`（客户端默认仍 0.7）、显式值透传，自定义 `system_prompt` 追加在安全基线之后；processor 按 `task.agent_id` 读取 Agent `model_config`，`resolveAgentModelParams` 只取显式合法字段且不补默认值；provider / 参数提取 37 例本地通过，processor 真库断言交 CI；零迁移。
+- T1.5【已完成 2026-12-26，本 PR】测试与回执：契约用例（读取响应不含密钥字段、写入仍可更新、旧客户端读缺失字段不崩）、设置页组件用例（留空不改、已配置占位、提交不含空密钥）、API 断言（`GET /site-config` 响应体不含 `sk-` / `pat_` 样例串）、`env.ts` 解析用例。**回执**：用例随 T1.1–T1.4 各自的 PR 落地（契约 7、设置页 5、API e2e 6、crypto 8、回填 5、env 17、provider + 参数提取 37）；`contracts build`、根 `pnpm typecheck`、定向 vitest 通过，CI 必需检查全绿；本 PR 只回写状态与版本，零迁移、未改 `docs/04`、`docs/05`。
 
 出口判据：
 
@@ -202,6 +202,8 @@ D-1 至 D-10 已于 2026-12-25 由维护人全部拍板，结果回写「拍板�
 3. `.env.example` 与部署手册覆盖 `COZE_*` / `FLOWISE_*` / `FASTGPT_*` / `N8N_*` / `ARKCLAW_A2A_ENDPOINT` / `AI_TASK_QUEUE_CONCURRENCY` / `CREDENTIAL_ENCRYPTION_KEY` 全部键，且 `.env.example` 无真实值。
 4. 设置页与模型页对「只读记录字段」有可见说明；Agent 的三个参数已真实透传，未配置时回落默认值而非报错。
 5. `pnpm --filter @storyforge/contracts build`、`pnpm typecheck`、定向 vitest 与 API 断言通过；零迁移（凭据加密走 JSONB 密文字段 + 回填脚本）。
+
+批次 1 达成情况（2026-12-26）：1 ✅ 读取响应零密钥字段，任一端点不可回读；2 ✅ 库内为 `sfenc:vX:` 密文，回填幂等可重跑、旧密钥轮换期可解，真实库用例与回填落库路径在 CI / 预发演练；3 ✅ `.env.example` 与部署手册键全覆盖且无真实值；4 ✅ 设置页密钥「已配置、不回显、留空不改」有可见说明且三个参数已真实透传，模型页「只读记录字段」说明按 T1.4 边界转交[模型配置中心](./模型配置中心/02-技术方案.md)，不计入本批缺口；5 ✅ 零迁移，构建 / typecheck / 定向用例通过，真实库用例在 CI 全绿。
 
 ### 4.3 批次 2：能力开关与权限边界（F-06、F-07、F-04）
 
@@ -405,6 +407,7 @@ pnpm --filter @storyforge/api exec vitest run test/ai-task.e2e-spec.ts test/agen
 
 | 日期 | 版本 | 变更 |
 | --- | --- | --- |
+| 2026-12-26 | v1.5 | 批次 1（T1.1–T1.5）完成回写：响应脱敏（PR #188）、AES-256-GCM 加密存储与存量回填（PR #189）、外部平台与并发变量登记（PR #193）、Agent 三参数透传（PR #194）、测试与回执（本 PR）；§四 五项任务改判完成并逐条补回执与出口判据达成情况；零迁移、未改 `docs/04`、`docs/05` |
 | 2026-12-25 | v1.4 | 决策全量拍板回写：D-1=B（Coze / Flowise / n8n 三家适配一次做完）、D-2=B（应用层加密 + 回填 + 轮换演练）、D-3=A（Agent 参数透传，B 另立安全项）、D-4=A（四能力键）、D-5=B（最小闭环 + 完整编辑）、D-6=A（usage + 日上限 + 按作者并发）、D-7=A（90 / 180 天保留 + 幂等清理）、D-8=A（Redis Pub/Sub 事件总线）、D-9=B（跨作者隔离矩阵，按公网前基线）、D-10=C（CI 与本地全量双口径）；§3.3 人日按 B/B/A/A/B/A/A/A/B/C 重算为 28.5–46.5（验收 7–11.5）并给出逐批增量依据；§四 全部任务改「待执行」并标批次内顺序（T4.1 → T4.2 → T4.3 先契约再抽象再三家实现）；新增 §5.1「跨域口径冲突与待同步项」登记 5 项（含与 07 域单实例口径的冲突，只登记不改 07）；F-12 保持「已转交（模型配置中心）」，T1.4 解除未启动并限定为三个参数透传与只读标注 |
 | 2026-12-25 | v1.3 | 拍板归属回写：Agent 模型参数（`temperature` / `max_tokens` / `system_prompt`）的透传与生效归本方案 D-3（对应选项 A），不由模型配置中心承接；F-12 状态改判为「已转交（模型配置中心）」，注明参数透传部分仍由 D-3 约束 T1.4；D-3 决策名收窄为「Agent 模型参数透传口径（边界收窄后）」，拍板结果保持「待拍板」；§二 映射表、§3.4 表后说明与 §四 T1.4 同步边界 |
 | 2026-12-24 | v1.2 | 补记 Agent 任务浮窗另立项目承接对话式 Agent 运行时；模型配置中心调整通道边界，本方案不做项中的对话运行时按新项目执行 |
@@ -418,3 +421,4 @@ pnpm --filter @storyforge/api exec vitest run test/ai-task.e2e-spec.ts test/agen
 | 2026-12-24 | 维护人（自评） | 初稿完成：评估 6 条与本轮核实的 12 项新增缺口已按 `b3bf308` 逐条核对落点；D-1 至 D-10 全部「待拍板」，未拍板项不进入对应批次 | 已登记 18 项 F 条目、批次 0–6 与验收批次 A / B / C 出口判据、风险与回滚、真机与凭据清单 |
 | 2026-12-25 | 维护人（拍板） | Agent 模型参数透传与生效归本域 D-3（对应选项 A），模型配置中心不承接 | F-12 改判「已转交（模型配置中心）」、D-3 口径收窄、T1.4 边界同步，v1.3 |
 | 2026-12-25 | 维护人（拍板） | D-1 至 D-10 全部拍板（B / B / A / A / B / A / A / A / B / C），按此回写 §3.4、重算 §3.3、解除 §四 未启动状态，并登记跨域冲突 | 已回写 v1.4；人日 28.5–46.5；新增 §5.1 五项冲突登记，不改 07 / 01 文档 |
+| 2026-12-26 | 维护人（验收） | 批次 1 出口判据逐条核对：脱敏、密文与回填、变量登记、参数透传、测试均达成；模型页只读字段说明按 T1.4 边界转交模型配置中心 | 已回写 v1.5，§四 T1.1–T1.5 改判完成并补回执 |
