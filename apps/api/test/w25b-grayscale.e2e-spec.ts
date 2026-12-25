@@ -15,6 +15,23 @@ process.env.DATABASE_URL = databaseUrl;
 const SWITCHES = ['PLOT_ANCHOR_LIFECYCLE', 'PLOT_DRAFT_TRACE', 'WORK_BACKUP'] as const;
 type SwitchKey = (typeof SWITCHES)[number];
 
+// 分片内 singleFork 串行复用同一 Redis：登录 / 注册的 IP 限流窗口会跨文件累积，
+// 文件顺序变化后本文件可能在窗口内触发 429。每个用例前清掉限流键，保证用例独立。
+async function clearAuthRateLimit(): Promise<void> {
+  const { Redis } = await import('ioredis');
+  const redis = new Redis(process.env.REDIS_URL ?? 'redis://127.0.0.1:6380', {
+    lazyConnect: true,
+    maxRetriesPerRequest: 1
+  });
+  try {
+    await redis.connect();
+    const keys = await redis.keys('auth:rate:*');
+    if (keys.length > 0) await redis.del(...keys);
+  } finally {
+    redis.disconnect();
+  }
+}
+
 describe('W25b grayscale switches (real PostgreSQL)', () => {
   let app: INestApplication;
   let dataSource: DataSource;
@@ -47,6 +64,7 @@ describe('W25b grayscale switches (real PostgreSQL)', () => {
   beforeEach(async () => {
     const { env } = await import('../src/config/env');
     for (const key of SWITCHES) env[key] = false;
+    await clearAuthRateLimit();
     await clearAuthTables(dataSource);
     await bootstrap();
   });

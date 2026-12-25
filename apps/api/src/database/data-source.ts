@@ -183,7 +183,12 @@ import { CharacterRelationTypeDisable1762800003600 } from './migrations/17628000
 import { NotificationMentionRetire1762800003700 } from './migrations/1762800003700-notification-mention-retire';
 import { AuditLogWorkId1762800003800 } from './migrations/1762800003800-audit-log-work-id';
 
-export function createDataSource(databaseUrl: string = env.DATABASE_URL): DataSource {
+export function createDataSource(
+  // 优先读 process.env：env 单例在模块 import 时求值并缓存，测试进程（singleFork）里
+  // 若先被某个用例按「无 DATABASE_URL」导入，缓存会把开发默认库带给后续 e2e；
+  // 生产环境两者恒等，读取顺序不改变行为。
+  databaseUrl: string = process.env.DATABASE_URL ?? env.DATABASE_URL
+): DataSource {
   return new DataSource({
     type: 'postgres',
     url: databaseUrl,

@@ -19,6 +19,14 @@ const KEYS = [
 
 const VALID_SECRET = 'experience-token-secret-for-unit-test-32';
 
+// 记录进程启动时的真实环境变量：本文件会清空 / 覆盖这些键来测 default 与失败路径，
+// 而 vitest 是 singleFork + isolate:false（模块图跨文件复用），若不还原，后续 e2e 文件
+// 会拿到被清空的 DATABASE_URL，AppModule 回落到开发默认库并触发测试库断言失败。
+const ORIGINAL_ENV = Object.fromEntries(KEYS.map((key) => [key, process.env[key]])) as Record<
+  (typeof KEYS)[number],
+  string | undefined
+>;
+
 async function loadEnv(overrides: Partial<Record<(typeof KEYS)[number], string>> = {}) {
   vi.resetModules();
   for (const key of KEYS) delete process.env[key];
@@ -27,8 +35,11 @@ async function loadEnv(overrides: Partial<Record<(typeof KEYS)[number], string>>
 }
 
 afterEach(() => {
-  for (const key of KEYS) delete process.env[key];
-  process.env.NODE_ENV = 'test';
+  for (const key of KEYS) {
+    const value = ORIGINAL_ENV[key];
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
 });
 
 describe('M6 发布环境变量', () => {
