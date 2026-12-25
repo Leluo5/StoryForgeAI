@@ -12,6 +12,8 @@ import {
   subgraphExtraIdsSchema
 } from '@storyforge/contracts';
 import { AiTaskEntity } from '../database/ai-task.entity';
+import { AgentEntity } from '../database/agent.entity';
+import { resolveAgentModelParams, type AgentModelParams } from '../agent/model-config';
 import {
   emptyKnowledgeInjection,
   renderKnowledgePromptBlock
@@ -177,6 +179,8 @@ interface ChapterProcessContext extends BaseProcessContext {
   subgraphPromptBlock: string;
   /** 角色记忆注入快照（input_summary.memory 解析结果；RA-2 T05） */
   memoryInjection: CharacterMemoryInjection;
+  /** Agent 模型参数（T1.4）：来自任务绑定 Agent 的 model_config；未配置为空对象 */
+  modelParams: AgentModelParams;
 }
 
 /**
@@ -560,7 +564,17 @@ export class AiTaskProcessor {
         // M3c-7 T08 / P0-3：ContextPort 子图块优先，回落任务创建时快照；空串不插入标题
         subgraphPromptBlock: started.context.subgraphPromptBlock,
         // W17 T08：节点起草上下文（本章节点 / 前置剧情 / 归属角色）；普通章节任务为空串
-        plotNodePromptBlock: renderPlotNodeDraftPromptBlock(started.context.inputSummary)
+        plotNodePromptBlock: renderPlotNodeDraftPromptBlock(started.context.inputSummary),
+        // 06 域 T1.4（D-3=A）：Agent 模型参数透传；未配置的键不出现，Provider 回落既有默认
+        ...(started.context.modelParams.temperature !== undefined
+          ? { temperature: started.context.modelParams.temperature }
+          : {}),
+        ...(started.context.modelParams.maxTokens !== undefined
+          ? { maxTokens: started.context.modelParams.maxTokens }
+          : {}),
+        ...(started.context.modelParams.systemPrompt !== undefined
+          ? { systemPrompt: started.context.modelParams.systemPrompt }
+          : {})
       });
       const outcome = await this.finishSucceeded(started.context, candidate.candidateDocument);
       if (outcome.skipped) return; // 执行期间被取消
@@ -685,6 +699,11 @@ export class AiTaskProcessor {
       if (!task.chapter_id) throw new Error(`Chapter task ${task.id} missing chapter_id`);
       if (!task.work_id) throw new Error(`Chapter task ${task.id} missing work_id`);
       const chapter = await manager.getRepository(ChapterEntity).findOneByOrFail({ id: task.chapter_id });
+      // 06 域 T1.4（D-3=A）：读取任务绑定 Agent 的 model_config，只提取显式配置的三个参数
+      const agent = task.agent_id
+        ? await manager.getRepository(AgentEntity).findOneBy({ id: task.agent_id, author_id: task.created_by })
+        : null;
+      const modelParams = resolveAgentModelParams(agent?.model_config);
 
       // RA-2 T05：生成前解析角色记忆注入（fail-open：关闭/无事件/异常均为空注入，不阻断生成）。
       // 解析结果写入 input_summary.memory（同任务重试已写过则跳过，不重复），并记 progress 事件。
@@ -722,7 +741,8 @@ export class AiTaskProcessor {
           knowledgeInjection: knowledge.injection,
           knowledgePromptBlock: knowledge.knowledgePromptBlock,
           subgraphPromptBlock: knowledge.subgraphPromptBlock,
-          memoryInjection: memoryInjection
+          memoryInjection: memoryInjection,
+          modelParams
         }
       };
     });

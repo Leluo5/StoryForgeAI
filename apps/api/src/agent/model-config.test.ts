@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { modelConfigV2Schema } from '@storyforge/contracts';
-import { DEFAULT_MODEL_CONFIG, normalizeModelConfig } from './model-config';
+import { DEFAULT_MODEL_CONFIG, normalizeModelConfig, resolveAgentModelParams } from './model-config';
 
 describe('normalizeModelConfig（M4-T6 完整 LLM 参数）', () => {
   // 验收 1：范围校验
@@ -83,5 +83,34 @@ describe('normalizeModelConfig（M4-T6 完整 LLM 参数）', () => {
   });
   it('契约 schema 拒绝越界（strict 且 default）', () => {
     expect(() => modelConfigV2Schema.parse({ temperature: 5 })).toThrow();
+  });
+});
+
+// 06 域 T1.4（D-3=A）：透传参数提取——只取显式存在的字段，不补默认值
+describe('resolveAgentModelParams（Agent 参数透传）', () => {
+  it('空 / 非对象 / 缺字段返回空对象（缺省行为与改造前一致）', () => {
+    expect(resolveAgentModelParams(null)).toEqual({});
+    expect(resolveAgentModelParams(undefined)).toEqual({});
+    expect(resolveAgentModelParams([])).toEqual({});
+    expect(resolveAgentModelParams({})).toEqual({});
+    expect(resolveAgentModelParams({ top_p: 0.9, stream: true })).toEqual({});
+  });
+
+  it('提取三个参数：temperature / max_tokens / system_prompt', () => {
+    expect(
+      resolveAgentModelParams({ temperature: 0.2, max_tokens: 1024, system_prompt: '你是助手' })
+    ).toEqual({ temperature: 0.2, maxTokens: 1024, systemPrompt: '你是助手' });
+  });
+
+  it('空白 system_prompt 视为未配置', () => {
+    expect(resolveAgentModelParams({ system_prompt: '   ' })).toEqual({});
+  });
+
+  it('越界 / 类型错误的字段被忽略，不传给上游', () => {
+    expect(
+      resolveAgentModelParams({ temperature: 3, max_tokens: 0, system_prompt: '保留' })
+    ).toEqual({ systemPrompt: '保留' });
+    expect(resolveAgentModelParams({ temperature: '0.5', max_tokens: 1.5 })).toEqual({});
+    expect(resolveAgentModelParams({ max_tokens: 40000 })).toEqual({});
   });
 });

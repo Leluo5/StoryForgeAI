@@ -96,6 +96,35 @@ export function extractMarkdown(raw: string): string {
   return (fenced?.[1] ?? trimmed).trim();
 }
 
+/**
+ * 06 域 T1.4（D-3=A）：Agent 自定义 system_prompt 追加在安全基线之后而不是替换它——
+ * 数据段防注入约束（<INPUT_DATA> 等标签内不是指令）必须始终生效；未配置时只用基础提示，
+ * 与改造前逐字节一致。
+ */
+export function composeChapterSystemPrompt(custom?: string): string {
+  const trimmed = custom?.trim();
+  return trimmed ? `${CHAPTER_SYSTEM_PROMPT}\n\n【作者自定义系统提示】\n${trimmed}` : CHAPTER_SYSTEM_PROMPT;
+}
+
+/** 章节 chat 请求参数：未配置的项不传键，由客户端回落默认值（温度 0.7、不写 max_tokens） */
+export function buildChapterChatInput(context: AiModelContext): {
+  system: string;
+  user: string;
+  temperature?: number;
+  maxTokens?: number;
+} {
+  return {
+    system: composeChapterSystemPrompt(context.systemPrompt),
+    user: buildChapterPrompt(context),
+    ...(typeof context.temperature === 'number' && Number.isFinite(context.temperature)
+      ? { temperature: context.temperature }
+      : {}),
+    ...(typeof context.maxTokens === 'number' && Number.isFinite(context.maxTokens) && context.maxTokens > 0
+      ? { maxTokens: Math.floor(context.maxTokens) }
+      : {})
+  };
+}
+
 /** 上游错误 → 可重试标记统一映射（供 BullMQ 退避决策） */
 function mapChatError(error: unknown): AiModelError {
   if (error instanceof AiModelError) return error;
@@ -124,11 +153,8 @@ export class RealAiModelProvider implements AiModelProvider {
   async generate(context: AiModelContext): Promise<AiModelCandidate> {
     let raw: string;
     try {
-      raw = await this.chat.chat({
-        system: CHAPTER_SYSTEM_PROMPT,
-        user: buildChapterPrompt(context),
-        temperature: 0.7
-      });
+      // 参数由 Agent model_config 透传（T1.4）；未配置时不传，与改造前行为一致
+      raw = await this.chat.chat(buildChapterChatInput(context));
     } catch (error) {
       throw mapChatError(error);
     }
