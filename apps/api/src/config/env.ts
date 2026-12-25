@@ -132,6 +132,12 @@ const envSchema = z.object({
   AI_OPENAI_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   AI_OPENAI_TIMEOUT_MS: z.coerce.number().int().positive().max(600_000).default(120_000),
   AI_OPENAI_MAX_RETRIES: z.coerce.number().int().nonnegative().max(5).default(2),
+  // M5 T04 / 06 域 T1.3：AI 任务队列并发上限（1–32，默认 8）。
+  // 收口到 env schema：越界直接启动失败，不再由进程内 helper 静默收敛；空值按未配置处理。
+  AI_TASK_QUEUE_CONCURRENCY: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().min(1).max(32).default(8)
+  ),
   // 剧情模型名可选覆盖；未配置时复用 AI_OPENAI_MODEL。
   PLOT_OPENAI_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   // 建图模型名可选覆盖；未配置时复用 AI_OPENAI_MODEL。

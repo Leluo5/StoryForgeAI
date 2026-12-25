@@ -17,6 +17,7 @@ const KEYS = [
   'CREDENTIAL_ENCRYPTION_OLD_KEYS',
   'AUTH_RATE_LIMIT_PER_MINUTE',
   'EXPERIENCE_VERIFY_RATE_LIMIT_PER_MINUTE',
+  'AI_TASK_QUEUE_CONCURRENCY',
   'NODE_ENV'
 ] as const;
 
@@ -223,5 +224,24 @@ describe('T1.2 站点凭据加密密钥（D-2=B）', () => {
     await expect(
       loadEnv({ NODE_ENV: 'test', CREDENTIAL_ENCRYPTION_KEY_VERSION: '1' })
     ).rejects.toBeDefined();
+  });
+});
+
+describe('T1.3 AI 任务队列并发上限（env 收口）', () => {
+  it('默认 8，空值按未配置处理', async () => {
+    expect((await loadEnv()).env.AI_TASK_QUEUE_CONCURRENCY).toBe(8);
+    expect((await loadEnv({ AI_TASK_QUEUE_CONCURRENCY: '' })).env.AI_TASK_QUEUE_CONCURRENCY).toBe(8);
+  });
+
+  it('显式配置生效', async () => {
+    expect((await loadEnv({ AI_TASK_QUEUE_CONCURRENCY: '6' })).env.AI_TASK_QUEUE_CONCURRENCY).toBe(6);
+    expect((await loadEnv({ AI_TASK_QUEUE_CONCURRENCY: '1' })).env.AI_TASK_QUEUE_CONCURRENCY).toBe(1);
+    expect((await loadEnv({ AI_TASK_QUEUE_CONCURRENCY: '32' })).env.AI_TASK_QUEUE_CONCURRENCY).toBe(32);
+  });
+
+  it('越界 / 非数字直接启动失败（不再静默收敛）', async () => {
+    await expect(loadEnv({ AI_TASK_QUEUE_CONCURRENCY: '0' })).rejects.toBeDefined();
+    await expect(loadEnv({ AI_TASK_QUEUE_CONCURRENCY: '999' })).rejects.toBeDefined();
+    await expect(loadEnv({ AI_TASK_QUEUE_CONCURRENCY: 'abc' })).rejects.toBeDefined();
   });
 });
