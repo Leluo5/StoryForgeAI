@@ -12,12 +12,16 @@ const KEYS = [
   'QUEUE_WORKERS_ENABLED',
   'OPS_METRICS_TOKEN',
   'EXPERIENCE_TOKEN_SECRET',
+  'CREDENTIAL_ENCRYPTION_KEY',
+  'CREDENTIAL_ENCRYPTION_KEY_VERSION',
+  'CREDENTIAL_ENCRYPTION_OLD_KEYS',
   'AUTH_RATE_LIMIT_PER_MINUTE',
   'EXPERIENCE_VERIFY_RATE_LIMIT_PER_MINUTE',
   'NODE_ENV'
 ] as const;
 
 const VALID_SECRET = 'experience-token-secret-for-unit-test-32';
+const VALID_CREDENTIAL_KEY = 'credential-encryption-key-for-unit-test-32';
 
 // 记录进程启动时的真实环境变量：本文件会清空 / 覆盖这些键来测 default 与失败路径，
 // 而 vitest 是 singleFork + isolate:false（模块图跨文件复用），若不还原，后续 e2e 文件
@@ -31,7 +35,16 @@ async function loadEnv(overrides: Partial<Record<(typeof KEYS)[number], string>>
   vi.resetModules();
   for (const key of KEYS) delete process.env[key];
   Object.assign(process.env, overrides);
-  return import('./env');
+  try {
+    return await import('./env');
+  } finally {
+    // 关键：解析失败会让 Vite 模块缓存留下 rejected module，污染同进程后续测试文件的 `import './env'`；
+    // 清理变量后重置并重新导入一次干净模块，恢复缓存（失败用例本身仍由调用方断言 rejects）。
+    for (const key of KEYS) delete process.env[key];
+    process.env.NODE_ENV = 'test';
+    vi.resetModules();
+    await import('./env');
+  }
 }
 
 afterEach(() => {
@@ -60,7 +73,8 @@ describe('M6 发布环境变量', () => {
       NODE_ENV: 'production',
       DATABASE_URL: 'postgresql://u:p@postgres:5432/storyforge',
       REDIS_URL: 'redis://redis:6379',
-      EXPERIENCE_TOKEN_SECRET: VALID_SECRET
+      EXPERIENCE_TOKEN_SECRET: VALID_SECRET,
+      CREDENTIAL_ENCRYPTION_KEY: VALID_CREDENTIAL_KEY
     });
     expect(env.DATABASE_URL).toBe('postgresql://u:p@postgres:5432/storyforge');
     expect(env.REDIS_URL).toBe('redis://redis:6379');
@@ -102,7 +116,8 @@ describe('T1.1 体验令牌密钥治理（D-4=A）', () => {
   const productionBase = {
     NODE_ENV: 'production',
     DATABASE_URL: 'postgresql://u:p@postgres:5432/storyforge',
-    REDIS_URL: 'redis://redis:6379'
+    REDIS_URL: 'redis://redis:6379',
+    CREDENTIAL_ENCRYPTION_KEY: VALID_CREDENTIAL_KEY
   } as const;
 
   it('production 缺 EXPERIENCE_TOKEN_SECRET → 启动失败且指向该变量', async () => {
@@ -142,7 +157,8 @@ describe('T1.2 认证限流配额（0 = 关闭）', () => {
       NODE_ENV: 'production',
       DATABASE_URL: 'postgresql://u:p@postgres:5432/storyforge',
       REDIS_URL: 'redis://redis:6379',
-      EXPERIENCE_TOKEN_SECRET: VALID_SECRET
+      EXPERIENCE_TOKEN_SECRET: VALID_SECRET,
+      CREDENTIAL_ENCRYPTION_KEY: VALID_CREDENTIAL_KEY
     });
     expect(production.env.AUTH_RATE_LIMIT_PER_MINUTE).toBe(10);
     expect(production.env.EXPERIENCE_VERIFY_RATE_LIMIT_PER_MINUTE).toBe(10);
@@ -156,5 +172,56 @@ describe('T1.2 认证限流配额（0 = 关闭）', () => {
     });
     expect(env.AUTH_RATE_LIMIT_PER_MINUTE).toBe(3);
     expect(env.EXPERIENCE_VERIFY_RATE_LIMIT_PER_MINUTE).toBe(0);
+  });
+});
+
+describe('T1.2 站点凭据加密密钥（D-2=B）', () => {
+  const productionBase = {
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://u:p@postgres:5432/storyforge',
+    REDIS_URL: 'redis://redis:6379',
+    EXPERIENCE_TOKEN_SECRET: VALID_SECRET
+  } as const;
+
+  it('production 缺 CREDENTIAL_ENCRYPTION_KEY → 启动失败且指向该变量（不留明文兜底）', async () => {
+    await expect(
+      loadEnv({ ...productionBase, CREDENTIAL_ENCRYPTION_KEY: '' })
+    ).rejects.toMatchObject({
+      issues: expect.arrayContaining([
+        expect.objectContaining({
+          path: ['CREDENTIAL_ENCRYPTION_KEY'],
+          message: expect.stringContaining('CREDENTIAL_ENCRYPTION_KEY')
+        })
+      ])
+    });
+  });
+
+  it('短于 32 位 → 格式校验失败（不静默接受弱密钥）', async () => {
+    await expect(
+      loadEnv({ ...productionBase, CREDENTIAL_ENCRYPTION_KEY: 'too-short-key' })
+    ).rejects.toMatchObject({
+      issues: expect.arrayContaining([expect.objectContaining({ path: ['CREDENTIAL_ENCRYPTION_KEY'] })])
+    });
+  });
+
+  it('开发/测试允许缺省（加密关闭，写入保持明文）；版本号默认 v1', async () => {
+    const dev = await loadEnv({ CREDENTIAL_ENCRYPTION_KEY: '' });
+    expect(dev.env.CREDENTIAL_ENCRYPTION_KEY).toBeUndefined();
+    expect(dev.env.CREDENTIAL_ENCRYPTION_KEY_VERSION).toBe('v1');
+    const withKey = await loadEnv({
+      NODE_ENV: 'test',
+      CREDENTIAL_ENCRYPTION_KEY: VALID_CREDENTIAL_KEY,
+      CREDENTIAL_ENCRYPTION_KEY_VERSION: 'v2',
+      CREDENTIAL_ENCRYPTION_OLD_KEYS: `v1:${VALID_CREDENTIAL_KEY}`
+    });
+    expect(withKey.env.CREDENTIAL_ENCRYPTION_KEY).toBe(VALID_CREDENTIAL_KEY);
+    expect(withKey.env.CREDENTIAL_ENCRYPTION_KEY_VERSION).toBe('v2');
+    expect(withKey.env.CREDENTIAL_ENCRYPTION_OLD_KEYS).toBe(`v1:${VALID_CREDENTIAL_KEY}`);
+  });
+
+  it('非法版本号（非 vX）启动失败', async () => {
+    await expect(
+      loadEnv({ NODE_ENV: 'test', CREDENTIAL_ENCRYPTION_KEY_VERSION: '1' })
+    ).rejects.toBeDefined();
   });
 });

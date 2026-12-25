@@ -55,6 +55,21 @@ const envSchema = z.object({
     (value) => (value === '' ? undefined : value),
     z.string().min(32).optional()
   ),
+  // ── AI 与 Agent 平台批次 1（T1.2 / D-2=B）：站点凭据应用层加密密钥 ──
+  // 只从 env 读取，长度 ≥32；NODE_ENV=production 缺失即启动失败（见下方 superRefine），不留源码默认值。
+  // 密文头部记录密钥版本，轮换期用 CREDENTIAL_ENCRYPTION_OLD_KEYS 双读（格式 vX:<secret>,vY:<secret>）。
+  CREDENTIAL_ENCRYPTION_KEY: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().min(32).optional()
+  ),
+  CREDENTIAL_ENCRYPTION_KEY_VERSION: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().regex(/^v[0-9]{1,3}$/).default('v1')
+  ),
+  CREDENTIAL_ENCRYPTION_OLD_KEYS: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().optional()
+  ),
   // ── 账号与安全批次 1（T1.2 / D-1=B）：认证面固定窗口限流（次/分钟；0 = 关闭）──
   // 覆盖 login / login-or-register / session / logout（按 IP，登录类再按邮箱账号），
   // 访问码 verify 独立配额（EXPERIENCE_VERIFY_RATE_LIMIT_PER_MINUTE）。
@@ -513,6 +528,15 @@ const envWithReleaseChecks = envSchema.superRefine((value, ctx) => {
       code: z.ZodIssueCode.custom,
       path: ['EXPERIENCE_TOKEN_SECRET'],
       message: 'EXPERIENCE_TOKEN_SECRET 在 NODE_ENV=production 时必须显式配置（≥32 位，无源码默认值）'
+    });
+  }
+  // 06 域 T1.2（D-2=B）：凭据加密密钥与体验令牌同口径——生产缺失即启动失败，
+  // 避免库内凭据退回明文或用可预测密钥加密。
+  if (!process.env.CREDENTIAL_ENCRYPTION_KEY || process.env.CREDENTIAL_ENCRYPTION_KEY.trim() === '') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['CREDENTIAL_ENCRYPTION_KEY'],
+      message: 'CREDENTIAL_ENCRYPTION_KEY 在 NODE_ENV=production 时必须显式配置（≥32 位，无源码默认值）'
     });
   }
 });
