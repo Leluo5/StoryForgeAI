@@ -182,6 +182,7 @@ import { CommentAnchorOrphan1762800003500 } from './migrations/1762800003500-com
 import { CharacterRelationTypeDisable1762800003600 } from './migrations/1762800003600-character-relation-type-disable';
 import { NotificationMentionRetire1762800003700 } from './migrations/1762800003700-notification-mention-retire';
 import { AuditLogWorkId1762800003800 } from './migrations/1762800003800-audit-log-work-id';
+import { AiTaskChannelN8n1762800003900 } from './migrations/1762800003900-ai-task-channel-n8n';
 
 export function createDataSource(
   // 优先读 process.env：env 单例在模块 import 时求值并缓存，测试进程（singleFork）里
@@ -375,7 +376,8 @@ export function createDataSource(
       CommentAnchorOrphan1762800003500,
       CharacterRelationTypeDisable1762800003600,
       NotificationMentionRetire1762800003700,
-      AuditLogWorkId1762800003800
+      AuditLogWorkId1762800003800,
+      AiTaskChannelN8n1762800003900
     ],
     migrationsTableName: 'migrations',
     synchronize: false,
