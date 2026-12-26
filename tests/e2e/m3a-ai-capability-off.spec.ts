@@ -1,7 +1,7 @@
 /**
  * 06 域 · 验收批次 B TB.3 —— 能力键关闭态回归（与批次 2 出口判据 2 互证）。
  *
- * 断言（对照 AI 与 Agent 平台规格闭环规划方案 v1.10 §4.9 TB.3 / 批次 2 判据 2）：
+ * 断言（对照 AI 与 Agent 平台规格闭环规划方案 v1.11 §4.9 TB.3 / 批次 2 判据 2）：
  *  1. AI_GENERATION 关闭：editor.aiMenu 默认关 → 章节右键 AI 组不渲染（capabilities.aiMenu=false）。
  *  2. COLLAB_AGENT 关闭：章节「创作工具」页签渲染 agent-wb-off 占位、零请求（分组树/角色/进度副作用被门控）。
  *  3. AI_WORKFLOW_RUN 关闭：工作流管理页工作流卡片无「运行」按钮。
