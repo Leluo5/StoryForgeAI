@@ -12,7 +12,9 @@ import { AuditService } from '../revision/audit.service';
 import { AiTaskService, AI_TASK_QUEUE } from './ai-task.service';
 import { AiTaskQueue } from './ai-task.queue';
 import { AiTaskProcessor, AI_RESULT_MAPPER } from './ai-task.processor';
-import { AiTaskEventBus, AI_TASK_EVENT_BUS, AiTaskSseService } from './ai-task.sse';
+import { AiTaskEventBus, AI_TASK_EVENT_BUS, AiTaskSseService, AI_TASK_EVENT_REDIS, createAiTaskRedis } from './ai-task.sse';
+import type Redis from 'ioredis';
+import { env } from '../config/env';
 import { AiResultMapper } from './ai-result.mapper';
 import { AI_MODEL_PROVIDER } from './ai-model.provider';
 import { buildAiModelProvider, resolveAiModelFromEnv } from './real-ai-model.provider';
@@ -74,7 +76,13 @@ import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
     AiTaskService,
     { provide: AI_TASK_QUEUE, useClass: AiTaskQueue },
     AiTaskProcessor,
-    AiTaskEventBus,
+    // 06 域批次 6（F-15 / D-8=A）：NODE_ENV=test 不提供 Redis → AiTaskEventBus 纯进程内（测试环境零变化）；
+    // 生产提供 Redis 连接 → 事件总线外置到 Redis Pub/Sub，多实例下 SSE 跨实例推送成立。
+    {
+      provide: AI_TASK_EVENT_REDIS,
+      useFactory: () => (process.env.NODE_ENV === 'test' ? undefined : createAiTaskRedis(env.REDIS_URL))
+    },
+    { provide: AiTaskEventBus, useFactory: (redis?: Redis) => new AiTaskEventBus(redis, true), inject: [AI_TASK_EVENT_REDIS] },
     { provide: AI_TASK_EVENT_BUS, useExisting: AiTaskEventBus },
     AiTaskSseService,
     { provide: AI_RESULT_MAPPER, useClass: AiResultMapper },
