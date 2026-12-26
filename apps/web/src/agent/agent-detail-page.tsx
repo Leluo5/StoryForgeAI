@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useState, type JSX } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import type { AgentListItem, AiToolListItem, AgentPlatform, AgentStatus } from '@storyforge/contracts';
-import { getAgentDetail, updateAgent, updateTool, DEFAULT_MODEL_CONFIG } from './agent-client';
+import type { AgentVersionSummary, AiToolListItem, AgentPlatform } from '@storyforge/contracts';
+import {
+  getAgentDetail,
+  updateAgent,
+  updateTool,
+  archiveAgent,
+  restoreAgent,
+  listAgentVersions,
+  rollbackAgent,
+  DEFAULT_MODEL_CONFIG,
+  type LooseAgentListItem
+} from './agent-client';
 import { isKnowledgeBindableAgent, splitToolsByGroup } from './knowledge-tool-binding';
 import './agent-detail-page.css';
 
@@ -12,7 +22,7 @@ const PLATFORM_LABEL: Record<AgentPlatform, string> = {
   flowise: 'Flowise（自建）'
 };
 
-function statusText(status: AgentStatus): string {
+function statusText(status: LooseAgentListItem['status']): string {
   return status === 'active' ? '启用' : '停用';
 }
 
@@ -45,7 +55,7 @@ interface ToolEdit {
  */
 export function AgentDetailPage(): JSX.Element {
   const { agentId } = useParams<{ agentId: string }>();
-  const [agent, setAgent] = useState<AgentListItem | null>(null);
+  const [agent, setAgent] = useState<LooseAgentListItem | null>(null);
   const [tools, setTools] = useState<AiToolListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -54,6 +64,12 @@ export function AgentDetailPage(): JSX.Element {
   const [editing, setEditing] = useState<string | null>(null);
   const [modelEdit, setModelEdit] = useState<ModelEdit | null>(null);
   const [toolEdit, setToolEdit] = useState<ToolEdit | null>(null);
+  // 版本历史（T3.1）
+  const [versions, setVersions] = useState<AgentVersionSummary[]>([]);
+  const [versionsLoading, setVersionsLoading] = useState(false);
+  const [pendingRollback, setPendingRollback] = useState<number | null>(null);
+  // 归档/恢复二次确认（避免误操作）
+  const [pendingArchive, setPendingArchive] = useState(false);
 
   const load = useCallback(async () => {
     if (!agentId) return;
@@ -73,6 +89,22 @@ export function AgentDetailPage(): JSX.Element {
   }, [agentId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  const loadVersions = useCallback(async () => {
+    if (!agentId) return;
+    setVersionsLoading(true);
+    try {
+      const data = await listAgentVersions(agentId);
+      setVersions(data.versions);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '版本历史加载失败');
+      setVersions([]);
+    } finally {
+      setVersionsLoading(false);
+    }
+  }, [agentId]);
+
+  useEffect(() => { void loadVersions(); }, [loadVersions]);
 
   /** 刷新详情（编辑成功后调用，保持编辑态关闭） */
   async function refresh(): Promise<void> {
@@ -156,6 +188,57 @@ export function AgentDetailPage(): JSX.Element {
     }
   }
 
+  /** 归档 Agent（二次确认） */
+  async function doArchive(): Promise<void> {
+    if (!agent || busy) return;
+    setBusy('archive');
+    setError('');
+    try {
+      await archiveAgent(agent.id);
+      setPendingArchive(false);
+      await refresh();
+      await loadVersions();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '归档失败');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** 恢复归档 Agent */
+  async function doRestore(): Promise<void> {
+    if (!agent || busy) return;
+    setBusy('restore');
+    setError('');
+    try {
+      await restoreAgent(agent.id);
+      setPendingArchive(false);
+      await refresh();
+      await loadVersions();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '恢复失败');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** 回滚到指定版本（写新版本） */
+  async function doRollback(versionNo: number): Promise<void> {
+    if (!agent || busy) return;
+    setBusy(`rollback:${versionNo}`);
+    setError('');
+    try {
+      await rollbackAgent(agent.id, versionNo);
+      setPendingRollback(null);
+      await refresh();
+      await loadVersions();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : `回滚到版本 ${versionNo} 失败`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   if (loading) return <p className="agent-detail__loading" role="status">正在加载 Agent 详情</p>;
 
   if (!agent) {
@@ -169,6 +252,7 @@ export function AgentDetailPage(): JSX.Element {
 
   const toolCount = agent.bound_tool_count ?? tools.length;
   const editingModel = editing === 'model';
+  const isArchived = agent.is_archived === true;
   // 工具按 group 分组（接口契约 §5.7.6）：知识库工具单列，角色 Agent 不出现可绑定入口
   const { writing: writingTools, knowledge: knowledgeTools } = splitToolsByGroup(tools);
   const knowledgeBindable = isKnowledgeBindableAgent(agent);
@@ -230,9 +314,11 @@ export function AgentDetailPage(): JSX.Element {
       <section className="agent-detail__header" aria-label="智能体基本信息">
         <div className="agent-detail__title-row">
           <h1 className="agent-detail__title">{agent.name}</h1>
-          <span className={`agent-detail__badge ${agent.status === 'active' ? 'agent-detail__badge--enabled' : 'agent-detail__badge--disabled'}`}>
-            {statusText(agent.status)}
-          </span>
+          {isArchived
+            ? <span className="agent-detail__badge agent-detail__badge--archived">已归档</span>
+            : <span className={`agent-detail__badge ${agent.status === 'active' ? 'agent-detail__badge--enabled' : 'agent-detail__badge--disabled'}`}>
+                {statusText(agent.status)}
+              </span>}
           {agent.is_default && <span className="agent-detail__badge agent-detail__badge--neutral">默认</span>}
         </div>
         {agent.description && <p className="agent-detail__subtitle">{agent.description}</p>}
@@ -253,6 +339,30 @@ export function AgentDetailPage(): JSX.Element {
             <span className="agent-detail__field-label">绑定工具</span>
             <span className="agent-detail__field-value">{toolCount} 个</span>
           </div>
+        </div>
+        {/* 生命周期操作（T3.1：归档/恢复，二次确认） */}
+        <div className="agent-detail__lifecycle">
+          {isArchived ? (
+            <button type="button" className="agent-detail__edit-btn" disabled={busy !== null}
+              onClick={() => { void doRestore(); }}>
+              {busy === 'restore' ? '恢复中…' : '恢复'}
+            </button>
+          ) : (
+            pendingArchive ? (
+              <span className="agent-detail__confirm">
+                确认归档此 Agent？
+                <button type="button" className="agent-detail__edit-btn agent-detail__edit-btn--danger"
+                  disabled={busy !== null} onClick={() => { void doArchive(); }}>
+                  {busy === 'archive' ? '归档中…' : '确认归档'}
+                </button>
+                <button type="button" className="agent-detail__edit-btn" disabled={busy !== null}
+                  onClick={() => setPendingArchive(false)}>取消</button>
+              </span>
+            ) : (
+              <button type="button" className="agent-detail__edit-btn agent-detail__edit-btn--danger"
+                disabled={busy !== null} onClick={() => setPendingArchive(true)}>归档</button>
+            )
+          )}
         </div>
       </section>
 
@@ -303,6 +413,58 @@ export function AgentDetailPage(): JSX.Element {
             </div>
           </div>
         )}
+      </section>
+
+      {/* 版本历史（T3.1：摘要列表 + 回滚） */}
+      <section className="agent-detail__section" aria-label="版本历史">
+        <div className="agent-detail__section-head">
+          <h2 className="agent-detail__section-title">版本历史</h2>
+          {versions.length > 0 && (
+            <button type="button" className="agent-detail__edit-btn agent-detail__edit-btn--small"
+              disabled={versionsLoading || busy !== null} onClick={() => { void loadVersions(); }}>刷新</button>
+          )}
+        </div>
+        {versionsLoading && versions.length === 0
+          ? <p className="agent-detail__empty" role="status">正在加载版本历史…</p>
+          : versions.length === 0
+            ? <p className="agent-detail__empty">暂无版本记录</p>
+            : (
+              <ul className="agent-detail__versions">
+                {versions.map((version) => {
+                  const rollingBack = busy === `rollback:${version.version_no}`;
+                  // 最新版本号即当前版本（服务端按 created_at 降序，versions[0] 为当前）
+                  const isCurrent = version.version_no === versions[0]?.version_no;
+                  return (
+                    <li key={`${version.version_no}-${version.created_at}`} className="agent-detail__version">
+                      <span className="agent-detail__version-no">v{version.version_no}</span>
+                      <span className="agent-detail__version-type">{version.change_type}</span>
+                      <span className="agent-detail__version-note">{version.note || '—'}</span>
+                      <span className="agent-detail__version-time">{formatDate(version.created_at)}</span>
+                      {!isCurrent ? (
+                        pendingRollback === version.version_no ? (
+                          <span className="agent-detail__confirm">
+                            回滚到 v{version.version_no}？
+                            <button type="button" className="agent-detail__edit-btn agent-detail__edit-btn--small"
+                              disabled={busy !== null} onClick={() => { void doRollback(version.version_no); }}>
+                              {rollingBack ? '回滚中…' : '确认'}
+                            </button>
+                            <button type="button" className="agent-detail__edit-btn agent-detail__edit-btn--small"
+                              disabled={busy !== null} onClick={() => setPendingRollback(null)}>取消</button>
+                          </span>
+                        ) : (
+                          <button type="button" className="agent-detail__edit-btn agent-detail__edit-btn--small"
+                            disabled={busy !== null || isArchived}
+                            title={isArchived ? '已归档 Agent 不可回滚' : undefined}
+                            onClick={() => setPendingRollback(version.version_no)}>回滚</button>
+                        )
+                      ) : (
+                        <span className="agent-detail__version-current">当前</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
       </section>
 
       {/* 已绑定工具列表（按写作 / 知识库分组，可编辑） */}

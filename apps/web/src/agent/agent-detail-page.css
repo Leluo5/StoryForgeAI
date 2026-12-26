@@ -266,6 +266,82 @@
   background: var(--tag-bg);
   color: var(--tag-text);
 }
+.agent-detail__badge--archived {
+  background: var(--bg-tertiary);
+  color: var(--text-tertiary);
+  border: 1px solid var(--border-color);
+}
+
+/* 生命周期操作区（T3.1） */
+.agent-detail__lifecycle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+.agent-detail__confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+}
+.agent-detail__edit-btn--danger {
+  color: var(--danger-600);
+  border-color: var(--danger-500);
+  background: var(--danger-100);
+}
+.agent-detail__edit-btn--danger:hover {
+  background: var(--danger-200, var(--bg-hover));
+}
+
+/* 版本历史（T3.1） */
+.agent-detail__versions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.agent-detail__version {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-small);
+}
+.agent-detail__version-no {
+  font-weight: var(--fw-semibold);
+  color: var(--text-primary);
+  min-width: 2.5em;
+}
+.agent-detail__version-type {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--tag-bg);
+  color: var(--tag-text);
+  font-size: var(--fs-caption);
+}
+.agent-detail__version-note {
+  flex: 1 1 auto;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-detail__version-time {
+  color: var(--text-tertiary);
+}
+.agent-detail__version-current {
+  color: var(--success-600);
+  font-weight: var(--fw-medium);
+  font-size: var(--fs-caption);
+}
 
 .agent-detail__empty {
   margin: 0;
