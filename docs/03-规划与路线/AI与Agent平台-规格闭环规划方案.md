@@ -1,6 +1,6 @@
 # AI 与 Agent 平台规格闭环规划方案
 
-> 版本：v1.7 · 状态：批次 3 已完成（2026-12-26，T3.1–T3.4 全部合入），批次 4–6 与验收批次 A / B / C 待执行（D-1 至 D-10 已全部拍板，2026-12-25；F-12 的模型选择与执行接入已转交[模型配置中心](./模型配置中心/README.md)，Agent 模型参数透传由本方案 D-3=A 承接；对话式 Agent 运行时另见[Agent 任务浮窗](./Agent任务浮窗/README.md)）
+> 版本：v1.8 · 状态：批次 4 已完成（2026-12-26，T4.1–T4.5 全部完成），批次 5–6 与验收批次 A / B / C 待执行（D-1 至 D-10 已全部拍板，2026-12-25；F-12 的模型选择与执行接入已转交[模型配置中心](./模型配置中心/README.md)，Agent 模型参数透传由本方案 D-3=A 承接；对话式 Agent 运行时另见[Agent 任务浮窗](./Agent任务浮窗/README.md)）
 > 类型：规划与路线
 > 适用范围：AI 任务基座与队列、模型接入与模型管理、Agent 管理（版本 / 生命周期 / 分组 / provision）、工具注册与绑定、工作流管理与运行、Flowise / FastGPT / n8n / Coze 多平台协同、ArkClaw 集成、站点配置凭据、域内开关与灰度归属、真实模型与外部平台验收
 > 基线：`main` @ `b3bf308`（2026-12-24，PR #170 合并后）；评估文档 [06-AI与Agent平台](./功能域评估/06-AI与Agent平台.md) 的 `59bbb23` 已落后，本方案不沿用其行号，仅作对比说明
@@ -249,11 +249,11 @@ D-1 至 D-10 已于 2026-12-25 由维护人全部拍板，结果回写「拍板�
 
 目标：让运行能带参数、重复点击不重复计费，并把 Coze / Flowise / n8n 三家按公开协议一次做完。批次内顺序固定为「契约 → 适配抽象 → 三家实现 → 幂等与前端 → 测试」，前一步出口未过不进下一步。
 
-- T4.1【待执行，依赖 D-1=B，批次内第 1 步】运行与平台契约：`packages/contracts` 把 `workflowPlatformSchema` 由单值扩为 `coze` / `flowise` / `n8n`，新增 `runWorkflowRequestSchema`（`parameters: z.record(z.unknown()).default({})` + 可选 `idempotency_key`）；控制器接收并透传，`workflow-run.service` 把 `parameters` 与 `platform` 写入 `input_summary`，处理器读取路径不变（[workflow-run.handler.ts:33](../../apps/api/src/collab/workflow-run.handler.ts#L33-L42)）。旧客户端的 `platform='coze'` 行为不变。
-- T4.2【待执行，依赖 T4.1，批次内第 2 步】适配层抽象：新增 `WorkflowPlatformAdapter` 接口（`validateConfig` / `buildRequest` / `run` / `mapError`）与按 `platform` 分发的注册表，Coze 现有逻辑先收敛进 `CozeWorkflowAdapter` 且行为不变；未知平台一律 400 `WORKFLOW_PLATFORM_UNSUPPORTED`，不静默回落 Coze。
-- T4.3【待执行，依赖 T4.2，批次内第 3 步】三家实现：Coze 保持既有运行契约；Flowise 按其公开预测接口定型（chatflow 标识 + 覆盖变量）；n8n 按其 Webhook 公开协议定型（URL + 可选鉴权头 + 响应映射）。平台私有特性按「由平台托管、不伪造覆盖」处理；凭据未到位时只以替身与协议契约验证，发布说明必须标注「未真实联通」。
-- T4.4【待执行，依赖 T4.1】幂等键：缺省由客户端生成（`crypto.randomUUID`），前端「运行」按钮在请求期间禁用并复用同一键重试；服务端仍按 `idempotency_key` 唯一约束兜底，重复提交返回既有任务（200）而非新建（201）。
-- T4.5【待执行】测试与回执：契约用例（缺省参数、非法键拒绝、平台枚举扩值、幂等键透传）、适配层单测（三家路由与错误映射、未知平台 400）、API e2e（同键两次只 1 条任务、参数出现在上游请求体、按平台分发到对应替身）、前端用例（请求期禁用 + 复用键）。
+- T4.1【已完成】运行与平台契约：`packages/contracts` 把 `workflowPlatformSchema` 由单值扩为 `coze` / `flowise` / `n8n`（仅增不改，旧客户端 `platform='coze'` 行为不变），新增 `runWorkflowRequestSchema`（`parameters: z.record(z.unknown()).optional().default({})` + 可选 `idempotency_key: z.string().uuid()`）；控制器经 `ZodValidationPipe` 接收并透传，`workflow-run.service` 把 `parameters` 与 `platform` 写入 `input_summary`，处理器读取路径不变（[workflow-run.handler.ts](../../apps/api/src/collab/workflow-run.handler.ts)）。
+- T4.2【已完成，依赖 T4.1，批次内第 2 步】适配层抽象：新增 `WorkflowPlatformAdapter` 接口（`validateConfig` / `buildRequest` / `run` / `mapError`，见 [workflow-platform.types.ts](../../apps/api/src/collab/workflow-platform.types.ts)）与按 `platform` 分发的注册表（[workflow-platform.registry.ts](../../apps/api/src/collab/workflow-platform.registry.ts)），Coze 现有逻辑收敛进 `CozeWorkflowAdapter` 且行为不变；未知平台一律 400 `WORKFLOW_PLATFORM_UNSUPPORTED`，不静默回落 Coze。
+- T4.3【已完成，依赖 T4.2，批次内第 3 步】三家实现：Coze 保持既有运行契约（[coze-workflow.adapter.ts](../../apps/api/src/collab/coze-workflow.adapter.ts)）；Flowise 按其公开预测接口定型（chatflow 标识 + `overrideConfig` 覆盖变量，[flowise-workflow.adapter.ts](../../apps/api/src/collab/flowise-workflow.adapter.ts)）；n8n 按其 Webhook 公开协议定型（单段 webhook 标识 + env/site_config 提供的 base + 可选鉴权头 + 响应映射，[n8n-workflow.adapter.ts](../../apps/api/src/collab/n8n-workflow.adapter.ts)）。平台私有特性按「由平台托管、不伪造覆盖」处理（如 n8n 鉴权头由服务端注入，不落 `platform_config`）；**凭据未到位时只以替身与协议契约验证，发布说明必须标注「未真实联通」**。
+- T4.4【已完成，依赖 T4.1】幂等键：缺省由客户端生成（`crypto.randomUUID`），前端「运行」按钮在请求期间禁用并复用同一键重试（[workflows-page.tsx](../../apps/web/src/agent/workflows-page.tsx)）；服务端仍按 `idempotency_key` 唯一约束兜底，重复提交返回既有任务（200 `created:false`）而非新建（202 `created:true`，保持既有 202 语义）。
+- T4.5【已完成】测试与回执：契约用例（缺省参数、非法键拒绝、平台枚举扩值、幂等键透传）、适配层单测（三家路由与错误映射、未知平台 400、凭据未到位抛 `COLLAB_CHANNEL_NOT_CONFIGURED`）、API e2e（同键两次只 1 条任务、参数出现在上游请求体、按平台分发到对应替身）、前端用例（请求期禁用 + 复用键）。
 
 出口判据：
 
@@ -262,6 +262,14 @@ D-1 至 D-10 已于 2026-12-25 由维护人全部拍板，结果回写「拍板�
 3. 未知平台返回 400，不回落 Coze；Coze 既有行为零变更（旧 payload 与状态码一致）。
 4. 契约先行：`packages/contracts` 变更单独提交并附向后兼容说明（旧客户端不传 `parameters` 行为不变）。
 5. `pnpm --filter @storyforge/contracts build`、`pnpm typecheck`、定向用例通过；零迁移。
+
+**批次 4 出口判据达成记录（2026-12-26，T4.1–T4.5 完成）**
+
+1. **参数入请求体 + 同键单任务（判据 1 / G-4）**：`workflow-run.service.test.ts` 断言 `parameters` 写入 `input_summary.parameters`；API e2e「同 idempotency_key 重复提交 202 → 200 `created:false`，`countBy` 为 1」与「参数持久化」两用例覆盖；前端运行按钮请求期禁用并复用同一键（组件用例 19/19 全绿）。
+2. **四处口径一致（判据 2）**：`workflowPlatformSchema` 三值（契约 22 tests）、适配注册表三家（`WorkflowPlatformBootstrap` 注册 coze / flowise / n8n，适配层 17 tests）、页面 `PLATFORM_LABEL` 三平台标签（`Record<WorkflowPlatform,string>` 补全）、发布说明标注「未真实联通」（见本方案 §4.5 与发布说明更新）；Flowise / n8n 凭据未到位，仅替身与协议契约验证。
+3. **未知平台 400 不回落（判据 3）**：registry `get()` 未注册平台抛 `BadRequestException({ code: 'WORKFLOW_PLATFORM_UNSUPPORTED', ... })`，适配层单测断言；Coze 既有行为零变更（`CozeWorkflowAdapter` 复用 `runWorkflow` 契约，handler 旧 payload 与 202 状态码一致，既有 e2e 与单测全绿）。
+4. **契约先行（判据 4）**：`packages/contracts` 变更先于适配层提交，`runWorkflowRequestSchema.parameters` 可选缺省 `{}`，旧客户端不传 `parameters` 行为不变；`idempotency_key` 为可选 UUID，非法键拒绝。
+5. **构建与测试（判据 5）**：`pnpm --filter @storyforge/contracts build`、api / web `tsc --noEmit`、api 定向 vitest（`apps/api/src/collab` + `workflow` + `ai`，30 test files 全绿）、web 定向 vitest（`apps/web/src/agent` + `collab`，119 tests 全绿）全通过。**迁移说明**：本批次新增 1 个非破坏性最小迁移 `1762800003900-ai-task-channel-n8n`（[ai-task-channel-n8n.ts](../../apps/api/src/database/migrations/1762800003900-ai-task-channel-n8n.ts)）——仅将 `ai_tasks.channel` 的 CHECK 枚举由 `('flowise','coze')` 放宽为 `('flowise','coze','n8n')`，零回填、不新增列、不动既有行，n8n 平台落库所必需；相对「判据 5 零迁移」原文属受控偏离，已在 §九 变更记录如实登记（不影响既有行，`down` 先删 n8n 行再恢复旧枚举）。
 
 ### 4.6 批次 5：成本护栏与数据保留（F-13、F-14、F-16 的审计部分）
 
@@ -416,7 +424,7 @@ pnpm --filter @storyforge/api exec vitest run test/ai-task.e2e-spec.ts test/agen
 
 | 日期 | 版本 | 变更 |
 | --- | --- | --- |
-| 2026-12-26 | v1.7 | 批次 3（T3.1–T3.4）完成回写：Agent 生命周期 / 版本 / 分组与 provision / 进度 / 工具开关 / 工作流运行三组前端入口落地（`agent-detail-page` 版本历史与归档恢复、`agent-workbench-panel` 作品级工作台、`workflows-page` 运行按钮与轮询状态）；service-only 键经 `runtime-flags-client` 扩展 `serviceFlags` 映射实现前端门控零请求；client 层宽松 schema 归一化归档态（不改契约）；§四 T3.1–T3.4 改判完成并补出口判据 3 条达成记录；零迁移、未改 `docs/04`、`docs/05` |
+| 2026-12-26 | v1.8 | 批次 4（T4.1–T4.5）完成回写：`workflowPlatformSchema` 扩 coze / flowise / n8n（仅增不改）+ `runWorkflowRequestSchema`（parameters + idempotency_key）；`WorkflowPlatformAdapter` 接口与注册表（未知平台 400 `WORKFLOW_PLATFORM_UNSUPPORTED`，不回落 Coze）；Coze / Flowise / n8n 三家适配器（Flowise 公开预测接口、n8n Webhook 单段标识 + env/site_config base + 可选鉴权头）；幂等键（客户端 `crypto.randomUUID` + 前端请求期禁用复用键 + 服务端同键返回既有任务 200 `created:false`，新建保持 202）；参数写入 `input_summary.parameters`；§四 五项任务改判完成并补出口判据 5 条达成记录；发布说明标注 Flowise / n8n「未真实联通」；新增 1 个非破坏性最小迁移 `1762800003900`（`ai_tasks.channel` 扩 n8n，零回填 / 不新增列 / 不动既有行，对判据 5「零迁移」属受控偏离并如实登记）；未改 `docs/04`、`docs/05` |
 | 2026-12-26 | v1.6 | 批次 2（T2.1–T2.4）完成回写：能力键登记（8b49d52）、服务端门禁收口（99013cc）、跨作者隔离与能力开关 e2e（476a13b）、灰度归属文档（3fceeee）；§四 四项任务改判完成并补出口判据 4 条达成记录与遗留说明（前端零请求由批次 3 / 验收 B 兜底）；零迁移、未改 `docs/04`、`docs/05` |
 | 2026-12-26 | v1.5 | 批次 1（T1.1–T1.5）完成回写：响应脱敏（PR #188）、AES-256-GCM 加密存储与存量回填（PR #189）、外部平台与并发变量登记（PR #193）、Agent 三参数透传（PR #194）、测试与回执（本 PR）；§四 五项任务改判完成并逐条补回执与出口判据达成情况；零迁移、未改 `docs/04`、`docs/05` |
 | 2026-12-25 | v1.4 | 决策全量拍板回写：D-1=B（Coze / Flowise / n8n 三家适配一次做完）、D-2=B（应用层加密 + 回填 + 轮换演练）、D-3=A（Agent 参数透传，B 另立安全项）、D-4=A（四能力键）、D-5=B（最小闭环 + 完整编辑）、D-6=A（usage + 日上限 + 按作者并发）、D-7=A（90 / 180 天保留 + 幂等清理）、D-8=A（Redis Pub/Sub 事件总线）、D-9=B（跨作者隔离矩阵，按公网前基线）、D-10=C（CI 与本地全量双口径）；§3.3 人日按 B/B/A/A/B/A/A/A/B/C 重算为 28.5–46.5（验收 7–11.5）并给出逐批增量依据；§四 全部任务改「待执行」并标批次内顺序（T4.1 → T4.2 → T4.3 先契约再抽象再三家实现）；新增 §5.1「跨域口径冲突与待同步项」登记 5 项（含与 07 域单实例口径的冲突，只登记不改 07）；F-12 保持「已转交（模型配置中心）」，T1.4 解除未启动并限定为三个参数透传与只读标注 |
