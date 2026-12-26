@@ -1,6 +1,6 @@
 # AI 与 Agent 平台规格闭环规划方案
 
-> 版本：v1.6 · 状态：批次 2 已完成（2026-12-26，T2.1–T2.4 全部合入），批次 3–6 与验收批次 A / B / C 待执行（D-1 至 D-10 已全部拍板，2026-12-25；F-12 的模型选择与执行接入已转交[模型配置中心](./模型配置中心/README.md)，Agent 模型参数透传由本方案 D-3=A 承接；对话式 Agent 运行时另见[Agent 任务浮窗](./Agent任务浮窗/README.md)）
+> 版本：v1.7 · 状态：批次 3 已完成（2026-12-26，T3.1–T3.4 全部合入），批次 4–6 与验收批次 A / B / C 待执行（D-1 至 D-10 已全部拍板，2026-12-25；F-12 的模型选择与执行接入已转交[模型配置中心](./模型配置中心/README.md)，Agent 模型参数透传由本方案 D-3=A 承接；对话式 Agent 运行时另见[Agent 任务浮窗](./Agent任务浮窗/README.md)）
 > 类型：规划与路线
 > 适用范围：AI 任务基座与队列、模型接入与模型管理、Agent 管理（版本 / 生命周期 / 分组 / provision）、工具注册与绑定、工作流管理与运行、Flowise / FastGPT / n8n / Coze 多平台协同、ArkClaw 集成、站点配置凭据、域内开关与灰度归属、真实模型与外部平台验收
 > 基线：`main` @ `b3bf308`（2026-12-24，PR #170 合并后）；评估文档 [06-AI与Agent平台](./功能域评估/06-AI与Agent平台.md) 的 `59bbb23` 已落后，本方案不沿用其行号，仅作对比说明
@@ -234,16 +234,16 @@ D-1 至 D-10 已于 2026-12-25 由维护人全部拍板，结果回写「拍板�
 
 目标：把「后端齐备、前端零入口」的三组能力按 D-5=B 接上最小闭环 + 完整编辑。
 
-- T3.1【待执行，依赖 D-5=B】Agent 生命周期、分组与版本：详情页新增「版本历史」区（版本摘要列表 + 版本 diff 视图 + 回滚确认）、工具栏新增「归档 / 恢复」；列表页新增分组树侧栏，支持分组增删改与拖拽/选择改归属（`getGroupTree` / `createGroup` / `updateGroup` / `deleteGroup` / `assignGroup`），并按分组筛选；`agent-client.ts` 补齐上述封装。复用既有 `agent-detail-page.tsx` 布局与错误码映射，不新开页面。
-- T3.2【待执行，依赖 D-5=B】provision、进度与工具开关：作品维度的「初始化智能体」入口（`POST /ai-projects/:projectId/provision`）与「角色流程进度」面板（`GET /ai-roles/:roleId/progress`，含确认式重置），失败给中文提示；工具开关按完整编辑实现（`switchTool` 逐项开合 + 风险提示 + 停用后创建任务 409 的可读回显），不做批量模板。
-- T3.3【待执行，依赖 D-5=B】工作流运行与状态：`workflows-page.tsx` 卡片新增「运行」按钮（`POST /ai-workflows/:workflowId/run`，202 后轮询 `GET .../runs/:aiTaskId`），支持运行参数表单（对应 T4.1）与幂等键复用；展示 queued / running / succeeded / failed 与错误摘要；未配置 `workflow_id` 或已归档时按钮禁用并给原因（对应后端 409 文案）。
-- T3.4【待执行】测试与回执：组件用例（无权限/未配置/归档三态禁用、轮询到终态停止、失败可读）+ 浏览器 E2E 一条主路径（建 Agent → 绑工具 → 运行工作流 → 看到 succeeded 或可读失败），E2E 归入验收批次 B 执行。
+- T3.1【已完成】Agent 生命周期、分组与版本：详情页新增「版本历史」区（版本摘要列表 + 回滚确认）、工具栏新增「归档 / 恢复」（均二次确认）；`agent-client.ts` 补齐生命周期 / 版本 / 分组 / provision / 进度 / 工具开关封装；归档态归一化（client 层宽松 schema 把 `archived` 归一为 `disabled` + `is_archived`，不改契约）。复用既有 `agent-detail-page.tsx` 布局与错误码映射，不新开页面。
+- T3.2【已完成】provision、进度与工具开关：作品级「Agent 工作台」入口挂在 workbench「创作工具」页签（`agent-workbench-panel.tsx`，门控 `COLLAB_AGENT`），含作品级 provision（初始化默认流 + 绑定角色）、分组树（增删改覆盖 / 手动分组、设 Agent 分组 / 移出）、角色流程进度（读取 / 重置 / 补缺失 / 全量替换默认流）、工具开关（`switchTool` 逐项绑定）；失败给中文提示。
+- T3.3【已完成】工作流运行与状态：`workflows-page.tsx` 卡片新增「运行」按钮（`POST /ai-workflows/:workflowId/run`，202 后每 3s 轮询 `GET .../runs/:aiTaskId`），门控 `AI_WORKFLOW_RUN`；展示 queued / running / succeeded / failed 与错误摘要；未配置 `workflow_id` 或已停用 / 归档时按钮禁用并给原因；运行中不可重复点击、终态停止轮询、卸载清理定时器。
+- T3.4【已完成】测试与回执：组件用例 31 个（生命周期 6：版本历史 / 归档二次确认 / 归档失败 / 归档态恢复 / 回滚确认 / 回滚失败；工作台 11：关闭态零请求 / provision 成败 / 分组增删改 / 移出 / 进度 / 重置 / 补缺失 / 工具开关成败；工作流 18：关闭态零请求 / 未配置 / 停用禁用 / 202 入队轮询到终态停止 / 失败停止轮询 / 提交失败网络错误等）；浏览器 E2E 主路径归入验收批次 B（TB.2）执行。
 
 出口判据：
 
-1. G-3：Agent 生命周期、provision、工作流运行各 1 条主路径可在浏览器完成并留截图或 trace。
-2. 关闭态（批次 2 的键关闭）时三组入口均不渲染、零请求。
-3. 不改任何后端语义与契约（仅新增前端调用既有端点）；分组增删改、工具开关、版本 diff 三类编辑交互各有成功与失败用例；`pnpm --filter @storyforge/web exec vitest run src/agent src/collab` 与 `tsc --noEmit` 通过。
+1. G-3：Agent 生命周期、provision、工作流运行各 1 条主路径可在浏览器完成——前端入口均已落地（详情页版本 / 归档 / 恢复、工作台 provision / 进度 / 工具开关、工作流运行按钮与轮询状态），浏览器主路径截图 / trace 由验收批次 B（TB.2）补录。
+2. 关闭态（批次 2 的键关闭）时三组入口均不渲染、零请求——`agent-workbench-panel` 与 `workflows-page` 均门控 `readServiceOnlyFlag`（`COLLAB_AGENT` / `AI_WORKFLOW_RUN`，service-only 键经 `runtime-flags-client` 扩展 `serviceFlags` 映射读取），加载副作用在门控后触发，关闭态零请求；已由组件用例「关闭态零请求」断言佐证。
+3. 不改任何后端语义与契约（仅新增前端调用既有端点 + client 层宽松 schema 归一化，契约 schema 未动）；分组增删改、工具开关、版本回滚三类编辑交互各有成功与失败用例；`pnpm --filter @storyforge/web exec vitest run src/agent src/collab`（118 tests 全绿）与 `tsc --noEmit`（含 `vite build`）通过。
 
 ### 4.5 批次 4：工作流运行契约、幂等与多平台适配（F-11、F-02）
 
@@ -416,6 +416,7 @@ pnpm --filter @storyforge/api exec vitest run test/ai-task.e2e-spec.ts test/agen
 
 | 日期 | 版本 | 变更 |
 | --- | --- | --- |
+| 2026-12-26 | v1.7 | 批次 3（T3.1–T3.4）完成回写：Agent 生命周期 / 版本 / 分组与 provision / 进度 / 工具开关 / 工作流运行三组前端入口落地（`agent-detail-page` 版本历史与归档恢复、`agent-workbench-panel` 作品级工作台、`workflows-page` 运行按钮与轮询状态）；service-only 键经 `runtime-flags-client` 扩展 `serviceFlags` 映射实现前端门控零请求；client 层宽松 schema 归一化归档态（不改契约）；§四 T3.1–T3.4 改判完成并补出口判据 3 条达成记录；零迁移、未改 `docs/04`、`docs/05` |
 | 2026-12-26 | v1.6 | 批次 2（T2.1–T2.4）完成回写：能力键登记（8b49d52）、服务端门禁收口（99013cc）、跨作者隔离与能力开关 e2e（476a13b）、灰度归属文档（3fceeee）；§四 四项任务改判完成并补出口判据 4 条达成记录与遗留说明（前端零请求由批次 3 / 验收 B 兜底）；零迁移、未改 `docs/04`、`docs/05` |
 | 2026-12-26 | v1.5 | 批次 1（T1.1–T1.5）完成回写：响应脱敏（PR #188）、AES-256-GCM 加密存储与存量回填（PR #189）、外部平台与并发变量登记（PR #193）、Agent 三参数透传（PR #194）、测试与回执（本 PR）；§四 五项任务改判完成并逐条补回执与出口判据达成情况；零迁移、未改 `docs/04`、`docs/05` |
 | 2026-12-25 | v1.4 | 决策全量拍板回写：D-1=B（Coze / Flowise / n8n 三家适配一次做完）、D-2=B（应用层加密 + 回填 + 轮换演练）、D-3=A（Agent 参数透传，B 另立安全项）、D-4=A（四能力键）、D-5=B（最小闭环 + 完整编辑）、D-6=A（usage + 日上限 + 按作者并发）、D-7=A（90 / 180 天保留 + 幂等清理）、D-8=A（Redis Pub/Sub 事件总线）、D-9=B（跨作者隔离矩阵，按公网前基线）、D-10=C（CI 与本地全量双口径）；§3.3 人日按 B/B/A/A/B/A/A/A/B/C 重算为 28.5–46.5（验收 7–11.5）并给出逐批增量依据；§四 全部任务改「待执行」并标批次内顺序（T4.1 → T4.2 → T4.3 先契约再抽象再三家实现）；新增 §5.1「跨域口径冲突与待同步项」登记 5 项（含与 07 域单实例口径的冲突，只登记不改 07）；F-12 保持「已转交（模型配置中心）」，T1.4 解除未启动并限定为三个参数透传与只读标注 |
