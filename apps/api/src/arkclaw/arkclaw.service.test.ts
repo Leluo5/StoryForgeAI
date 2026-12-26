@@ -37,7 +37,7 @@ describe('ArkClawService', () => {
     const service = new ArkClawService(endpoint, fetchMock);
 
     await expect(service.chat('请介绍自己')).resolves.toEqual({ answer: '第一段\n第二段' });
-    const [calledUrl, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [calledUrl, init] = fetchMock.mock.calls.at(0)! as [string, RequestInit];
     const body = JSON.parse(String(init.body));
     expect(calledUrl).toBe(endpoint);
     expect(init.method).toBe('POST');
@@ -106,5 +106,61 @@ describe('ArkClawService', () => {
     const error = await pending;
     expect(error.getStatus()).toBe(504);
     expect(error.message).toBe('ArkClaw 调用超时，请稍后手动重试');
+  });
+
+  describe('06 域批次 5 T5.4 审计', () => {
+    function makeAudit() {
+      const calls: Array<{ action: string; detail: Record<string, unknown> }> = [];
+      const audit = {
+        record: vi.fn(async (_actor: string | null, action: string, _type: string, _id: string | null, detail: Record<string, unknown>) => {
+          calls.push({ action, detail });
+        })
+      };
+      return { audit, calls };
+    }
+
+    it('成功写一条 succeeded 审计（只记长度与状态码，不记正文）', async () => {
+      const { audit, calls } = makeAudit();
+      const fetchMock = vi.fn().mockResolvedValue(jsonResponse(completed([{ kind: 'text', text: '答案' }])));
+      const service = new ArkClawService(endpoint, fetchMock, undefined, audit);
+      await service.chat('请介绍自己', 'author-1');
+      expect(calls).toHaveLength(1);
+      expect(calls.at(0)!.action).toBe('arkclaw_chat_succeeded');
+      expect(calls.at(0)!.detail).toEqual({ status: 'ok', input_length: 5 });
+    });
+
+    it.each([
+      ['连接失败', () => vi.fn().mockRejectedValue(new TypeError('fetch failed')), 'connect'],
+      ['上游 401', () => vi.fn().mockResolvedValue(jsonResponse({}, 401)), 'http_401']
+    ])('失败路径写一条 failed 审计（%s）', async (_name, makeFetch, expectedStatus) => {
+      const { audit, calls } = makeAudit();
+      const service = new ArkClawService(endpoint, makeFetch(), undefined, audit);
+      await expect(service.chat('问题', 'author-1')).rejects.toBeInstanceOf(HttpException);
+      expect(calls).toHaveLength(1);
+      expect(calls.at(0)!.action).toBe('arkclaw_chat_failed');
+      expect(calls.at(0)!.detail).toEqual({ status: expectedStatus, input_length: 2 });
+    });
+
+    it('超时写 failed（status=timeout）', async () => {
+      vi.useFakeTimers();
+      const { audit, calls } = makeAudit();
+      const fetchMock = vi.fn((_url: URL | RequestInfo, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      }));
+      const pending = capture(new ArkClawService(endpoint, fetchMock, 1000, audit).chat('问题', 'author-1'));
+      await vi.advanceTimersByTimeAsync(1000);
+      const error = await pending;
+      expect(error.getStatus()).toBe(504);
+      expect(calls).toHaveLength(1);
+      expect(calls.at(0)!.action).toBe('arkclaw_chat_failed');
+      expect(calls.at(0)!.detail).toEqual({ status: 'timeout', input_length: 2 });
+    });
+
+    it('审计失败静默，不阻断主流程', async () => {
+      const audit = { record: vi.fn(async () => { throw new Error('audit down'); }) };
+      const fetchMock = vi.fn().mockResolvedValue(jsonResponse(completed()));
+      const service = new ArkClawService(endpoint, fetchMock, undefined, audit);
+      await expect(service.chat('问题', 'author-1')).resolves.toEqual({ answer: '完整回答' });
+    });
   });
 });

@@ -37,6 +37,6 @@ export class ArkClawController {
     if (!enabled) {
       throw new NotFoundException({ code: 'ARKCLAW_DISABLED', message: 'ArkClaw 问答功能未开启' });
     }
-    return ok(request, await this.arkClaw.chat(input.message));
+    return ok(request, await this.arkClaw.chat(input.message, request.author.id));
   }
 }
