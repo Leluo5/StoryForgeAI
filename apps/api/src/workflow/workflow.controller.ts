@@ -12,19 +12,23 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UseGuards
 } from '@nestjs/common';
+import type { Response } from 'express';
 import type {
   CreateWorkflowRequest,
   UpdateWorkflowRequest,
   ArchiveWorkflowRequest,
-  RollbackWorkflowRequest
+  RollbackWorkflowRequest,
+  RunWorkflowRequest
 } from '@storyforge/contracts';
 import {
   createWorkflowRequestSchema,
   updateWorkflowRequestSchema,
   archiveWorkflowRequestSchema,
-  rollbackWorkflowRequestSchema
+  rollbackWorkflowRequestSchema,
+  runWorkflowRequestSchema
 } from '@storyforge/contracts';
 import { SessionGuard } from '../auth/session.guard';
 import { CsrfGuard } from '../auth/csrf.guard';
@@ -179,14 +183,24 @@ export class WorkflowController {
     );
   }
 
-  // ── 运行工作流（M4-T7）：创建 ai-task（scope=workflow_run）并入队，202 返回 aiTaskId ──
+  // ── 运行工作流（M4-T7 / 批次 4）：创建 ai-task（scope=workflow_run）并入队 ──
+  // 幂等（T4.4）：新建返回 202（既有语义），同 idempotency_key 重复提交返回既有任务（HTTP 200）。
 
   @Post('ai-workflows/:workflowId/run')
-  @HttpCode(HttpStatus.ACCEPTED)
   @UseGuards(CsrfGuard)
-  async runWorkflow(@Req() request: AuthenticatedRequest, @Param('workflowId') workflowId: string) {
+  async runWorkflow(
+    @Req() request: AuthenticatedRequest,
+    @Param('workflowId') workflowId: string,
+    @Body(new ZodValidationPipe(runWorkflowRequestSchema)) body: RunWorkflowRequest,
+    @Res({ passthrough: true }) response: Response
+  ) {
     await this.assertWorkflowRunEnabled(request.author.id);
-    return ok(request, await this.runService.runWorkflow(request.author.id, workflowId));
+    const result = await this.runService.runWorkflow(request.author.id, workflowId, {
+      parameters: body.parameters,
+      ...(body.idempotency_key ? { idempotencyKey: body.idempotency_key } : {})
+    });
+    response.status(result.created ? HttpStatus.ACCEPTED : HttpStatus.OK);
+    return ok(request, { aiTaskId: result.aiTaskId, created: result.created });
   }
 
   // ── 查询运行状态（M4-T7） ──

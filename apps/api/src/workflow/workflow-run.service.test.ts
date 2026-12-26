@@ -69,7 +69,8 @@ describe('WorkflowRunService', () => {
     expect(task!.input_summary).toEqual({
       workflow_id: wf.id,
       platform: wf.platform,
-      platform_config: { workflow_id: 'wf-upstream-001', workspace_id: 'ws-1' }
+      platform_config: { workflow_id: 'wf-upstream-001', workspace_id: 'ws-1' },
+      parameters: {}
     });
     expect(enqueued).toEqual([aiTaskId]);
   });
@@ -100,6 +101,30 @@ describe('WorkflowRunService', () => {
       workflow_id: 'wf-upstream-001',
       workspace_id: 'ws-1'
     });
+  });
+
+  it('persists run parameters into input_summary（T4.4 出口判据 2）', async () => {
+    const wf = await workflowService.createWorkflow(fixture.authorId, makeCreateInput('参数流', { workflow_id: 'wf-upstream-001' }));
+    const { aiTaskId } = await runService.runWorkflow(fixture.authorId, wf.id, {
+      parameters: { role_id: 'role-1', chapter_no: 3 }
+    });
+    const task = await fixture.dataSource.getRepository(AiTaskEntity).findOneBy({ id: aiTaskId });
+    expect(task!.input_summary.parameters).toEqual({ role_id: 'role-1', chapter_no: 3 });
+  });
+
+  it('同 idempotency_key 重复提交返回既有任务不新建（T4.4 幂等）', async () => {
+    const wf = await workflowService.createWorkflow(fixture.authorId, makeCreateInput('幂等流', { workflow_id: 'wf-upstream-001' }));
+    const key = '5b3f1a2e-9c4d-4e6f-8a1b-2c3d4e5f6a7b';
+    const first = await runService.runWorkflow(fixture.authorId, wf.id, { idempotencyKey: key });
+    expect(first.created).toBe(true);
+    const second = await runService.runWorkflow(fixture.authorId, wf.id, { idempotencyKey: key });
+    expect(second.created).toBe(false);
+    expect(second.aiTaskId).toBe(first.aiTaskId);
+    // 只入队一次（首建）；幂等命中不入队
+    expect(enqueued).toEqual([first.aiTaskId]);
+    const count = await fixture.dataSource.getRepository(AiTaskEntity)
+      .countBy({ idempotency_key: key });
+    expect(count).toBe(1);
   });
 
   it('rejects running a workflow owned by another author with 404', async () => {

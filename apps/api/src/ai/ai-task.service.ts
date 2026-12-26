@@ -471,7 +471,7 @@ export class AiTaskService {
    */
   createWorkflowRunTask(
     authorId: string,
-    input: { workflowId: string; workId: string | null; platform: string; platformConfig: Record<string, unknown>; idempotencyKey: string }
+    input: { workflowId: string; workId: string | null; platform: string; platformConfig: Record<string, unknown>; idempotencyKey: string; parameters: Record<string, unknown> }
   ): Promise<{ task: AiTask; created: boolean }> {
     return this.dataSource.transaction(async (manager) => {
       const defaultAgent = await this.agentService.ensureDefaultAgent(authorId);
@@ -493,7 +493,8 @@ export class AiTaskService {
       task.input_summary = {
         workflow_id: input.workflowId,
         platform: input.platform,
-        platform_config: input.platformConfig
+        platform_config: input.platformConfig,
+        parameters: input.parameters
       };
       task.base_version = 0;
       task.status = 'queued';

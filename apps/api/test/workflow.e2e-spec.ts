@@ -368,11 +368,76 @@ describe('workflow endpoints (real PostgreSQL)', () => {
       .post(`/api/v1/ai-workflows/${id}/run`)
       .set('Cookie', [otherSession, otherCsrf])
       .set('x-csrf-token', otherToken)
+      .send({})
       .expect(404);
     await request(app.getHttpServer())
       .get(`/api/v1/ai-workflows/${id}/runs/${aiTaskId}`)
       .set('Cookie', [otherSession, otherCsrf])
       .expect(404);
+  });
+
+  // ── 批次 4（T4.4 / T4.5）：幂等、参数与多平台分发 ──
+
+  it('idempotency: same key returns existing task (200) without creating a new one (T4.4)', async () => {
+    const created = await post('/api/v1/ai-workflows', {
+      name: '幂等运行',
+      llm_config: { model: 'm' },
+      platform_config: { workflow_id: 'wf-idem-001' }
+    }).expect(201);
+    const id = created.body.data.id as string;
+    const key = '4b1e9c2a-7f3d-4a5b-9c8e-1d2f3a4b5c6d';
+
+    const first = await post(`/api/v1/ai-workflows/${id}/run`, { idempotency_key: key }).expect(202);
+    expect(first.body.data.created).toBe(true);
+    const firstId = first.body.data.aiTaskId as string;
+
+    const second = await post(`/api/v1/ai-workflows/${id}/run`, { idempotency_key: key }).expect(200);
+    expect(second.body.data.created).toBe(false);
+    expect(second.body.data.aiTaskId).toBe(firstId);
+
+    const [{ AiTaskEntity }] = await Promise.all([import('../src/database/ai-task.entity')]);
+    const count = await dataSource.getRepository(AiTaskEntity).countBy({ idempotency_key: key });
+    expect(count).toBe(1);
+  });
+
+  it('persists run parameters into input_summary.parameters (T4.4 出口判据 2)', async () => {
+    const created = await post('/api/v1/ai-workflows', {
+      name: '参数运行',
+      llm_config: { model: 'm' },
+      platform_config: { workflow_id: 'wf-param-001' }
+    }).expect(201);
+    const id = created.body.data.id as string;
+    const run = await post(`/api/v1/ai-workflows/${id}/run`, {
+      parameters: { role_id: 'role-9', chapter_no: 5 }
+    }).expect(202);
+    const aiTaskId = run.body.data.aiTaskId as string;
+    const [{ AiTaskEntity }] = await Promise.all([import('../src/database/ai-task.entity')]);
+    const task = await dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: aiTaskId });
+    expect(task.input_summary.parameters).toEqual({ role_id: 'role-9', chapter_no: 5 });
+  });
+
+  it('dispatches by platform: flowise / n8n runs keep channel in the task (T4.5)', async () => {
+    const flowise = await post('/api/v1/ai-workflows', {
+      name: 'Flowise 流',
+      platform: 'flowise',
+      llm_config: { model: 'm' },
+      platform_config: { workflow_id: 'chatflow-001' }
+    }).expect(201);
+    const flowiseRun = await post(`/api/v1/ai-workflows/${flowise.body.data.id}/run`, {}).expect(202);
+    const n8n = await post('/api/v1/ai-workflows', {
+      name: 'n8n 流',
+      platform: 'n8n',
+      llm_config: { model: 'm' },
+      platform_config: { workflow_id: 'webhook-abc' }
+    }).expect(201);
+    const n8nRun = await post(`/api/v1/ai-workflows/${n8n.body.data.id}/run`, {}).expect(202);
+
+    const [{ AiTaskEntity }] = await Promise.all([import('../src/database/ai-task.entity')]);
+    const flowiseTask = await dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: flowiseRun.body.data.aiTaskId as string });
+    const n8nTask = await dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: n8nRun.body.data.aiTaskId as string });
+    expect(flowiseTask.channel).toBe('flowise');
+    expect(flowiseTask.input_summary.parameters).toEqual({});
+    expect(n8nTask.channel).toBe('n8n');
   });
 
   // ── M4-T7 作品文件上传 ──
