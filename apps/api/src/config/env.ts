@@ -511,7 +511,40 @@ const envSchema = z.object({
   RUNTIME_FLAGS_SENSITIVE_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
   // 运行态开关的 owner 名单（逗号分隔作者 uuid）：仓库当前没有角色表，写权限用白名单表达；
   // 留空 = 任何人都不能写（默认安全）。读端点不受此名单限制。
-  RUNTIME_FLAGS_OWNER_IDS: z.preprocess(csvList, z.array(z.string().uuid()).default([]))
+  RUNTIME_FLAGS_OWNER_IDS: z.preprocess(csvList, z.array(z.string().uuid()).default([])),
+  // ── AI 与 Agent 平台能力键（06 域批次 2 · D-4=A） ──
+  // 测试环境默认开（覆盖新端点用例），生产默认关：关闭态入口 404，前端零请求、无外部平台调用。
+  // AI_GENERATION：AI 创作任务发起/重试（POST ai-tasks / retry）；
+  // COLLAB_AGENT：协同任务创建；AI_WORKFLOW_RUN：工作流运行；ARKCLAW：ArkClaw 问答。
+  // 均不进敏感名单（见 runtime-flags.ts RUNTIME_FLAG_BINDINGS 注释），灰度归属见 07 放量计划。
+  AI_GENERATION: z.preprocess(
+    (value) =>
+      value === undefined || value === ''
+        ? process.env.NODE_ENV === 'test'
+        : value === 'true' || value === true,
+    z.boolean()
+  ),
+  COLLAB_AGENT: z.preprocess(
+    (value) =>
+      value === undefined || value === ''
+        ? process.env.NODE_ENV === 'test'
+        : value === 'true' || value === true,
+    z.boolean()
+  ),
+  AI_WORKFLOW_RUN: z.preprocess(
+    (value) =>
+      value === undefined || value === ''
+        ? process.env.NODE_ENV === 'test'
+        : value === 'true' || value === true,
+    z.boolean()
+  ),
+  ARKCLAW: z.preprocess(
+    (value) =>
+      value === undefined || value === ''
+        ? process.env.NODE_ENV === 'test'
+        : value === 'true' || value === true,
+    z.boolean()
+  )
 });
 
 // M6 T04 启动必填校验：生产环境不允许落回本地默认值（数据库/Redis 连接串必须显式注入）。

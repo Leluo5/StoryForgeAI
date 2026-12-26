@@ -146,9 +146,15 @@ export const RUNTIME_FLAG_BINDINGS = [
   { envKey: 'WORKBENCH_IMPORT', webFlag: 'workbench.import', kind: 'dual' },
   // ── 功能设置面板（D4：与本表互不替代） ──
   { envKey: 'FEATURE_SETTINGS_PANEL', webFlag: null, kind: 'service-only' },
+  // ── AI 与 Agent 平台（批次 2 · D-4=A）：AI 生成 / 协同 Agent / 工作流运行 / ArkClaw ──
+  // AI_GENERATION 与前端 editor.aiMenu 同名 dual；其余 3 键 service-only（无前端同名入口）。
+  // 均不进敏感名单：关闭态入口返回 404，不产生真实模型调用，无需敏感开关的到期/reason 约束。
+  { envKey: 'AI_GENERATION', webFlag: 'editor.aiMenu', kind: 'dual' },
+  { envKey: 'COLLAB_AGENT', webFlag: null, kind: 'service-only' },
+  { envKey: 'AI_WORKFLOW_RUN', webFlag: null, kind: 'service-only' },
+  { envKey: 'ARKCLAW', webFlag: null, kind: 'service-only' },
   // ── 纯前端开关（服务端不下发、不参与 resolve） ──
   { envKey: null, webFlag: 'editor.contextMenu', kind: 'web-only' },
-  { envKey: null, webFlag: 'editor.aiMenu', kind: 'web-only' },
   { envKey: null, webFlag: 'editor.selectionBar', kind: 'web-only' },
   { envKey: null, webFlag: 'editor.perfDecorations', kind: 'web-only' },
   { envKey: null, webFlag: 'editor.linkage', kind: 'web-only' },
