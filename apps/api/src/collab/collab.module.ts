@@ -36,6 +36,10 @@ import { CozeImportClient } from './coze-import.client';
 import { CozeImportService } from './coze-import.service';
 import { CozeImportController } from './coze-import.controller';
 import { WorkflowRunHandler } from './workflow-run.handler';
+import { WorkflowPlatformRegistry } from './workflow-platform.registry';
+import { CozeWorkflowAdapter } from './coze-workflow.adapter';
+import { FlowiseWorkflowAdapter } from './flowise-workflow.adapter';
+import { N8nWorkflowAdapter } from './n8n-workflow.adapter';
 
 /**
  * 通道装配：把 Flowise / Coze 实现注册进 AgentChannelRegistry。
@@ -52,6 +56,27 @@ export class CollabChannelBootstrap implements OnModuleInit {
   onModuleInit(): void {
     if (!this.registry.has('flowise')) this.registry.register(this.flowise);
     if (!this.registry.has('coze')) this.registry.register(this.coze);
+  }
+}
+
+/**
+ * 06 域批次 4（T4.2 / T4.3）· 工作流平台适配层装配。
+ * 把 Coze / Flowise / n8n 三家适配器注册进 WorkflowPlatformRegistry（端口隔离），
+ * 未知平台一律 400 WORKFLOW_PLATFORM_UNSUPPORTED，不静默回落 Coze（出口判据 3）。
+ */
+@Injectable()
+export class WorkflowPlatformBootstrap implements OnModuleInit {
+  constructor(
+    @Inject(WorkflowPlatformRegistry) private readonly registry: WorkflowPlatformRegistry,
+    @Inject(CozeWorkflowAdapter) private readonly coze: CozeWorkflowAdapter,
+    @Inject(FlowiseWorkflowAdapter) private readonly flowise: FlowiseWorkflowAdapter,
+    @Inject(N8nWorkflowAdapter) private readonly n8n: N8nWorkflowAdapter
+  ) {}
+
+  onModuleInit(): void {
+    this.registry.register(this.coze);
+    this.registry.register(this.flowise);
+    this.registry.register(this.n8n);
   }
 }
 
@@ -100,9 +125,15 @@ export class CollabChannelBootstrap implements OnModuleInit {
     CozeImportClient,
     CozeImportService,
     WorkflowRunHandler,
+    // 批次 4（T4.2 / T4.3）：工作流平台适配层（端口隔离 + 三家实现）
+    WorkflowPlatformRegistry,
+    CozeWorkflowAdapter,
+    FlowiseWorkflowAdapter,
+    N8nWorkflowAdapter,
+    WorkflowPlatformBootstrap,
     { provide: COLLAB_WRITEBACK_PORT, useClass: CollabWritebackService }
   ],
   controllers: [CollabController, CollabTaskController, CozeImportController],
-  exports: [CollabService, CollabTaskService, AgentChannelRegistry, FastGptClient, CollabTaskHandler, CollabArchiveService, CollabArchiveQueue, CozeImportClient, WorkflowRunHandler]
+  exports: [CollabService, CollabTaskService, AgentChannelRegistry, FastGptClient, CollabTaskHandler, CollabArchiveService, CollabArchiveQueue, CozeImportClient, WorkflowRunHandler, WorkflowPlatformRegistry]
 })
 export class CollabModule {}
