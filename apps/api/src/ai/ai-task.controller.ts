@@ -5,6 +5,7 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  NotFoundException,
   Param,
   Post,
   Query,
@@ -29,6 +30,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { AiTaskService } from './ai-task.service';
 import { AiTaskSseService } from './ai-task.sse';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 
 /**
  * AI 创作任务接口层（M3a-A8）。
@@ -45,8 +47,17 @@ import { AiTaskSseService } from './ai-task.sse';
 export class AiTaskController {
   constructor(
     @Inject(AiTaskService) private readonly aiTaskService: AiTaskService,
-    @Inject(AiTaskSseService) private readonly aiTaskSseService: AiTaskSseService
+    @Inject(AiTaskSseService) private readonly aiTaskSseService: AiTaskSseService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
   ) {}
+
+  /** 能力门禁（06 域批次 2 · D-4=A）：AI_GENERATION 关闭时创建/重试 404，读接口不加门禁 */
+  private async assertGenerationEnabled(authorId: string): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('AI_GENERATION', { authorId });
+    if (!enabled) {
+      throw new NotFoundException({ code: 'AI_GENERATION_DISABLED', message: 'AI 生成功能未开启' });
+    }
+  }
 
   // ── 发起任务 ──
 
@@ -59,6 +70,7 @@ export class AiTaskController {
     @Body(new ZodValidationPipe(createAiTaskRequestSchema)) input: CreateAiTaskRequest,
     @Res({ passthrough: true }) response: Response
   ) {
+    await this.assertGenerationEnabled(request.author.id);
     const result = await this.aiTaskService.createTask(request.author.id, workId, chapterId, input);
     // 幂等命中（已有 succeeded + 结果修订集）返回 200；新建返回 201
     response.status(result.created ? HttpStatus.CREATED : HttpStatus.OK);
@@ -98,6 +110,7 @@ export class AiTaskController {
     @Param('workId') workId: string,
     @Param('taskId') taskId: string
   ) {
+    await this.assertGenerationEnabled(request.author.id);
     return ok(request, await this.aiTaskService.retryTask(request.author.id, workId, taskId));
   }
 

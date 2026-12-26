@@ -78,8 +78,12 @@ describe('RUNTIME_FLAGS_ENABLED=false（回归门槛）', () => {
         scope: 'env',
         overridden: false
       });
-      // 关闭态不产生任何运行态告警（测试环境 ANNOTATION_LAYER 默认开，会有一条敏感开关提醒）
-      expect(effective.warnings.every((warning) => warning.code === 'SENSITIVE_ACTIVE')).toBe(true);
+      // 关闭态不产生任何运行态告警（测试环境 ANNOTATION_LAYER 默认开，会有一条敏感开关提醒；
+      // 06 域新增的 service-only 能力键（COLLAB_AGENT / AI_WORKFLOW_RUN / ARKCLAW）测试环境默认开，
+      // 会产生提示性 NO_WEB_FLAG 告警，属预期，不影响「不查库」语义）
+      expect(
+        effective.warnings.every((warning) => warning.code === 'SENSITIVE_ACTIVE' || warning.code === 'NO_WEB_FLAG')
+      ).toBe(true);
     } finally {
       env.PLOT_FORESHADOW = original;
     }

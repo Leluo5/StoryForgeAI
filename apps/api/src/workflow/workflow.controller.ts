@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -31,6 +32,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { WorkflowService } from './workflow.service';
 import { WorkflowRunService } from './workflow-run.service';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 
 /**
  * F12 工作流管理：创作工作流配置管理接口层。
@@ -52,8 +54,17 @@ import { WorkflowRunService } from './workflow-run.service';
 export class WorkflowController {
   constructor(
     @Inject(WorkflowService) private readonly workflowService: WorkflowService,
-    @Inject(WorkflowRunService) private readonly runService: WorkflowRunService
+    @Inject(WorkflowRunService) private readonly runService: WorkflowRunService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
   ) {}
+
+  /** 能力门禁（06 域批次 2 · D-4=A）：AI_WORKFLOW_RUN 关闭时运行 404，CRUD/查询不受影响 */
+  private async assertWorkflowRunEnabled(authorId: string): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('AI_WORKFLOW_RUN', { authorId });
+    if (!enabled) {
+      throw new NotFoundException({ code: 'AI_WORKFLOW_RUN_DISABLED', message: '工作流运行功能未开启' });
+    }
+  }
 
   // ── 列出工作流 ──
 
@@ -174,6 +185,7 @@ export class WorkflowController {
   @HttpCode(HttpStatus.ACCEPTED)
   @UseGuards(CsrfGuard)
   async runWorkflow(@Req() request: AuthenticatedRequest, @Param('workflowId') workflowId: string) {
+    await this.assertWorkflowRunEnabled(request.author.id);
     return ok(request, await this.runService.runWorkflow(request.author.id, workflowId));
   }
 

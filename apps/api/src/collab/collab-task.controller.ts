@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Headers,
   Inject,
+  NotFoundException,
   Param,
   Post,
   Query,
@@ -19,6 +20,7 @@ import { CsrfGuard } from '../auth/csrf.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { CollabTaskService } from './collab-task.service';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
 
 /**
  * F11 多平台 Agent 协同 · 角色资料任务接口层。
@@ -31,8 +33,17 @@ import { CollabTaskService } from './collab-task.service';
 @UseGuards(SessionGuard)
 export class CollabTaskController {
   constructor(
-    @Inject(CollabTaskService) private readonly taskService: CollabTaskService
+    @Inject(CollabTaskService) private readonly taskService: CollabTaskService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
   ) {}
+
+  /** 能力门禁（06 域批次 2 · D-4=A）：COLLAB_AGENT 关闭时创建 404，查询/归档不受影响 */
+  private async assertCollabEnabled(authorId: string): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('COLLAB_AGENT', { authorId });
+    if (!enabled) {
+      throw new NotFoundException({ code: 'COLLAB_AGENT_DISABLED', message: '协同任务功能未开启' });
+    }
+  }
 
   @Post('works/:workId/role-profile/tasks')
   @UseGuards(CsrfGuard)
@@ -42,6 +53,7 @@ export class CollabTaskController {
     @Body(new ZodValidationPipe(createRoleProfileTaskRequestSchema)) body: CreateRoleProfileTaskRequest,
     @Headers('idempotency-key') idempotencyKey?: string
   ): Promise<unknown> {
+    await this.assertCollabEnabled(req.author.id);
     try {
       const result = await this.taskService.createRoleProfileTask(req.author.id, workId, {
         ...body,
