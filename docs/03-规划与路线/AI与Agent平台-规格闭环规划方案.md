@@ -1,6 +1,6 @@
 # AI 与 Agent 平台规格闭环规划方案
 
-> 版本：v1.9 · 状态：批次 5 已完成（2026-12-26，T5.1–T5.5 全部完成），批次 6 与验收批次 A / B / C 待执行（D-1 至 D-10 已全部拍板，2026-12-25；F-12 的模型选择与执行接入已转交[模型配置中心](./模型配置中心/README.md)，Agent 模型参数透传由本方案 D-3=A 承接；对话式 Agent 运行时另见[Agent 任务浮窗](./Agent任务浮窗/README.md)）
+> 版本：v1.10 · 状态：批次 6 已完成（2026-12-26，T6.1–T6.3 全部完成），验收批次 A / B / C 待执行（D-1 至 D-10 已全部拍板，2026-12-25；F-12 的模型选择与执行接入已转交[模型配置中心](./模型配置中心/README.md)，Agent 模型参数透传由本方案 D-3=A 承接；对话式 Agent 运行时另见[Agent 任务浮窗](./Agent任务浮窗/README.md)）
 > 类型：规划与路线
 > 适用范围：AI 任务基座与队列、模型接入与模型管理、Agent 管理（版本 / 生命周期 / 分组 / provision）、工具注册与绑定、工作流管理与运行、Flowise / FastGPT / n8n / Coze 多平台协同、ArkClaw 集成、站点配置凭据、域内开关与灰度归属、真实模型与外部平台验收
 > 基线：`main` @ `b3bf308`（2026-12-24，PR #170 合并后）；评估文档 [06-AI与Agent平台](./功能域评估/06-AI与Agent平台.md) 的 `59bbb23` 已落后，本方案不沿用其行号，仅作对比说明
@@ -299,9 +299,9 @@ D-1 至 D-10 已于 2026-12-25 由维护人全部拍板，结果回写「拍板�
 
 目标：把 SSE 事件总线从进程内外置到 Redis Pub/Sub，让多实例部署下推送成立（D-8=A）。
 
-- T6.1【待执行，依赖 D-8=A】Redis Pub/Sub 事件总线：新增 `RedisEventBus` 实现既有事件总线接口（发布 / 订阅 / 断线重连 / 频道命名含任务 ID），复用 BullMQ 已用的 Redis，不新引组件；处理器发布事件时同时落 `ai_task_events`，SSE 端订阅本实例频道并保留 `since` 补取兜底；`NODE_ENV=test` 默认走进程内实现，生产走 Redis。
-- T6.2【待执行，接 T6.1】口径与跨域登记：部署手册补「多实例下 SSE 依赖 Redis，断线重连 + `since` 补取」小节；[灰度放量计划](../07-上线与运维/灰度放量计划-2026-12-20.md) §四「多实例相关（B-4）」条目补「06 域已按 D-8=A 外置事件总线」，并在本方案 §5.1 登记与 07 域「写死单实例」口径的冲突与待同步项。
-- T6.3【待执行】测试与回执：双实例（或两个订阅者）下同一任务事件可被另一实例收到；Redis 断连重连后不丢序、不重复；`since` 补取与总线推送并存时前端不重不漏；进程内实现行为不变。
+- T6.1【已完成 2026-12-26，依赖 D-8=A】Redis Pub/Sub 事件总线：`AiTaskEventBus` 在保留既有 `publish` / `subscribe` / `unsubscribe` 接口的同时增加 Redis Pub/Sub 外置通道，频道命名 `ai-task:events:{taskId}`（含任务 ID，天然隔离不同任务）；复用 `env.REDIS_URL` 与既有 `ioredis` 依赖，不新引组件；SSE 端在订阅本实例频道的同时保留 `since` 补取兜底；`NODE_ENV=test` 装配不注入 Redis → 纯进程内实现，生产注入 Redis。发布与订阅均为「本地进程内广播 + Redis 外置」双通道：Redis 不可达时不抛错、只降级 `warn`，事件仍由进程内广播与落库兜底。
+- T6.2【已完成 2026-12-26，接 T6.1】口径与跨域登记：[环境与依赖部署手册](../07-上线与运维/环境与依赖部署手册.md) §7.8 补「多实例下 AI 任务事件总线口径」小节（多实例必须共享同一 `REDIS_URL`、断连期间事件不丢、重连后按 `since` 补齐、SSE 端按 `event_seq` 去重）；[灰度放量计划](../07-上线与运维/灰度放量计划-2026-12-20.md) §四「多实例相关（B-4）」条目的解除条件由「B-4 立项完成」改为「批次 6 完成（事件总线已外置到 Redis Pub/Sub）」；与 07 域「写死单实例」的冲突沿用 §5.1 既有 X-1 登记，本次未改 07 文档实质口径。
+- T6.3【已完成 2026-12-26】测试与回执：`apps/api/src/ai/ai-task.bus.test.ts` 9 个用例全绿，覆盖双实例（两个独立 `AiTaskEventBus` 共享同一 Pub/Sub 通道）跨实例接收、本地 + 跨实例同时收到、多事件按 `event_seq` 有序不重复、不同任务频道隔离、取消订阅后不再收到、Redis 不可达降级不抛错、恢复后重新收到、进程内行为不变、`event_seq` 去重「不重不漏」。既有 `ai-task.sse.test.ts` 9 个用例（快照 + `since` 补取 + Last-Event-ID + 实时转发 + 越权 404）全绿，证明 SSE 层去重改动不改变既有语义。
 
 出口判据：
 
@@ -309,6 +309,14 @@ D-1 至 D-10 已于 2026-12-25 由维护人全部拍板，结果回写「拍板�
 2. Redis 断连期间事件不丢（落 `ai_task_events`），重连后按 `since` 补齐且顺序正确。
 3. 部署手册与灰度计划口径一致；与 07 域的冲突已在 §5.1 登记，未擅自改 07 文档。
 4. 进程内实现与改造前行为一致（测试环境零变化）。
+
+达成记录（2026-12-26）：
+
+1. **跨实例接收（判据 1）**：`busA.publish(taskId, e)` 经 Redis Pub/Sub 频道 `ai-task:events:{taskId}` 投递到 `busB` 的订阅端，`busB` 的 SSE 订阅者收到该事件（9 用例中 5 个覆盖：单实例接收 / 本地 + 跨实例双收 / 多事件有序 / 频道隔离 / 取消订阅）。同一任务在本实例也会经 Redis 回声一次，回声由 SSE listener 的 `event_seq` 去重吸收（「不重不漏」用例直接断言两次同序事件只转发一次）。
+2. **断连不丢与重连补齐（判据 2）**：Redis 不可达时 `publish` 不抛错、降级为进程内广播且事件仍由 `appendEvent` 落 `ai_task_events`；恢复后重新发布的事件被订阅者收到。重连期间的补齐仍走既有 `since` / `Last-Event-ID` 补取路径，按 `event_seq` ASC 推送；两者并存时 listener 只转发 `event_seq > lastSentSeq` 的事件。
+3. **口径一致（判据 3）**：部署手册 §7.8 已写明「多实例（≥2 个 API 副本）须连接同一 Redis，否则跨实例 SSE 收不到实时事件；Redis 断连期间事件不丢，重连后按 `since` 补齐；单实例部署（模式 A/B）无需额外配置」；灰度计划 §四 B-4 条目解除条件指向本批次；§5.1 X-1 既有登记明确「未获 07 域确认前不宣称『已支持多实例部署』，仅宣称『事件总线已外置』」，本批次严格遵守该边界。
+4. **进程内行为不变（判据 4）**：`NODE_ENV=test` 装配不注入 Redis，`AiTaskEventBus` 退化为纯进程内实现（既有 9 用例 + 全部 `src/ai` 用例全绿，测试环境零变化）；`src/ai` 定向回归 169 tests 全绿（含 character-graph 事件总线降级回归）。
+5. **遗留**：多实例的真实容量与演练结论需落验收批次 B（不计入本批次）；事件总线的 Redis 连接在测试环境不建立（零连接开销），生产连接失败仅降级 warn、不阻断任务写入。
 
 ### 4.8 验收批次 A：真实模型与外部平台联调（F-01）
 
@@ -432,6 +440,7 @@ pnpm --filter @storyforge/api exec vitest run test/ai-task.e2e-spec.ts test/agen
 | 日期 | 版本 | 变更 |
 | --- | --- | --- |
 | 2026-12-26 | v1.9 | 批次 5（T5.1–T5.5）完成回写：usage 记账（`chatWithUsage()` 新增、`chat()` 语义不变；`ai_tasks` 新增 `prompt_tokens` / `completion_tokens` / `model` 三列，succeeded 事件 payload 与任务行同时落账）；作者级成本护栏（`AI_DAILY_TOKEN_LIMIT_PER_AUTHOR` / `AI_TASK_QUEUE_CONCURRENCY_PER_AUTHOR`，双阈值 429 `AI_QUOTA_EXCEEDED` + `Retry-After`，0=关闭）；保留清理（`AiTaskRetentionService` 分批删除终态任务与事件、`retention.script.ts` 只出脚本入口、新增 `(task_id, created_at)` 与 `(created_at)` 索引）；ArkClaw 审计（成功/失败各写 `audit_logs`，只记长度与状态码，超时改读 `ARKCLAW_A2A_TIMEOUT_MS`）；§四 T5.1–T5.5 改判完成并补出口判据 4 条达成记录；新增 2 条非破坏性迁移 `1762800004000`（usage 三列）与 `1762800004100`（保留索引）并如实登记；未改 `docs/04`、`docs/05` |
+| 2026-12-26 | v1.10 | 批次 6（T6.1–T6.3）完成回写：`AiTaskEventBus` 外置 Redis Pub/Sub（`ai-task:events:{taskId}` 频道，复用 `env.REDIS_URL` 不新引组件，`NODE_ENV=test` 纯进程内零变化）；SSE listener 按 `event_seq` 去重（`since` 补取与总线推送并存不重不漏）；部署手册 §7.8 补「多实例下 SSE 依赖 Redis」口径、灰度计划 §四 B-4 解除条件指向本批次；§5.1 X-1 既有冲突登记（未获 07 域确认前不宣称「已支持多实例部署」）如实标注；§四 三项任务改判完成并补出口判据 4 条达成记录；零迁移、未改 `docs/04`、`docs/05` |
 | 2026-12-26 | v1.8 | 批次 4（T4.1–T4.5）完成回写：`workflowPlatformSchema` 扩 coze / flowise / n8n（仅增不改）+ `runWorkflowRequestSchema`（parameters + idempotency_key）；`WorkflowPlatformAdapter` 接口与注册表（未知平台 400 `WORKFLOW_PLATFORM_UNSUPPORTED`，不回落 Coze）；Coze / Flowise / n8n 三家适配器（Flowise 公开预测接口、n8n Webhook 单段标识 + env/site_config base + 可选鉴权头）；幂等键（客户端 `crypto.randomUUID` + 前端请求期禁用复用键 + 服务端同键返回既有任务 200 `created:false`，新建保持 202）；参数写入 `input_summary.parameters`；§四 五项任务改判完成并补出口判据 5 条达成记录；发布说明标注 Flowise / n8n「未真实联通」；新增 1 个非破坏性最小迁移 `1762800003900`（`ai_tasks.channel` 扩 n8n，零回填 / 不新增列 / 不动既有行，对判据 5「零迁移」属受控偏离并如实登记）；未改 `docs/04`、`docs/05` |
 | 2026-12-26 | v1.6 | 批次 2（T2.1–T2.4）完成回写：能力键登记（8b49d52）、服务端门禁收口（99013cc）、跨作者隔离与能力开关 e2e（476a13b）、灰度归属文档（3fceeee）；§四 四项任务改判完成并补出口判据 4 条达成记录与遗留说明（前端零请求由批次 3 / 验收 B 兜底）；零迁移、未改 `docs/04`、`docs/05` |
 | 2026-12-26 | v1.5 | 批次 1（T1.1–T1.5）完成回写：响应脱敏（PR #188）、AES-256-GCM 加密存储与存量回填（PR #189）、外部平台与并发变量登记（PR #193）、Agent 三参数透传（PR #194）、测试与回执（本 PR）；§四 五项任务改判完成并逐条补回执与出口判据达成情况；零迁移、未改 `docs/04`、`docs/05` |
