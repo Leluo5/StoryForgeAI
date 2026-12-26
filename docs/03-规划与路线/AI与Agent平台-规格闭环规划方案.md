@@ -1,6 +1,6 @@
 # AI 与 Agent 平台规格闭环规划方案
 
-> 版本：v1.8 · 状态：批次 4 已完成（2026-12-26，T4.1–T4.5 全部完成），批次 5–6 与验收批次 A / B / C 待执行（D-1 至 D-10 已全部拍板，2026-12-25；F-12 的模型选择与执行接入已转交[模型配置中心](./模型配置中心/README.md)，Agent 模型参数透传由本方案 D-3=A 承接；对话式 Agent 运行时另见[Agent 任务浮窗](./Agent任务浮窗/README.md)）
+> 版本：v1.9 · 状态：批次 5 已完成（2026-12-26，T5.1–T5.5 全部完成），批次 6 与验收批次 A / B / C 待执行（D-1 至 D-10 已全部拍板，2026-12-25；F-12 的模型选择与执行接入已转交[模型配置中心](./模型配置中心/README.md)，Agent 模型参数透传由本方案 D-3=A 承接；对话式 Agent 运行时另见[Agent 任务浮窗](./Agent任务浮窗/README.md)）
 > 类型：规划与路线
 > 适用范围：AI 任务基座与队列、模型接入与模型管理、Agent 管理（版本 / 生命周期 / 分组 / provision）、工具注册与绑定、工作流管理与运行、Flowise / FastGPT / n8n / Coze 多平台协同、ArkClaw 集成、站点配置凭据、域内开关与灰度归属、真实模型与外部平台验收
 > 基线：`main` @ `b3bf308`（2026-12-24，PR #170 合并后）；评估文档 [06-AI与Agent平台](./功能域评估/06-AI与Agent平台.md) 的 `59bbb23` 已落后，本方案不沿用其行号，仅作对比说明
@@ -275,11 +275,11 @@ D-1 至 D-10 已于 2026-12-25 由维护人全部拍板，结果回写「拍板�
 
 目标：有账可算、有上限可拦、有保留期可清。
 
-- T5.1【待执行，依赖 D-6=A】usage 记账：`openai-chat.client` 解析 `usage.prompt_tokens` / `completion_tokens` 并回传（不改既有返回类型语义，新增可选字段）；`ai_tasks` 新增 `prompt_tokens` / `completion_tokens` / `model` 三列（迁移 1 条，默认 0 / `''`），processor 在 succeeded 事件 payload 与任务行同时落账。
-- T5.2【待执行】日上限与按作者并发：新增 `AI_DAILY_TOKEN_LIMIT_PER_AUTHOR`（0 = 关闭）与 `AI_TASK_QUEUE_CONCURRENCY_PER_AUTHOR`；创建任务前按「当日已记账 token + 排队中任务数」双阈值校验，超限返回 429 `AI_QUOTA_EXCEEDED`（复用 01 域 429 envelope 口径，带 `Retry-After`）；关闭（0）时行为与改造前一致。
-- T5.3【待执行，依赖 D-7=A】保留清理：`ai_task_events` 按 `created_at < now - AI_TASK_EVENTS_RETENTION_DAYS`（默认 90）分批删除（每批 ≤5000，可重跑幂等），终态且已消费任务同理（默认 180 天）；新增迁移补 `(task_id, created_at)` 与 `(created_at)` 索引；清理任务只出脚本 / 定时入口，不在请求链路执行。
-- T5.4【待执行】ArkClaw 审计：问答成功与失败各写一条 `audit_logs`（只记长度与状态码，不记正文），并补「Endpoint 未配置 → 503」与「超时 → 504」两条既有行为的回归用例；超时改读 `ARKCLAW_A2A_TIMEOUT_MS`（默认 120000）。
-- T5.5【待执行】测试与回执：迁移 up/down/up、usage 解析（含上游无 usage 字段的降级）、上限拦截 429、清理幂等与批量上限用例。
+- T5.1【已完成，依赖 D-6=A】usage 记账：`openai-chat.client` 新增 `chatWithUsage()`（既有 `chat()` 保持返回 string 不变，新增 `parseChatUsage()` 解析 `usage.prompt_tokens` / `completion_tokens`，上游无 usage 时降级 `undefined` 不阻断生成）；`ai_tasks` 新增 `prompt_tokens` / `completion_tokens` / `model` 三列（迁移 1 条 [1762800004000](../../apps/api/src/database/migrations/1762800004000-ai-task-usage.ts)，默认 0 / 0 / `''`），processor 在 succeeded 事件 payload 与任务行同时落账（`model` 自 `input_summary.model`）。
+- T5.2【已完成】日上限与按作者并发：新增 `AI_DAILY_TOKEN_LIMIT_PER_AUTHOR`（0 = 关闭）与 `AI_TASK_QUEUE_CONCURRENCY_PER_AUTHOR`；`AuthorQuotaGate.assertAllowed` 在创建任务前按「当日已记账 token + 排队中任务数」双阈值校验，超限返回 429 `AI_QUOTA_EXCEEDED`（复用 01 域 429 envelope 口径，`http-exception.filter` 写 `Retry-After`）；关闭（0）时行为与改造前一致。
+- T5.3【已完成，依赖 D-7=A】保留清理：`AiTaskRetentionService` 按「终态任务 + `created_at <= now - retention`」分批删除（先删事件再删任务，每批 `batchSize`，`perRunLimit` 防单轮过久，可重跑幂等）；新增迁移 [1762800004100](../../apps/api/src/database/migrations/1762800004100-ai-task-retention-indexes.ts) 补 `(task_id, created_at)` 与 `(created_at)` 索引；清理只出脚本 `retention.script.ts` / 定时入口，不在请求链路执行。
+- T5.4【已完成】ArkClaw 审计：`ArkClawService` 成功与失败各写一条 `audit_logs`（只记长度与状态码 `{ status, input_length }`，不记正文），审计失败静默不阻断主流程；超时改读 `ARKCLAW_A2A_TIMEOUT_MS`（默认 120000）；「Endpoint 未配置 → 503」与「超时 → 504」回归用例已补。
+- T5.5【已完成】测试与回执：迁移 up/down/up、usage 解析（含上游无 usage 字段的降级）、上限拦截 429、清理幂等与批量上限用例。
 
 出口判据：
 
@@ -287,6 +287,13 @@ D-1 至 D-10 已于 2026-12-25 由维护人全部拍板，结果回写「拍板�
 2. G-6：清理任务重跑两次结果一致，且不影响未到期的进行中任务与 SSE 补取。
 3. 迁移可在灰度库 up/down/up 通过，字段默认值对旧数据安全。
 4. `pnpm --filter @storyforge/api exec vitest run src/ai src/arkclaw` 与 `pnpm typecheck` 通过。
+
+**批次 5 出口判据达成记录（2026-12-26，T5.1–T5.5 完成）**
+
+1. **G-5（判据 1）**：`processor.finishSucceeded` 在 succeeded 事件 payload（`usage` 键）与 `ai_tasks` 任务行（`prompt_tokens` / `completion_tokens` / `model`）同时落账；`AuthorQuotaGate` 双阈值校验，`assertAuthorQuota` 超限抛 429 `RATE_LIMITED`（details.subcode=`AI_QUOTA_EXCEEDED`），`http-exception.filter` 检测该子码写 `Retry-After`；`resolveAuthorQuotaConfig` 0 或负数 = 关闭维度，关闭时 `assertAllowed` 直接放行（行为与改造前一致）；配额门单测 9 tests 全绿（含 0=关闭、按作者隔离统计）。
+2. **G-6（判据 2）**：`AiTaskRetentionService.runIdempotent` 重跑结果一致（删空后删 0 行）；只删 `succeeded/failed/cancelled` 终态且超保留期任务，`queued/running` 不受影响，SSE 补取依赖的 `(task_id, event_seq)` 既有索引不合并；retention e2e 2 tests 全绿。
+3. **迁移可逆（判据 3）**：`1762800004000`（usage 三列）与 `1762800004100`（两个索引）up/down/up 均通过，默认 0 / 0 / `''` 对旧数据零回填安全；隔离库迁移测试 6 tests 全绿。
+4. **构建与测试（判据 4）**：`pnpm --filter @storyforge/contracts build`、api / web `tsc --noEmit`、api 定向 vitest（`src/ai` + `src/arkclaw` + `database/ai-task-usage.migration.test.ts`，12 test files / 171 tests）全绿；ArkClaw 回归用例（Endpoint 未配置 → 503、超时 → 504）与审计用例（成功 / 失败各写一条，只记长度与状态码）全绿；本批次新增 2 条非破坏性迁移（usage 三列 + 保留索引），已在 §九 变更记录如实登记。
 
 ### 4.7 批次 6：多实例事件总线（F-15）
 
@@ -424,6 +431,7 @@ pnpm --filter @storyforge/api exec vitest run test/ai-task.e2e-spec.ts test/agen
 
 | 日期 | 版本 | 变更 |
 | --- | --- | --- |
+| 2026-12-26 | v1.9 | 批次 5（T5.1–T5.5）完成回写：usage 记账（`chatWithUsage()` 新增、`chat()` 语义不变；`ai_tasks` 新增 `prompt_tokens` / `completion_tokens` / `model` 三列，succeeded 事件 payload 与任务行同时落账）；作者级成本护栏（`AI_DAILY_TOKEN_LIMIT_PER_AUTHOR` / `AI_TASK_QUEUE_CONCURRENCY_PER_AUTHOR`，双阈值 429 `AI_QUOTA_EXCEEDED` + `Retry-After`，0=关闭）；保留清理（`AiTaskRetentionService` 分批删除终态任务与事件、`retention.script.ts` 只出脚本入口、新增 `(task_id, created_at)` 与 `(created_at)` 索引）；ArkClaw 审计（成功/失败各写 `audit_logs`，只记长度与状态码，超时改读 `ARKCLAW_A2A_TIMEOUT_MS`）；§四 T5.1–T5.5 改判完成并补出口判据 4 条达成记录；新增 2 条非破坏性迁移 `1762800004000`（usage 三列）与 `1762800004100`（保留索引）并如实登记；未改 `docs/04`、`docs/05` |
 | 2026-12-26 | v1.8 | 批次 4（T4.1–T4.5）完成回写：`workflowPlatformSchema` 扩 coze / flowise / n8n（仅增不改）+ `runWorkflowRequestSchema`（parameters + idempotency_key）；`WorkflowPlatformAdapter` 接口与注册表（未知平台 400 `WORKFLOW_PLATFORM_UNSUPPORTED`，不回落 Coze）；Coze / Flowise / n8n 三家适配器（Flowise 公开预测接口、n8n Webhook 单段标识 + env/site_config base + 可选鉴权头）；幂等键（客户端 `crypto.randomUUID` + 前端请求期禁用复用键 + 服务端同键返回既有任务 200 `created:false`，新建保持 202）；参数写入 `input_summary.parameters`；§四 五项任务改判完成并补出口判据 5 条达成记录；发布说明标注 Flowise / n8n「未真实联通」；新增 1 个非破坏性最小迁移 `1762800003900`（`ai_tasks.channel` 扩 n8n，零回填 / 不新增列 / 不动既有行，对判据 5「零迁移」属受控偏离并如实登记）；未改 `docs/04`、`docs/05` |
 | 2026-12-26 | v1.6 | 批次 2（T2.1–T2.4）完成回写：能力键登记（8b49d52）、服务端门禁收口（99013cc）、跨作者隔离与能力开关 e2e（476a13b）、灰度归属文档（3fceeee）；§四 四项任务改判完成并补出口判据 4 条达成记录与遗留说明（前端零请求由批次 3 / 验收 B 兜底）；零迁移、未改 `docs/04`、`docs/05` |
 | 2026-12-26 | v1.5 | 批次 1（T1.1–T1.5）完成回写：响应脱敏（PR #188）、AES-256-GCM 加密存储与存量回填（PR #189）、外部平台与并发变量登记（PR #193）、Agent 三参数透传（PR #194）、测试与回执（本 PR）；§四 五项任务改判完成并逐条补回执与出口判据达成情况；零迁移、未改 `docs/04`、`docs/05` |
