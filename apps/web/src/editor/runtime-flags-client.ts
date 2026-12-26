@@ -32,6 +32,8 @@ export interface RuntimeFlagsState {
   status: RuntimeFlagsStatus;
   /** webFlag → 服务端生效值（仅 dual 绑定；纯前端 flag 不在其中） */
   flags: Readonly<Record<string, boolean>>;
+  /** envKey → 服务端生效值（仅 service-only 键；前端无同名 webFlag，供入口门控用） */
+  serviceFlags: Readonly<Record<string, boolean>>;
   /** 服务端下发的 warnings[]（原样保留，展示时再筛） */
   warnings: readonly RuntimeFlagWarning[];
   error: string | null;
@@ -41,6 +43,7 @@ export interface RuntimeFlagsState {
 const INITIAL_STATE: RuntimeFlagsState = {
   status: 'idle',
   flags: {},
+  serviceFlags: {},
   warnings: [],
   error: null,
   loadedAt: null
@@ -80,11 +83,27 @@ export function mapEffectiveWebFlags(effective: RuntimeFlagsEffective): Record<s
   return flags;
 }
 
+/** effective → envKey 生效值；仅取 service-only（无 webFlag）键，供前端入口门控（出口判据 2） */
+export function mapServiceOnlyFlags(effective: RuntimeFlagsEffective): Record<string, boolean> {
+  const flags: Record<string, boolean> = {};
+  for (const item of effective.flags) {
+    if (item.web_flag !== null) continue;
+    flags[item.flag_key] = item.effective_value;
+  }
+  return flags;
+}
+
+/** 读取 service-only 键的当前生效值（未加载 / 未登记一律视为关，符合默认关语义） */
+export function readServiceOnlyFlag(envKey: string): boolean {
+  return state.serviceFlags[envKey] ?? false;
+}
+
 /** 应用一次 effective 回包（同步、可测）；供启动拉取与调试注入共用 */
 export function applyRuntimeFlagsEffective(effective: RuntimeFlagsEffective): RuntimeFlagsState {
   return publish({
     status: 'ready',
     flags: mapEffectiveWebFlags(effective),
+    serviceFlags: mapServiceOnlyFlags(effective),
     warnings: effective.warnings,
     error: null,
     loadedAt: Date.now()
@@ -108,6 +127,7 @@ export function fetchRuntimeFlags(): Promise<RuntimeFlagsState> {
       return publish({
         status: 'error',
         flags: {},
+        serviceFlags: {},
         warnings: [],
         error: describeError(cause),
         loadedAt: null
