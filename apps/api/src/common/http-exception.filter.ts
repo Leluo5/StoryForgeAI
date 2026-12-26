@@ -46,6 +46,12 @@ export class HttpEnvelopeFilter implements ExceptionFilter {
           return Object.keys(extra).length > 0 ? extra : undefined;
         })();
 
+    // 06 域批次 5（T5.2）：成本护栏 429（AI_QUOTA_EXCEEDED）补 Retry-After 头，与知识库/鉴权限流同构
+    const detailRecord = details as { subcode?: string; retry_after_seconds?: number } | undefined;
+    if (status === 429 && detailRecord?.subcode === 'AI_QUOTA_EXCEEDED' && typeof detailRecord.retry_after_seconds === 'number') {
+      response.setHeader('Retry-After', String(detailRecord.retry_after_seconds));
+    }
+
     if (!(exception instanceof HttpException)) {
       logger.error(`未捕获异常（兜底 500）：${(exception as Error)?.message ?? exception}`, (exception as Error)?.stack);
     }

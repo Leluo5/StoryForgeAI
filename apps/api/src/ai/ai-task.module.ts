@@ -17,6 +17,7 @@ import { AiResultMapper } from './ai-result.mapper';
 import { AI_MODEL_PROVIDER } from './ai-model.provider';
 import { buildAiModelProvider, resolveAiModelFromEnv } from './real-ai-model.provider';
 import { AiTaskController } from './ai-task.controller';
+import { AuthorQuotaGate, AuthorQuotaStatsService } from './ai-quota.gate';
 import { AgentModule } from '../agent/agent.module';
 import { DerivationSessionEntity } from '../database/derivation-session.entity';
 import { DerivationStepEntity } from '../database/derivation-step.entity';
@@ -77,6 +78,9 @@ import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
     { provide: AI_TASK_EVENT_BUS, useExisting: AiTaskEventBus },
     AiTaskSseService,
     { provide: AI_RESULT_MAPPER, useClass: AiResultMapper },
+    // 06 域批次 5（T5.2）：作者级成本护栏（日用量 / 并发上限）
+    AuthorQuotaStatsService,
+    AuthorQuotaGate,
     // 章节模型：B1 按 env 装配（凭据存在→OpenAI 兼容真实 Provider，缺失/测试→Mock）。
     // 测试环境 Mock 延迟 400ms，制造「发起→消费完成」的可观测窗口，供状态机/取消用例捕获
     // queued/running；单测直接 new MockAiModelProvider() 不受影响，生产/开发延迟为 0。

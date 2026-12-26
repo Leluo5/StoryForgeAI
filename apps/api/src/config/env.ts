@@ -87,6 +87,8 @@ const envSchema = z.object({
     (value) => value === '' ? undefined : value,
     z.string().url().optional()
   ),
+  // 06 域批次 5（T5.4）：ArkClaw A2A 调用超时（毫秒，默认 120s；之前硬编码 120_000）
+  ARKCLAW_A2A_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
   // ── F11 多平台 Agent 协同（全部 optional：未配置即对应能力 configured=false） ──
   // ── M4-T7 作品文件上传落盘根目录（默认系统临时目录下 storyforge/uploads） ──
   WORK_UPLOADS_DIR: z.string().min(1).default(join(tmpdir(), 'storyforge', 'uploads')),
@@ -138,6 +140,25 @@ const envSchema = z.object({
     (value) => (value === '' ? undefined : value),
     z.coerce.number().int().min(1).max(32).default(8)
   ),
+  // 06 域批次 5（T5.2）：作者级日用量上限（prompt+completion tokens / 作者 / 自然日）。
+  // 0 或负数 = 关闭（不限量）。默认 0，由部署者按成本预算显式开启。
+  AI_DAILY_TOKEN_LIMIT_PER_AUTHOR: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().min(0).default(0)
+  ),
+  // 06 域批次 5（T5.2）：作者级队列并发上限（queued+running 任务数 / 作者）。
+  // 0 或负数 = 关闭（不限制并发）。默认 0，由部署者按队列容量显式开启。
+  AI_TASK_QUEUE_CONCURRENCY_PER_AUTHOR: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().min(0).default(0)
+  ),
+  // 06 域批次 5（T5.3）：AI 任务保留清理（脚本 / 定时入口，不接请求路径）
+  // 事件保留天数（默认 90）/ 终态任务保留天数（默认 180）/ 单批删除行数（默认 5000）/
+  // 单轮删除上限（默认 100000，0 或负数 = 本轮不执行）
+  AI_TASK_EVENTS_RETENTION_DAYS: z.coerce.number().int().min(0).default(90),
+  AI_TASK_RETENTION_DAYS: z.coerce.number().int().min(0).default(180),
+  AI_RETENTION_BATCH_SIZE: z.coerce.number().int().min(1).default(5000),
+  AI_RETENTION_PER_RUN_LIMIT: z.coerce.number().int().min(0).default(100_000),
   // 剧情模型名可选覆盖；未配置时复用 AI_OPENAI_MODEL。
   PLOT_OPENAI_MODEL: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   // 建图模型名可选覆盖；未配置时复用 AI_OPENAI_MODEL。

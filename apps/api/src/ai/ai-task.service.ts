@@ -30,6 +30,7 @@ import { AuditService } from '../revision/audit.service';
 import { AgentService } from '../agent/agent.service';
 import { env } from '../config/env';
 import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
+import { AuthorQuotaGate } from './ai-quota.gate';
 import { SubgraphService } from '../character/subgraph/subgraph.service';
 import { AiTaskEventBus, AI_TASK_EVENT_BUS } from './ai-task.sse';
 
@@ -200,7 +201,11 @@ export class AiTaskService {
     /** 批次 4（敏感）：AI_SUBGRAPH_INJECTION 运行态判定；缺省注入（单测直接 new）时回落 env 直读 */
     @Optional()
     @Inject(RuntimeFlagsService)
-    private readonly runtimeFlags?: RuntimeFlagsService
+    private readonly runtimeFlags?: RuntimeFlagsService,
+    // 06 域批次 5（T5.2）：作者级日用量 / 并发上限门；单测直接 new 时未注入即「不限制」
+    @Optional()
+    @Inject(AuthorQuotaGate)
+    private readonly quotaGate?: AuthorQuotaGate
   ) {}
 
   /**
@@ -216,7 +221,10 @@ export class AiTaskService {
     chapterId: string,
     input: CreateAiTaskRequest
   ): Promise<{ task: AiTask; created: boolean }> {
-    return this.dataSource.transaction(async (manager) => {
+    // 06 域批次 5（T5.2）：作者级配额门（日用量 / 并发），命中抛 429 AI_QUOTA_EXCEEDED
+    return (async () => {
+      await this.quotaGate?.assertAllowed(authorId, workId);
+      return this.dataSource.transaction(async (manager) => {
       const chapter = await assertOwnedChapter(manager, workId, chapterId, authorId, true);
 
       // 步骤 0（M3b）：工具存在且启用校验 + 解析执行 Agent（缺 Agent 时懒创建默认）
@@ -279,11 +287,12 @@ export class AiTaskService {
       }, workId);
 
       return { task, created: true };
-    }).then(async (result) => {
-      // 仅新建任务才入队；幂等命中不重复执行
-      if (result.created) await this.queue.enqueue(result.task.id).catch(() => undefined);
-      return { task: toAiTask(result.task), created: result.created };
-    });
+      }).then(async (result) => {
+        // 仅新建任务才入队；幂等命中不重复执行
+        if (result.created) await this.queue.enqueue(result.task.id).catch(() => undefined);
+        return { task: toAiTask(result.task), created: result.created };
+      });
+    })();
   }
 
   /**
