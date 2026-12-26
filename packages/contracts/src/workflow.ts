@@ -17,7 +17,7 @@ export const MAX_WORKFLOW_VERSIONS = 50;
 export const workflowStatusSchema = z.enum(['active', 'disabled', 'archived']);
 export type WorkflowStatus = z.infer<typeof workflowStatusSchema>;
 
-export const workflowPlatformSchema = z.enum(['coze']);
+export const workflowPlatformSchema = z.enum(['coze', 'flowise', 'n8n']);
 export type WorkflowPlatform = z.infer<typeof workflowPlatformSchema>;
 
 export const workflowSourceSchema = z.enum(['manual', 'coze_import']);
@@ -134,6 +134,23 @@ export const rollbackWorkflowRequestSchema = z.object({
   note: z.string().max(500).optional().default('')
 });
 export type RollbackWorkflowRequest = z.infer<typeof rollbackWorkflowRequestSchema>;
+
+// ── 请求：运行（M4-T8 · 06 域批次 4） ──
+//
+// 向后兼容说明（出口判据 4 · 契约先行）：
+//   1. `parameters` 为可选，缺省 `{}`。旧客户端不传 parameters 时行为与改造前完全一致
+//      （服务端 input_summary.parameters 写空对象，Coze 上游请求体 parameters 为空对象）。
+//   2. `idempotency_key` 为可选。缺省时由客户端（crypto.randomUUID）生成；服务端仍按唯一约束兜底，
+//      重复键返回既有任务（200）而非新建（201）。
+//   3. 平台枚举由 `coze` 单值扩为 `coze / flowise / n8n`（仅增不改）：
+//      既有 platform='coze' 的存量工作流与请求行为零变更；未知平台一律 400，不静默回落 Coze。
+
+export const runWorkflowRequestSchema = z.object({
+  parameters: z.record(z.unknown()).optional().default({}),
+  idempotency_key: z.string().uuid().optional()
+});
+export type RunWorkflowRequest = z.infer<typeof runWorkflowRequestSchema>;
+export type RunWorkflowInput = z.input<typeof runWorkflowRequestSchema>;
 
 // ── 响应信封 data 载荷 ──
 

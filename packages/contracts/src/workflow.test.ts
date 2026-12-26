@@ -4,7 +4,9 @@ import {
   updateWorkflowRequestSchema,
   workflowPlatformConfigSchema,
   workflowLlmConfigSchema,
-  workflowStatusSchema
+  workflowStatusSchema,
+  workflowPlatformSchema,
+  runWorkflowRequestSchema
 } from './workflow';
 
 describe('F12 workflow contract', () => {
@@ -101,6 +103,46 @@ describe('F12 workflow contract', () => {
 
     it('rejects sensitive platform_config on update', () => {
       expect(updateWorkflowRequestSchema.safeParse({ platform_config: { base_url: 'http://evil' } }).success).toBe(false);
+    });
+  });
+
+  describe('workflowPlatformSchema（批次 4 · 枚举扩值）', () => {
+    it('accepts coze / flowise / n8n', () => {
+      for (const p of ['coze', 'flowise', 'n8n'] as const) {
+        expect(workflowPlatformSchema.safeParse(p).success).toBe(true);
+      }
+    });
+
+    it('rejects unknown platform（不静默回落）', () => {
+      expect(workflowPlatformSchema.safeParse('fastgpt').success).toBe(false);
+      expect(workflowPlatformSchema.safeParse('').success).toBe(false);
+    });
+  });
+
+  describe('runWorkflowRequestSchema（批次 4 · 运行契约）', () => {
+    it('defaults parameters to empty object and idempotency_key absent', () => {
+      const parsed = runWorkflowRequestSchema.parse({});
+      expect(parsed.parameters).toEqual({});
+      expect(parsed.idempotency_key).toBeUndefined();
+    });
+
+    it('accepts parameters and idempotency_key', () => {
+      const parsed = runWorkflowRequestSchema.parse({
+        parameters: { role_id: 'role-1', chapter_no: 3 },
+        idempotency_key: 'b7e2a9d0-1c3f-4e5a-9b6c-8d7e0f1a2b3c'
+      });
+      expect(parsed.parameters).toEqual({ role_id: 'role-1', chapter_no: 3 });
+      expect(parsed.idempotency_key).toBe('b7e2a9d0-1c3f-4e5a-9b6c-8d7e0f1a2b3c');
+    });
+
+    it('rejects invalid idempotency_key（非 UUID）', () => {
+      expect(runWorkflowRequestSchema.safeParse({ idempotency_key: 'not-a-uuid' }).success).toBe(false);
+      expect(runWorkflowRequestSchema.safeParse({ idempotency_key: '' }).success).toBe(false);
+    });
+
+    it('rejects non-object parameters', () => {
+      expect(runWorkflowRequestSchema.safeParse({ parameters: 'str' }).success).toBe(false);
+      expect(runWorkflowRequestSchema.safeParse({ parameters: [1, 2] }).success).toBe(false);
     });
   });
 });
