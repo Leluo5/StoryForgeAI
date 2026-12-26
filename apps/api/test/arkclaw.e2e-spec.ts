@@ -7,6 +7,7 @@ import { configureApp } from '../src/app.setup';
 import { ArkClawController } from '../src/arkclaw/arkclaw.controller';
 import { ArkClawService } from '../src/arkclaw/arkclaw.service';
 import { AuthService } from '../src/auth/auth.service';
+import { RuntimeFlagsService } from '../src/runtime-flags/runtime-flags.service';
 import { CsrfGuard } from '../src/auth/csrf.guard';
 import { SessionGuard } from '../src/auth/session.guard';
 import { RequestIdMiddleware } from '../src/common/request-id.middleware';
@@ -22,6 +23,10 @@ beforeAll(async () => {
     providers: [
       { provide: ArkClawService, useValue: { chat } },
       { provide: AuthService, useValue: { validate } },
+      // 06 域批次 2：ArkClawController 注入 RuntimeFlagsService 做 ARKCLAW 能力门禁。
+      // 本用例测的是「会话 + CSRF + 服务错误映射」，能力键固定开（isEnabled→true），
+      // 门禁本身由 06-capability-switch.e2e-spec.ts 用完整 AppModule 覆盖。
+      { provide: RuntimeFlagsService, useValue: { isEnabled: vi.fn().mockResolvedValue(true) } },
       SessionGuard,
       CsrfGuard
     ]
@@ -68,7 +73,7 @@ describe('ArkClaw chat endpoint', () => {
   it('trims input and wraps the answer with the response request id', async () => {
     chat.mockResolvedValue({ answer: '完整回答' });
     const response = await authorizedPost().send({ message: '  请介绍自己  ' }).expect(200);
-    expect(chat).toHaveBeenCalledWith('请介绍自己');
+    expect(chat).toHaveBeenCalledWith('请介绍自己', author.id);
     expect(response.body).toEqual({
       data: { answer: '完整回答' },
       request_id: response.headers['x-request-id']
