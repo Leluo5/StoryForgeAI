@@ -5,6 +5,7 @@ import {
   OpenAiChatError,
   OpenAiCompatibleChatClient,
   buildChatCompletionBody,
+  parseChatUsage,
   resolveOpenAiChatCredentials
 } from './openai-chat.client';
 
@@ -230,5 +231,43 @@ describe('resolveOpenAiChatCredentials', () => {
     expect(resolveOpenAiChatCredentials(base, 'plot-model')?.model).toBe('plot-model');
     expect(resolveOpenAiChatCredentials({ ...base, AI_OPENAI_API_KEY: '' })).toBeUndefined();
     expect(resolveOpenAiChatCredentials({ ...base, AI_OPENAI_MODEL: undefined }, undefined)).toBeUndefined();
+  });
+});
+
+describe('parseChatUsage（06 域批次 5 T5.1）', () => {
+  it('上游带 usage 时解析 prompt/completion tokens', () => {
+    expect(parseChatUsage({ usage: { prompt_tokens: 100, completion_tokens: 50 } }))
+      .toEqual({ prompt_tokens: 100, completion_tokens: 50 });
+  });
+  it('usage 缺失或非对象 → undefined（降级不阻断生成）', () => {
+    expect(parseChatUsage({})).toBeUndefined();
+    expect(parseChatUsage({ usage: null })).toBeUndefined();
+    expect(parseChatUsage(undefined)).toBeUndefined();
+  });
+  it('只出现部分 token 字段时按存在解析', () => {
+    expect(parseChatUsage({ usage: { prompt_tokens: 10 } })).toEqual({ prompt_tokens: 10 });
+    expect(parseChatUsage({ usage: { completion_tokens: 20 } })).toEqual({ completion_tokens: 20 });
+  });
+  it('非有限数值字段忽略', () => {
+    expect(parseChatUsage({ usage: { prompt_tokens: 'x', completion_tokens: 5 } })).toEqual({ completion_tokens: 5 });
+  });
+  it('chat() 保持返回 string，chatWithUsage() 返回 content + usage', async () => {
+    const fetcher = vi.fn(async () => new Response(
+      JSON.stringify({ choices: [{ message: { content: '正文' } }], usage: { prompt_tokens: 7, completion_tokens: 3 } }),
+      { status: 200 }
+    ));
+    const { client } = makeClient(fetcher as never, { maxRetries: 0 });
+    await expect(client.chat({ system: 's', user: 'u' })).resolves.toBe('正文');
+    await expect(client.chatWithUsage({ system: 's', user: 'u' })).resolves.toEqual({
+      content: '正文',
+      usage: { prompt_tokens: 7, completion_tokens: 3 }
+    });
+  });
+  it('无 usage 时 chatWithUsage() 不带 usage 键（exactOptionalPropertyTypes）', async () => {
+    const fetcher = vi.fn(async () => okResponse('正文'));
+    const { client } = makeClient(fetcher as never, { maxRetries: 0 });
+    const result = await client.chatWithUsage({ system: 's', user: 'u' });
+    expect(result.content).toBe('正文');
+    expect('usage' in result).toBe(false);
   });
 });

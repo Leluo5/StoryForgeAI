@@ -89,9 +89,32 @@ export function buildChatCompletionBody(input: {
   return body;
 }
 
+/** 06 域批次 5（T5.1）：上游 usage 记账字段（只回传 token 数，不涉正文） */
+export interface ChatUsage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+}
+
 interface ChatCompletionsResponse {
   choices?: Array<{ message?: { content?: string } }>;
   error?: { message?: string };
+  usage?: ChatUsage;
+}
+
+/** 从响应体解析 usage（上游无 usage 字段时降级为 undefined，不阻断生成） */
+export function parseChatUsage(payload?: { usage?: unknown }): ChatUsage | undefined {
+  if (!payload || typeof payload !== 'object') return undefined;
+  const usage = (payload as { usage?: unknown }).usage;
+  if (!usage || typeof usage !== 'object') return undefined;
+  const record = usage as Record<string, unknown>;
+  const result: ChatUsage = {};
+  if (typeof record.prompt_tokens === 'number' && Number.isFinite(record.prompt_tokens)) {
+    result.prompt_tokens = record.prompt_tokens;
+  }
+  if (typeof record.completion_tokens === 'number' && Number.isFinite(record.completion_tokens)) {
+    result.completion_tokens = record.completion_tokens;
+  }
+  return result.prompt_tokens !== undefined || result.completion_tokens !== undefined ? result : undefined;
 }
 
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -129,6 +152,15 @@ export class OpenAiCompatibleChatClient {
 
   /** 对话：system + user → 文本；可重试错误按指数退避重试，最终失败抛 OpenAiChatError */
   async chat(input: OpenAiChatInput): Promise<string> {
+    const result = await this.chatWithUsage(input);
+    return result.content;
+  }
+
+  /**
+   * 06 域批次 5（T5.1）：对话 + 上游 usage 记账（不回传正文，只回传 token 数）。
+   * 既有调用方继续用 chat() 保持语义不变；本方法供 processor 侧落账。
+   */
+  async chatWithUsage(input: OpenAiChatInput): Promise<{ content: string; usage?: ChatUsage }> {
     let lastError: unknown;
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       try {
@@ -145,7 +177,7 @@ export class OpenAiCompatibleChatClient {
       : new OpenAiChatError('OpenAI 兼容调用失败', 'UPSTREAM', true);
   }
 
-  private async requestOnce(input: OpenAiChatInput): Promise<string> {
+  private async requestOnce(input: OpenAiChatInput): Promise<{ content: string; usage?: ChatUsage }> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
@@ -198,7 +230,8 @@ export class OpenAiCompatibleChatClient {
           true
         );
       }
-      return content;
+      const usage = parseChatUsage(payload);
+      return { content, ...(usage ? { usage } : {}) };
     } finally {
       clearTimeout(timer);
     }

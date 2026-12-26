@@ -54,6 +54,11 @@ export interface AiModelContext {
  */
 export interface AiModelCandidate {
   candidateDocument: ProseMirrorNode;
+  /**
+   * 06 域批次 5（T5.1）：上游 token 用量（可选，上游无 usage 时缺省）。
+   * 由 processor 在 succeeded 事件与任务行落账。
+   */
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
 }
 
 /** 模型调用错误（可重试标记，供 BullMQ 退避决策） */

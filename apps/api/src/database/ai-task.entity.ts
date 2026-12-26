@@ -33,6 +33,10 @@ export class AiTaskEntity {
   @Column({ type: 'jsonb', nullable: true }) error!: Record<string, unknown> | null;
   // 已尝试次数
   @Column({ type: 'integer', default: 0 }) attempts!: number;
+  // 06 域批次 5（T5.1）：usage 记账（默认 0 / 空串，旧数据安全）
+  @Column({ type: 'integer', default: 0 }) prompt_tokens!: number;
+  @Column({ type: 'integer', default: 0 }) completion_tokens!: number;
+  @Column({ type: 'varchar', length: 120, default: '' }) model!: string;
   @Column({ type: 'uuid' }) created_by!: string;
   // D-3 B2 消费轴（接口契约 §10.A.5）：非空表示结果已消费；未消费为 NULL
   @Column({ type: 'timestamptz', nullable: true }) consumed_at!: Date | null;

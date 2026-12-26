@@ -16,6 +16,7 @@ import {
   OpenAiChatError,
   OpenAiCompatibleChatClient,
   resolveOpenAiChatCredentials,
+  type ChatUsage,
   type OpenAiChatCredentials
 } from './openai-chat.client';
 
@@ -47,6 +48,11 @@ const SUMMARY_CHAR_LIMIT = 4_000;
 /** 章节真实通道最小 chat 端口（与 OpenAiCompatibleChatClient 结构兼容，便于单测替身） */
 export interface ChapterChatPort {
   chat(input: { system: string; user: string; temperature?: number; maxTokens?: number }): Promise<string>;
+  /**
+   * 06 域批次 5（T5.1）：带 usage 的对话（可选）。未提供时回落 chat()，无 usage 记账。
+   */
+  chatWithUsage?(input: { system: string; user: string; temperature?: number; maxTokens?: number }):
+    Promise<{ content: string; usage?: ChatUsage }>;
 }
 
 function clip(text: string, limit: number): string {
@@ -152,9 +158,17 @@ export class RealAiModelProvider implements AiModelProvider {
 
   async generate(context: AiModelContext): Promise<AiModelCandidate> {
     let raw: string;
+    let usage: ChatUsage | undefined;
     try {
-      // 参数由 Agent model_config 透传（T1.4）；未配置时不传，与改造前行为一致
-      raw = await this.chat.chat(buildChapterChatInput(context));
+      // 06 域批次 5（T5.1）：优先走 chatWithUsage 落账；未实现时回落 chat()，无 usage
+      const port = this.chat as ChapterChatPort & { chatWithUsage?: ChapterChatPort['chatWithUsage'] };
+      if (typeof port.chatWithUsage === 'function') {
+        const result = await port.chatWithUsage(buildChapterChatInput(context));
+        raw = result.content;
+        usage = result.usage;
+      } else {
+        raw = await this.chat.chat(buildChapterChatInput(context));
+      }
     } catch (error) {
       throw mapChatError(error);
     }
@@ -166,7 +180,10 @@ export class RealAiModelProvider implements AiModelProvider {
     }
 
     try {
-      return { candidateDocument: markdownToDocument(markdown) };
+      return {
+        candidateDocument: markdownToDocument(markdown),
+        ...(usage ? { usage } : {})
+      };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new AiModelError(`模型输出无法解析为正文：${message}`, true, 'MODEL_OUTPUT_PARSE');

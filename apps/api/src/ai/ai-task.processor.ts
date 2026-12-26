@@ -576,7 +576,7 @@ export class AiTaskProcessor {
           ? { systemPrompt: started.context.modelParams.systemPrompt }
           : {})
       });
-      const outcome = await this.finishSucceeded(started.context, candidate.candidateDocument);
+      const outcome = await this.finishSucceeded(started.context, candidate.candidateDocument, candidate.usage);
       if (outcome.skipped) return; // 执行期间被取消
     } catch (err) {
       // 不可重试或最后一次尝试 → 标 failed；否则保持 running，由 BullMQ 退避重试
@@ -948,7 +948,8 @@ export class AiTaskProcessor {
   /** 事务2：锁任务，创建修订集 + succeeded + 事件 + 审计（原子；执行期间被取消则跳过） */
   private async finishSucceeded(
     context: ChapterProcessContext,
-    candidateDocument: ProseMirrorNode
+    candidateDocument: ProseMirrorNode,
+    usage?: { prompt_tokens?: number; completion_tokens?: number }
   ): Promise<{ skipped: boolean }> {
     return this.dataSource.transaction(async (manager) => {
       const task = await manager.getRepository(AiTaskEntity).createQueryBuilder('task')
@@ -967,11 +968,22 @@ export class AiTaskProcessor {
 
       task.status = 'succeeded';
       task.result_revision_set_id = result.revision_set_id;
+      // 06 域批次 5（T5.1）：usage 落账到任务行（无 usage 保持 0 / ''）
+      if (usage) {
+        task.prompt_tokens = usage.prompt_tokens ?? task.prompt_tokens;
+        task.completion_tokens = usage.completion_tokens ?? task.completion_tokens;
+      }
+      const modelFromSummary = task.input_summary?.model;
+      if (typeof modelFromSummary === 'string' && modelFromSummary) {
+        task.model = modelFromSummary;
+      }
       await appendEvent(manager, task, this.eventBus, 'succeeded', {
         tool: context.tool,
         revision_set_id: result.revision_set_id,
         stale: result.stale,
         base_version: context.baseVersion,
+        // 06 域批次 5（T5.1）：succeeded 事件 payload 同时落账（出口判据 G-5 任务行与事件均含 usage）
+        ...(usage ? { usage } : {}),
         // D12：事件 meta 记录知识注入实际带入与被丢弃条目
         knowledge_injection: {
           included_entry_ids: context.knowledgeInjection.refs.map((ref) => ref.entry_id),
