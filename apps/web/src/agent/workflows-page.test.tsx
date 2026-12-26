@@ -330,7 +330,10 @@ describe('WorkflowsPage 运行（AI_WORKFLOW_RUN 门控）', () => {
     fireEvent.click(screen.getByRole('button', { name: '运行' }));
     await act(async () => { await Promise.resolve(); });
 
-    expect(runWorkflow).toHaveBeenCalledWith('wf-1');
+    // T4.4：缺省由客户端生成 idempotency_key（UUID）
+    expect(runWorkflow).toHaveBeenCalledWith('wf-1', expect.objectContaining({ idempotencyKey: expect.any(String) }));
+    const submittedKey = vi.mocked(runWorkflow).mock.calls.at(0)?.[1]?.idempotencyKey;
+    expect(submittedKey).toBeTruthy();
     // 推进一次轮询（running）
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
     expect(screen.getByText(/运行状态：运行中/)).toBeVisible();
@@ -341,6 +344,34 @@ describe('WorkflowsPage 运行（AI_WORKFLOW_RUN 门控）', () => {
     // 终态后不再轮询（再推进无第三次查询）
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
     expect(getWorkflowRunStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('运行提交期间按钮禁用且不重复提交（T4.4 请求期禁用复用键）', async () => {
+    runtimeFlags.enabled = true;
+    vi.mocked(listWorkflows).mockResolvedValue({ workflows: [baseWorkflow], total: 1 });
+    let resolveRun!: (v: { aiTaskId: string }) => void;
+    vi.mocked(runWorkflow).mockImplementation(
+      () => new Promise((resolve) => { resolveRun = resolve; })
+    );
+    renderPage();
+    await screen.findByText('主线创作');
+
+    const runButton = screen.getByRole('button', { name: '运行' });
+    await userEvent.click(runButton);
+    // 提交期按钮禁用
+    expect(runButton).toBeDisabled();
+    // pending 期间再次点击不产生第二次提交
+    await userEvent.click(runButton).catch(() => undefined);
+    expect(runWorkflow).toHaveBeenCalledTimes(1);
+    // 首个请求携带 idempotency_key
+    const firstKey = vi.mocked(runWorkflow).mock.calls.at(0)?.[1]?.idempotencyKey;
+    expect(firstKey).toBeTruthy();
+
+    // resolve 后按钮恢复可用，可再次发起（键被清空 → 生成新键）
+    await act(async () => { resolveRun({ aiTaskId: 'task-1' }); await Promise.resolve(); });
+    expect(runButton).not.toBeDisabled();
+    // 清除轮询定时器避免测试悬挂（真实 timers 下 3s 后仍会触发；测试结束前清理）
+    await act(async () => { await Promise.resolve(); });
   });
 
   it('运行失败显示错误摘要且停止轮询', async () => {

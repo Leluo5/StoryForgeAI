@@ -78,11 +78,23 @@ export function rollbackWorkflow(workflowId: string, versionNo: number, input: {
 // ───────────────────────────── 工作流运行（F-10 / T3.3） ─────────────────────────────
 // POST /ai-workflows/:id/run 返回 202 + { aiTaskId }；
 // GET  /ai-workflows/:id/runs/:aiTaskId 返回任务实体（复用契约 aiTaskSchema，不改契约层）。
-const runWorkflowResponseSchema = z.object({ aiTaskId: z.string().uuid() });
+// POST /ai-workflows/:id/run 入队（201 新建 / 200 幂等命中既有任务）。
+const runWorkflowResponseSchema = z.object({ aiTaskId: z.string().uuid(), created: z.boolean().optional() });
 
-/** 发起一次工作流运行（202 入队，返回任务 id） */
-export function runWorkflow(workflowId: string) {
-  return apiRequest(`${root}/ai-workflows/${part(workflowId)}/run`, runWorkflowResponseSchema, { method: 'POST', body: '{}' });
+/**
+ * 发起一次工作流运行。
+ * `idempotencyKey` 缺省由客户端生成 randomUUID（出口判据 3）；请求期复用同一键，
+ * 服务端同键重复提交返回既有任务（created=false）而非新建。
+ */
+export function runWorkflow(
+  workflowId: string,
+  options: { parameters?: Record<string, unknown>; idempotencyKey?: string } = {}
+) {
+  const body: { parameters?: Record<string, unknown>; idempotency_key?: string } = {};
+  if (options.parameters) body.parameters = options.parameters;
+  if (options.idempotencyKey) body.idempotency_key = options.idempotencyKey;
+  else body.idempotency_key = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${workflowId}:${Date.now()}`;
+  return apiRequest(`${root}/ai-workflows/${part(workflowId)}/run`, runWorkflowResponseSchema, json('POST', body));
 }
 
 /** 查询某次运行的任务状态（queued / running / succeeded / failed / cancelled） */

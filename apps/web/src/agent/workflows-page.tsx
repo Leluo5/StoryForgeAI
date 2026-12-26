@@ -17,7 +17,9 @@ import { getRuntimeFlagsState, subscribeRuntimeFlags, readServiceOnlyFlag } from
 import './workflows-page.css';
 
 const PLATFORM_LABEL: Record<WorkflowPlatform, string> = {
-  coze: 'Coze'
+  coze: 'Coze',
+  flowise: 'Flowise',
+  n8n: 'n8n'
 };
 
 const STATUS_LABEL: Record<WorkflowStatus, string> = {
@@ -108,6 +110,8 @@ export function WorkflowsPage(): JSX.Element {
   // 运行状态（F-10 / T3.3，key=workflowId）
   const [runs, setRuns] = useState<Record<string, WorkflowRunState>>({});
   const pollTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  // T4.4：运行请求期复用同一幂等键（成功/失败后清 null），服务端同键重复提交返回既有任务
+  const runKeyRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -331,7 +335,9 @@ export function WorkflowsPage(): JSX.Element {
     }
   }
 
-  /** 发起运行（202 入队后开始轮询）；幂等：已运行中不可重复点击 */
+  /** 发起运行（202 入队后开始轮询）；幂等：已运行中不可重复点击。
+   *  T4.4：请求期复用同一 idempotency_key（runKeyRef），成功后清键；
+   *  服务端同键重复提交返回既有任务（created=false → HTTP 200）而非新建。 */
   async function handleRun(wf: WorkflowListItem): Promise<void> {
     if (busy) return;
     const current = runs[wf.id];
@@ -340,8 +346,11 @@ export function WorkflowsPage(): JSX.Element {
     setBusy(`run:${wf.id}`);
     setError('');
     setRuns((prev) => ({ ...prev, [wf.id]: { aiTaskId: '', status: null, error: null, updatedAt: null, submitting: true } }));
+    const idempotencyKey = runKeyRef.current ?? crypto.randomUUID();
+    runKeyRef.current = idempotencyKey;
     try {
-      const res = await runWorkflow(wf.id);
+      const res = await runWorkflow(wf.id, { idempotencyKey });
+      runKeyRef.current = null;
       setRuns((prev) => {
         const existing = prev[wf.id];
         return {
@@ -357,6 +366,7 @@ export function WorkflowsPage(): JSX.Element {
       });
       pollTimers.current[wf.id] = setTimeout(() => { void pollRunOnce(wf.id, res.aiTaskId); }, RUN_POLL_INTERVAL_MS);
     } catch (cause) {
+      runKeyRef.current = null;
       setRuns((prev) => ({
         ...prev,
         [wf.id]: { aiTaskId: '', status: 'failed', error: cause instanceof Error ? cause.message : '运行失败', updatedAt: null, submitting: false }
