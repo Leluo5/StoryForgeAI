@@ -65,9 +65,14 @@ describe('批次 1 T1.6 审计 work_id 列化迁移 1762800003800', () => {
     await source.initialize();
     await source.runMigrations();
 
-    // 回退到迁移前，构造真实存量数据（此时 work_id 列不存在）
-    await source.undoLastMigration();
+    // 回退到迁移前，构造真实存量数据（此时 work_id 列不存在）。
+    // 1762800003800 之后又新增了 ai-task-usage / ai-task-channel-n8n / ai-task-retention-indexes 等
+    // 迁移，而 undoLastMigration 一次只回退一个，故循环回退直到 work_id 列被撤销，
+    // 避免测试依赖「1762800003800 是最后一个迁移」这一脆弱假设。
     qr = source.createQueryRunner();
+    for (let attempt = 0; attempt < 8 && (await columnMeta()) !== undefined; attempt++) {
+      await source.undoLastMigration();
+    }
     expect(await columnMeta()).toBeUndefined();
 
     const authorRows = await queryRows<{ id: string }>(
