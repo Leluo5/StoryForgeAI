@@ -144,6 +144,7 @@ import { buildKnowledgePack } from './knowledge-pack';
 import { RecommendationPanel } from './recommendation/recommendation-panel';
 import { sceneCharacterIdsForChapter } from './recommendation/scene-characters';
 import { AgentPanel } from '../agent/agent-panel';
+import { AgentWorkbenchPanel } from '../agent/agent-workbench-panel';
 import { PlotWorkspace, PlotStoreProvider } from '../plot/plot-workspace';
 import { PlotInspector } from '../plot/plot-inspector';
 import { PlotAnchorComposer } from '../plot/plot-anchor-composer';
@@ -2561,6 +2562,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
             <AiTaskPanel workId={workId} chapterId={chapterId} />
             {/* W20 T01：Agent 管理不再占右栏，随中央「创作工具」页签展示 */}
             <AgentPanel />
+            {/* T3.2：作品级 Agent 工作台（provision / 分组树 / 角色进度 / 工具开关），门控 COLLAB_AGENT */}
+            <AgentWorkbenchPanel workId={workId} />
           </section>
         </div>
       </main>
