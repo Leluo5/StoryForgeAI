@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
-import type { WorkflowListItem, WorkflowStatus, WorkflowPlatform, WorkflowVersionSummary } from '@storyforge/contracts';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import type { WorkflowListItem, WorkflowStatus, WorkflowPlatform, WorkflowVersionSummary, AiTask } from '@storyforge/contracts';
+import { useSyncExternalStore } from 'react';
 import {
   listWorkflows,
   createWorkflow,
@@ -8,8 +9,11 @@ import {
   restoreWorkflow,
   deleteWorkflow,
   listWorkflowVersions,
-  rollbackWorkflow
+  rollbackWorkflow,
+  runWorkflow,
+  getWorkflowRunStatus
 } from './workflow-client';
+import { getRuntimeFlagsState, subscribeRuntimeFlags, readServiceOnlyFlag } from '../editor/runtime-flags-client';
 import './workflows-page.css';
 
 const PLATFORM_LABEL: Record<WorkflowPlatform, string> = {
@@ -20,6 +24,15 @@ const STATUS_LABEL: Record<WorkflowStatus, string> = {
   active: '启用',
   disabled: '停用',
   archived: '已归档'
+};
+
+/** 运行任务状态中文标签（F-10） */
+const RUN_STATUS_LABEL: Record<AiTask['status'], string> = {
+  queued: '排队中',
+  running: '运行中',
+  succeeded: '已完成',
+  failed: '失败',
+  cancelled: '已取消'
 };
 
 function formatDate(iso: string): string {
@@ -42,12 +55,36 @@ const EMPTY_FORM: WorkflowForm = {
   id: null, name: '', description: '', model: '', workflow_id: '', workspace_id: ''
 };
 
+/** 单次工作流运行的前端状态（F-10 / T3.3） */
+interface WorkflowRunState {
+  aiTaskId: string;
+  status: AiTask['status'] | null;
+  error: string | null;
+  updatedAt: string | null;
+  submitting: boolean;
+}
+
+/** 运行状态轮询间隔（ms）与终态集合 */
+const RUN_POLL_INTERVAL_MS = 3000;
+const RUN_TERMINAL_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
+
+/** 从任务 error record 提取可读摘要（契约 error 为 record，常见 message 字段） */
+function extractRunError(error: Record<string, unknown>): string {
+  if (typeof error.message === 'string' && error.message) return error.message;
+  if (typeof error.code === 'string' && error.code) return error.code;
+  return '运行失败';
+}
+
 /**
  * 工作流管理页（/workflows）。
  * 列表 + 搜索（keyword/status 过滤）+ 创建/编辑（内联表单）+ 启用/停用 + 归档/恢复 + 版本历史回滚。
  * 数据来自 /ai-workflows 全套接口，视觉交互对齐智能体管理模块。
  */
 export function WorkflowsPage(): JSX.Element {
+  // 门控：AI_WORKFLOW_RUN（service-only 键）关闭时运行入口不渲染、零请求（出口判据 2）
+  useSyncExternalStore(subscribeRuntimeFlags, getRuntimeFlagsState);
+  const workflowRunEnabled = readServiceOnlyFlag('AI_WORKFLOW_RUN');
+
   const [workflows, setWorkflows] = useState<WorkflowListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -67,6 +104,10 @@ export function WorkflowsPage(): JSX.Element {
   const [versionsOpen, setVersionsOpen] = useState<string | null>(null);
   const [versions, setVersions] = useState<WorkflowVersionSummary[]>([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
+
+  // 运行状态（F-10 / T3.3，key=workflowId）
+  const [runs, setRuns] = useState<Record<string, WorkflowRunState>>({});
+  const pollTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -250,6 +291,90 @@ export function WorkflowsPage(): JSX.Element {
     }
   }
 
+  /** 清理某工作流的运行轮询定时器 */
+  function clearRunPoll(workflowId: string): void {
+    const timer = pollTimers.current[workflowId];
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      delete pollTimers.current[workflowId];
+    }
+  }
+
+  /** 轮询一次运行状态；终态停止轮询 */
+  async function pollRunOnce(workflowId: string, aiTaskId: string): Promise<void> {
+    try {
+      const task = await getWorkflowRunStatus(workflowId, aiTaskId);
+      setRuns((prev) => ({
+        ...prev,
+        [workflowId]: {
+          aiTaskId,
+          status: task.status,
+          error: task.error ? extractRunError(task.error) : null,
+          updatedAt: task.updated_at,
+          submitting: false
+        }
+      }));
+      if (!RUN_TERMINAL_STATUSES.has(task.status)) {
+        pollTimers.current[workflowId] = setTimeout(() => { void pollRunOnce(workflowId, aiTaskId); }, RUN_POLL_INTERVAL_MS);
+      }
+    } catch (cause) {
+      setRuns((prev) => ({
+        ...prev,
+        [workflowId]: {
+          aiTaskId,
+          status: 'failed',
+          error: cause instanceof Error ? cause.message : '运行状态查询失败',
+          updatedAt: null,
+          submitting: false
+        }
+      }));
+    }
+  }
+
+  /** 发起运行（202 入队后开始轮询）；幂等：已运行中不可重复点击 */
+  async function handleRun(wf: WorkflowListItem): Promise<void> {
+    if (busy) return;
+    const current = runs[wf.id];
+    if (current?.submitting || (current?.status && !RUN_TERMINAL_STATUSES.has(current.status))) return;
+    clearRunPoll(wf.id);
+    setBusy(`run:${wf.id}`);
+    setError('');
+    setRuns((prev) => ({ ...prev, [wf.id]: { aiTaskId: '', status: null, error: null, updatedAt: null, submitting: true } }));
+    try {
+      const res = await runWorkflow(wf.id);
+      setRuns((prev) => {
+        const existing = prev[wf.id];
+        return {
+          ...prev,
+          [wf.id]: {
+            aiTaskId: res.aiTaskId,
+            status: existing?.status ?? null,
+            error: existing?.error ?? null,
+            updatedAt: existing?.updatedAt ?? null,
+            submitting: false
+          }
+        };
+      });
+      pollTimers.current[wf.id] = setTimeout(() => { void pollRunOnce(wf.id, res.aiTaskId); }, RUN_POLL_INTERVAL_MS);
+    } catch (cause) {
+      setRuns((prev) => ({
+        ...prev,
+        [wf.id]: { aiTaskId: '', status: 'failed', error: cause instanceof Error ? cause.message : '运行失败', updatedAt: null, submitting: false }
+      }));
+      setError(cause instanceof Error ? cause.message : '运行失败');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // 卸载时清理所有轮询定时器
+  useEffect(() => {
+    const timers = pollTimers.current;
+    return () => {
+      for (const workflowId of Object.keys(timers)) clearRunPoll(workflowId);
+    };
+  }, []);
+
   return (
     <main className="workflows-page">
       <div className="workflows-page__header">
@@ -338,7 +463,9 @@ export function WorkflowsPage(): JSX.Element {
 
       {!loading && workflows.length > 0 && (
         <div className="workflows-page__list">
-          {workflows.map((wf) => (
+          {workflows.map((wf) => {
+            const run = runs[wf.id];
+            return (
             <article key={wf.id} className="workflow-card">
               <div className="workflow-card__head">
                 <div className="workflow-card__title-row">
@@ -365,12 +492,35 @@ export function WorkflowsPage(): JSX.Element {
                         onClick={() => void handleArchive(wf)}>归档</button>
                       <button type="button" className="workflow-card__action workflow-card__action--danger" disabled={busy !== null}
                         onClick={() => void handleDelete(wf)}>删除</button>
+                      {/* 运行（F-10 / T3.3）：门控 AI_WORKFLOW_RUN；未配置远端 workflow_id 或已停用禁用 */}
+                      {workflowRunEnabled && (
+                        <button type="button" className="workflow-card__action workflow-card__action--run"
+                          disabled={busy !== null || wf.status === 'disabled' || !wf.platform_config?.workflow_id}
+                          title={wf.status === 'disabled' ? '停用状态不可运行' : (!wf.platform_config?.workflow_id ? '未配置远端 workflow_id' : undefined)}
+                          onClick={() => void handleRun(wf)}>运行</button>
+                      )}
                     </>
                   )}
                 </div>
               </div>
 
               {wf.description && <p className="workflow-card__desc">{wf.description}</p>}
+
+              {/* 运行状态（F-10 / T3.3：轮询到终态停止，失败显示错误摘要） */}
+              {workflowRunEnabled && run && (
+                <div className={`workflow-card__run workflow-card__run--${run.status ?? 'submitting'}`} data-status={run.status ?? 'submitting'}>
+                  <span className="workflow-card__run-label">
+                    {run.submitting
+                      ? '已提交，等待入队…'
+                      : run.status ? `运行状态：${RUN_STATUS_LABEL[run.status]}` : '—'}
+                  </span>
+                  {run.error && <span className="workflow-card__run-error">{run.error}</span>}
+                  {run.aiTaskId && (
+                    <span className="workflow-card__run-task">任务 {run.aiTaskId.slice(0, 8)}…</span>
+                  )}
+                  {run.updatedAt && <span className="workflow-card__run-time">更新 {formatDate(run.updatedAt)}</span>}
+                </div>
+              )}
 
               <div className="workflow-card__meta">
                 <span className="workflow-card__meta-item">{PLATFORM_LABEL[wf.platform]}</span>
@@ -406,7 +556,8 @@ export function WorkflowsPage(): JSX.Element {
                 </div>
               )}
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
 

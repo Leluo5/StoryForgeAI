@@ -1,5 +1,7 @@
+import { z } from 'zod';
 import {
   archiveWorkflowRequestSchema,
+  aiTaskSchema,
   createWorkflowRequestSchema,
   deleteWorkflowResponseSchema,
   listWorkflowsResponseSchema,
@@ -8,6 +10,7 @@ import {
   workflowResponseSchema,
   workflowVersionsResponseSchema,
   type CreateWorkflowInput,
+  type AiTask,
   type UpdateWorkflowRequest,
   type Workflow,
   type WorkflowListItem,
@@ -72,4 +75,22 @@ export function rollbackWorkflow(workflowId: string, versionNo: number, input: {
   return apiRequest(`${root}/ai-workflows/${part(workflowId)}/versions/${versionNo}/rollback`, workflowResponseSchema, json('POST', rollbackWorkflowRequestSchema.parse(input)));
 }
 
-export type { Workflow, WorkflowListItem, WorkflowVersionSummary };
+// ───────────────────────────── 工作流运行（F-10 / T3.3） ─────────────────────────────
+// POST /ai-workflows/:id/run 返回 202 + { aiTaskId }；
+// GET  /ai-workflows/:id/runs/:aiTaskId 返回任务实体（复用契约 aiTaskSchema，不改契约层）。
+const runWorkflowResponseSchema = z.object({ aiTaskId: z.string().uuid() });
+
+/** 发起一次工作流运行（202 入队，返回任务 id） */
+export function runWorkflow(workflowId: string) {
+  return apiRequest(`${root}/ai-workflows/${part(workflowId)}/run`, runWorkflowResponseSchema, { method: 'POST', body: '{}' });
+}
+
+/** 查询某次运行的任务状态（queued / running / succeeded / failed / cancelled） */
+export function getWorkflowRunStatus(workflowId: string, aiTaskId: string) {
+  return apiRequest(
+    `${root}/ai-workflows/${part(workflowId)}/runs/${part(aiTaskId)}`,
+    aiTaskSchema
+  );
+}
+
+export type { Workflow, WorkflowListItem, WorkflowVersionSummary, AiTask };

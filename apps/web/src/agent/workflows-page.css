@@ -300,6 +300,37 @@
 
 .workflow-card__version-note { flex: 1; min-width: 80px; }
 
+/* 运行按钮与状态（F-10 / T3.3） */
+.workflow-card__action--run {
+  color: var(--accent-fg, #1a1a2e);
+  border-color: var(--accent-color, #6366f1);
+}
+.workflow-card__run {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2, 8px);
+  flex-wrap: wrap;
+  margin-top: var(--sp-2, 8px);
+  padding: var(--sp-2, 8px) var(--sp-3, 12px);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-secondary, #fff);
+  border: 1px solid var(--border-color, #d1d5db);
+  font-size: var(--fs-body, 14px);
+}
+.workflow-card__run--succeeded { border-color: var(--success-500, #22c55e); }
+.workflow-card__run--failed { border-color: var(--danger-500, #ef4444); }
+.workflow-card__run--running { border-color: var(--accent-color, #6366f1); }
+.workflow-card__run-label { color: var(--text-primary, #1a1a2e); }
+.workflow-card__run-error {
+  color: var(--danger-600, #dc2626);
+  font-size: var(--fs-caption, 12px);
+}
+.workflow-card__run-task,
+.workflow-card__run-time {
+  color: var(--text-tertiary, #94a3b8);
+  font-size: var(--fs-caption, 12px);
+}
+
 /* 分页 */
 .workflows-page__pagination {
   display: flex;

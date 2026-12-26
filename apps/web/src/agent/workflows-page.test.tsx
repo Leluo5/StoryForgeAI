@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act } from 'react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import type { Workflow, WorkflowListItem } from '@storyforge/contracts';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import type { Workflow, WorkflowListItem, AiTask } from '@storyforge/contracts';
 import { WorkflowsPage } from './workflows-page';
 import {
   listWorkflows,
@@ -12,7 +13,9 @@ import {
   restoreWorkflow,
   deleteWorkflow,
   listWorkflowVersions,
-  rollbackWorkflow
+  rollbackWorkflow,
+  runWorkflow,
+  getWorkflowRunStatus
 } from './workflow-client';
 
 vi.mock('./workflow-client', () => ({
@@ -23,7 +26,19 @@ vi.mock('./workflow-client', () => ({
   restoreWorkflow: vi.fn(),
   deleteWorkflow: vi.fn(),
   listWorkflowVersions: vi.fn(),
-  rollbackWorkflow: vi.fn()
+  rollbackWorkflow: vi.fn(),
+  runWorkflow: vi.fn(),
+  getWorkflowRunStatus: vi.fn()
+}));
+
+// T3.3：运行门控依赖 runtime-flags service-only 键，默认关；运行用例需 mock 打开 AI_WORKFLOW_RUN
+const runtimeFlags = { enabled: false };
+// getSnapshot 需返回稳定引用，避免 useSyncExternalStore 重复渲染
+const RUNTIME_FLAGS_SNAPSHOT = { status: 'ready', flags: {}, serviceFlags: {}, warnings: [], error: null, loadedAt: null };
+vi.mock('../editor/runtime-flags-client', () => ({
+  subscribeRuntimeFlags: vi.fn(() => () => {}),
+  getRuntimeFlagsState: vi.fn(() => RUNTIME_FLAGS_SNAPSHOT),
+  readServiceOnlyFlag: vi.fn((key: string) => key === 'AI_WORKFLOW_RUN' ? runtimeFlags.enabled : false)
 }));
 
 const baseWorkflow: WorkflowListItem = {
@@ -53,6 +68,7 @@ function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  runtimeFlags.enabled = false;
   vi.mocked(listWorkflows).mockResolvedValue({ workflows: [], total: 0 });
   vi.mocked(listWorkflowVersions).mockResolvedValue({ versions: [], version_no: 3 });
 });
@@ -237,6 +253,123 @@ describe('WorkflowsPage', () => {
   it('surfaces a load error', async () => {
     vi.mocked(listWorkflows).mockRejectedValue(new Error('网络错误'));
     renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('网络错误');
+  });
+});
+
+// ── F-10 / T3.3 工作流运行 ──
+
+describe('WorkflowsPage 运行（AI_WORKFLOW_RUN 门控）', () => {
+  /** 构造一条 AiTask 运行状态 */
+  function makeTask(status: AiTask['status'], error: Record<string, unknown> | null = null): AiTask {
+    return {
+      id: 'task-1',
+      work_id: null,
+      chapter_id: null,
+      scope: 'workflow_run',
+      tool: 'workflow_run',
+      agent_id: null,
+      input_summary: {},
+      base_version: 0,
+      status,
+      event_seq: 0,
+      result_revision_set_id: null,
+      error,
+      attempts: 1,
+      created_by: 'author-1',
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z'
+    };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('关闭态（AI_WORKFLOW_RUN 关）不渲染运行按钮，且零请求', async () => {
+    vi.mocked(listWorkflows).mockResolvedValue({ workflows: [baseWorkflow], total: 1 });
+    renderPage();
+    await screen.findByText('主线创作');
+    // 门控关闭：无「运行」按钮
+    expect(screen.queryByRole('button', { name: '运行' })).not.toBeInTheDocument();
+    expect(runWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('未配置 workflow_id 或停用态时运行按钮禁用', async () => {
+    runtimeFlags.enabled = true;
+    vi.mocked(listWorkflows).mockResolvedValue({
+      workflows: [
+        { ...baseWorkflow, id: 'wf-empty', name: '未配置流', platform_config: { workflow_id: '', workspace_id: '' } },
+        { ...baseWorkflow, id: 'wf-disabled', name: '停用流', status: 'disabled' }
+      ],
+      total: 2
+    });
+    renderPage();
+    await screen.findByText('未配置流');
+    const runButtons = screen.getAllByRole('button', { name: '运行' });
+    // 两个工作流各一个运行按钮，均禁用（未配置 / 停用）
+    expect(runButtons).toHaveLength(2);
+    runButtons.forEach((btn) => expect(btn).toBeDisabled());
+  });
+
+  it('发起运行后 202 入队并轮询到终态停止', async () => {
+    runtimeFlags.enabled = true;
+    vi.useFakeTimers();
+    vi.mocked(listWorkflows).mockResolvedValue({ workflows: [baseWorkflow], total: 1 });
+    vi.mocked(runWorkflow).mockResolvedValue({ aiTaskId: 'task-1' });
+    // 首轮 running，次轮 succeeded（终态）
+    vi.mocked(getWorkflowRunStatus)
+      .mockResolvedValueOnce(makeTask('running'))
+      .mockResolvedValueOnce(makeTask('succeeded'));
+
+    renderPage();
+    // flush 初始加载微任务
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(screen.getByText('主线创作')).toBeVisible();
+    // fake timers 下用 fireEvent（userEvent 的 advanceTimers 会死锁）
+    fireEvent.click(screen.getByRole('button', { name: '运行' }));
+    await act(async () => { await Promise.resolve(); });
+
+    expect(runWorkflow).toHaveBeenCalledWith('wf-1');
+    // 推进一次轮询（running）
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(screen.getByText(/运行状态：运行中/)).toBeVisible();
+    // 再推进一次轮询（succeeded 终态，停止）
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(screen.getByText(/运行状态：已完成/)).toBeVisible();
+    expect(getWorkflowRunStatus).toHaveBeenCalledTimes(2);
+    // 终态后不再轮询（再推进无第三次查询）
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(getWorkflowRunStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('运行失败显示错误摘要且停止轮询', async () => {
+    runtimeFlags.enabled = true;
+    vi.useFakeTimers();
+    vi.mocked(listWorkflows).mockResolvedValue({ workflows: [baseWorkflow], total: 1 });
+    vi.mocked(runWorkflow).mockResolvedValue({ aiTaskId: 'task-1' });
+    vi.mocked(getWorkflowRunStatus).mockResolvedValue(makeTask('failed', { message: '上游超时', code: 'UPSTREAM_TIMEOUT' }));
+
+    renderPage();
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(screen.getByText('主线创作')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '运行' }));
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+
+    expect(screen.getByText(/运行状态：失败/)).toBeVisible();
+    expect(screen.getByText('上游超时')).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(getWorkflowRunStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('运行提交失败（网络错误）在卡片内显示可读错误', async () => {
+    runtimeFlags.enabled = true;
+    vi.mocked(listWorkflows).mockResolvedValue({ workflows: [baseWorkflow], total: 1 });
+    vi.mocked(runWorkflow).mockRejectedValue(new Error('网络错误'));
+    renderPage();
+    await screen.findByText('主线创作');
+    await userEvent.click(screen.getByRole('button', { name: '运行' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('网络错误');
   });
 });
