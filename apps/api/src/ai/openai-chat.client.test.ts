@@ -97,6 +97,28 @@ describe('OpenAiCompatibleChatClient', () => {
     expect(body.max_tokens).toBe(2048);
   });
 
+  it('逐请求 model 覆盖优先于凭据默认模型，未传时沿用 credentials.model（模型配置中心 P3）', async () => {
+    const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => okResponse('ok'));
+    const { client } = makeClient(fetcher as never);
+
+    await client.chat({ system: 's', user: 'u', model: 'glm-4-plus' });
+    const overridden = JSON.parse(String(fetcher.mock.calls[0]![1]!.body));
+    expect(overridden.model).toBe('glm-4-plus');
+
+    await client.chat({ system: 's', user: 'u' });
+    const fallback = JSON.parse(String(fetcher.mock.calls[1]![1]!.body));
+    expect(fallback.model).toBe('gpt-test');
+  });
+
+  it('chatWithUsage 同样支持逐请求 model 覆盖（P3 记账路径）', async () => {
+    const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => okResponse('ok'));
+    const { client } = makeClient(fetcher as never);
+    await client.chatWithUsage({ system: 's', user: 'u', model: 'deepseek-v4' });
+
+    const body = JSON.parse(String(fetcher.mock.calls[0]![1]!.body));
+    expect(body.model).toBe('deepseek-v4');
+  });
+
   it('上游不支持的取值被忽略：非正 / 非有限 max_tokens 与未知字段都不入包（不会 400）', () => {
     for (const maxTokens of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
       const body = buildChatCompletionBody({ model: 'm', system: 's', user: 'u', maxTokens });

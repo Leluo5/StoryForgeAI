@@ -57,7 +57,7 @@ const NOTE_CHAR_LIMIT = 200;
 
 /** 真实通道最小 chat 端口（与 OpenAiCompatibleChatClient 结构兼容，便于单测替身） */
 export interface CharacterMapChatPort {
-  chat(input: { system: string; user: string; temperature?: number; maxTokens?: number }): Promise<string>;
+  chat(input: { system: string; user: string; temperature?: number; maxTokens?: number; model?: string }): Promise<string>;
 }
 
 /** 截断并保留省略号，结果长度不超过 limit（保证归一后的字段仍满足契约上限） */
@@ -311,7 +311,8 @@ export class RealCharacterMapModelProvider implements CharacterMapModelProvider 
       raw = await this.chat.chat({
         system: CHARACTER_MAP_SYSTEM_PROMPT,
         user: buildCharacterMapPrompt(context),
-        temperature: CHARACTER_MAP_TEMPERATURE
+        temperature: CHARACTER_MAP_TEMPERATURE,
+        ...(context.model ? { model: context.model } : {})
       });
     } catch (error) {
       throw mapChatError(error);

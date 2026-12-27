@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ChatRoomEntity } from '../database/chat-room.entity';
 import { ChatRoomEventEntity } from '../database/chat-room-event.entity';
 import { AuthModule } from '../auth/auth.module';
+import { ModelModule } from '../model/model.module';
 import { ChatRoomController } from './chat-room.controller';
 import { ChatRoomService, CHAT_ROOM_LLM_PROVIDER } from './chat-room.service';
 import { ChatRoomSseService, ChatRoomEventBus, CHAT_ROOM_EVENT_BUS } from './chat-room.sse';
@@ -14,7 +15,7 @@ import { buildChatRoomLlmProvider, resolveChatRoomLlmFromEnv } from './real-chat
  * 模型 Provider 按 env 装配：有 AI_OPENAI_* 凭据走真实通道，未配置 / 测试环境 / 调用失败回退 Mock。
  */
 @Module({
-  imports: [TypeOrmModule.forFeature([ChatRoomEntity, ChatRoomEventEntity]), AuthModule],
+  imports: [TypeOrmModule.forFeature([ChatRoomEntity, ChatRoomEventEntity]), AuthModule, ModelModule],
   controllers: [ChatRoomController],
   providers: [
     ChatRoomService,

@@ -47,11 +47,11 @@ const SUMMARY_CHAR_LIMIT = 4_000;
 
 /** 章节真实通道最小 chat 端口（与 OpenAiCompatibleChatClient 结构兼容，便于单测替身） */
 export interface ChapterChatPort {
-  chat(input: { system: string; user: string; temperature?: number; maxTokens?: number }): Promise<string>;
+  chat(input: { system: string; user: string; temperature?: number; maxTokens?: number; model?: string }): Promise<string>;
   /**
    * 06 域批次 5（T5.1）：带 usage 的对话（可选）。未提供时回落 chat()，无 usage 记账。
    */
-  chatWithUsage?(input: { system: string; user: string; temperature?: number; maxTokens?: number }):
+  chatWithUsage?(input: { system: string; user: string; temperature?: number; maxTokens?: number; model?: string }):
     Promise<{ content: string; usage?: ChatUsage }>;
 }
 
@@ -118,6 +118,7 @@ export function buildChapterChatInput(context: AiModelContext): {
   user: string;
   temperature?: number;
   maxTokens?: number;
+  model?: string;
 } {
   return {
     system: composeChapterSystemPrompt(context.systemPrompt),
@@ -127,7 +128,9 @@ export function buildChapterChatInput(context: AiModelContext): {
       : {}),
     ...(typeof context.maxTokens === 'number' && Number.isFinite(context.maxTokens) && context.maxTokens > 0
       ? { maxTokens: Math.floor(context.maxTokens) }
-      : {})
+      : {}),
+    // 模型配置中心 P3：执行层解析出的模型名；未配置时缺省，客户端回落 credentials.model
+    ...(context.model ? { model: context.model } : {})
   };
 }
 

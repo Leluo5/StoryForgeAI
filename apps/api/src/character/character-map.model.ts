@@ -52,6 +52,8 @@ export interface CharacterMapModelContext {
   relationTypes?: CharacterMapRelationTypeInput[];
   /** 已有关系边摘要（可选：未提供时提示词省略该段） */
   existingRelations?: CharacterMapExistingRelation[];
+  /** 模型配置中心 P3：执行层解析出的模型名；未配置中心/解析失败时缺省，回落 env 默认 */
+  model?: string;
 }
 
 /** 可插拔建图模型 Provider 接口（character 域，不复用章节域 AiModelProvider 的 ProseMirror 结构） */

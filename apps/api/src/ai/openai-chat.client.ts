@@ -46,6 +46,11 @@ export interface OpenAiChatInput {
   user: string;
   temperature?: number;
   maxTokens?: number;
+  /**
+   * 模型配置中心 P3：逐请求模型覆盖（凭据级凭据与超时不变）。
+   * 未提供时沿用 `credentials.model`，关闭态行为与 P0 完全一致。
+   */
+  model?: string;
 }
 
 /**
@@ -191,7 +196,8 @@ export class OpenAiCompatibleChatClient {
           },
           body: JSON.stringify(
             buildChatCompletionBody({
-              model: this.credentials.model,
+              // 模型配置中心 P3：逐请求覆盖优先，未传时沿用凭据默认模型
+              model: input.model ?? this.credentials.model,
               system: input.system,
               user: input.user,
               ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),

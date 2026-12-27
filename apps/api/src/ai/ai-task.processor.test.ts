@@ -17,6 +17,7 @@ import { RevisionSetEntity } from '../database/revision-set.entity';
 import { CharacterMapTaskHandler } from '../character/character-map.handler';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { KnowledgeContextService } from '../knowledge/knowledge-context.service';
+import { ModelExecutionResolver } from '../model/model-execution.resolver';
 
 let fixture: WritingFixture;
 let processor: AiTaskProcessor;
@@ -660,5 +661,149 @@ describe('AiTaskProcessor', () => {
 
     const events = await fixture.dataSource.getRepository(AiTaskEventEntity).findBy({ task_id: task.id });
     expect(events.filter((event) => event.type === 'candidate')).toHaveLength(3);
+  });
+
+  // ═══════════════════════════════════════════════════════════════════
+  // 模型配置中心 P3：执行层模型解析接入
+  // ═══════════════════════════════════════════════════════════════════
+
+  it('P3：开关开启时章节任务写入 input_summary.model_resolution 快照并透传 model', async () => {
+    const env = (await import('../config/env')).env as { MODEL_CONFIG_CENTER: boolean };
+    const original = env.MODEL_CONFIG_CENTER;
+    env.MODEL_CONFIG_CENTER = true;
+    try {
+      const task = await createQueuedTask();
+      const model = new MockAiModelProvider();
+      const generateSpy = vi.spyOn(model, 'generate');
+      const fakeResolver = {
+        isEnabled: () => true,
+        resolveForExecution: async () => ({
+          model: 'glm-4-plus',
+          resolution: {
+            model_catalog_id: randomUUID(),
+            provider: 'openai',
+            model_id: 'glm-4-plus',
+            connection_type: 'provider',
+            source_scope: 'function',
+            source_ref: 'chapter',
+            fallback_reasons: []
+          }
+        })
+      } as unknown as ModelExecutionResolver;
+      processor = new AiTaskProcessor(
+        fixture.dataSource,
+        { record: vi.fn(async () => ({ id: randomUUID() })) } as never,
+        model,
+        makeMapper(),
+        new AiTaskEventBus(),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        new MockSelectionRewriteProvider(),
+        undefined,
+        undefined,
+        fakeResolver
+      );
+
+      await processor.process(makeJob(task.id, 0));
+
+      const contextArg = generateSpy.mock.calls[0]?.[0];
+      expect(contextArg?.model).toBe('glm-4-plus');
+      const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
+      const resolution = stored.input_summary.model_resolution as {
+        model_id: string;
+        source_scope: string;
+      };
+      expect(resolution.model_id).toBe('glm-4-plus');
+      expect(resolution.source_scope).toBe('function');
+    } finally {
+      env.MODEL_CONFIG_CENTER = original;
+    }
+  });
+
+  it('P3：开关关闭时章节任务零行为变化（不写快照、不透传 model）', async () => {
+    const env = (await import('../config/env')).env as { MODEL_CONFIG_CENTER: boolean };
+    const original = env.MODEL_CONFIG_CENTER;
+    env.MODEL_CONFIG_CENTER = false;
+    try {
+      const task = await createQueuedTask();
+      const model = new MockAiModelProvider();
+      const generateSpy = vi.spyOn(model, 'generate');
+      const fakeResolver = {
+        isEnabled: () => false,
+        resolveForExecution: async () => null
+      } as unknown as ModelExecutionResolver;
+      processor = new AiTaskProcessor(
+        fixture.dataSource,
+        { record: vi.fn(async () => ({ id: randomUUID() })) } as never,
+        model,
+        makeMapper(),
+        new AiTaskEventBus(),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        new MockSelectionRewriteProvider(),
+        undefined,
+        undefined,
+        fakeResolver
+      );
+
+      await processor.process(makeJob(task.id, 0));
+
+      const contextArg = generateSpy.mock.calls[0]?.[0];
+      expect(contextArg?.model).toBeUndefined();
+      const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
+      expect(stored.input_summary.model_resolution).toBeUndefined();
+    } finally {
+      env.MODEL_CONFIG_CENTER = original;
+    }
+  });
+
+  it('P3：解析失败 fail-open 回落既有模型（不写快照、不透传 model、任务仍成功）', async () => {
+    const env = (await import('../config/env')).env as { MODEL_CONFIG_CENTER: boolean };
+    const original = env.MODEL_CONFIG_CENTER;
+    env.MODEL_CONFIG_CENTER = true;
+    try {
+      const task = await createQueuedTask();
+      const model = new MockAiModelProvider();
+      const generateSpy = vi.spyOn(model, 'generate');
+      const fakeResolver = {
+        isEnabled: () => true,
+        resolveForExecution: async () => null // 解析失败 / cURL 条目 → null
+      } as unknown as ModelExecutionResolver;
+      processor = new AiTaskProcessor(
+        fixture.dataSource,
+        { record: vi.fn(async () => ({ id: randomUUID() })) } as never,
+        model,
+        makeMapper(),
+        new AiTaskEventBus(),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        new MockSelectionRewriteProvider(),
+        undefined,
+        undefined,
+        fakeResolver
+      );
+
+      await processor.process(makeJob(task.id, 0));
+
+      const contextArg = generateSpy.mock.calls[0]?.[0];
+      expect(contextArg?.model).toBeUndefined();
+      const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
+      expect(stored.status).toBe('succeeded');
+      expect(stored.input_summary.model_resolution).toBeUndefined();
+    } finally {
+      env.MODEL_CONFIG_CENTER = original;
+    }
   });
 });

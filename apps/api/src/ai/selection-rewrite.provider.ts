@@ -40,6 +40,8 @@ export interface SelectionRewriteInput {
   /** 选区位置（续写为插入点 from===to） */
   from: number;
   to: number;
+  /** 模型配置中心 P3：执行层解析出的模型名；未配置中心/解析失败时缺省，回落 env 默认 */
+  model?: string;
 }
 
 /** 单条候选（对齐 contracts.candidateSchema；candidate_id 由调用方写入） */
@@ -244,9 +246,9 @@ function deterministicText(input: SelectionRewriteInput, index: number, target: 
 // 复用知识库既有 LLM 回退链（Coze → OpenAI 兼容），凭据来源与 M3b 一致：
 // NODE_ENV==='test' 或凭据缺失一律 Mock，保证任何测试都不调用真实模型。
 
-/** 真实通道最小 chat 契约（system 固定，user 为组装好的数据段消息） */
+/** 真实通道最小 chat 契约（system 固定，user 为组装好的数据段消息；model 可选覆盖 P3） */
 export interface SelectionChatPort {
-  chat(params: { system: string; user: string }): Promise<string>;
+  chat(params: { system: string; user: string; model?: string }): Promise<string>;
 }
 
 /** 真实 Provider：把 LLM 输出按模式长度约束截断后转候选（单条，index=0） */
@@ -261,7 +263,11 @@ export class RealSelectionRewriteProvider implements SelectionRewriteProvider {
     if (!input.selectionText.trim() && input.mode !== 'continue') {
       throw new SelectionRewriteError('选区为空，无法生成候选', false, 'MODE_SELECTION_MISMATCH');
     }
-    const output = (await this.chat.chat({ system: SELECTION_SYSTEM_PROMPT, user: buildSelectionPrompt(input) }))
+    const output = (await this.chat.chat({
+      system: SELECTION_SYSTEM_PROMPT,
+      user: buildSelectionPrompt(input),
+      ...(input.model ? { model: input.model } : {})
+    }))
       .trim();
     if (!output) throw new SelectionRewriteError('模型返回空内容', true, 'PROVIDER_ERROR');
     const target = targetLength(input, 0);

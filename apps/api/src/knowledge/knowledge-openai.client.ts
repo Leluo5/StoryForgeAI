@@ -91,13 +91,13 @@ export class KnowledgeOpenAiClient {
     }
   }
 
-  /** LLM 对话：system + user → 文本 */
-  async chat(input: { system: string; user: string; temperature?: number; maxTokens?: number }): Promise<string> {
+  /** LLM 对话：system + user → 文本；model 可选覆盖（模型配置中心 P3，未传沿用凭据默认） */
+  async chat(input: { system: string; user: string; temperature?: number; maxTokens?: number; model?: string }): Promise<string> {
     const timeoutMs = this.creds.timeoutMs ?? 120_000;
     const res = await this.request<ChatCompletionsResponse>(
       '/chat/completions',
       {
-        model: this.creds.model,
+        model: input.model ?? this.creds.model,
         messages: [
           { role: 'system', content: input.system },
           { role: 'user', content: input.user }

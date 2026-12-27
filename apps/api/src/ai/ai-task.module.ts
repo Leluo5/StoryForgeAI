@@ -39,6 +39,7 @@ import { CollabModule } from '../collab/collab.module';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { FeatureSettingsModule } from '../feature-settings/feature-settings.module';
 import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
+import { ModelModule } from '../model/model.module';
 
 /**
  * AI 创作基座模块（M3a）。
@@ -69,7 +70,9 @@ import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
     // W28 P1 首批：选区提示词预算按作者生效值（功能设置）裁剪
     FeatureSettingsModule,
     // 批次 4：AI_SUBGRAPH_INJECTION 等敏感开关的运行态判定
-    RuntimeFlagsModule
+    RuntimeFlagsModule,
+    // 模型配置中心 P3：执行层模型解析适配器（ModelExecutionResolver）；开关关闭时零行为变化
+    ModelModule
   ],
   providers: [
     AuditService,

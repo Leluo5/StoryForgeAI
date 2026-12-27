@@ -36,7 +36,7 @@ const PROMPT_CHAR_LIMIT = 2_000;
 
 /** 真实通道最小 chat 端口（与 OpenAiCompatibleChatClient 结构兼容，便于单测替身） */
 export interface ChatRoomChatPort {
-  chat(input: { system: string; user: string; temperature?: number; maxTokens?: number }): Promise<string>;
+  chat(input: { system: string; user: string; temperature?: number; maxTokens?: number; model?: string }): Promise<string>;
 }
 
 function clip(text: string, limit: number): string {
@@ -94,7 +94,8 @@ export class RealChatRoomLlmProvider implements ChatRoomLlmProvider {
       raw = await this.chat.chat({
         system: CHAT_ROOM_SYSTEM_PROMPT,
         user: buildChatRoomPrompt(context),
-        temperature: 0.8
+        temperature: 0.8,
+        ...(context.model ? { model: context.model } : {})
       });
     } catch (error) {
       throw mapChatError(error);

@@ -46,6 +46,12 @@ export interface AiModelContext {
   temperature?: number;
   maxTokens?: number;
   systemPrompt?: string;
+  /**
+   * 模型配置中心 P3：执行层解析出的模型名（目录条目 model_id）。
+   * 由 processor 在创建/执行时经 ModelExecutionResolver 解析后写入；
+   * 未配置中心或解析失败时缺省，Provider 回落既有 env 模型，行为与改造前一致。
+   */
+  model?: string;
 }
 
 /**

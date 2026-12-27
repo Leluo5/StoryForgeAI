@@ -40,7 +40,7 @@ export const PLOT_TREE_SYSTEM_PROMPT = [
 
 /** 剧情真实通道最小 chat 端口（与 OpenAiCompatibleChatClient 结构兼容） */
 export interface PlotChatPort {
-  chat(input: { system: string; user: string; temperature?: number; maxTokens?: number }): Promise<string>;
+  chat(input: { system: string; user: string; temperature?: number; maxTokens?: number; model?: string }): Promise<string>;
 }
 
 /** 解析 LLM 返回的 JSON 对象（容错：剥代码围栏、取首个 { 到最后一个 }） */
@@ -174,7 +174,8 @@ export class RealPlotModelProvider implements PlotModelProvider {
           random_character_enabled: context.randomCharacterEnabled,
           history: context.history.slice(-10)
         }),
-        temperature: 0.8
+        temperature: 0.8,
+        ...(context.model ? { model: context.model } : {})
       });
     } catch (error) {
       throw mapChatError(error);
@@ -209,7 +210,8 @@ export class RealPlotModelProvider implements PlotModelProvider {
           source: context.source,
           input_text: context.inputText.slice(0, 20_000)
         }),
-        temperature: 0.5
+        temperature: 0.5,
+        ...(context.model ? { model: context.model } : {})
       });
     } catch (error) {
       throw mapChatError(error);

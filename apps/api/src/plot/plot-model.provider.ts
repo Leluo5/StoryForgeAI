@@ -31,6 +31,8 @@ export interface PlotStepContext {
   randomEnabled: boolean;
   randomCharacterEnabled: boolean;
   history: string[];
+  /** 模型配置中心 P3：执行层解析出的模型名；未配置中心/解析失败时缺省，回落 env 默认 */
+  model?: string;
 }
 
 export interface PlotStepCandidate {
@@ -45,6 +47,8 @@ export interface PlotTreeContext {
   draftId: string;
   source: PlotGenerationSource;
   inputText: string;
+  /** 模型配置中心 P3：执行层解析出的模型名；未配置中心/解析失败时缺省，回落 env 默认 */
+  model?: string;
 }
 
 export interface PlotModelProvider {

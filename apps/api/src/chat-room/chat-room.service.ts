@@ -12,6 +12,7 @@ import { ChatRoomEventEntity } from '../database/chat-room-event.entity';
 import { ChatRoomEntity } from '../database/chat-room.entity';
 import { WorkEntity } from '../database/work.entity';
 import { CHAT_ROOM_EVENT_BUS } from './chat-room.sse';
+import { ModelExecutionResolver } from '../model/model-execution.resolver';
 
 /** 单作品聊天室容量上限（DoD #10 硬约束） */
 export const CHAT_ROOM_MAX_PER_WORK = 10;
@@ -35,6 +36,8 @@ export interface ChatRoomModelContext {
   contextNodeIds: string[];
   history: Record<string, unknown>[];
   stepNo: number;
+  /** 模型配置中心 P3：执行层解析出的模型名；未配置中心/解析失败时缺省，回落 env 默认 */
+  model?: string;
 }
 
 /** 房间推衍输出：本轮文本 + 可选分支记录 */
@@ -85,7 +88,13 @@ export class ChatRoomService {
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Optional() @Inject(CHAT_ROOM_LLM_PROVIDER)
     private readonly modelProvider: ChatRoomLlmProvider = new MockChatRoomLlmProvider(),
-    @Optional() @Inject(CHAT_ROOM_EVENT_BUS) private readonly eventBus?: ChatRoomEventBusLike
+    @Optional() @Inject(CHAT_ROOM_EVENT_BUS) private readonly eventBus?: ChatRoomEventBusLike,
+    /**
+     * 模型配置中心 P3：执行层模型解析（ModelModule 装配；单测直接 new 时缺省）。
+     * 未注入或开关关闭时恒不触发解析，行为与改造前完全一致。
+     */
+    @Optional() @Inject(ModelExecutionResolver)
+    private readonly modelExecutionResolver: ModelExecutionResolver | null = null
   ) {}
 
   /** 创建房间：容量校验 + (work_id, room_key) 幂等；缺省种子由幂等键确定性派生 */
@@ -222,6 +231,17 @@ export class ChatRoomService {
     });
   }
 
+  /** 模型配置中心 P3：聊天室执行层模型解析（fail-open；未注入/开关关闭返回 null） */
+  private async resolveChatRoomModel(authorId: string, workId: string): Promise<{ model: string } | null> {
+    if (!this.modelExecutionResolver) return null;
+    const result = await this.modelExecutionResolver.resolveForExecution({
+      authorId,
+      scope: 'chat_room',
+      workId
+    });
+    return result ? { model: result.model } : null;
+  }
+
   /**
    * 推进一步（step / continue 共用）。
    * 三阶段避免长事务持锁：① 短事务行锁读状态 → ② 事务外调模型 → ③ 短事务乐观写回（step_index 未变才写）。
@@ -245,6 +265,8 @@ export class ChatRoomService {
     const expectedStep = locked.step_index;
 
     // 阶段2：事务外调模型（不持锁，长耗时不阻塞同房间其他操作）
+    // 模型配置中心 P3：聊天室解析（fail-open；开关关闭返回 null，零行为变化）
+    const chatRoomModel = await this.resolveChatRoomModel(authorId, workId);
     const candidate = await this.modelProvider.derive({
       workId,
       roomId: locked.id,
@@ -253,7 +275,8 @@ export class ChatRoomService {
       roles: locked.roles,
       contextNodeIds: dto.context_node_ids ?? [],
       history: locked.history,
-      stepNo: expectedStep + 1
+      stepNo: expectedStep + 1,
+      ...(chatRoomModel ? { model: chatRoomModel.model } : {})
     });
 
     // 阶段3：短事务乐观写回

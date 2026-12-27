@@ -10,6 +10,7 @@ import { ModelCurlController } from './model-curl.controller';
 import { ModelService } from './model.service';
 import { ModelBindingService } from './model-binding.service';
 import { ModelResolutionService } from './model-resolution.service';
+import { ModelExecutionResolver } from './model-execution.resolver';
 import { ModelConnectionService } from './model-connection.service';
 import { ModelSecretService } from './model-secret.service';
 import { AuthModule } from '../auth/auth.module';
@@ -30,6 +31,7 @@ import { env } from '../config/env';
     ModelService,
     ModelBindingService,
     ModelResolutionService,
+    ModelExecutionResolver,
     ModelConnectionService,
     AuditService,
     {
@@ -42,6 +44,6 @@ import { env } from '../config/env';
         })
     }
   ],
-  exports: [ModelService, ModelBindingService, ModelResolutionService, ModelConnectionService, ModelSecretService]
+  exports: [ModelService, ModelBindingService, ModelResolutionService, ModelExecutionResolver, ModelConnectionService, ModelSecretService]
 })
 export class ModelModule {}

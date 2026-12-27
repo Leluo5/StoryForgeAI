@@ -58,6 +58,7 @@ import { CollabTaskHandler } from '../collab/collab-task.handler';
 import { CollabUpstreamError } from '../collab/channel/collab-upstream.error';
 import { WorkflowRunHandler } from '../collab/workflow-run.handler';
 import { env } from '../config/env';
+import { ModelExecutionResolver, type ModelExecutionResult, type ModelExecutionScope } from '../model/model-execution.resolver';
 import {
   MockSelectionRewriteProvider,
   SELECTION_REWRITE_PROVIDER,
@@ -181,6 +182,8 @@ interface ChapterProcessContext extends BaseProcessContext {
   memoryInjection: CharacterMemoryInjection;
   /** Agent 模型参数（T1.4）：来自任务绑定 Agent 的 model_config；未配置为空对象 */
   modelParams: AgentModelParams;
+  /** 模型配置中心 P3：执行层解析出的模型名；未配置中心/解析失败时缺省，零行为变化 */
+  model?: string;
 }
 
 /**
@@ -232,6 +235,8 @@ interface CharacterProcessContext extends BaseProcessContext {
 interface CharacterMapProcessContext extends BaseProcessContext {
   kind: 'character_map';
   workId: string;
+  /** 模型配置中心 P3：执行层解析出的模型名；未配置中心/解析失败时缺省，零行为变化 */
+  model?: string;
 }
 
 interface RoleProfileProcessContext extends BaseProcessContext {
@@ -268,6 +273,8 @@ interface EditorProcessContext extends BaseProcessContext {
   ratio: number | null;
   /** 候选条数（1–3，缺省 1） */
   candidates: number;
+  /** 模型配置中心 P3：执行层解析出的模型名；未配置中心/解析失败时缺省，零行为变化 */
+  model?: string;
 }
 
 type ProcessContext = ChapterProcessContext | PlotProcessContext | CharacterProcessContext | RoleProfileProcessContext | WorkflowRunProcessContext | CharacterMapProcessContext | EditorProcessContext;
@@ -315,7 +322,14 @@ export class AiTaskProcessor {
     /** P0-3：知识上下文 ContextPort（KnowledgeModule 装配；单测省略时按需懒建） */
     @Optional()
     @Inject(KnowledgeContextService)
-    private readonly contextPort: KnowledgeContextService | null = null
+    private readonly contextPort: KnowledgeContextService | null = null,
+    /**
+     * 模型配置中心 P3：执行层模型解析（ModelModule 装配；单测直接 new 时缺省）。
+     * 未注入或开关关闭时恒不触发解析，行为与改造前完全一致。
+     */
+    @Optional()
+    @Inject(ModelExecutionResolver)
+    private readonly modelExecutionResolver: ModelExecutionResolver | null = null
   ) {}
 
   /** RA-2 T05：角色记忆注入服务（懒实例化，仅依赖 DataSource，避免与 CharacterModule 循环依赖） */
@@ -325,6 +339,26 @@ export class AiTaskProcessor {
       this.memoryInjectionService = new CharacterMemoryInjectionService(this.dataSource);
     }
     return this.memoryInjectionService;
+  }
+
+  /**
+   * 模型配置中心 P3：执行层模型解析（fail-open）。
+   * - 开关关闭 / 未注入 resolver → 返回 null，零行为变化。
+   * - 解析失败 / cURL 条目不支持 → 返回 null（resolver 内已记日志），回落既有 env 模型。
+   * - 成功 → 返回解析结果，调用方写入 input_summary.model_resolution 快照并透传 model。
+   */
+  private async resolveExecutionModel(
+    scope: ModelExecutionScope,
+    input: { authorId: string; workId?: string; agentId?: string; workflowId?: string }
+  ): Promise<ModelExecutionResult | null> {
+    if (!this.modelExecutionResolver) return null;
+    return this.modelExecutionResolver.resolveForExecution({
+      authorId: input.authorId,
+      scope,
+      ...(input.workId ? { workId: input.workId } : {}),
+      ...(input.agentId ? { agentId: input.agentId } : {}),
+      ...(input.workflowId ? { workflowId: input.workflowId } : {})
+    });
   }
 
   /** RA-2 T05：从 input_summary 解析注入角色 id 列表（宽松：非数组/非字符串一律跳过） */
@@ -499,7 +533,8 @@ export class AiTaskProcessor {
           authorId: started.context.authorId,
           workId: started.context.workId,
           tool: started.context.tool,
-          inputSummary: started.context.inputSummary
+          inputSummary: started.context.inputSummary,
+          ...(started.context.model ? { model: started.context.model } : {})
         });
         await this.finishCharacterMapSucceeded(started.context, summary);
         return;
@@ -672,6 +707,13 @@ export class AiTaskProcessor {
       // scope='character_map'（M4-T8）任务无章节，仅基于已入库角色生成关系边
       if (task.scope === 'character_map') {
         if (!task.work_id) throw new Error(`Character map task ${task.id} missing work_id`);
+        // 模型配置中心 P3：建图解析（fail-open；开关关闭返回 null，零行为变化）。
+        // 解析结果写入 input_summary.model_resolution 快照，并在上下文透传 model。
+        const mapModel = await this.resolveExecutionModel('character_map', { authorId: task.created_by, workId: task.work_id });
+        if (mapModel) {
+          task.input_summary = { ...(task.input_summary ?? {}), model_resolution: mapModel.resolution };
+          await manager.save(task);
+        }
         return {
           skipped: false,
           context: {
@@ -680,7 +722,8 @@ export class AiTaskProcessor {
             authorId: task.created_by,
             workId: task.work_id,
             tool: task.tool,
-            inputSummary: task.input_summary
+            inputSummary: task.input_summary,
+            ...(mapModel ? { model: mapModel.model } : {})
           }
         };
       }
@@ -726,6 +769,18 @@ export class AiTaskProcessor {
         });
       }
       const knowledge = await this.resolveKnowledgeInjection(task, manager);
+      // 模型配置中心 P3：执行层模型解析（fail-open；开关关闭返回 null，零行为变化）。
+      // 解析结果写入 input_summary.model_resolution 快照（§4.3），并在上下文透传 model。
+      const resolvedModel = await this.resolveExecutionModel('chapter', {
+        authorId: task.created_by,
+        workId: task.work_id
+      });
+      const summaryWithModel = { ...(task.input_summary ?? {}) };
+      if (resolvedModel) {
+        summaryWithModel.model_resolution = resolvedModel.resolution;
+        task.input_summary = summaryWithModel;
+        await manager.save(task);
+      }
       return {
         skipped: false,
         context: {
@@ -742,7 +797,8 @@ export class AiTaskProcessor {
           knowledgePromptBlock: knowledge.knowledgePromptBlock,
           subgraphPromptBlock: knowledge.subgraphPromptBlock,
           memoryInjection: memoryInjection,
-          modelParams
+          modelParams,
+          ...(resolvedModel ? { model: resolvedModel.model } : {})
         }
       };
     });
@@ -751,7 +807,14 @@ export class AiTaskProcessor {
   /** 按工具构建剧情任务上下文，避免自动建树误入推衍会话链路。 */
   private async buildPlotContext(manager: EntityManager, task: AiTaskEntity): Promise<PlotProcessContext> {
     if (!task.work_id) throw new Error(`Plot task ${task.id} missing work_id`);
-    if (task.tool === 'plot_generate') return this.buildPlotGenerationContext(manager, task);
+    // 模型配置中心 P3：剧情解析（fail-open；开关关闭返回 null，零行为变化）。
+    // 解析结果写入 input_summary.model_resolution 快照，并在 plot 上下文透传 model。
+    const plotModel = await this.resolveExecutionModel('plot', { authorId: task.created_by, workId: task.work_id });
+    if (plotModel) {
+      task.input_summary = { ...(task.input_summary ?? {}), model_resolution: plotModel.resolution };
+      await manager.save(task);
+    }
+    if (task.tool === 'plot_generate') return this.buildPlotGenerationContext(manager, task, plotModel?.model);
     if (task.tool !== 'plot_derivation') throw new Error(`Unsupported plot tool ${task.tool}`);
 
     const sessionId = typeof task.input_summary?.session_id === 'string' ? task.input_summary.session_id : null;
@@ -804,14 +867,16 @@ export class AiTaskProcessor {
         characterRefs: await buildCharacterRefContext(manager, session),
         randomEnabled: session.random_enabled,
         randomCharacterEnabled: session.random_character_enabled,
-        history
+        history,
+        ...(plotModel ? { model: plotModel.model } : {})
       }
     };
   }
 
   private async buildPlotGenerationContext(
     manager: EntityManager,
-    task: AiTaskEntity
+    task: AiTaskEntity,
+    modelOverride?: string
   ): Promise<PlotGenerationProcessContext> {
     if (!task.work_id) throw new Error(`Plot generation task ${task.id} missing work_id`);
     const draftId = typeof task.input_summary?.draft_id === 'string' ? task.input_summary.draft_id : null;
@@ -832,7 +897,8 @@ export class AiTaskProcessor {
         workId: task.work_id,
         draftId: draft.id,
         source: draft.source as PlotTreeContext['source'],
-        inputText: draft.input_text
+        inputText: draft.input_text,
+        ...(modelOverride ? { model: modelOverride } : {})
       }
     };
   }
@@ -1165,6 +1231,13 @@ export class AiTaskProcessor {
   private async buildEditorContext(manager: EntityManager, task: AiTaskEntity): Promise<EditorProcessContext> {
     if (!task.chapter_id) throw new Error(`Editor task ${task.id} missing chapter_id`);
     if (!task.work_id) throw new Error(`Editor task ${task.id} missing work_id`);
+    // 模型配置中心 P3：选区解析（fail-open；开关关闭返回 null，零行为变化）。
+    // 解析结果写入 input_summary.model_resolution 快照，并在上下文透传 model。
+    const editorModel = await this.resolveExecutionModel('editor', { authorId: task.created_by, workId: task.work_id });
+    if (editorModel) {
+      task.input_summary = { ...(task.input_summary ?? {}), model_resolution: editorModel.resolution };
+      await manager.save(task);
+    }
     const chapter = await manager.getRepository(ChapterEntity).findOneByOrFail({ id: task.chapter_id });
 
     const summary = task.input_summary;
@@ -1228,7 +1301,8 @@ export class AiTaskProcessor {
       mode,
       tone,
       ratio,
-      candidates
+      candidates,
+      ...(editorModel ? { model: editorModel.model } : {})
     };
   }
 
@@ -1252,7 +1326,8 @@ export class AiTaskProcessor {
       chapterTitle: context.chapterTitle,
       candidates: context.candidates,
       from: context.from,
-      to: context.to
+      to: context.to,
+      ...(context.model ? { model: context.model } : {})
     };
 
     await this.dataSource.transaction(async (manager) => {

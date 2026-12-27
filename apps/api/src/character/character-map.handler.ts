@@ -25,6 +25,8 @@ export interface CharacterMapTaskContext {
   workId: string;
   tool: string;
   inputSummary: Record<string, unknown>;
+  /** 模型配置中心 P3：执行层解析出的模型名；未配置中心/解析失败时缺省，回落 env 默认 */
+  model?: string;
 }
 
 export interface CharacterMapHandleResult {
@@ -120,7 +122,8 @@ export class CharacterMapTaskHandler {
       workId,
       characters: input,
       relationTypes: types.map((t) => ({ code: t.code, label: t.label, directed: t.directed })),
-      existingRelations
+      existingRelations,
+      ...(context.model ? { model: context.model } : {})
     });
 
     const result = await this.dataSource.transaction(async (manager) => {
