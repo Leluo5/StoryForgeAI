@@ -10,6 +10,8 @@ export * from './workflow';
 export * from './model';
 // 模型配置中心 P1：模型绑定与解析契约
 export * from './model-binding';
+// 模型配置中心 P1b：cURL 模型连接（解析器 / 加密模板 / 导入接口）契约
+export * from './curl-model';
 export * from './plot';
 export * from './plot-anchor-lifecycle';
 // W25a 剧情 §2.8–§2.10：伏笔台账 / 时间线 / 一致性检查

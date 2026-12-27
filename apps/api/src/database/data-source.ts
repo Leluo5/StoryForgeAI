@@ -187,6 +187,8 @@ import { AiTaskChannelN8n1762800003900 } from './migrations/1762800003900-ai-tas
 import { AiTaskUsage1762800004000 } from './migrations/1762800004000-ai-task-usage';
 import { AiTaskRetentionIndexes1762800004100 } from './migrations/1762800004100-ai-task-retention-indexes';
 import { AiModelBindings1762800004200 } from './migrations/1762800004200-ai-model-bindings';
+import { ModelConnectionEntity } from './model-connection.entity';
+import { AiModelConnections1762800004300 } from './migrations/1762800004300-ai-model-connections';
 
 export function createDataSource(
   // 优先读 process.env：env 单例在模块 import 时求值并缓存，测试进程（singleFork）里
@@ -266,6 +268,7 @@ export function createDataSource(
       WorkflowEntity,
       ModelEntity,
       ModelBindingEntity,
+      ModelConnectionEntity,
       KnowledgeWorkRefEntity,
       KnowledgeTagEntity,
       KnowledgeTagSuggestionEntity,
@@ -385,7 +388,8 @@ export function createDataSource(
       AiTaskChannelN8n1762800003900,
       AiTaskUsage1762800004000,
       AiTaskRetentionIndexes1762800004100,
-      AiModelBindings1762800004200
+      AiModelBindings1762800004200,
+      AiModelConnections1762800004300
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

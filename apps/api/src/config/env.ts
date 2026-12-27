@@ -517,6 +517,23 @@ const envSchema = z.object({
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
   COLLAB_MAX_CITATIONS: z.coerce.number().int().positive().default(8),
   COLLAB_ARCHIVE_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
+  // ── 模型配置中心 P1b（cURL 模板凭据加密） ──
+  // 只从 env 读取，Base64 编码的 32 字节密钥；缺失时 cURL 导入/调用 fail-closed
+  // （普通模型目录/绑定与其他 Provider 不受影响），生产须由部署者显式注入。
+  // 密文格式 `mcurl:<key_version>:<iv>:<tag>:<ciphertext>`；AAD 绑定 author_id + model_catalog_id。
+  // MODEL_CONFIG_ENC_OLD_KEYS 为轮换窗口内旧密钥，格式 `<版本>:<base64>`，逗号分隔。
+  MODEL_CONFIG_ENC_KEY: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().optional()
+  ),
+  MODEL_CONFIG_ENC_KEY_VERSION: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().regex(/^[0-9]{1,3}$/).default('1')
+  ),
+  MODEL_CONFIG_ENC_OLD_KEYS: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().optional()
+  ),
   // ── 运行态开关治理（技术方案 v1.0 §六，2026-12-20 拍板） ──
   // RUNTIME_FLAGS_ENABLED：能力开关是否走「运行态覆盖」。
   //   false（默认）：isEnabled 直接返回 env 值，**不查库、不建快照**，行为与改造前逐字节一致；
