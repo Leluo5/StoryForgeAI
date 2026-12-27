@@ -18,6 +18,7 @@ import { CharacterMapTaskHandler } from '../character/character-map.handler';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { KnowledgeContextService } from '../knowledge/knowledge-context.service';
 import { ModelExecutionResolver } from '../model/model-execution.resolver';
+import { ModelConnectionService } from '../model/model-connection.service';
 
 let fixture: WritingFixture;
 let processor: AiTaskProcessor;
@@ -802,6 +803,135 @@ describe('AiTaskProcessor', () => {
       const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
       expect(stored.status).toBe('succeeded');
       expect(stored.input_summary.model_resolution).toBeUndefined();
+    } finally {
+      env.MODEL_CONFIG_CENTER = original;
+    }
+  });
+
+  // ═══════════════════════════════════════════════════════════════════
+  // 模型配置中心 P3b：cURL 条目运行时接入（章节链路）
+  // ═══════════════════════════════════════════════════════════════════
+
+  it('P3b：cURL 条目解密模板失败时 fail-open 回落既有 Provider（任务仍成功，不写 cURL 运行时日志）', async () => {
+    const env = (await import('../config/env')).env as { MODEL_CONFIG_CENTER: boolean };
+    const original = env.MODEL_CONFIG_CENTER;
+    env.MODEL_CONFIG_CENTER = true;
+    try {
+      const task = await createQueuedTask();
+      const model = new MockAiModelProvider();
+      const generateSpy = vi.spyOn(model, 'generate');
+      const catalogId = randomUUID();
+      const fakeResolver = {
+        isEnabled: () => true,
+        resolveForExecution: async () => ({
+          model: 'curl-model-1',
+          resolution: {
+            model_catalog_id: catalogId,
+            provider: 'other',
+            model_id: 'curl-model-1',
+            connection_type: 'curl_openai_chat',
+            source_scope: 'function',
+            source_ref: 'chapter',
+            fallback_reasons: []
+          }
+        })
+      } as unknown as ModelExecutionResolver;
+      // 解密模板抛错 → cURL 运行时不可用，fail-open 回落 this.model
+      const connectionService = {
+        getConnectionTemplate: vi.fn(async () => {
+          throw new Error('cURL 模板解密失败（密钥版本不在当前密钥环中）');
+        })
+      } as unknown as ModelConnectionService;
+
+      processor = new AiTaskProcessor(
+        fixture.dataSource,
+        { record: vi.fn(async () => ({ id: randomUUID() })) } as never,
+        model,
+        makeMapper(),
+        new AiTaskEventBus(),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        new MockSelectionRewriteProvider(),
+        undefined,
+        undefined,
+        fakeResolver,
+        connectionService
+      );
+
+      await processor.process(makeJob(task.id, 0));
+
+      // fail-open：回落既有 Provider 且透传 model 名
+      const contextArg = generateSpy.mock.calls[0]?.[0];
+      expect(contextArg?.model).toBe('curl-model-1');
+      const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
+      expect(stored.status).toBe('succeeded');
+      // 快照落账 connection_type=curl_openai_chat，但绝不落模板/凭据
+      const resolution = stored.input_summary.model_resolution as {
+        model_id: string;
+        connection_type: string;
+      };
+      expect(resolution.model_id).toBe('curl-model-1');
+      expect(resolution.connection_type).toBe('curl_openai_chat');
+      expect(JSON.stringify(stored.input_summary)).not.toContain('Bearer');
+    } finally {
+      env.MODEL_CONFIG_CENTER = original;
+    }
+  });
+
+  it('P3b：cURL 条目未注入连接服务时 fail-open 回落既有 Provider（任务仍成功）', async () => {
+    const env = (await import('../config/env')).env as { MODEL_CONFIG_CENTER: boolean };
+    const original = env.MODEL_CONFIG_CENTER;
+    env.MODEL_CONFIG_CENTER = true;
+    try {
+      const task = await createQueuedTask();
+      const model = new MockAiModelProvider();
+      const generateSpy = vi.spyOn(model, 'generate');
+      const fakeResolver = {
+        isEnabled: () => true,
+        resolveForExecution: async () => ({
+          model: 'curl-model-1',
+          resolution: {
+            model_catalog_id: randomUUID(),
+            provider: 'other',
+            model_id: 'curl-model-1',
+            connection_type: 'curl_openai_chat',
+            source_scope: 'function',
+            source_ref: 'chapter',
+            fallback_reasons: []
+          }
+        })
+      } as unknown as ModelExecutionResolver;
+
+      // modelConnectionService 缺省（null）→ cURL 运行时不可用，fail-open
+      processor = new AiTaskProcessor(
+        fixture.dataSource,
+        { record: vi.fn(async () => ({ id: randomUUID() })) } as never,
+        model,
+        makeMapper(),
+        new AiTaskEventBus(),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        new MockSelectionRewriteProvider(),
+        undefined,
+        undefined,
+        fakeResolver,
+        undefined
+      );
+
+      await processor.process(makeJob(task.id, 0));
+
+      const contextArg = generateSpy.mock.calls[0]?.[0];
+      expect(contextArg?.model).toBe('curl-model-1');
+      const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
+      expect(stored.status).toBe('succeeded');
     } finally {
       env.MODEL_CONFIG_CENTER = original;
     }

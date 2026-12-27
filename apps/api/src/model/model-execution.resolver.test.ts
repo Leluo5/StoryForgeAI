@@ -106,15 +106,30 @@ describe('ModelExecutionResolver', () => {
     expect(result).toBeNull();
   });
 
-  it('cURL 条目（connection_type=curl_openai_chat）跳过并返回 null（P3 不做运行时适配）', async () => {
+  it('cURL 条目（已适配 scope）返回解析结果（P3b 运行时适配）', async () => {
     env.MODEL_CONFIG_CENTER = true;
     const service = makeService({
       resolveBuiltIn: vi.fn(async () => makeResolution({ connection_type: 'curl_openai_chat' }))
     });
     const resolver = new ModelExecutionResolver(service);
 
-    const result = await resolver.resolveForExecution({ authorId: 'a', scope: 'editor', workId: 'w' });
-    expect(result).toBeNull();
+    const result = await resolver.resolveForExecution({ authorId: 'a', scope: 'chapter', workId: 'w' });
+    expect(result?.model).toBe('glm-4-plus');
+    expect(result?.resolution.connection_type).toBe('curl_openai_chat');
+    expect(result?.resolution.model_catalog_id).toBe('catalog-1');
+  });
+
+  it('cURL 条目在未适配 scope 返回 null（不伪造覆盖，回落既有 env 模型）', async () => {
+    env.MODEL_CONFIG_CENTER = true;
+    const service = makeService({
+      resolveBuiltIn: vi.fn(async () => makeResolution({ connection_type: 'curl_openai_chat' }))
+    });
+    const resolver = new ModelExecutionResolver(service);
+
+    for (const scope of ['editor', 'plot', 'character', 'character_map', 'chat_room'] as const) {
+      const result = await resolver.resolveForExecution({ authorId: 'a', scope, workId: 'w' });
+      expect(result).toBeNull();
+    }
   });
 
   it('角色建图 / 聊天室 / 选区等内置功能键均映射到 resolveBuiltIn 对应功能键', async () => {

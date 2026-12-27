@@ -28,7 +28,7 @@ import { AiTaskEventEntity } from '../database/ai-task-event.entity';
 import { ChapterEntity } from '../database/chapter.entity';
 import { AuditService } from '../revision/audit.service';
 import { AI_TASK_QUEUE_NAME } from './ai-task.queue';
-import { AiModelError, type AiModelProvider, type AiModelContext, AI_MODEL_PROVIDER } from './ai-model.provider';
+import { AiModelError, type AiModelProvider, type AiModelContext, type AiModelCandidate, AI_MODEL_PROVIDER } from './ai-model.provider';
 import { AiTaskEventBus, AI_TASK_EVENT_BUS } from './ai-task.sse';
 import { DerivationSessionEntity } from '../database/derivation-session.entity';
 import { buildCharacterRefContext } from '../plot/plot-character-roster';
@@ -59,6 +59,10 @@ import { CollabUpstreamError } from '../collab/channel/collab-upstream.error';
 import { WorkflowRunHandler } from '../collab/workflow-run.handler';
 import { env } from '../config/env';
 import { ModelExecutionResolver, type ModelExecutionResult, type ModelExecutionScope } from '../model/model-execution.resolver';
+import { ModelConnectionService } from '../model/model-connection.service';
+import { CurlOpenAiChatClient } from '../model/model-curl-client.runtime';
+import type { CurlTemplate } from '@storyforge/contracts';
+import { RealAiModelProvider } from './real-ai-model.provider';
 import {
   MockSelectionRewriteProvider,
   SELECTION_REWRITE_PROVIDER,
@@ -184,6 +188,12 @@ interface ChapterProcessContext extends BaseProcessContext {
   modelParams: AgentModelParams;
   /** 模型配置中心 P3：执行层解析出的模型名；未配置中心/解析失败时缺省，零行为变化 */
   model?: string;
+  /**
+   * 模型配置中心 P3b：解析结果的连接类型（'provider' | 'curl_openai_chat'）。
+   * cURL 条目为 'curl_openai_chat'，调用方据此解密模板构造 CurlOpenAiChatClient 执行。
+   * 绝不携带模板/凭据。
+   */
+  connectionType?: string;
 }
 
 /**
@@ -329,7 +339,14 @@ export class AiTaskProcessor {
      */
     @Optional()
     @Inject(ModelExecutionResolver)
-    private readonly modelExecutionResolver: ModelExecutionResolver | null = null
+    private readonly modelExecutionResolver: ModelExecutionResolver | null = null,
+    /**
+     * 模型配置中心 P3b：cURL 连接解密（ModelConnectionService）。
+     * 可选注入：单测直接 new 时缺省；未注入时 cURL 条目回退既有 env 模型（fail-open）。
+     */
+    @Optional()
+    @Inject(ModelConnectionService)
+    private readonly modelConnectionService: ModelConnectionService | null = null
   ) {}
 
   /** RA-2 T05：角色记忆注入服务（懒实例化，仅依赖 DataSource，避免与 CharacterModule 循环依赖） */
@@ -359,6 +376,64 @@ export class AiTaskProcessor {
       ...(input.agentId ? { agentId: input.agentId } : {}),
       ...(input.workflowId ? { workflowId: input.workflowId } : {})
     });
+  }
+
+  /**
+   * 模型配置中心 P3b：cURL 条目运行时执行。
+   * - 未注入 ModelConnectionService / 无 model_catalog_id / 解密或解析失败 → 返回 null（fail-open），
+   *   调用方回落既有 env Provider，不因 cURL 运行时异常阻断任务。
+   * - 成功 → 返回候选文档 + 用量（与 this.model.generate 同构），调用方走 finishSucceeded。
+   * 绝不把模板/凭据写入日志或 input_summary。
+   */
+  private async generateWithCurl(
+    context: ChapterProcessContext
+  ): Promise<{ candidateDocument: AiModelCandidate['candidateDocument']; usage?: AiModelCandidate['usage'] } | null> {
+    if (!this.modelConnectionService) return null;
+    // model_catalog_id 由解析快照携带；未解析出目录条目（旧配置兜底）时无 cURL 连接可解密
+    const catalogId = (context.inputSummary?.model_resolution as { model_catalog_id?: string | null } | undefined)?.model_catalog_id;
+    if (!catalogId) return null;
+
+    let template: CurlTemplate;
+    try {
+      const conn = await this.modelConnectionService.getConnectionTemplate(context.authorId, catalogId);
+      const parsed = JSON.parse(conn.template) as CurlTemplate;
+      // 防解析失败：模板必须含 type/method/url/body，否则 fail-open
+      if (
+        parsed?.type !== 'curl_openai_chat' ||
+        parsed.method !== 'POST' ||
+        !parsed.url ||
+        !parsed.body
+      ) {
+        this.logger.warn(`[model-execution] cURL 模板结构非法（fail-open）：chapter=${context.chapterId}`);
+        return null;
+      }
+      template = parsed;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `[model-execution] cURL 模板解密失败（fail-open，回落既有 env 模型）：chapter=${context.chapterId} ${message}`
+      );
+      return null;
+    }
+
+    try {
+      const curlClient = new CurlOpenAiChatClient(template);
+      const realProvider = new RealAiModelProvider(curlClient);
+      return await realProvider.generate({
+        ...context,
+        knowledgePromptBlock: context.knowledgePromptBlock,
+        memoryPromptBlock: renderCharacterMemoryPromptBlock(context.memoryInjection),
+        subgraphPromptBlock: context.subgraphPromptBlock,
+        plotNodePromptBlock: renderPlotNodeDraftPromptBlock(context.inputSummary)
+      });
+    } catch (error) {
+      // cURL 运行时错误不落模板/凭据；只记脱敏后的可读消息，回落既有 env Provider
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `[model-execution] cURL 运行时执行失败（fail-open，回落既有 env 模型）：chapter=${context.chapterId} ${message}`
+      );
+      return null;
+    }
   }
 
   /** RA-2 T05：从 input_summary 解析注入角色 id 列表（宽松：非数组/非字符串一律跳过） */
@@ -592,6 +667,19 @@ export class AiTaskProcessor {
         return;
       }
 
+      // 模型配置中心 P3b：cURL 条目走独立运行时客户端（模板 URL/凭据/请求头来自加密模板，
+      // 不能复用既有 env Provider）。解密模板→构造 CurlOpenAiChatClient→RealAiModelProvider 执行。
+      // 失败 fail-open：回落既有 env Provider（this.model），不因 cURL 运行时异常阻断任务。
+      if (started.context.connectionType === 'curl_openai_chat') {
+        const candidate = await this.generateWithCurl(started.context);
+        if (candidate) {
+          const outcome = await this.finishSucceeded(started.context, candidate.candidateDocument, candidate.usage);
+          if (outcome.skipped) return; // 执行期间被取消
+          return;
+        }
+        // candidate 为 null 表示 cURL 运行时不可用（未注入连接服务/解密失败），继续走既有 Provider
+      }
+
       const candidate = await this.model.generate({
         ...started.context,
         knowledgePromptBlock: started.context.knowledgePromptBlock,
@@ -798,7 +886,8 @@ export class AiTaskProcessor {
           subgraphPromptBlock: knowledge.subgraphPromptBlock,
           memoryInjection: memoryInjection,
           modelParams,
-          ...(resolvedModel ? { model: resolvedModel.model } : {})
+          ...(resolvedModel ? { model: resolvedModel.model } : {}),
+          ...(resolvedModel ? { connectionType: resolvedModel.resolution.connection_type } : {})
         }
       };
     });

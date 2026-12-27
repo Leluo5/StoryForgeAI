@@ -29,7 +29,20 @@ export interface ModelExecutionInput {
   workflowId?: string;
 }
 
-/** 解析结果：模型名（覆盖 client 的 input.model）+ 完整解析快照（供 input_summary 落账） */
+/**
+ * 已具备 cURL 运行时适配的 scope（P3b 分批接入）。
+ * 未列出的 scope 遇到 cURL 条目时返回 null，回落既有 env 模型——绝不伪造覆盖
+ * （把 cURL 条目的 model 名透传给普通 Provider 会让执行看似生效而实际走 env 模型，违反 §7.1）。
+ */
+const CURL_RUNTIME_SCOPES: ReadonlySet<ModelExecutionScope> = new Set(['chapter']);
+
+/**
+ * 解析结果：模型名（覆盖 client 的 input.model）+ 完整解析快照（供 input_summary 落账）。
+ * 普通 Provider 条目：model = 目录条目 model_id，调用方透传现有 Provider。
+ * cURL 条目（connection_type=curl_openai_chat）：model 仍为目录条目 model_id（供快照落账），
+ * 调用方经 ModelConnectionService.getConnectionTemplate 解密模板构造 CurlOpenAiChatClient 执行；
+ * 本对象不携带模板/凭据（绝不落 input_summary / 日志）。
+ */
 export interface ModelExecutionResult {
   model: string;
   resolution: EffectiveModelResponse;
@@ -42,7 +55,8 @@ export interface ModelExecutionResult {
  * - `isEnabled()` 为开关判断；关闭时所有 resolveForExecution 立即返回 null，零行为变化。
  * - 解析失败（MODEL_NOT_CONFIGURED / 归属异常 / 其他异常）一律返回 null 并记 warn 日志，
  *   调用方回落既有 env 静态模型，不因模型中心未配置而阻断任务。
- * - cURL 条目（connection_type === 'curl_openai_chat'）P3 不做运行时适配，返回 null 并记日志。
+ * - cURL 条目（connection_type === 'curl_openai_chat'）P3b 返回解析结果（不含模板/凭据），
+ *   调用方按 connection_type 分支解密模板构造 CurlOpenAiChatClient 执行（见 §7.3）。
  * - 成功时返回 model 名（目录条目 model_id）与完整快照，调用方透传给 Provider / 写入 input_summary。
  */
 @Injectable()
@@ -58,7 +72,9 @@ export class ModelExecutionResolver {
 
   /**
    * 解析执行层模型（fail-open）。
-   * 返回 null 表示「未启用 / 解析失败 / cURL 条目不支持」，调用方继续用既有 env 模型。
+   * 返回 null 表示「未启用 / 解析失败」，调用方继续用既有 env 模型。
+   * cURL 条目不返回 null：返回解析结果（resolution.connection_type === 'curl_openai_chat'），
+   * 调用方据此分支解密模板构造 cURL client 执行。
    */
   async resolveForExecution(input: ModelExecutionInput): Promise<ModelExecutionResult | null> {
     if (!this.isEnabled()) return null;
@@ -76,13 +92,17 @@ export class ModelExecutionResolver {
       return null;
     }
 
-    // P3 不做 cURL 运行时适配：cURL 条目视为未解析，回落既有 env 模型并记录
+    // P3b：cURL 条目对已适配 scope 返回解析结果，调用方按 connection_type 分支解密模板构造 cURL client。
+    // 模板/凭据绝不进入本返回值（快照/日志只落 model_catalog_id 与 connection_type）。
+    // 未适配 scope 的 cURL 条目返回 null，回落既有 env 模型（不伪造覆盖，§7.1）。
     if (resolution.connection_type === 'curl_openai_chat') {
-      this.logger.warn(
-        `[model-execution] cURL 模型条目暂不支持执行层运行时（fail-open）：scope=${input.scope} ` +
-          `model_catalog=${resolution.model_catalog_id ?? '-'}`
-      );
-      return null;
+      if (!CURL_RUNTIME_SCOPES.has(input.scope)) {
+        this.logger.warn(
+          `[model-execution] cURL 模型条目在本 scope 尚无运行时适配（fail-open）：scope=${input.scope} ` +
+            `model_catalog=${resolution.model_catalog_id ?? '-'}`
+        );
+        return null;
+      }
     }
 
     return { model: resolution.model_id, resolution };
