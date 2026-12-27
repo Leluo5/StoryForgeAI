@@ -1,0 +1,100 @@
+/* 模型绑定选择器（模型配置中心 P2 共用） */
+.model-binding {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.model-binding__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.model-binding__label {
+  font-weight: 600;
+  color: var(--text-primary, #1f2328);
+  white-space: nowrap;
+}
+
+.model-binding__select {
+  flex: 1;
+  max-width: 420px;
+  padding: 6px 10px;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 13px;
+  color: var(--text-primary, #1f2328);
+}
+
+.model-binding__select:disabled {
+  background: #f6f8fa;
+  color: #8c959f;
+  cursor: not-allowed;
+}
+
+.model-binding__desc {
+  margin: 0;
+  font-size: 12px;
+  color: #6e7781;
+}
+
+.model-binding__effective {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #f6f8fa;
+  font-size: 12px;
+}
+
+.model-binding__effective-key {
+  font-weight: 600;
+  color: #57606a;
+}
+
+.model-binding__effective-value {
+  color: #1f2328;
+  font-weight: 500;
+}
+
+.model-binding__effective-value--unset {
+  color: #8c959f;
+}
+
+.model-binding__effective-source {
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: #ddf4ff;
+  color: #0969da;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.model-binding__effective-ref {
+  color: #6e7781;
+  font-family: ui-monospace, monospace;
+}
+
+.model-binding__fallback {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  padding-left: 16px;
+  color: #9a6700;
+  list-style: disc;
+}
+
+.model-binding__notice {
+  margin: 0;
+  font-size: 12px;
+  color: #1a7f37;
+}
+
+.model-binding__error {
+  margin: 0;
+  font-size: 12px;
+  color: #cf222e;
+}

@@ -13,6 +13,8 @@ import {
   type LooseAgentListItem
 } from './agent-client';
 import { isKnowledgeBindableAgent, splitToolsByGroup } from './knowledge-tool-binding';
+import { ModelBindingSelect } from './model-binding-select';
+import { readServiceOnlyFlag } from '../editor/runtime-flags-client';
 import './agent-detail-page.css';
 
 /** 平台 / 状态中文标签（与 agent-panel 保持一致） */
@@ -70,6 +72,8 @@ export function AgentDetailPage(): JSX.Element {
   const [pendingRollback, setPendingRollback] = useState<number | null>(null);
   // 归档/恢复二次确认（避免误操作）
   const [pendingArchive, setPendingArchive] = useState(false);
+  // 模型配置中心 P2：实例级模型绑定入口（service-only 键 MODEL_CONFIG_CENTER，默认关）
+  const [modelConfigEnabled] = useState(() => readServiceOnlyFlag('MODEL_CONFIG_CENTER'));
 
   const load = useCallback(async () => {
     if (!agentId) return;
@@ -375,6 +379,17 @@ export function AgentDetailPage(): JSX.Element {
               onClick={startModelEdit}>编辑</button>
           )}
         </div>
+        {/* 模型配置中心 P2：实例级绑定选择器（门控 MODEL_CONFIG_CENTER） */}
+        {modelConfigEnabled && agentId ? (
+          <ModelBindingSelect
+            scope="function"
+            function_key="agent"
+            target_id={agentId}
+            label="模型绑定"
+            description="为该 Agent 单独指定模型；选「继承」则按作品级 → 全局级解析"
+            effectiveQuery={{ agent_id: agentId }}
+          />
+        ) : null}
         {editingModel && modelEdit ? (
           <form className="agent-detail__form" onSubmit={(event) => { event.preventDefault(); void saveModelEdit(); }}>
             <label className="agent-detail__form-field">

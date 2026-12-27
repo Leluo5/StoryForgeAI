@@ -153,6 +153,9 @@ export const RUNTIME_FLAG_BINDINGS = [
   { envKey: 'COLLAB_AGENT', webFlag: null, kind: 'service-only' },
   { envKey: 'AI_WORKFLOW_RUN', webFlag: null, kind: 'service-only' },
   { envKey: 'ARKCLAW', webFlag: null, kind: 'service-only' },
+  // ── 模型配置中心（P2）：统一模型绑定解析入口，service-only（前端用 readServiceOnlyFlag 门控） ──
+  // 默认关：关闭时保持既有模型解析路径与界面行为；开启后界面出现「默认与覆盖」配置入口。
+  { envKey: 'MODEL_CONFIG_CENTER', webFlag: null, kind: 'service-only' },
   // ── 纯前端开关（服务端不下发、不参与 resolve） ──
   { envKey: null, webFlag: 'editor.contextMenu', kind: 'web-only' },
   { envKey: null, webFlag: 'editor.selectionBar', kind: 'web-only' },

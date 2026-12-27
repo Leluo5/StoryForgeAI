@@ -50,6 +50,8 @@ import {
   knowledgeJobErrorMessage
 } from './knowledge-job-view';
 import { TrustAutoTagSwitch } from './trust-auto-tag-switch';
+import { ModelBindingSelect } from '../agent/model-binding-select';
+import { readServiceOnlyFlag } from '../editor/runtime-flags-client';
 import './knowledge-job-panel.css';
 
 export interface KnowledgeJobPanelProps {
@@ -310,6 +312,8 @@ export function KnowledgeJobPanel({
   entryTitles,
   onChanged
 }: KnowledgeJobPanelProps): JSX.Element {
+  // 模型配置中心 P2：库务 Agent 模型绑定入口（service-only 键 MODEL_CONFIG_CENTER，默认关）
+  const modelConfigEnabled = readServiceOnlyFlag('MODEL_CONFIG_CENTER');
   const [view, setView] = useState<View>('list');
   const [jobs, setJobs] = useState<KnowledgeJob[]>([]);
   const [listLoading, setListLoading] = useState(true);
@@ -504,6 +508,15 @@ export function KnowledgeJobPanel({
       <section className="kb-job" aria-label="库务任务">
         {/* D-6 作者级「信任自动标」设置：放在库务任务面板顶部（不新开页面 / 路由） */}
         <TrustAutoTagSwitch />
+        {/* 模型配置中心 P2：库务 Agent 模型绑定（门控 MODEL_CONFIG_CENTER；不继承作品级与功能级） */}
+        {modelConfigEnabled ? (
+          <ModelBindingSelect
+            scope="knowledge_agent"
+            label="库务 Agent 模型"
+            description="库务任务专用；不继承作品级与功能级配置"
+            effectiveQuery={{ knowledge_agent: true }}
+          />
+        ) : null}
         <section className="kb-job__create" aria-label="创建库务任务">
           <div className="kb-job__create-row">
             <label className="kb-job__field">

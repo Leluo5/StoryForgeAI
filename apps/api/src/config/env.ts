@@ -582,6 +582,15 @@ const envSchema = z.object({
         ? process.env.NODE_ENV === 'test'
         : value === 'true' || value === true,
     z.boolean()
+  ),
+  // MODEL_CONFIG_CENTER：模型配置中心 P2 的统一模型绑定入口（模型页/作品/Agent/工作流/知识库库务）。
+  // 默认关（生产）：关闭时界面不出「默认与覆盖」入口，保持既有解析路径；测试环境默认开便于 e2e 覆盖。
+  MODEL_CONFIG_CENTER: z.preprocess(
+    (value) =>
+      value === undefined || value === ''
+        ? process.env.NODE_ENV === 'test'
+        : value === 'true' || value === true,
+    z.boolean()
   )
 });
 

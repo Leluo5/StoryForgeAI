@@ -4,7 +4,9 @@ import type { Work } from '@storyforge/contracts';
 import { Button, Card, Input, Modal, Spinner, Textarea } from '@storyforge/ui';
 import { createWork, getTree, listWorks, updateWork } from './writing-client';
 import { readFeatureFlag } from '../editor/feature-flags';
+import { readServiceOnlyFlag } from '../editor/runtime-flags-client';
 import { WorkBackupDialog } from './work-backup-dialog';
+import { WorkModelSettingsDialog } from './work-model-settings-dialog';
 import './works-page.css';
 
 function formatDate(value: Work['created_at']): string {
@@ -40,6 +42,9 @@ export function WorksPage() {
   // W25b §2.13：作品备份入口（前端开关 work.backup，默认关）
   const [backupWork, setBackupWork] = useState<Work | null>(null);
   const [backupEnabled] = useState(() => readFeatureFlag('work.backup'));
+  // 模型配置中心 P2：作品级默认模型设置入口（service-only 键 MODEL_CONFIG_CENTER，默认关）
+  const [modelWork, setModelWork] = useState<Work | null>(null);
+  const [modelConfigEnabled] = useState(() => readServiceOnlyFlag('MODEL_CONFIG_CENTER'));
   const [error, setError] = useState('');
 
   const load = useCallback(async (search = '') => {
@@ -212,6 +217,19 @@ export function WorksPage() {
                         备份
                       </Button>
                     ) : null}
+                    {modelConfigEnabled ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`模型设置${work.title}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setModelWork(work);
+                        }}
+                      >
+                        模型设置
+                      </Button>
+                    ) : null}
                   </div>
                 </div>
               </Card>
@@ -288,6 +306,14 @@ export function WorksPage() {
           workTitle={backupWork.title}
           open
           onClose={() => setBackupWork(null)}
+        />
+      ) : null}
+
+      {modelWork ? (
+        <WorkModelSettingsDialog
+          workId={modelWork.id}
+          workTitle={modelWork.title}
+          onClose={() => setModelWork(null)}
         />
       ) : null}
     </main>

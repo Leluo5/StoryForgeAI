@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
 import type { ModelListItem, ModelStatus, ModelProvider } from '@storyforge/contracts';
 import { listModels, createModel, updateModel, deleteModel } from './model-client';
+import { ModelBindingSelect } from './model-binding-select';
+import { ModelConfigDefaults } from './model-config-defaults';
+import { readServiceOnlyFlag } from '../editor/runtime-flags-client';
 import './models-page.css';
 
 const PROVIDER_LABEL: Record<ModelProvider, string> = {
@@ -298,6 +301,9 @@ export function ModelsPage(): JSX.Element {
           </div>
         </section>
       )}
+
+      {/* 默认与覆盖（模型配置中心 P2，门控 MODEL_CONFIG_CENTER） */}
+      <ModelConfigDefaults />
 
       {/* 列表 */}
       {loading && <p className="models-page__loading" role="status">正在加载模型</p>}

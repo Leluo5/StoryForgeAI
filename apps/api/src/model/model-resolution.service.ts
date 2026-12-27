@@ -92,6 +92,11 @@ export class ModelResolutionService {
     return this.resolve(authorId, {});
   }
 
+  /** 作品级默认解析：作品级 → 全局级 → 旧全局配置；不经过功能级（供作品设置界面预览） */
+  async resolveWork(authorId: string, workId: string): Promise<EffectiveModelResponse> {
+    return this.resolve(authorId, { workId });
+  }
+
   // ═══════════════════════════════════════════════════════════════════
   // 核心解析
   // ═══════════════════════════════════════════════════════════════════

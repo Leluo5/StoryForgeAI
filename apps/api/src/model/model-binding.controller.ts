@@ -108,6 +108,9 @@ export class ModelBindingController {
     if (function_key && work_id) {
       return ok(request, await this.resolutionService.resolveBuiltIn(request.author.id, work_id, function_key));
     }
+    if (work_id) {
+      return ok(request, await this.resolutionService.resolveWork(request.author.id, work_id));
+    }
     // 无明确上下文：作者全局默认（全局级 → 旧全局配置兜底）
     return ok(request, await this.resolutionService.resolveGlobal(request.author.id));
   }

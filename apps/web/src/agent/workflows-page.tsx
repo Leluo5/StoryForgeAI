@@ -14,6 +14,7 @@ import {
   getWorkflowRunStatus
 } from './workflow-client';
 import { getRuntimeFlagsState, subscribeRuntimeFlags, readServiceOnlyFlag } from '../editor/runtime-flags-client';
+import { ModelBindingSelect } from './model-binding-select';
 import './workflows-page.css';
 
 const PLATFORM_LABEL: Record<WorkflowPlatform, string> = {
@@ -86,6 +87,8 @@ export function WorkflowsPage(): JSX.Element {
   // 门控：AI_WORKFLOW_RUN（service-only 键）关闭时运行入口不渲染、零请求（出口判据 2）
   useSyncExternalStore(subscribeRuntimeFlags, getRuntimeFlagsState);
   const workflowRunEnabled = readServiceOnlyFlag('AI_WORKFLOW_RUN');
+  // 模型配置中心 P2：实例级工作流模型绑定入口（service-only 键 MODEL_CONFIG_CENTER，默认关）
+  const modelConfigEnabled = readServiceOnlyFlag('MODEL_CONFIG_CENTER');
 
   const [workflows, setWorkflows] = useState<WorkflowListItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -538,6 +541,19 @@ export function WorkflowsPage(): JSX.Element {
                 <span className="workflow-card__meta-item">v{wf.version_no}</span>
                 <span className="workflow-card__meta-item">更新 {formatDate(wf.updated_at)}</span>
               </div>
+
+              {/* 模型配置中心 P2：工作流实例级绑定（门控 MODEL_CONFIG_CENTER） */}
+              {modelConfigEnabled ? (
+                <ModelBindingSelect
+                  key={wf.id}
+                  scope="function"
+                  function_key="workflow"
+                  target_id={wf.id}
+                  label="模型绑定"
+                  description="为该工作流单独指定模型；选「继承」则按作品级 → 全局级解析"
+                  effectiveQuery={{ workflow_id: wf.id }}
+                />
+              ) : null}
 
               {/* 版本历史（可折叠） */}
               <button type="button" className="workflow-card__versions-toggle"
