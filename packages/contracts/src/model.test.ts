@@ -1,9 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import {
   createModelRequestSchema,
+  listModelsQuerySchema,
+  listModelsResponseSchema,
+  modelErrorCodes,
+  modelResponseSchema,
   modelSchema,
   updateModelRequestSchema
 } from './model';
+
+const sampleModel = {
+  id: '11111111-1111-4111-8111-111111111111',
+  author_id: '22222222-2222-4222-8222-222222222222',
+  name: 'GPT-4o mini',
+  provider: 'openai',
+  model_id: 'gpt-4o-mini',
+  context_window: 128000,
+  supports_tools: true,
+  supports_vision: false,
+  input_price: 0.15,
+  output_price: 0.6,
+  currency: 'USD',
+  status: 'active',
+  sort_order: 0,
+  created_at: '2026-01-01T00:00:00.000Z',
+  updated_at: '2026-01-01T00:00:00.000Z'
+};
 
 describe('model contracts', () => {
   describe('createModelRequestSchema', () => {
@@ -123,6 +145,58 @@ describe('model contracts', () => {
 
     it('rejects missing required fields', () => {
       expect(() => modelSchema.parse({ id: 'x' })).toThrow();
+    });
+  });
+
+  describe('modelResponseSchema（P0：裸 Model 对齐后端 ok() 的 data 形状）', () => {
+    it('parses a bare Model as data', () => {
+      const parsed = modelResponseSchema.parse(sampleModel);
+      expect(parsed.model_id).toBe('gpt-4o-mini');
+    });
+
+    it('rejects the legacy { model: ... } wrapper shape', () => {
+      expect(() => modelResponseSchema.parse({ model: sampleModel })).toThrow();
+    });
+  });
+
+  describe('listModelsResponseSchema（P0：补 page/page_size）', () => {
+    it('requires page and page_size', () => {
+      expect(() => listModelsResponseSchema.parse({ models: [], total: 0 })).toThrow();
+      const parsed = listModelsResponseSchema.parse({ models: [], total: 0, page: 1, page_size: 50 });
+      expect(parsed.page).toBe(1);
+      expect(parsed.page_size).toBe(50);
+    });
+  });
+
+  describe('listModelsQuerySchema（P0：分页查询校验）', () => {
+    it('accepts valid pagination', () => {
+      const parsed = listModelsQuerySchema.parse({ keyword: 'gpt', status: 'active', page: '2', page_size: '20' });
+      expect(parsed.page).toBe(2);
+      expect(parsed.page_size).toBe(20);
+      expect(parsed.status).toBe('active');
+    });
+
+    it('rejects page_size above 100', () => {
+      expect(() => listModelsQuerySchema.parse({ page_size: '101' })).toThrow();
+    });
+
+    it('rejects non-positive page', () => {
+      expect(() => listModelsQuerySchema.parse({ page: '0' })).toThrow();
+    });
+
+    it('rejects keyword longer than 80', () => {
+      expect(() => listModelsQuerySchema.parse({ keyword: 'k'.repeat(81) })).toThrow();
+    });
+
+    it('rejects unknown status', () => {
+      expect(() => listModelsQuerySchema.parse({ status: 'archived' })).toThrow();
+    });
+  });
+
+  describe('modelErrorCodes（P0：错误码结构化）', () => {
+    it('exposes MODEL_NOT_FOUND and MODEL_DUPLICATE_ID', () => {
+      expect(modelErrorCodes).toContain('MODEL_NOT_FOUND');
+      expect(modelErrorCodes).toContain('MODEL_DUPLICATE_ID');
     });
   });
 });

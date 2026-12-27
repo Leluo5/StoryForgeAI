@@ -254,12 +254,12 @@ export function ModelsPage(): JSX.Element {
                 onChange={(e) => setForm({ ...form, context_window: e.target.value })} />
             </label>
             <label className="models-page__form-field">
-              <span>输入价格（元/1K tokens）</span>
+              <span>输入价格（{form.currency || 'USD'}/1K tokens）</span>
               <input type="number" min={0} step="any" value={form.input_price} placeholder="0.15"
                 onChange={(e) => setForm({ ...form, input_price: e.target.value })} />
             </label>
             <label className="models-page__form-field">
-              <span>输出价格（元/1K tokens）</span>
+              <span>输出价格（{form.currency || 'USD'}/1K tokens）</span>
               <input type="number" min={0} step="any" value={form.output_price} placeholder="0.60"
                 onChange={(e) => setForm({ ...form, output_price: e.target.value })} />
             </label>

@@ -41,7 +41,7 @@ function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(listModels).mockResolvedValue({ models: [], total: 0 });
+  vi.mocked(listModels).mockResolvedValue({ models: [], total: 0, page: 1, page_size: 50 });
 });
 
 describe('ModelsPage', () => {
@@ -54,7 +54,7 @@ describe('ModelsPage', () => {
   });
 
   it('renders a card per model with badge, provider, model_id, capabilities and price', async () => {
-    vi.mocked(listModels).mockResolvedValue({ models: [baseModel], total: 1 });
+    vi.mocked(listModels).mockResolvedValue({ models: [baseModel], total: 1, page: 1, page_size: 50 });
     renderPage();
     expect(await screen.findByText('GPT-4o Mini')).toBeVisible();
     // 状态徽标（data-status 精确定位）
@@ -73,7 +73,7 @@ describe('ModelsPage', () => {
 
   it('shows a disabled badge for disabled model', async () => {
     vi.mocked(listModels).mockResolvedValue({
-      models: [{ ...baseModel, status: 'disabled' }], total: 1
+      models: [{ ...baseModel, status: 'disabled' }], total: 1, page: 1, page_size: 50
     });
     renderPage();
     expect(await screen.findByText('停用', { selector: '[data-status="disabled"]' })).toBeVisible();
@@ -95,7 +95,7 @@ describe('ModelsPage', () => {
   });
 
   it('creates a model via the inline form with numeric conversion and defaults', async () => {
-    vi.mocked(createModel).mockResolvedValue({ model: baseModelFull });
+    vi.mocked(createModel).mockResolvedValue(baseModelFull);
     renderPage();
 
     await userEvent.click(screen.getByRole('button', { name: /新建模型/ }));
@@ -121,8 +121,8 @@ describe('ModelsPage', () => {
   });
 
   it('edits a model and persists changes', async () => {
-    vi.mocked(listModels).mockResolvedValue({ models: [baseModel], total: 1 });
-    vi.mocked(updateModel).mockResolvedValue({ model: baseModelFull });
+    vi.mocked(listModels).mockResolvedValue({ models: [baseModel], total: 1, page: 1, page_size: 50 });
+    vi.mocked(updateModel).mockResolvedValue(baseModelFull);
     renderPage();
 
     await screen.findByText('GPT-4o Mini');
@@ -140,8 +140,8 @@ describe('ModelsPage', () => {
   });
 
   it('toggles model status between active and disabled', async () => {
-    vi.mocked(listModels).mockResolvedValue({ models: [baseModel], total: 1 });
-    vi.mocked(updateModel).mockResolvedValue({ model: baseModelFull });
+    vi.mocked(listModels).mockResolvedValue({ models: [baseModel], total: 1, page: 1, page_size: 50 });
+    vi.mocked(updateModel).mockResolvedValue(baseModelFull);
     renderPage();
 
     await screen.findByText('GPT-4o Mini');
@@ -151,7 +151,7 @@ describe('ModelsPage', () => {
 
   it('deletes a model directly after confirmation (no force)', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    vi.mocked(listModels).mockResolvedValue({ models: [baseModel], total: 1 });
+    vi.mocked(listModels).mockResolvedValue({ models: [baseModel], total: 1, page: 1, page_size: 50 });
     vi.mocked(deleteModel).mockResolvedValue({ deleted: true, id: 'model-1' });
     renderPage();
 

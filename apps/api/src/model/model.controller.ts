@@ -14,7 +14,7 @@ import {
   UseGuards
 } from '@nestjs/common';
 import type { CreateModelRequest, UpdateModelRequest } from '@storyforge/contracts';
-import { createModelRequestSchema, updateModelRequestSchema } from '@storyforge/contracts';
+import { createModelRequestSchema, listModelsQuerySchema, updateModelRequestSchema } from '@storyforge/contracts';
 import { SessionGuard } from '../auth/session.guard';
 import { CsrfGuard } from '../auth/csrf.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -40,20 +40,11 @@ export class ModelController {
   @Get('ai-models')
   async listModels(
     @Req() request: AuthenticatedRequest,
-    @Query('keyword') keyword?: string,
-    @Query('status') status?: string,
-    @Query('page') page?: string,
-    @Query('page_size') pageSize?: string
+    @Query(new ZodValidationPipe(listModelsQuerySchema)) query: {
+      keyword?: string; status?: string; page?: number; page_size?: number
+    }
   ) {
-    return ok(
-      request,
-      await this.modelService.listModels(request.author.id, {
-        ...(keyword ? { keyword } : {}),
-        ...(status ? { status } : {}),
-        ...(page ? { page: Number(page) } : {}),
-        ...(pageSize ? { page_size: Number(pageSize) } : {})
-      })
-    );
+    return ok(request, await this.modelService.listModels(request.author.id, query));
   }
 
   // ── 模型详情 ──

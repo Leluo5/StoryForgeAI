@@ -1,8 +1,9 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import type { CreateModelInput, UpdateModelInput, Model } from '@storyforge/contracts';
 import { ModelEntity } from '../database/model.entity';
+import { AuditService } from '../revision/audit.service';
 
 // ───────────────────────────── 实体 ↔ 契约映射 ─────────────────────────────
 
@@ -32,7 +33,11 @@ function toModel(entity: ModelEntity): Model {
 
 @Injectable()
 export class ModelService {
-  constructor(@Inject(DataSource) private readonly dataSource: DataSource) {}
+  constructor(
+    @Inject(DataSource) private readonly dataSource: DataSource,
+    // P0：审计写入（@Optional 保持既有单测 new ModelService(dataSource) 兼容；Nest 注入 AuditService）
+    @Optional() private readonly auditService?: AuditService
+  ) {}
 
   // ═══════════════════════════════════════════════════════════════════
   // 列表 / 详情
@@ -79,7 +84,7 @@ export class ModelService {
       id: modelId,
       author_id: authorId
     });
-    if (!entity) throw new NotFoundException('模型不存在');
+    if (!entity) throw new NotFoundException({ code: 'MODEL_NOT_FOUND', message: '模型不存在' });
     return toModel(entity);
   }
 
@@ -95,7 +100,7 @@ export class ModelService {
       const repo = manager.getRepository(ModelEntity);
       // 同作者能力标识唯一：预检查
       const dup = await repo.findOneBy({ author_id: authorId, model_id: input.model_id });
-      if (dup) throw new ConflictException({ message: '同模型标识已存在' });
+      if (dup) throw new ConflictException({ code: 'MODEL_DUPLICATE_ID', message: '同模型标识已存在' });
 
       const entity = repo.create();
       entity.id = randomUUID();
@@ -113,6 +118,13 @@ export class ModelService {
       entity.sort_order = input.sort_order ?? 0;
 
       await manager.save(entity);
+      // P0：审计创建（模型为账号级资源，无作品归属）
+      await this.auditService?.record(authorId, 'model_create', 'ai_model', entity.id, {
+        name: entity.name,
+        provider: entity.provider,
+        model_id: entity.model_id,
+        status: entity.status
+      }, undefined, manager);
       return toModel(entity);
     });
   }
@@ -125,13 +137,13 @@ export class ModelService {
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(ModelEntity);
       const entity = await repo.findOneBy({ id: modelId, author_id: authorId });
-      if (!entity) throw new NotFoundException('模型不存在');
+      if (!entity) throw new NotFoundException({ code: 'MODEL_NOT_FOUND', message: '模型不存在' });
 
       if (input.model_id !== undefined) {
         if (input.model_id !== entity.model_id) {
           const dup = await repo.findOneBy({ author_id: authorId, model_id: input.model_id });
           if (dup && dup.id !== modelId) {
-            throw new ConflictException({ message: '同模型标识已存在' });
+            throw new ConflictException({ code: 'MODEL_DUPLICATE_ID', message: '同模型标识已存在' });
           }
         }
         entity.model_id = input.model_id;
@@ -148,6 +160,11 @@ export class ModelService {
       if (input.sort_order !== undefined) entity.sort_order = input.sort_order;
 
       await manager.save(entity);
+      // P0：审计更新（记录变更字段名，不回显敏感值）
+      await this.auditService?.record(authorId, 'model_update', 'ai_model', entity.id, {
+        changed: Object.keys(input),
+        status: entity.status
+      }, undefined, manager);
       return toModel(entity);
     });
   }
@@ -159,7 +176,13 @@ export class ModelService {
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(ModelEntity);
       const entity = await repo.findOneBy({ id: modelId, author_id: authorId });
-      if (!entity) throw new NotFoundException('模型不存在');
+      if (!entity) throw new NotFoundException({ code: 'MODEL_NOT_FOUND', message: '模型不存在' });
+
+      // P0：审计删除（记录被删标识，不回显敏感值）
+      await this.auditService?.record(authorId, 'model_delete', 'ai_model', entity.id, {
+        name: entity.name,
+        model_id: entity.model_id
+      }, undefined, manager);
 
       await repo.remove(entity);
       return { deleted: true, id: modelId };

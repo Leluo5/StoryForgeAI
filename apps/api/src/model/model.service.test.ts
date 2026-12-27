@@ -3,14 +3,18 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { CreateModelInput } from '@storyforge/contracts';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
+import { AuditLogEntity } from '../database/audit-log.entity';
+import { AuditService } from '../revision/audit.service';
 import { ModelService } from './model.service';
 
 let fixture: WritingFixture;
 let service: ModelService;
+let auditService: AuditService;
 
 beforeEach(async () => {
   fixture = await createWritingFixture();
-  service = new ModelService(fixture.dataSource);
+  auditService = new AuditService(fixture.dataSource);
+  service = new ModelService(fixture.dataSource, auditService);
 });
 
 afterEach(() => destroyWritingFixture(fixture));
@@ -190,5 +194,30 @@ describe('ModelService', () => {
       .rejects.toBeInstanceOf(NotFoundException);
     await expect(service.deleteModel(fixture.authorId, randomUUID()))
       .rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  // ── P0：CRUD 审计写入 ──
+
+  it('records audit_logs on create / update / delete', async () => {
+    const model = await service.createModel(fixture.authorId, createInput());
+    await service.updateModel(fixture.authorId, model.id, { status: 'disabled' });
+    await service.deleteModel(fixture.authorId, model.id);
+
+    const repo = fixture.dataSource.getRepository(AuditLogEntity);
+    const logs = await repo.find({ where: { target_type: 'ai_model', target_id: model.id } });
+    expect(logs.map((l) => l.action)).toEqual(['model_create', 'model_update', 'model_delete']);
+    expect(logs.every((l) => l.actor_id === fixture.authorId)).toBe(true);
+    // 账号级资源：无作品归属
+    expect(logs.every((l) => l.work_id === null)).toBe(true);
+    expect(logs[0]!.detail).toMatchObject({ provider: 'openai', model_id: 'gpt-4o-mini' });
+    expect(logs[1]!.detail).toMatchObject({ changed: ['status'] });
+  });
+
+  it('skips audit when no AuditService is injected (legacy construction)', async () => {
+    const bareService = new ModelService(fixture.dataSource);
+    const model = await bareService.createModel(fixture.authorId, createInput());
+    const repo = fixture.dataSource.getRepository(AuditLogEntity);
+    const count = await repo.count({ where: { target_id: model.id } });
+    expect(count).toBe(0);
   });
 });

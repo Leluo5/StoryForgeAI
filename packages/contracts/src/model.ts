@@ -89,22 +89,48 @@ export const updateModelRequestSchema = z
   })
   .refine((data) => Object.keys(data).length > 0, { message: '至少提供一个要更新的字段' });
 
-/** 列表响应 */
-export const listModelsResponseSchema = z.object({
-  models: z.array(modelListItemSchema),
-  total: z.number().int().nonnegative()
+/** 列表查询参数（P0 校验：keyword 长度、status 枚举、page 正整数、page_size 上限 100） */
+export const listModelsQuerySchema = z.object({
+  keyword: z.string().max(80).optional(),
+  status: modelStatusSchema.optional(),
+  page: z.coerce.number().int().positive().optional(),
+  page_size: z.coerce.number().int().positive().max(100).optional()
 });
 
-/** 单项响应 */
-export const modelResponseSchema = z.object({
-  model: modelSchema
+/** 列表响应：与后端 listModels 返回形状一致（裸列表 + 分页元数据） */
+export const listModelsResponseSchema = z.object({
+  models: z.array(modelListItemSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  page_size: z.number().int().positive()
 });
+
+/** 单项响应：后端以裸 Model 返回（ok() 包裹为 { data }），前端直接解析 data 为 Model */
+export const modelResponseSchema = modelSchema;
 
 /** 删除响应 */
 export const deleteModelResponseSchema = z.object({
   deleted: z.boolean(),
   id: z.string().uuid()
 });
+
+// ───────────────────────────── 模型错误码 ─────────────────────────────
+
+/**
+ * 模型模块结构化错误码（P0：错误码结构化）。
+ * 与 api 侧 ModelService 抛出的 HttpException({ code }) 逐字一致，
+ * 前端可据此映射可读文案。
+ */
+export const modelErrorCodes = [
+  'MODEL_NOT_FOUND',
+  'MODEL_DISABLED',
+  'MODEL_BINDING_CONFLICT',
+  'MODEL_NOT_CONFIGURED',
+  'MODEL_NOT_SUPPORTED_BY_CHANNEL',
+  'MODEL_DUPLICATE_ID'
+] as const;
+
+export type ModelErrorCode = (typeof modelErrorCodes)[number];
 
 // ───────────────────────────── 类型导出 ─────────────────────────────
 
@@ -116,6 +142,7 @@ export type CreateModelInput = z.input<typeof createModelRequestSchema>;
 export type CreateModelRequest = z.infer<typeof createModelRequestSchema>;
 export type UpdateModelInput = z.input<typeof updateModelRequestSchema>;
 export type UpdateModelRequest = z.infer<typeof updateModelRequestSchema>;
+export type ListModelsQuery = z.infer<typeof listModelsQuerySchema>;
 export type ListModelsResponse = z.infer<typeof listModelsResponseSchema>;
 export type ModelResponse = z.infer<typeof modelResponseSchema>;
 export type DeleteModelResponse = z.infer<typeof deleteModelResponseSchema>;

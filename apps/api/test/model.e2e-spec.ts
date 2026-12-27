@@ -154,6 +154,8 @@ describe('model endpoints (real PostgreSQL)', () => {
 
     const listed = await get('/api/v1/ai-models').expect(200);
     expect(listed.body.data.total).toBe(1);
+    expect(listed.body.data.page).toBe(1);
+    expect(listed.body.data.page_size).toBe(20);
     expect(listed.body.data.models[0].id).toBe(model.id);
   });
 
@@ -182,6 +184,22 @@ describe('model endpoints (real PostgreSQL)', () => {
 
     const all = await get('/api/v1/ai-models').expect(200);
     expect(all.body.data.models[0].id).toBe(a.body.data.id);
+  });
+
+  // ── P0：分页查询校验 ──
+  it('rejects page_size above 100 with 422', async () => {
+    await get('/api/v1/ai-models?page_size=101').expect(422);
+  });
+
+  it('rejects non-positive page with 422', async () => {
+    await get('/api/v1/ai-models?page=0').expect(422);
+  });
+
+  it('supports explicit pagination metadata in response', async () => {
+    const res = await get('/api/v1/ai-models?page=2&page_size=5');
+    expect(res.body.data.page).toBe(2);
+    expect(res.body.data.page_size).toBe(5);
+    expect(Array.isArray(res.body.data.models)).toBe(true);
   });
 
   // ── 重名 409 ──
