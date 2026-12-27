@@ -15,7 +15,7 @@
 //
 // D29：执行前复核 Agent 归属、启用状态与可绑定性；角色 Agent 不执行，
 // 不可用时回落系统兜底 Agent 并在 result.meta 记 agent_fallback。
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource, In } from 'typeorm';
 import {
   knowledgeConsistencyPayloadSchema,
@@ -48,6 +48,7 @@ import {
 import { KNOWLEDGE_TYPE_DETECTION, type KnowledgeTypeDetectionPort } from './knowledge-type-detection.port';
 import { resolveDetection } from './knowledge-type-orchestrator';
 import { tfidfSimilarity } from './knowledge-linker.service';
+import { ModelExecutionResolver } from '../model/model-execution.resolver';
 
 /** kb.* 作业的有界重试（接口契约 §5.7.2「队列可重试（有界）」） */
 export const KNOWLEDGE_AGENT_JOB_MAX_ATTEMPTS = 3;
@@ -118,7 +119,11 @@ export class KnowledgeAgentJobExecutor {
     @Inject(KnowledgeSettingsService) private readonly settings: KnowledgeSettingsService,
     // D-6：自动 apply 复用人工 apply 同一套语义（merge_empty_only + 审计 + 幂等）
     @Inject(KnowledgeAgentJobConsumeService)
-    private readonly consume: KnowledgeAgentJobConsumeService
+    private readonly consume: KnowledgeAgentJobConsumeService,
+    // P3 收敛子项：逐请求模型解析（MODEL_CONFIG_CENTER 门控；未注入 = 关闭态零变化）
+    @Optional()
+    @Inject(ModelExecutionResolver)
+    private readonly modelResolver?: ModelExecutionResolver
   ) {}
 
   /**
@@ -205,6 +210,25 @@ export class KnowledgeAgentJobExecutor {
       error: message.slice(0, 500)
     };
     await repo.update({ id: jobId }, { result: { ...result, meta } });
+  }
+
+  // ───────────────────────────── P3 收敛子项：逐请求模型 ─────────────────────────────
+
+  /**
+   * 解析知识库库务的逐请求模型（knowledge_agent scope，作者级绑定）。
+   * - 开关关闭（MODEL_CONFIG_CENTER=false）/ resolver 未注入 → 返回 undefined（零行为变化）。
+   * - 解析失败 / 未配置 → 返回 undefined，回落既有 env 静态模型（fail-open，绝不阻断）。
+   * - cURL 条目（connection_type=curl_openai_chat）：knowledge_agent 尚未接入 cURL 运行时
+   *   （CURL_RUNTIME_SCOPES 不含本 scope），resolver 返回 null → undefined 回落 env，不伪造覆盖。
+   * - 只取 model 名（解析快照落 input_summary 由调用方/Job result 负责，本方法不写库）。
+   */
+  private async resolveModelForJob(entity: KnowledgeJobEntity): Promise<string | undefined> {
+    if (!this.modelResolver) return undefined;
+    const result = await this.modelResolver.resolveForExecution({
+      authorId: entity.owner_id,
+      scope: 'knowledge_agent'
+    });
+    return result?.model;
   }
 
   // ───────────────────────────── Agent（D29） ─────────────────────────────
@@ -334,11 +358,13 @@ export class KnowledgeAgentJobExecutor {
     entries: KnowledgeEntryEntity[]
   ): Promise<KindOutcome> {
     const items: Array<Record<string, unknown>> = [];
+    const model = await this.resolveModelForJob(entity);
     for (let index = 0; index < entries.length; index += 1) {
       const entry = entries[index]!;
       const detection = await this.typeDetection.detectType({
         title: entry.title,
-        rawContent: entry.original_text
+        rawContent: entry.original_text,
+        ...(model ? { model } : {})
       });
       const resolution = resolveDetection({
         detection,
@@ -363,6 +389,7 @@ export class KnowledgeAgentJobExecutor {
     entries: KnowledgeEntryEntity[]
   ): Promise<KindOutcome> {
     const items: Array<Record<string, unknown>> = [];
+    const model = await this.resolveModelForJob(entity);
     for (let index = 0; index < entries.length; index += 1) {
       const entry = entries[index]!;
       // 只产出结构化草案，不写条目（apply 时才落 structured）
@@ -370,7 +397,8 @@ export class KnowledgeAgentJobExecutor {
         entryId: entry.id,
         rawContent: entry.original_text,
         entryType: entry.entry_type as KnowledgeEntryType,
-        title: entry.title
+        title: entry.title,
+        ...(model ? { model } : {})
       });
       const payload = knowledgeStructurePayloadSchema.parse({
         type: knowledgeEntryTypeSchema.parse(entry.entry_type),
@@ -390,11 +418,13 @@ export class KnowledgeAgentJobExecutor {
     entries: KnowledgeEntryEntity[]
   ): Promise<KindOutcome> {
     const items: Array<Record<string, unknown>> = [];
+    const model = await this.resolveModelForJob(entity);
     for (let index = 0; index < entries.length; index += 1) {
       const entry = entries[index]!;
       const outcome = await this.tagSuggestions.runSuggestionForEntryDetailed(
         entity.owner_id,
-        entry.id
+        entry.id,
+        model
       );
       if (!outcome) {
         throw new KnowledgeAgentJobError(

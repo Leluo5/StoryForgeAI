@@ -202,7 +202,8 @@ export class KnowledgeTagSuggestionService {
    */
   async runSuggestionForEntryDetailed(
     authorId: string,
-    entryId: string
+    entryId: string,
+    model?: string
   ): Promise<TagSuggestionRunOutcome | null> {
     const entry = await this.dataSource
       .getRepository(KnowledgeEntryEntity)
@@ -210,7 +211,7 @@ export class KnowledgeTagSuggestionService {
     if (!entry || entry.owner_id !== authorId || entry.deleted_at !== null) {
       return null;
     }
-    const merged = await this.runProvider(entry);
+    const merged = await this.runProvider(entry, model);
     if (!merged) {
       return { suggestions: [], new_tag_candidates: [], prefilled: [], llm_dropped: true };
     }
@@ -501,7 +502,8 @@ export class KnowledgeTagSuggestionService {
 
   /** provider 缺失（测试缺省注入）→ 视为双通道都失败的空结果 */
   private async runProvider(
-    entry: KnowledgeEntryEntity
+    entry: KnowledgeEntryEntity,
+    model?: string
   ): Promise<MergedTagSuggestion | null> {
     if (!this.provider) return null;
     const existingTagNames = await this.loadEntryTagNames(entry.id);
@@ -516,7 +518,8 @@ export class KnowledgeTagSuggestionService {
         ...(entry.title ? { title: entry.title } : {}),
         rawContent: entry.original_text,
         existingTagNames,
-        allowedTagNames
+        allowedTagNames,
+        ...(model ? { model } : {})
       });
     } catch {
       // fail-open：provider 抛错不中断调用方，按双通道都失败处理

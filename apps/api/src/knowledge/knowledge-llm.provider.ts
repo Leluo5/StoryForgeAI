@@ -16,6 +16,12 @@ export interface KnowledgeLlmContext {
   source: string;
   /** 已有关联条目（供灵感补充上下文） */
   relatedContexts?: string[];
+  /**
+   * 模型配置中心 P3 收敛子项：逐请求模型覆盖（knowledge_agent scope 解析结果）。
+   * 可选：未传（开关关闭 / 解析失败 / Mock）沿用既有 env 静态模型，零行为变化。
+   * Mock 实现忽略该字段（不调外部 LLM）；真实实现透传到底层 OpenAI client。
+   */
+  model?: string;
 }
 
 /**

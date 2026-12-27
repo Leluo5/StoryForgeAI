@@ -19,6 +19,7 @@ import type { AgentService } from '../agent/agent.service';
 import type { KnowledgeContextService } from './knowledge-context.service';
 import type { KnowledgeStructureProvider } from './structure.provider';
 import type { KnowledgeTypeDetectionPort } from './knowledge-type-detection.port';
+import type { ModelExecutionResolver } from '../model/model-execution.resolver';
 import {
   createWritingFixture,
   destroyWritingFixture,
@@ -90,6 +91,7 @@ function makeExecutor(overrides: Partial<{
   context: KnowledgeContextService;
   settingsService: KnowledgeSettingsService;
   consumeService: KnowledgeAgentJobConsumeService;
+  modelResolver?: ModelExecutionResolver;
 }> = {}): KnowledgeAgentJobExecutor {
   const agents = overrides.agentService ?? ({
     ensureDefaultAgent: async () => fallbackAgent
@@ -103,7 +105,8 @@ function makeExecutor(overrides: Partial<{
     overrides.tagService ?? (tagSuggestions as unknown as KnowledgeTagSuggestionService),
     overrides.context ?? (contextPort as unknown as KnowledgeContextService),
     overrides.settingsService ?? (settings as unknown as KnowledgeSettingsService),
-    overrides.consumeService ?? (consume as unknown as KnowledgeAgentJobConsumeService)
+    overrides.consumeService ?? (consume as unknown as KnowledgeAgentJobConsumeService),
+    overrides.modelResolver
   );
 }
 
@@ -437,5 +440,71 @@ describe('KnowledgeAgentJobExecutor · 重试与 D29', () => {
     expect(saved.result).toMatchObject({
       meta: { agent_id: fallbackAgent.id, agent_source: 'fallback', agent_fallback: true }
     });
+  });
+});
+
+// ───────────────────────────── P3 收敛子项：知识库库务逐请求模型解析 ─────────────────────────────
+// 开关开启 → 解析 model 透传到 type_detect / structure / auto_tag 三端口；
+// 未注入 resolver（= 开关关闭态）/ 解析失败 / cURL 条目 → 回落既有 env（不传 model），零行为变化。
+describe('KnowledgeAgentJobExecutor · P3 知识库库务逐请求模型解析', () => {
+  const resolver = (result: unknown): ModelExecutionResolver =>
+    ({ resolveForExecution: vi.fn(async () => result) }) as unknown as ModelExecutionResolver;
+
+  it('开关开启（resolver 注入）：解析出的 model 透传到 kb.type_detect', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.type_detect', [entry.id]);
+
+    await makeExecutor({ modelResolver: resolver({ model: 'author-kb-model', resolution: { model_id: 'author-kb-model' } }) })
+      .execute(job, 0);
+
+    expect(detection.detectType.mock.calls.at(0)?.at(0)).toMatchObject({ model: 'author-kb-model' });
+  });
+
+  it('resolver 未注入（开关关闭态）：零变化，解析不触发、入参不含 model', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.type_detect', [entry.id]);
+
+    await makeExecutor().execute(job, 0);
+
+    expect(detection.detectType.mock.calls.at(0)?.at(0)).toEqual(
+      expect.not.objectContaining({ model: expect.anything() })
+    );
+  });
+
+  it('解析失败 fail-open：回落 env，不阻断作业成功', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.type_detect', [entry.id]);
+
+    await makeExecutor({ modelResolver: resolver(null) }).execute(job, 0);
+
+    expect(detection.detectType.mock.calls.at(0)?.at(0)).toEqual(
+      expect.not.objectContaining({ model: expect.anything() })
+    );
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.status).toBe('succeeded');
+  });
+
+  it('cURL 条目（resolver 返回 null，scope 未适配）：回落 env 不伪造覆盖', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.type_detect', [entry.id]);
+
+    await makeExecutor({ modelResolver: resolver(null) }).execute(job, 0);
+
+    expect(detection.detectType.mock.calls.at(0)?.at(0)).toEqual(
+      expect.not.objectContaining({ model: expect.anything() })
+    );
+  });
+
+  it('开关开启：model 透传到 kb.structure 与 kb.auto_tag', async () => {
+    const entry = await createEntry();
+    const structureJob = await startJob('kb.structure', [entry.id]);
+    await makeExecutor({ modelResolver: resolver({ model: 'author-kb-model', resolution: { model_id: 'author-kb-model' } }) })
+      .execute(structureJob, 0);
+    expect(structure.structure.mock.calls.at(0)?.at(0)).toMatchObject({ model: 'author-kb-model' });
+
+    const tagJob = await startJob('kb.auto_tag', [entry.id]);
+    await makeExecutor({ modelResolver: resolver({ model: 'author-kb-model', resolution: { model_id: 'author-kb-model' } }) })
+      .execute(tagJob, 0);
+    expect(tagSuggestions.runSuggestionForEntryDetailed.mock.calls.at(0)?.at(2)).toBe('author-kb-model');
   });
 });

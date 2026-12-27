@@ -472,7 +472,7 @@ export function buildTypeDetectionProvider(
     `[knowledge-type-detection] Few-shot 判定已装配（coze=${Boolean(coze)}, openai=${Boolean(openai)}, mode=${mode}）`
   );
   return new RealKnowledgeTypeDetection({
-    chat: async ({ system, user }) => {
+    chat: async ({ system, user, model }) => {
       if (coze) {
         try {
           return await coze.chat({ system, user });
@@ -480,7 +480,7 @@ export function buildTypeDetectionProvider(
           logger.warn(`[knowledge-type-detection] Coze 调用失败，回退 OpenAI：${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      if (openai) return openai.chat({ system, user });
+      if (openai) return openai.chat({ system, user, ...(model ? { model } : {}) });
       throw new KnowledgeModelError('真实 LLM 底层不可用（Coze/OpenAI 均未配置）', 'NOT_CONFIGURED');
     },
     logger

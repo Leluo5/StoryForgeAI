@@ -35,8 +35,9 @@ const MAX_INPUT_CHARS = 8_000_000;
 export class LlmKnowledgeStructureProvider implements KnowledgeStructureProvider {
   constructor(
     private readonly llm: KnowledgeLlmProvider,
-    /** 可选：真实模型聊天通道（M3b 接入时注入）。缺省时六类新类型走降级。 */
-    private readonly chat?: (input: { system: string; user: string }) => Promise<string>
+    /** 可选：真实模型聊天通道（M3b 接入时注入）。缺省时六类新类型走降级。
+     * P3 收敛子项：入参支持可选 model（逐请求模型覆盖），底层按需透传到 OpenAI client。 */
+    private readonly chat?: (input: { system: string; user: string; model?: string }) => Promise<string>
   ) {}
 
   async structure(entry: StructureInput): Promise<StructuredResult> {
@@ -55,7 +56,8 @@ export class LlmKnowledgeStructureProvider implements KnowledgeStructureProvider
       rawContent: entry.rawContent,
       title: entry.title ?? '',
       source: entry.entryType,
-      relatedContexts: entry.relatedContexts ?? []
+      relatedContexts: entry.relatedContexts ?? [],
+      ...(entry.model ? { model: entry.model } : {})
     };
 
     // 逐块结构化：失败块降级为空结构，不中断整体
@@ -97,6 +99,7 @@ export class LlmKnowledgeStructureProvider implements KnowledgeStructureProvider
           rawContent: baseContext.rawContent,
           entryType: block.type,
           ...(baseContext.title ? { title: baseContext.title } : {}),
+          ...(baseContext.model ? { model: baseContext.model } : {}),
           relatedContexts: baseContext.relatedContexts ?? []
         };
         const validated = await this.parseWithPrompt(entry, block);
@@ -123,7 +126,7 @@ export class LlmKnowledgeStructureProvider implements KnowledgeStructureProvider
         candidateEntries: (entry.relatedContexts ?? []).join('\n')
       }
     );
-    const raw = await this.chat({ system, user });
+    const raw = await this.chat({ system, user, ...(entry.model ? { model: entry.model } : {}) });
     const parsed = parseJsonObject(raw);
     if (!parsed) return null;
     return validateStructured(parsed, entry.entryType);

@@ -64,7 +64,9 @@ export class RealKnowledgeLlmProvider implements KnowledgeLlmProvider {
 
   // ───────────────────────────── 底层选择（回退链） ─────────────────────────────
 
-  private async chat(system: string, user: string): Promise<string> {
+  /** P3 收敛子项：chat 支持可选 model（逐请求模型覆盖）。Coze 为 bot 绑定（模型由 bot 决定），
+   * 忽略 model 透传；OpenAI client 支持可选 model，直接透传。 */
+  private async chat(system: string, user: string, model?: string): Promise<string> {
     if (this.deps.coze) {
       try {
         return await this.deps.coze.chat({ system, user });
@@ -74,7 +76,7 @@ export class RealKnowledgeLlmProvider implements KnowledgeLlmProvider {
       }
     }
     if (this.deps.openai) {
-      return this.deps.openai.chat({ system, user });
+      return this.deps.openai.chat({ system, user, ...(model ? { model } : {}) });
     }
     throw new KnowledgeModelError('真实 LLM 底层不可用（Coze/OpenAI 均未配置）', 'NOT_CONFIGURED');
   }
@@ -85,7 +87,7 @@ export class RealKnowledgeLlmProvider implements KnowledgeLlmProvider {
     const system =
       '你是知识库类型识别器。根据原文判断条目类型，只输出一个 JSON 对象：{"type":"article|paper|novel|inspiration|uncertain"}，禁止输出其他内容。';
     const user = JSON.stringify({ title: context.title ?? '', source: context.source, rawContent: context.rawContent.slice(0, 4000) });
-    const answer = await this.chat(system, user);
+    const answer = await this.chat(system, user, context.model);
     const parsed = parseJsonObject(answer);
     const type = parsed?.type;
     if (type === 'article' || type === 'paper' || type === 'novel' || type === 'inspiration') {
@@ -101,7 +103,7 @@ export class RealKnowledgeLlmProvider implements KnowledgeLlmProvider {
       '你是文章结构化器。把原文拆为分段并提取核心观点与标签，只输出 JSON：' +
       '{"paragraphs":string[],"key_points":string[],"summary":string,"tag_list":string[]}，禁止其他内容。';
     const user = JSON.stringify({ title: context.title ?? '', source: context.source, rawContent: context.rawContent.slice(0, 8000) });
-    const answer = await this.chat(system, user);
+    const answer = await this.chat(system, user, context.model);
     const parsed = parseJsonObject(answer);
     if (!parsed) return fallbackArticle(context);
     return {
@@ -119,7 +121,7 @@ export class RealKnowledgeLlmProvider implements KnowledgeLlmProvider {
       '你是论文结构化器。提取五要素，只输出 JSON：' +
       '{"research_question":string,"research_method":string,"core_conclusion":string,"limitation":string,"design_insight":string}，禁止其他内容。';
     const user = JSON.stringify({ title: context.title ?? '', source: context.source, rawContent: context.rawContent.slice(0, 8000) });
-    const answer = await this.chat(system, user);
+    const answer = await this.chat(system, user, context.model);
     const parsed = parseJsonObject(answer);
     if (!parsed) return fallbackPaper(context);
     return {
@@ -138,7 +140,7 @@ export class RealKnowledgeLlmProvider implements KnowledgeLlmProvider {
       '你是小说结构化器。提取角色/情节线/叙事风格/世界观，只输出 JSON：' +
       '{"characters":string[],"plot_lines":string[],"narrative_style":string[],"world_setting":string}，禁止其他内容。';
     const user = JSON.stringify({ title: context.title ?? '', source: context.source, rawContent: context.rawContent.slice(0, 8000) });
-    const answer = await this.chat(system, user);
+    const answer = await this.chat(system, user, context.model);
     const parsed = parseJsonObject(answer);
     if (!parsed) return fallbackNovel(context);
     return {
@@ -154,7 +156,8 @@ export class RealKnowledgeLlmProvider implements KnowledgeLlmProvider {
   async parseInspiration(context: KnowledgeLlmContext): Promise<InspirationStructured> {
     const answer = await this.chat(
       '你是灵感补全器。基于原文补充上下文使其更完整，只输出 JSON：{"enriched_text":string,"related_ids":string[]}，禁止其他内容。',
-      JSON.stringify({ title: context.title ?? '', source: context.source, rawContent: context.rawContent.slice(0, 4000) })
+      JSON.stringify({ title: context.title ?? '', source: context.source, rawContent: context.rawContent.slice(0, 4000) }),
+      context.model
     );
     const parsed = parseJsonObject(answer);
     return {
@@ -168,7 +171,8 @@ export class RealKnowledgeLlmProvider implements KnowledgeLlmProvider {
     const ctx = context.relatedContexts ?? [];
     const answer = await this.chat(
       '你是灵感补全器。基于原文与已有关联上下文补充灵感，只输出 JSON：{"enriched_text":string,"related_ids":string[]}，禁止其他内容。',
-      JSON.stringify({ title: context.title ?? '', source: context.source, rawContent: context.rawContent.slice(0, 4000), relatedContexts: ctx.slice(0, 10) })
+      JSON.stringify({ title: context.title ?? '', source: context.source, rawContent: context.rawContent.slice(0, 4000), relatedContexts: ctx.slice(0, 10) }),
+      context.model
     );
     const parsed = parseJsonObject(answer);
     return {

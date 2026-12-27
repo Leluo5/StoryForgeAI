@@ -13,9 +13,10 @@ import {
 import type { KnowledgeTypeDetectionPort, TypeDetectionInput, TypeDetectionResult } from './knowledge-type-detection.port';
 
 /** LLM 底层依赖：复用 Coze / OpenAI 客户端的 chat({system, user}) 约定（M3b 已具备）。
- * chat 可选：无凭据时装配层不提供 chat，detectType 直接返回空结果（走规则兜底）。 */
+ * chat 可选：无凭据时装配层不提供 chat，detectType 直接返回空结果（走规则兜底）。
+ * P3 收敛子项：chat 入参支持可选 model（逐请求模型覆盖），底层按需透传到 OpenAI client。 */
 export interface TypeDetectionLlmDeps {
-  chat?: (input: { system: string; user: string }) => Promise<string>;
+  chat?: (input: { system: string; user: string; model?: string }) => Promise<string>;
   logger?: { warn: (message: string) => void };
 }
 
@@ -61,7 +62,7 @@ export class RealKnowledgeTypeDetection implements KnowledgeTypeDetectionPort {
 
     let answer: string;
     try {
-      answer = await chat({ system, user });
+      answer = await chat({ system, user, ...(input.model ? { model: input.model } : {}) });
     } catch (err) {
       this.deps.logger?.warn(
         `[knowledge-type-detection] LLM 调用失败，返回空结果：${err instanceof Error ? err.message : String(err)}`

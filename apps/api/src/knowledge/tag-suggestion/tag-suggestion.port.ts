@@ -54,7 +54,7 @@ export function buildTagSuggestionProvider(
     new KnowledgeModelError('真实 LLM 底层不可用（Coze/OpenAI 均未配置）', 'NOT_CONFIGURED');
 
   return new KnowledgeTagSuggestionProvider({
-    chat: async ({ system, user }) => {
+    chat: async ({ system, user, model }) => {
       if (coze) {
         try {
           return await coze.chat({ system, user });
@@ -64,7 +64,7 @@ export function buildTagSuggestionProvider(
           );
         }
       }
-      if (openai) return openai.chat({ system, user });
+      if (openai) return openai.chat({ system, user, ...(model ? { model } : {}) });
       throw notConfigured();
     },
     logger

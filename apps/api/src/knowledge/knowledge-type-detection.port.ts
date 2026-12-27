@@ -9,6 +9,11 @@ export interface TypeDetectionInput {
   title?: string;
   rawContent: string;
   fileName?: string;
+  /**
+   * 模型配置中心 P3 收敛子项：逐请求模型覆盖（knowledge_agent scope 解析结果）。
+   * 可选：未传（开关关闭 / 解析失败 / Mock）沿用既有 env 静态模型，零行为变化。
+   */
+  model?: string;
 }
 
 /** 类型判定输出：type 为 null 表示无判定（无凭据 / 非法 JSON / 校验失败），不抛错、可辨识 */

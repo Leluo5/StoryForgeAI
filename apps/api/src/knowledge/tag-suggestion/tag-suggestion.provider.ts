@@ -28,9 +28,10 @@ const LLM_TIMEOUT_MS = 8_000;
 const CONTENT_EXCERPT_MAX = 2_000;
 
 /** LLM 底层依赖：复用 Coze / OpenAI 客户端的 chat({system, user}) 约定。
- * chat 可选：无凭据时装配层不提供 chat，LLM 层直接跳过（走规则兜底）。 */
+ * chat 可选：无凭据时装配层不提供 chat，LLM 层直接跳过（走规则兜底）。
+ * P3 收敛子项：chat 入参支持可选 model（逐请求模型覆盖），底层按需透传到 OpenAI client。 */
 export interface TagSuggestionLlmDeps {
-  chat?: (input: { system: string; user: string }) => Promise<string>;
+  chat?: (input: { system: string; user: string; model?: string }) => Promise<string>;
   logger?: { warn: (message: string) => void };
 }
 
@@ -46,6 +47,11 @@ export interface TagSuggestionRequest {
   allowedTagNames: string[];
   /** 可选：structured 摘要或关键字段 */
   structuredDigest?: string;
+  /**
+   * 模型配置中心 P3 收敛子项：逐请求模型覆盖（knowledge_agent scope 解析结果）。
+   * 可选：未传（开关关闭 / 解析失败）沿用既有 env 静态模型，零行为变化。
+   */
+  model?: string;
 }
 
 /** 可辨识空结果：无 LLM 通道或 LLM 输出不可用时，LLM 层视为被丢弃 */
@@ -99,7 +105,7 @@ export class KnowledgeTagSuggestionProvider {
     });
 
     try {
-      const raw = await this.chatWithTimeout(chat, TAG_SUGGESTION_SYSTEM_PROMPT, user);
+      const raw = await this.chatWithTimeout(chat, TAG_SUGGESTION_SYSTEM_PROMPT, user, request.model);
       return parseTagSuggestionResult(raw);
     } catch (err) {
       this.deps.logger?.warn(
@@ -111,14 +117,15 @@ export class KnowledgeTagSuggestionProvider {
 
   /** 带 8 秒超时的 chat；超时抛错由调用方降级（fail-open） */
   private async chatWithTimeout(
-    chat: (input: { system: string; user: string }) => Promise<string>,
+    chat: (input: { system: string; user: string; model?: string }) => Promise<string>,
     system: string,
-    user: string
+    user: string,
+    model?: string
   ): Promise<string> {
     let timer: NodeJS.Timeout | undefined;
     try {
       return await Promise.race([
-        chat({ system, user }),
+        chat({ system, user, ...(model ? { model } : {}) }),
         new Promise<never>((_resolve, reject) => {
           timer = setTimeout(() => reject(new Error('KNOWLEDGE_TAG_SUGGEST_TIMEOUT')), LLM_TIMEOUT_MS);
         })

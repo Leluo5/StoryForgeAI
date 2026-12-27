@@ -35,6 +35,16 @@ describe('RealKnowledgeTypeDetection · 合法 LLM JSON', () => {
     const r = await det.detectType({ rawContent: 'x' });
     expect(r).toEqual({ type: 'paper', confidence: 0.96, reason: '具备清晰学术论文结构与研究要素' });
   });
+
+  it('P3 收敛子项：入参携带 model 时透传到底层 chat（不传则不携带）', async () => {
+    const chat = vi.fn().mockResolvedValue('{"type":"article","confidence":0.9,"reason":"x"}');
+    const det = new RealKnowledgeTypeDetection(makeDeps(chat));
+    await det.detectType({ rawContent: 'x', title: 't', model: 'author-kb-model' });
+    expect(chat.mock.calls[0]![0]).toMatchObject({ model: 'author-kb-model' });
+
+    await det.detectType({ rawContent: 'y' });
+    expect(chat.mock.calls[1]![0]).toEqual(expect.not.objectContaining({ model: expect.anything() }));
+  });
 });
 
 describe('RealKnowledgeTypeDetection · 非法/越界输出', () => {

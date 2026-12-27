@@ -58,6 +58,11 @@ export interface StructureInput {
   title?: string;
   /** 已有关联条目文本（供灵感补充上下文） */
   relatedContexts?: string[];
+  /**
+   * 模型配置中心 P3 收敛子项：逐请求模型覆盖（knowledge_agent scope 解析结果）。
+   * 可选：未传（开关关闭 / 解析失败 / Mock）沿用既有 env 静态模型，零行为变化。
+   */
+  model?: string;
 }
 
 /** 分块结果：文本 + 类型 + 顺序 + 结构化输出 */

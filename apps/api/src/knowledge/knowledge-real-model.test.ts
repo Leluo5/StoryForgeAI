@@ -188,6 +188,23 @@ describe('RealKnowledgeLlmProvider', () => {
     const res = await p.detectType(ctx());
     expect(res.type).toBe('uncertain');
   });
+
+  it('P3 收敛子项：ctx.model 透传到 OpenAI chat（Coze 为 bot 绑定忽略 model）', async () => {
+    const openai = { chat: vi.fn(async () => JSON.stringify({ type: 'article' })) };
+    const p = new RealKnowledgeLlmProvider({ openai: openai as never, logger: silentLogger });
+    await p.detectType(ctx({ model: 'author-kb-model' }));
+    expect(openai.chat).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'author-kb-model' })
+    );
+
+    const coze = { chat: vi.fn(async () => JSON.stringify({ type: 'article' })) };
+    const pCoze = new RealKnowledgeLlmProvider({ coze: coze as never, logger: silentLogger });
+    await pCoze.detectType(ctx({ model: 'author-kb-model' }));
+    // Coze 通道忽略 model（bot 绑定，模型由 bot 决定）
+    expect(coze.chat).toHaveBeenCalledWith(
+      expect.not.objectContaining({ model: expect.anything() })
+    );
+  });
 });
 
 // ───────────────────────────── 真实嵌入 Provider ─────────────────────────────
