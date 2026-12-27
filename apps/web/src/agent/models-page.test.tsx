@@ -12,6 +12,11 @@ vi.mock('./model-client', () => ({
   updateModel: vi.fn(),
   deleteModel: vi.fn()
 }));
+vi.mock('./model-curl-client', () => ({
+  previewCurl: vi.fn(),
+  importCurl: vi.fn(),
+  replaceCurl: vi.fn()
+}));
 
 const baseModel: ModelListItem = {
   id: 'model-1',
@@ -166,5 +171,99 @@ describe('ModelsPage', () => {
     vi.mocked(listModels).mockRejectedValue(new Error('网络错误'));
     renderPage();
     expect(await screen.findByRole('alert')).toHaveTextContent('网络错误');
+  });
+
+  // ─────────────────── P2b：cURL 条目标识与替换入口 ───────────────────
+
+  it('does not show cURL affordances for ordinary provider entries', async () => {
+    vi.mocked(listModels).mockResolvedValue({ models: [baseModel], total: 1, page: 1, page_size: 50 });
+    renderPage();
+    await screen.findByText('GPT-4o Mini');
+
+    expect(screen.queryByText('cURL 连接')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '替换连接模板' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '从 cURL 导入' })).toBeVisible();
+  });
+
+  it('marks cURL entries with connection type, credential flag and a replace-template action', async () => {
+    const curlModel: ModelListItem = {
+      ...baseModel,
+      id: 'model-curl',
+      name: '自建网关模型',
+      provider: 'other',
+      model_id: 'qwen-plus',
+      connection_type: 'curl_openai_chat',
+      connection_summary: {
+        method: 'POST',
+        host: 'api.example-llm.com',
+        path: '/v1/chat/completions',
+        headers: ['Authorization', 'Content-Type'],
+        body_fields: ['model', 'messages'],
+        model: 'qwen-plus',
+        auth: 'bearer',
+        has_credential: true
+      }
+    };
+    vi.mocked(listModels).mockResolvedValue({ models: [curlModel], total: 1, page: 1, page_size: 50 });
+    renderPage();
+    await screen.findByText('自建网关模型');
+
+    // 连接类型徽标 + 凭据标识
+    expect(screen.getByText('cURL 连接')).toBeVisible();
+    expect(screen.getByText('含凭据（加密）')).toBeVisible();
+    expect(screen.getByText('api.example-llm.com')).toBeVisible();
+    // 替换入口（只换连接模板）
+    expect(screen.getByRole('button', { name: '替换连接模板' })).toBeVisible();
+  });
+
+  it('replaces only the connection template for a cURL entry and reloads', async () => {
+    const { replaceCurl, previewCurl } = await import('./model-curl-client');
+    const curlModel: ModelListItem = {
+      ...baseModel,
+      id: 'model-curl',
+      name: '自建网关模型',
+      model_id: 'qwen-plus',
+      connection_type: 'curl_openai_chat',
+      connection_summary: {
+        method: 'POST',
+        host: 'api.example-llm.com',
+        path: '/v1/chat/completions',
+        headers: ['Authorization'],
+        body_fields: ['model'],
+        model: 'qwen-plus',
+        auth: 'bearer',
+        has_credential: true
+      }
+    };
+    vi.mocked(listModels).mockResolvedValue({ models: [curlModel], total: 1, page: 1, page_size: 50 });
+    vi.mocked(previewCurl).mockResolvedValue({
+      summary: curlModel.connection_summary!,
+      suggested: { model_id: 'qwen-plus', provider: 'other' }
+    });
+    vi.mocked(replaceCurl).mockResolvedValue({
+      model_id: 'model-curl',
+      summary: curlModel.connection_summary!
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByText('自建网关模型');
+    await user.click(screen.getByRole('button', { name: '替换连接模板' }));
+
+    // 弹窗为「替换」标题，不含导入元数据编辑
+    expect(await screen.findByRole('dialog')).toHaveAccessibleName('替换连接模板');
+    expect(screen.getByText(/重新粘贴 cURL 命令以替换/)).toBeVisible();
+
+    await user.type(screen.getByLabelText('cURL 命令'), 'curl -X POST https://api.example-llm.com/v1/chat/completions');
+    await user.click(screen.getByRole('button', { name: '解析并预览' }));
+    expect(screen.getByText('连接摘要（脱敏，不含敏感值）')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: '确认替换' }));
+
+    await waitFor(() =>
+      expect(replaceCurl).toHaveBeenCalledWith(
+        'model-curl',
+        'curl -X POST https://api.example-llm.com/v1/chat/completions'
+      )
+    );
   });
 });

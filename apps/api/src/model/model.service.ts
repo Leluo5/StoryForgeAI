@@ -1,8 +1,9 @@
 import { ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import { randomUUID } from 'node:crypto';
-import type { CreateModelInput, UpdateModelInput, Model } from '@storyforge/contracts';
+import type { CreateModelInput, UpdateModelInput, Model, ModelListItem } from '@storyforge/contracts';
 import { ModelEntity } from '../database/model.entity';
+import { ModelConnectionEntity } from '../database/model-connection.entity';
 import { AuditService } from '../revision/audit.service';
 
 // ───────────────────────────── 实体 ↔ 契约映射 ─────────────────────────────
@@ -31,6 +32,25 @@ function toModel(entity: ModelEntity): Model {
   };
 }
 
+/** 批量读取 cURL 连接元数据（model_catalog_id → { connection_type, summary }），供列表补全 */
+async function loadConnectionMetaMap(
+  dataSource: DataSource,
+  modelCatalogIds: string[]
+): Promise<Map<string, { connection_type: string; summary: ModelListItem['connection_summary'] }>> {
+  const map = new Map<string, { connection_type: string; summary: ModelListItem['connection_summary'] }>();
+  if (modelCatalogIds.length === 0) return map;
+  const conns = await dataSource.getRepository(ModelConnectionEntity).findBy({
+    model_catalog_id: In(modelCatalogIds)
+  });
+  for (const conn of conns) {
+    map.set(conn.model_catalog_id, {
+      connection_type: conn.connection_type,
+      summary: conn.summary
+    });
+  }
+  return map;
+}
+
 @Injectable()
 export class ModelService {
   constructor(
@@ -46,11 +66,12 @@ export class ModelService {
   /**
    * 列出作者的全部模型：keyword（name ILIKE）+ status 过滤 + 分页。
    * 排序：sort_order ASC（小的在前），同权重按 created_at DESC。
+   * P2b：批量补连接元数据（connection_type + 脱敏摘要），普通条目为 provider 且无摘要。
    */
   async listModels(
     authorId: string,
     query: { keyword?: string; status?: string; page?: number; page_size?: number }
-  ): Promise<{ models: Model[]; total: number; page: number; page_size: number }> {
+  ): Promise<{ models: ModelListItem[]; total: number; page: number; page_size: number }> {
     const page = query.page ?? 1;
     const pageSize = query.page_size ?? 20;
 
@@ -73,7 +94,20 @@ export class ModelService {
       .take(pageSize)
       .getManyAndCount();
 
-    return { models: entities.map(toModel), total, page, page_size: pageSize };
+    const models = entities.map(toModel);
+    const metaMap = await loadConnectionMetaMap(
+      this.dataSource,
+      models.map((m) => m.id)
+    );
+    const listModels: ModelListItem[] = models.map((m) => {
+      const meta = metaMap.get(m.id);
+      if (meta) {
+        return { ...m, connection_type: meta.connection_type as ModelListItem['connection_type'], connection_summary: meta.summary as ModelListItem['connection_summary'] };
+      }
+      return { ...m, connection_type: 'provider' };
+    });
+
+    return { models: listModels, total, page, page_size: pageSize };
   }
 
   /**

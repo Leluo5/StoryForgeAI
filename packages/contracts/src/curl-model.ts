@@ -1,6 +1,8 @@
 import { z } from 'zod';
-import { modelProviderSchema, modelErrorCodes } from './model';
-import { modelConnectionTypeSchema } from './model-binding';
+import { modelProviderSchema, modelErrorCodes, modelConnectionTypeSchema, modelConnectionSummarySchema, curlAuthKindSchema, CURL_HEADER_MAX_COUNT } from './model';
+
+// 重导出（定义已下沉到 model.ts 避免循环依赖，对外符号名不变）
+export { modelConnectionTypeSchema, modelConnectionSummarySchema, curlAuthKindSchema, CURL_HEADER_MAX_COUNT };
 
 // ───────────────────────────── cURL 模型连接契约（模型配置中心 P1b） ─────────────────────────────
 // 第一期只支持 OpenAI 兼容 Chat Completions 的 cURL：
@@ -10,36 +12,14 @@ import { modelConnectionTypeSchema } from './model-binding';
 
 /** cURL 文本长度上限（16 KiB） */
 export const CURL_TEXT_MAX_BYTES = 16 * 1024;
-/** 解析后请求头数量上限 */
-export const CURL_HEADER_MAX_COUNT = 32;
+// 请求头数量上限 CURL_HEADER_MAX_COUNT 定义已下沉到 model.ts（避免循环依赖），此处不再重复定义。
 /** 请求 JSON 体大小上限（64 KiB） */
 export const CURL_BODY_MAX_BYTES = 64 * 1024;
 
 /** 模板类型：第一期只允许 curl_openai_chat，为 curl_generic 预留 */
 export const curlTemplateTypeSchema = z.enum(['curl_openai_chat']);
 
-/** 鉴权方式（从请求头推断，脱敏摘要用） */
-export const curlAuthKindSchema = z.enum(['bearer', 'api_key', 'basic', 'none']);
-
-/** 脱敏摘要（可安全回读/审计/日志；不含凭据、完整 URL 查询、请求体值） */
-export const modelConnectionSummarySchema = z.object({
-  /** 请求方法（首期校验 POST） */
-  method: z.string().min(1).max(10),
-  /** 主机名（不含协议与路径） */
-  host: z.string().min(1).max(255),
-  /** 请求路径（不含查询串） */
-  path: z.string().min(1).max(512),
-  /** 请求头名称列表（不含值） */
-  headers: z.array(z.string().min(1).max(80)).max(CURL_HEADER_MAX_COUNT),
-  /** 请求体字段名列表（不含值） */
-  body_fields: z.array(z.string().min(1).max(80)).max(64),
-  /** 模板中的 model 值 */
-  model: z.string().min(1).max(80),
-  /** 鉴权方式 */
-  auth: curlAuthKindSchema,
-  /** 是否包含凭据（Authorization / api-key 等） */
-  has_credential: z.boolean()
-});
+// 鉴权方式 curlAuthKindSchema 与脱敏摘要 modelConnectionSummarySchema 定义已下沉到 model.ts（避免循环依赖），此处不再重复定义。
 
 /** 解析后的规范化模板（仅服务端内部使用；不对外暴露） */
 export const curlTemplateSchema = z.object({
@@ -122,8 +102,7 @@ export type CurlModelErrorCode = (typeof curlModelErrorCodes)[number];
 // ───────────────────────────── 类型导出 ─────────────────────────────
 
 export type CurlTemplateType = z.infer<typeof curlTemplateTypeSchema>;
-export type CurlAuthKind = z.infer<typeof curlAuthKindSchema>;
-export type ModelConnectionSummary = z.infer<typeof modelConnectionSummarySchema>;
+export type { CurlAuthKind, ModelConnectionSummary } from './model';
 export type CurlTemplate = z.infer<typeof curlTemplateSchema>;
 export type CurlModelImportInput = z.input<typeof curlModelImportRequestSchema>;
 export type CurlModelImportRequest = z.infer<typeof curlModelImportRequestSchema>;

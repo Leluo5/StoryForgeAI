@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { modelProviderSchema, modelErrorCodes } from './model';
+import { modelProviderSchema, modelErrorCodes, modelConnectionTypeSchema } from './model';
+
+// 模型连接类型 schema 定义在 model.ts（叶子模块，避免循环依赖），此处仅 re-export 保持对外符号名不变。
+export { modelConnectionTypeSchema };
 
 // ───────────────────────────── 模型绑定契约（模型配置中心 P1） ─────────────────────────────
 // ai_model_bindings：作者级配置层级（全局 / 作品 / 功能 / 知识库库务）。
@@ -52,7 +55,7 @@ export const modelResolutionSourceScopeSchema = z.enum([
 ]);
 
 /** 生效模型的连接类型（P1 仅 provider；cURL 在 P1b/P3b 落地） */
-export const modelConnectionTypeSchema = z.enum(['provider', 'curl_openai_chat']);
+// modelConnectionTypeSchema 定义已下沉到 model.ts（避免循环依赖），此处不再重复定义。
 
 /** 回退原因（解析时记录被跳过的层级） */
 export const modelFallbackReasonSchema = z.object({
@@ -210,7 +213,7 @@ export type ModelBindingErrorCode = (typeof modelBindingErrorCodes)[number];
 export type ModelBindingScope = z.infer<typeof modelBindingScopeSchema>;
 export type ModelFunctionKey = z.infer<typeof modelFunctionKeySchema>;
 export type ModelResolutionSourceScope = z.infer<typeof modelResolutionSourceScopeSchema>;
-export type ModelConnectionType = z.infer<typeof modelConnectionTypeSchema>;
+export type { ModelConnectionType } from './model';
 export type ModelFallbackReason = z.infer<typeof modelFallbackReasonSchema>;
 export type ModelBinding = z.infer<typeof modelBindingSchema>;
 export type UpsertModelBindingInput = z.input<typeof upsertModelBindingRequestSchema>;

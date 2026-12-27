@@ -35,6 +35,41 @@ export const currencySchema = z
 /** 价格（元/1K tokens）≥ 0 */
 const priceSchema = z.number().nonnegative('价格不能为负数');
 
+/**
+ * 模型连接类型：普通 Provider 通道（provider）或 cURL OpenAI 兼容模板通道（curl_openai_chat）。
+ * 定义在 model.ts（叶子模块）以避免 model-binding / curl-model 反向依赖造成循环。
+ */
+export const modelConnectionTypeSchema = z.enum(['provider', 'curl_openai_chat']);
+
+/** cURL 模板鉴权方式（从请求头推断，脱敏摘要用；定义见 modelConnectionSummarySchema） */
+export const curlAuthKindSchema = z.enum(['bearer', 'api_key', 'basic', 'none']);
+
+/** 请求头数量上限（脱敏摘要 headers 上限，与 cURL 解析器同口径） */
+export const CURL_HEADER_MAX_COUNT = 32;
+
+/**
+ * cURL 连接脱敏摘要（可安全回读/审计/日志；不含凭据、完整 URL 查询、请求体值）。
+ * 定义在 model.ts（叶子模块）供 modelListItemSchema 扩展使用，避免循环依赖。
+ */
+export const modelConnectionSummarySchema = z.object({
+  /** 请求方法（首期校验 POST） */
+  method: z.string().min(1).max(10),
+  /** 主机名（不含协议与路径） */
+  host: z.string().min(1).max(255),
+  /** 请求路径（不含查询串） */
+  path: z.string().min(1).max(512),
+  /** 请求头名称列表（不含值） */
+  headers: z.array(z.string().min(1).max(80)).max(CURL_HEADER_MAX_COUNT),
+  /** 请求体字段名列表（不含值） */
+  body_fields: z.array(z.string().min(1).max(80)).max(64),
+  /** 模板中的 model 值 */
+  model: z.string().min(1).max(80),
+  /** 鉴权方式 */
+  auth: curlAuthKindSchema,
+  /** 是否包含凭据（Authorization / api-key 等） */
+  has_credential: z.boolean()
+});
+
 /** 模型实体 */
 export const modelSchema = z.object({
   id: z.string().uuid(),
@@ -54,8 +89,16 @@ export const modelSchema = z.object({
   updated_at: z.string()
 });
 
-/** 列表项（无需要 omit 的字段，与实体一致） */
-export const modelListItemSchema = modelSchema;
+/**
+ * 列表项：实体字段 + 可选连接元数据。
+ * - 普通 Provider 条目：connection_type = 'provider'，无 connection_summary；
+ * - cURL 条目：connection_type = 'curl_openai_chat'，connection_summary 为脱敏摘要。
+ * connection_type / connection_summary 只存在于列表/详情响应（由连接表批量补充），不在目录实体。
+ */
+export const modelListItemSchema = modelSchema.extend({
+  connection_type: modelConnectionTypeSchema.optional(),
+  connection_summary: modelConnectionSummarySchema.optional()
+});
 
 /** 创建模型请求（默认字段可选，parse 后必填） */
 export const createModelRequestSchema = z.object({
@@ -146,3 +189,6 @@ export type ListModelsQuery = z.infer<typeof listModelsQuerySchema>;
 export type ListModelsResponse = z.infer<typeof listModelsResponseSchema>;
 export type ModelResponse = z.infer<typeof modelResponseSchema>;
 export type DeleteModelResponse = z.infer<typeof deleteModelResponseSchema>;
+export type ModelConnectionType = z.infer<typeof modelConnectionTypeSchema>;
+export type CurlAuthKind = z.infer<typeof curlAuthKindSchema>;
+export type ModelConnectionSummary = z.infer<typeof modelConnectionSummarySchema>;

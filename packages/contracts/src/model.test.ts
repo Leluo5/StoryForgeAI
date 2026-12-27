@@ -3,7 +3,9 @@ import {
   createModelRequestSchema,
   listModelsQuerySchema,
   listModelsResponseSchema,
+  modelConnectionSummarySchema,
   modelErrorCodes,
+  modelListItemSchema,
   modelResponseSchema,
   modelSchema,
   updateModelRequestSchema
@@ -25,6 +27,17 @@ const sampleModel = {
   sort_order: 0,
   created_at: '2026-01-01T00:00:00.000Z',
   updated_at: '2026-01-01T00:00:00.000Z'
+};
+
+const sampleCurlSummary = {
+  method: 'POST',
+  host: 'api.example-llm.com',
+  path: '/v1/chat/completions',
+  headers: ['Authorization', 'Content-Type'],
+  body_fields: ['model', 'messages'],
+  model: 'gpt-4o-mini',
+  auth: 'bearer' as const,
+  has_credential: true
 };
 
 describe('model contracts', () => {
@@ -197,6 +210,35 @@ describe('model contracts', () => {
     it('exposes MODEL_NOT_FOUND and MODEL_DUPLICATE_ID', () => {
       expect(modelErrorCodes).toContain('MODEL_NOT_FOUND');
       expect(modelErrorCodes).toContain('MODEL_DUPLICATE_ID');
+    });
+  });
+
+  describe('modelListItemSchema（P2b：连接类型与脱敏摘要）', () => {
+    it('accepts a provider item without connection metadata', () => {
+      const parsed = modelListItemSchema.parse(sampleModel);
+      expect(parsed.connection_type).toBeUndefined();
+      expect(parsed.connection_summary).toBeUndefined();
+    });
+
+    it('accepts a cURL item with connection_type and desensitized summary', () => {
+      const parsed = modelListItemSchema.parse({
+        ...sampleModel,
+        connection_type: 'curl_openai_chat',
+        connection_summary: sampleCurlSummary
+      });
+      expect(parsed.connection_type).toBe('curl_openai_chat');
+      expect(parsed.connection_summary?.has_credential).toBe(true);
+    });
+
+    it('rejects unknown connection_type', () => {
+      expect(() => modelListItemSchema.parse({ ...sampleModel, connection_type: 'curl_generic' })).toThrow();
+    });
+
+    it('rejects a summary without has_credential', () => {
+      const { has_credential: _omit, ...rest } = sampleCurlSummary;
+      expect(() =>
+        modelListItemSchema.parse({ ...sampleModel, connection_type: 'curl_openai_chat', connection_summary: rest })
+      ).toThrow();
     });
   });
 });

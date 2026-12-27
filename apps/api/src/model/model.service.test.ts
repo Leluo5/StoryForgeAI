@@ -87,6 +87,9 @@ describe('ModelService', () => {
     const all = await service.listModels(fixture.authorId, {});
     expect(all.total).toBe(2);
     expect(all.models.every((i) => i.author_id === fixture.authorId)).toBe(true);
+    // P2b：普通条目列表补 connection_type='provider'，无脱敏摘要
+    expect(all.models.every((i) => i.connection_type === 'provider')).toBe(true);
+    expect(all.models.every((i) => i.connection_summary === undefined)).toBe(true);
 
     const byKeyword = await service.listModels(fixture.authorId, { keyword: '主线' });
     expect(byKeyword.total).toBe(1);

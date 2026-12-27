@@ -3,6 +3,7 @@ import type { ModelListItem, ModelStatus, ModelProvider } from '@storyforge/cont
 import { listModels, createModel, updateModel, deleteModel } from './model-client';
 import { ModelBindingSelect } from './model-binding-select';
 import { ModelConfigDefaults } from './model-config-defaults';
+import { CurlImportDialog, CurlReplaceDialog } from './curl-import-dialog';
 import { readServiceOnlyFlag } from '../editor/runtime-flags-client';
 import './models-page.css';
 
@@ -85,6 +86,11 @@ export function ModelsPage(): JSX.Element {
   // 表单
   const [form, setForm] = useState<ModelForm | null>(null);
 
+  // cURL 导入/替换弹窗（P2b）
+  const [curlImportOpen, setCurlImportOpen] = useState(false);
+  const [curlImportSuggested, setCurlImportSuggested] = useState<{ model_id: string; provider: ModelProvider } | undefined>(undefined);
+  const [curlReplaceTarget, setCurlReplaceTarget] = useState<{ id: string; name: string } | null>(null);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -114,6 +120,21 @@ export function ModelsPage(): JSX.Element {
   function startCreate(): void {
     if (busy) return;
     setForm({ ...EMPTY_FORM });
+    setError('');
+  }
+
+  /** 打开「从 cURL 导入」弹窗（P2b） */
+  function startCurlImport(): void {
+    if (busy) return;
+    setCurlImportSuggested(undefined);
+    setCurlImportOpen(true);
+    setError('');
+  }
+
+  /** 打开「替换连接模板」弹窗（仅 cURL 条目） */
+  function startCurlReplace(model: ModelListItem): void {
+    if (busy) return;
+    setCurlReplaceTarget({ id: model.id, name: model.name });
     setError('');
   }
 
@@ -198,9 +219,14 @@ export function ModelsPage(): JSX.Element {
           <h1 className="models-page__title">模型管理</h1>
           <p className="models-page__subtitle">配置与管理 AI 模型选型目录：能力、价格与调用策略</p>
         </div>
-        <button type="button" className="models-page__create" disabled={busy !== null} onClick={startCreate}>
-          + 新建模型
-        </button>
+        <div className="models-page__header-actions">
+          <button type="button" className="models-page__create models-page__create--secondary" disabled={busy !== null} onClick={startCurlImport}>
+            从 cURL 导入
+          </button>
+          <button type="button" className="models-page__create" disabled={busy !== null} onClick={startCreate}>
+            + 新建模型
+          </button>
+        </div>
       </div>
 
       {/* 筛选工具栏 */}
@@ -314,7 +340,9 @@ export function ModelsPage(): JSX.Element {
 
       {!loading && models.length > 0 && (
         <div className="models-page__list">
-          {models.map((model) => (
+          {models.map((model) => {
+            const isCurl = model.connection_type === 'curl_openai_chat';
+            return (
             <article key={model.id} className="model-card">
               <div className="model-card__head">
                 <div className="model-card__title-row">
@@ -322,12 +350,19 @@ export function ModelsPage(): JSX.Element {
                   <span className={`model-card__badge model-card__badge--${model.status}`} data-status={model.status}>
                     {STATUS_LABEL[model.status]}
                   </span>
+                  {isCurl && (
+                    <span className="model-card__badge model-card__badge--curl" data-connection="curl">cURL 连接</span>
+                  )}
                 </div>
                 <div className="model-card__actions">
                   <button type="button" className="model-card__action" disabled={busy !== null}
                     onClick={() => void toggleStatus(model)}>{model.status === 'active' ? '停用' : '启用'}</button>
                   <button type="button" className="model-card__action" disabled={busy !== null}
                     onClick={() => startEdit(model)}>编辑</button>
+                  {isCurl && (
+                    <button type="button" className="model-card__action" disabled={busy !== null}
+                      onClick={() => startCurlReplace(model)}>替换连接模板</button>
+                  )}
                   <button type="button" className="model-card__action model-card__action--danger" disabled={busy !== null}
                     onClick={() => void handleDelete(model)}>删除</button>
                 </div>
@@ -336,6 +371,14 @@ export function ModelsPage(): JSX.Element {
               <div className="model-card__meta">
                 <span className="model-card__meta-item">{PROVIDER_LABEL[model.provider]}</span>
                 <span className="model-card__meta-item model-card__meta-item--mono">{model.model_id}</span>
+                {isCurl && model.connection_summary && (
+                  <>
+                    <span className="model-card__meta-item model-card__meta-item--mono">{model.connection_summary.host}</span>
+                    <span className="model-card__meta-item">
+                      {model.connection_summary.has_credential ? '含凭据（加密）' : '无凭据'}
+                    </span>
+                  </>
+                )}
                 <span className="model-card__meta-item">{model.context_window > 0 ? `${model.context_window.toLocaleString()} ctx` : '—'}</span>
                 <span className="model-card__meta-item">排序 {model.sort_order}</span>
                 <span className="model-card__meta-item">更新 {formatDate(model.updated_at)}</span>
@@ -356,7 +399,8 @@ export function ModelsPage(): JSX.Element {
                 </span>
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -369,6 +413,25 @@ export function ModelsPage(): JSX.Element {
           <button type="button" disabled={page >= totalPages || busy !== null}
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>下一页</button>
         </div>
+      )}
+
+      {/* cURL 导入 / 替换弹窗（P2b） */}
+      <CurlImportDialog
+        open={curlImportOpen}
+        mode="import"
+        suggested={curlImportSuggested}
+        onClose={() => { setCurlImportOpen(false); }}
+        onImported={() => { void load(); }}
+      />
+      {curlReplaceTarget && (
+        <CurlReplaceDialog
+          open
+          mode="replace"
+          modelId={curlReplaceTarget.id}
+          modelName={curlReplaceTarget.name}
+          onClose={() => { setCurlReplaceTarget(null); }}
+          onReplaced={() => { void load(); }}
+        />
       )}
     </main>
   );

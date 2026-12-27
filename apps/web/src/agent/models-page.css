@@ -20,6 +20,11 @@
   flex-wrap: wrap;
 }
 
+.models-page__header-actions {
+  display: flex;
+  gap: var(--sp-2, 8px);
+}
+
 .models-page__title {
   font: var(--fw-bold, 700) var(--fs-display, 32px) / 1.25 var(--font-sans, sans-serif);
   color: var(--text-primary, #1a1a2e);
@@ -44,6 +49,14 @@
 }
 .models-page__create:hover { filter: brightness(1.05); }
 .models-page__create:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* cURL 导入次级按钮（P2b） */
+.models-page__create--secondary {
+  background: var(--bg-secondary, #fff);
+  color: var(--accent, #2563eb);
+  border: 1px solid var(--accent, #2563eb);
+}
+.models-page__create--secondary:hover { background: var(--bg-primary, #f8fafc); }
 
 /* 筛选工具栏 */
 .models-page__toolbar {
@@ -220,6 +233,7 @@
 
 .model-card__badge--active { background: #dcfce7; color: #15803d; }
 .model-card__badge--disabled { background: #f3f4f6; color: #6b7280; }
+.model-card__badge--curl { background: #ede9fe; color: #6d28d9; }
 
 .model-card__actions {
   display: flex;
