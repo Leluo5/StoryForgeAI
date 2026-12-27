@@ -126,9 +126,24 @@ describe('ModelExecutionResolver', () => {
     });
     const resolver = new ModelExecutionResolver(service);
 
-    for (const scope of ['editor', 'plot', 'character', 'character_map', 'chat_room'] as const) {
+    for (const scope of ['character'] as const) {
       const result = await resolver.resolveForExecution({ authorId: 'a', scope, workId: 'w' });
       expect(result).toBeNull();
+    }
+  });
+
+  it('cURL 条目在已适配 scope 返回解析结果（plot/editor/character_map/chat_room，P3b 运行时适配）', async () => {
+    env.MODEL_CONFIG_CENTER = true;
+    const service = makeService({
+      resolveBuiltIn: vi.fn(async () => makeResolution({ connection_type: 'curl_openai_chat' }))
+    });
+    const resolver = new ModelExecutionResolver(service);
+
+    for (const scope of ['plot', 'editor', 'character_map', 'chat_room'] as const) {
+      const result = await resolver.resolveForExecution({ authorId: 'a', scope, workId: 'w' });
+      expect(result?.model).toBe('glm-4-plus');
+      expect(result?.resolution.connection_type).toBe('curl_openai_chat');
+      expect(result?.resolution.model_catalog_id).toBe('catalog-1');
     }
   });
 

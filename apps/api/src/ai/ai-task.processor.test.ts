@@ -19,6 +19,9 @@ import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { KnowledgeContextService } from '../knowledge/knowledge-context.service';
 import { ModelExecutionResolver } from '../model/model-execution.resolver';
 import { ModelConnectionService } from '../model/model-connection.service';
+import { PlotGenerationDraftEntity } from '../database/plot-generation-draft.entity';
+import { MockPlotModelProvider } from '../plot/plot-model.provider';
+import { PlotTaskHandler } from '../plot/plot-task.handler';
 
 let fixture: WritingFixture;
 let processor: AiTaskProcessor;
@@ -932,6 +935,351 @@ describe('AiTaskProcessor', () => {
       expect(contextArg?.model).toBe('curl-model-1');
       const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
       expect(stored.status).toBe('succeeded');
+    } finally {
+      env.MODEL_CONFIG_CENTER = original;
+    }
+  });
+
+  it('P3b：选区链路 cURL 条目解密失败时 fail-open 回落既有选区 Provider（任务仍成功）', async () => {
+    const env = (await import('../config/env')).env as { MODEL_CONFIG_CENTER: boolean };
+    const original = env.MODEL_CONFIG_CENTER;
+    env.MODEL_CONFIG_CENTER = true;
+    try {
+      const task = await createQueuedTask('continue', {
+        mode: 'continue', from: 0, to: 0, length: 0, candidates: 3
+      });
+      // 通用 createTask 未按 tool 推导 scope，显式置为 editor 进入选区分支
+      await fixture.dataSource.getRepository(AiTaskEntity).update(task.id, { scope: 'editor' });
+      const selectionRewrite = new MockSelectionRewriteProvider();
+      const generateSpy = vi.spyOn(selectionRewrite, 'generate');
+      const catalogId = randomUUID();
+      const fakeResolver = {
+        isEnabled: () => true,
+        resolveForExecution: async () => ({
+          model: 'curl-model-editor',
+          resolution: {
+            model_catalog_id: catalogId,
+            provider: 'other',
+            model_id: 'curl-model-editor',
+            connection_type: 'curl_openai_chat',
+            source_scope: 'function',
+            source_ref: 'editor',
+            fallback_reasons: []
+          }
+        })
+      } as unknown as ModelExecutionResolver;
+      const connectionService = {
+        getConnectionTemplate: vi.fn(async () => {
+          throw new Error('cURL 模板解密失败');
+        })
+      } as unknown as ModelConnectionService;
+
+      processor = new AiTaskProcessor(
+        fixture.dataSource,
+        { record: vi.fn(async () => ({ id: randomUUID() })) } as never,
+        new MockAiModelProvider(),
+        makeMapper(),
+        new AiTaskEventBus(),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        selectionRewrite,
+        undefined,
+        undefined,
+        fakeResolver,
+        connectionService
+      );
+
+      await processor.process(makeJob(task.id, 0));
+
+      // fail-open：解密失败回落既有选区 Provider，候选照常产出
+      expect(generateSpy).toHaveBeenCalledTimes(1);
+      const events = await fixture.dataSource.getRepository(AiTaskEventEntity).findBy({ task_id: task.id });
+      expect(events.find((event) => event.type === 'succeeded')?.payload.candidates_count).toBe(3);
+      const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
+      expect(stored.status).toBe('succeeded');
+      expect(connectionService.getConnectionTemplate).toHaveBeenCalledWith(
+        fixture.authorId,
+        catalogId
+      );
+    } finally {
+      env.MODEL_CONFIG_CENTER = original;
+    }
+  });
+
+  it('P3b：选区链路 cURL 条目逐请求构造 cURL 客户端执行（候选文本来自 cURL 响应）', async () => {
+    const env = (await import('../config/env')).env as { MODEL_CONFIG_CENTER: boolean };
+    const original = env.MODEL_CONFIG_CENTER;
+    env.MODEL_CONFIG_CENTER = true;
+    try {
+      const task = await createQueuedTask('continue', {
+        mode: 'continue', from: 0, to: 0, length: 20, candidates: 3
+      });
+      await fixture.dataSource.getRepository(AiTaskEntity).update(task.id, { scope: 'editor' });
+      const catalogId = randomUUID();
+      const fakeResolver = {
+        isEnabled: () => true,
+        resolveForExecution: async () => ({
+          model: 'curl-model-editor',
+          resolution: {
+            model_catalog_id: catalogId,
+            provider: 'other',
+            model_id: 'curl-model-editor',
+            connection_type: 'curl_openai_chat',
+            source_scope: 'function',
+            source_ref: 'editor',
+            fallback_reasons: []
+          }
+        })
+      } as unknown as ModelExecutionResolver;
+      const connectionService = {
+        getConnectionTemplate: vi.fn(async () => ({
+          id: 'conn-editor',
+          template: JSON.stringify({
+            type: 'curl_openai_chat',
+            protocol_version: 1,
+            method: 'POST',
+            url: 'https://api.example.com/v1/chat/completions',
+            headers: { 'content-type': 'application/json', authorization: 'Bearer editor-key' },
+            body: { model: 'curl-model-editor', messages: [{ role: 'user', content: 'placeholder' }] },
+            auth: 'bearer'
+          })
+        }))
+      } as unknown as ModelConnectionService;
+      const fetcher = vi.fn(async (_url: string, _init?: RequestInit) =>
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: '改写后的选区内容（来自 cURL 端点）' } }]
+          }),
+          { status: 200 }
+        )
+      );
+      vi.stubGlobal('fetch', fetcher);
+
+      processor = new AiTaskProcessor(
+        fixture.dataSource,
+        { record: vi.fn(async () => ({ id: randomUUID() })) } as never,
+        new MockAiModelProvider(),
+        makeMapper(),
+        new AiTaskEventBus(),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        new MockSelectionRewriteProvider(),
+        undefined,
+        undefined,
+        fakeResolver,
+        connectionService
+      );
+
+      await processor.process(makeJob(task.id, 0));
+
+      // cURL 客户端被真实构造并发出请求（逐请求替换选区 chat 端口），任务不因 cURL 执行失败而阻断
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
+      expect(stored.status).toBe('succeeded');
+      const init = fetcher.mock.calls[0]![1] as { headers: Record<string, string>; body: string };
+      expect(init.headers['authorization']).toBe('Bearer editor-key');
+      expect(JSON.parse(init.body).model).toBe('curl-model-editor');
+      vi.unstubAllGlobals();
+    } finally {
+      env.MODEL_CONFIG_CENTER = original;
+    }
+  });
+
+  it('P3b：剧情链路 cURL 条目解密失败时 fail-open 回落既有剧情 Provider（任务仍成功）', async () => {
+    const env = (await import('../config/env')).env as { MODEL_CONFIG_CENTER: boolean };
+    const original = env.MODEL_CONFIG_CENTER;
+    env.MODEL_CONFIG_CENTER = true;
+    try {
+      const task = await createQueuedTask();
+      const draftId = randomUUID();
+      await fixture.dataSource.getRepository(PlotGenerationDraftEntity).save({
+        id: draftId,
+        work_id: fixture.workId,
+        source: 'outline',
+        input_text: '测试剧情大纲',
+        input_chapter_id: null,
+        status: 'pending',
+        payload: null,
+        error: null,
+        task_id: task.id,
+        source_range: null,
+        diff_json: null,
+        merge_key: null,
+        merge_result: null
+      } as never);
+      await fixture.dataSource.getRepository(AiTaskEntity).update(task.id, {
+        scope: 'plot',
+        tool: 'plot_generate',
+        input_summary: { draft_id: draftId, source: 'outline' }
+      });
+
+      const plotModel = new MockPlotModelProvider();
+      const generateTreeSpy = vi.spyOn(plotModel, 'generateTree');
+      const catalogId = randomUUID();
+      const fakeResolver = {
+        isEnabled: () => true,
+        resolveForExecution: async () => ({
+          model: 'curl-model-plot',
+          resolution: {
+            model_catalog_id: catalogId,
+            provider: 'other',
+            model_id: 'curl-model-plot',
+            connection_type: 'curl_openai_chat',
+            source_scope: 'function',
+            source_ref: 'plot',
+            fallback_reasons: []
+          }
+        })
+      } as unknown as ModelExecutionResolver;
+      const connectionService = {
+        getConnectionTemplate: vi.fn(async () => {
+          throw new Error('cURL 模板解密失败');
+        })
+      } as unknown as ModelConnectionService;
+
+      processor = new AiTaskProcessor(
+        fixture.dataSource,
+        { record: vi.fn(async () => ({ id: randomUUID() })) } as never,
+        new MockAiModelProvider(),
+        makeMapper(),
+        new AiTaskEventBus(),
+        plotModel,
+        new PlotTaskHandler(),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        new MockSelectionRewriteProvider(),
+        undefined,
+        undefined,
+        fakeResolver,
+        connectionService
+      );
+
+      await processor.process(makeJob(task.id, 0));
+
+      // fail-open：解密失败回落既有剧情 Provider，generateTree 被调用
+      expect(generateTreeSpy).toHaveBeenCalledTimes(1);
+      const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
+      expect(stored.status).toBe('succeeded');
+      expect(connectionService.getConnectionTemplate).toHaveBeenCalledWith(fixture.authorId, catalogId);
+    } finally {
+      env.MODEL_CONFIG_CENTER = original;
+    }
+  });
+
+  it('P3b：剧情链路 cURL 条目逐请求构造 cURL 客户端执行（generateTree 由 cURL Provider 驱动）', async () => {
+    const env = (await import('../config/env')).env as { MODEL_CONFIG_CENTER: boolean };
+    const original = env.MODEL_CONFIG_CENTER;
+    env.MODEL_CONFIG_CENTER = true;
+    try {
+      const task = await createQueuedTask();
+      const draftId = randomUUID();
+      await fixture.dataSource.getRepository(PlotGenerationDraftEntity).save({
+        id: draftId,
+        work_id: fixture.workId,
+        source: 'outline',
+        input_text: '测试剧情大纲',
+        input_chapter_id: null,
+        status: 'pending',
+        payload: null,
+        error: null,
+        task_id: task.id,
+        source_range: null,
+        diff_json: null,
+        merge_key: null,
+        merge_result: null
+      } as never);
+      await fixture.dataSource.getRepository(AiTaskEntity).update(task.id, {
+        scope: 'plot',
+        tool: 'plot_generate',
+        input_summary: { draft_id: draftId, source: 'outline' }
+      });
+
+      const catalogId = randomUUID();
+      const fakeResolver = {
+        isEnabled: () => true,
+        resolveForExecution: async () => ({
+          model: 'curl-model-plot',
+          resolution: {
+            model_catalog_id: catalogId,
+            provider: 'other',
+            model_id: 'curl-model-plot',
+            connection_type: 'curl_openai_chat',
+            source_scope: 'function',
+            source_ref: 'plot',
+            fallback_reasons: []
+          }
+        })
+      } as unknown as ModelExecutionResolver;
+      const connectionService = {
+        getConnectionTemplate: vi.fn(async () => ({
+          id: 'conn-plot',
+          template: JSON.stringify({
+            type: 'curl_openai_chat',
+            protocol_version: 1,
+            method: 'POST',
+            url: 'https://api.example.com/v1/chat/completions',
+            headers: { 'content-type': 'application/json', authorization: 'Bearer plot-key' },
+            body: { model: 'curl-model-plot', messages: [{ role: 'user', content: 'placeholder' }] },
+            auth: 'bearer'
+          })
+        }))
+      } as unknown as ModelConnectionService;
+      const fetcher = vi.fn(async (_url: string, _init?: RequestInit) =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content:
+                    '{"nodes":[{"title":"开端","content":"主角启程","parent_index":null}]}'
+                }
+              }
+            ]
+          }),
+          { status: 200 }
+        )
+      );
+      vi.stubGlobal('fetch', fetcher);
+
+      processor = new AiTaskProcessor(
+        fixture.dataSource,
+        { record: vi.fn(async () => ({ id: randomUUID() })) } as never,
+        new MockAiModelProvider(),
+        makeMapper(),
+        new AiTaskEventBus(),
+        new MockPlotModelProvider(),
+        new PlotTaskHandler(),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        new MockSelectionRewriteProvider(),
+        undefined,
+        undefined,
+        fakeResolver,
+        connectionService
+      );
+
+      await processor.process(makeJob(task.id, 0));
+
+      // cURL 客户端真实执行 generateTree（逐请求替换剧情 chat 端口）
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      const stored = await fixture.dataSource.getRepository(AiTaskEntity).findOneByOrFail({ id: task.id });
+      expect(stored.status).toBe('succeeded');
+      const init = fetcher.mock.calls[0]![1] as { headers: Record<string, string>; body: string };
+      expect(init.headers['authorization']).toBe('Bearer plot-key');
+      expect(JSON.parse(init.body).model).toBe('curl-model-plot');
+      vi.unstubAllGlobals();
     } finally {
       env.MODEL_CONFIG_CENTER = original;
     }

@@ -18,6 +18,10 @@ import {
   type CharacterMapModelProvider,
   type CharacterMapRelationOutput
 } from './character-map.model';
+import { RealCharacterMapModelProvider } from './character-map.real.provider';
+import { ModelConnectionService } from '../model/model-connection.service';
+import { CurlOpenAiChatClient } from '../model/model-curl-client.runtime';
+import type { CurlTemplate } from '@storyforge/contracts';
 
 export interface CharacterMapTaskContext {
   taskId: string;
@@ -47,6 +51,17 @@ export interface CharacterMapHandleResult {
 const TYPE_FALLBACK_RAW_MAX = 120;
 
 /**
+ * 模型配置中心 P3b：判断任务解析快照是否为 cURL 条目（input_summary.model_resolution）。
+ * 快照在任务启动时由 processor 写入（不含模板/凭据），此处只读 connection_type 标记。
+ */
+function isCurlResolution(inputSummary: Record<string, unknown> | null | undefined): boolean {
+  return (
+    (inputSummary?.model_resolution as { connection_type?: string } | undefined)?.connection_type ===
+    'curl_openai_chat'
+  );
+}
+
+/**
  * M4-T8 AI 建图任务处理器。
  * 输入 = 已入库角色（character 表 active 行），LLM 只生成关系边写入 character_relation（origin='ai'）。
  * 边界：缺失对端角色跳过该边；自环跳过；无向边去重（computePairKey + UNIQUE 兜底）；
@@ -64,7 +79,14 @@ export class CharacterMapTaskHandler {
     /** P1-10：AI 建图落库后发布 edge_rebuild（批量新增边，一次整图重算）；缺省注入不发布 */
     @Optional()
     @Inject(CharacterGraphEventBus)
-    private readonly graphEvents: CharacterGraphEventBus | null = null
+    private readonly graphEvents: CharacterGraphEventBus | null = null,
+    /**
+     * 模型配置中心 P3b：cURL 连接解密。
+     * 可选注入：单测直接 new 或模块未装配时缺省；未注入时 cURL 条目回退既有 env Provider（fail-open）。
+     */
+    @Optional()
+    @Inject(ModelConnectionService)
+    private readonly modelConnectionService: ModelConnectionService | null = null
   ) {}
 
   async handle(context: CharacterMapTaskContext): Promise<CharacterMapHandleResult> {
@@ -118,7 +140,12 @@ export class CharacterMapTaskHandler {
     // 批次 5 T5.1：角色清单超过单次提示词上限即视为输入截断（提示词按同一上限裁剪）
     const inputTruncated = chars.length > CHARACTER_MAP_CHARACTER_LIMIT;
 
-    const output = await this.model.generateCharacterMap({
+    // 模型配置中心 P3b：建图链路 cURL 运行时适配。
+    // 解析快照标记为 cURL 条目时，逐请求构造 CurlOpenAiChatClient 作为 chat 端口，
+    // 包成 RealCharacterMapModelProvider 执行；失败 fail-open 回落既有 this.model（env Provider）。
+    const modelProvider = await this.resolveModelProvider(context);
+
+    const output = await modelProvider.generateCharacterMap({
       workId,
       characters: input,
       relationTypes: types.map((t) => ({ code: t.code, label: t.label, directed: t.directed })),
@@ -244,6 +271,54 @@ export class CharacterMapTaskHandler {
   /** 任务失败时无草稿可标（建图直接落库），best-effort 空实现 */
   async failDraft(_context: CharacterMapTaskContext, _error: Record<string, unknown>): Promise<void> {
     // 建图为单步落库，无草稿状态机可回滚
+  }
+
+  /**
+   * 模型配置中心 P3b：解析本次建图使用的模型 Provider。
+   * - 解析快照非 cURL 条目 → 返回既有 this.model（零行为变化）。
+   * - cURL 条目 → 解密模板构造 CurlOpenAiChatClient 作为 chat 端口，包成 RealCharacterMapModelProvider；
+   *   未注入 ModelConnectionService / 无 model_catalog_id / 解密或校验失败 → fail-open 回落 this.model。
+   * 绝不把模板/凭据写入日志或审计 payload。
+   */
+  private async resolveModelProvider(context: CharacterMapTaskContext): Promise<CharacterMapModelProvider> {
+    if (!isCurlResolution(context.inputSummary)) return this.model;
+    if (!this.modelConnectionService) return this.model;
+
+    const catalogId = (context.inputSummary?.model_resolution as { model_catalog_id?: string | null } | undefined)
+      ?.model_catalog_id;
+    if (!catalogId) return this.model;
+
+    let template: CurlTemplate;
+    try {
+      const conn = await this.modelConnectionService.getConnectionTemplate(context.authorId, catalogId);
+      const parsed = JSON.parse(conn.template) as CurlTemplate;
+      if (
+        parsed?.type !== 'curl_openai_chat' ||
+        parsed.method !== 'POST' ||
+        !parsed.url ||
+        !parsed.body
+      ) {
+        this.logger.warn('[model-execution] cURL 模板结构非法（fail-open）：scope=character_map');
+        return this.model;
+      }
+      template = parsed;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `[model-execution] cURL 模板解密失败（fail-open，回落既有 env 模型）：scope=character_map ${message}`
+      );
+      return this.model;
+    }
+
+    try {
+      return new RealCharacterMapModelProvider(new CurlOpenAiChatClient(template));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `[model-execution] cURL 客户端构造失败（fail-open，回落既有 env 模型）：scope=character_map ${message}`
+      );
+      return this.model;
+    }
   }
 
   /**

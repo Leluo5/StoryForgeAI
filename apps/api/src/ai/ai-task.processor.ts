@@ -46,6 +46,7 @@ import {
   PLOT_MODEL_PROVIDER
 } from '../plot/plot-model.provider';
 import { PlotTaskHandler } from '../plot/plot-task.handler';
+import { RealPlotModelProvider } from '../plot/real-plot-model.provider';
 import {
   CharacterTaskHandler,
   type CharacterTaskContext
@@ -65,6 +66,7 @@ import type { CurlTemplate } from '@storyforge/contracts';
 import { RealAiModelProvider } from './real-ai-model.provider';
 import {
   MockSelectionRewriteProvider,
+  RealSelectionRewriteProvider,
   SELECTION_REWRITE_PROVIDER,
   SelectionRewriteError,
   buildSelectionWindow,
@@ -379,6 +381,58 @@ export class AiTaskProcessor {
   }
 
   /**
+   * 模型配置中心 P3b：从 input_summary 解析快照读取 cURL 目录条目并解密模板，构造 cURL 运行时客户端。
+   * - 未注入 ModelConnectionService / 无 model_catalog_id / 解密或校验失败 → 返回 null（fail-open），
+   *   调用方回落既有 env Provider，不因 cURL 运行时异常阻断任务。
+   * - 成功 → 返回 CurlOpenAiChatClient（模板/凭据只在客户端存活期间存在，绝不写入日志或 input_summary）。
+   * @param authorId 模型归属作者（getConnectionTemplate 按作者校验目录条目归属）
+   * @param logScope 日志用作用域标识（如 chapter/plot/editor/character_map），便于追踪失败来源
+   */
+  private async createCurlClient(
+    authorId: string,
+    inputSummary: Record<string, unknown> | null | undefined,
+    logScope: string
+  ): Promise<CurlOpenAiChatClient | null> {
+    if (!this.modelConnectionService) return null;
+    // model_catalog_id 由解析快照携带；未解析出目录条目（旧配置兜底）时无 cURL 连接可解密
+    const catalogId = (inputSummary?.model_resolution as { model_catalog_id?: string | null } | undefined)?.model_catalog_id;
+    if (!catalogId) return null;
+
+    let template: CurlTemplate;
+    try {
+      const conn = await this.modelConnectionService.getConnectionTemplate(authorId, catalogId);
+      const parsed = JSON.parse(conn.template) as CurlTemplate;
+      // 防解析失败：模板必须含 type/method/url/body，否则 fail-open
+      if (
+        parsed?.type !== 'curl_openai_chat' ||
+        parsed.method !== 'POST' ||
+        !parsed.url ||
+        !parsed.body
+      ) {
+        this.logger.warn(`[model-execution] cURL 模板结构非法（fail-open）：scope=${logScope}`);
+        return null;
+      }
+      template = parsed;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `[model-execution] cURL 模板解密失败（fail-open，回落既有 env 模型）：scope=${logScope} ${message}`
+      );
+      return null;
+    }
+
+    try {
+      return new CurlOpenAiChatClient(template);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `[model-execution] cURL 客户端构造失败（fail-open，回落既有 env 模型）：scope=${logScope} ${message}`
+      );
+      return null;
+    }
+  }
+
+  /**
    * 模型配置中心 P3b：cURL 条目运行时执行。
    * - 未注入 ModelConnectionService / 无 model_catalog_id / 解密或解析失败 → 返回 null（fail-open），
    *   调用方回落既有 env Provider，不因 cURL 运行时异常阻断任务。
@@ -388,36 +442,10 @@ export class AiTaskProcessor {
   private async generateWithCurl(
     context: ChapterProcessContext
   ): Promise<{ candidateDocument: AiModelCandidate['candidateDocument']; usage?: AiModelCandidate['usage'] } | null> {
-    if (!this.modelConnectionService) return null;
-    // model_catalog_id 由解析快照携带；未解析出目录条目（旧配置兜底）时无 cURL 连接可解密
-    const catalogId = (context.inputSummary?.model_resolution as { model_catalog_id?: string | null } | undefined)?.model_catalog_id;
-    if (!catalogId) return null;
-
-    let template: CurlTemplate;
-    try {
-      const conn = await this.modelConnectionService.getConnectionTemplate(context.authorId, catalogId);
-      const parsed = JSON.parse(conn.template) as CurlTemplate;
-      // 防解析失败：模板必须含 type/method/url/body，否则 fail-open
-      if (
-        parsed?.type !== 'curl_openai_chat' ||
-        parsed.method !== 'POST' ||
-        !parsed.url ||
-        !parsed.body
-      ) {
-        this.logger.warn(`[model-execution] cURL 模板结构非法（fail-open）：chapter=${context.chapterId}`);
-        return null;
-      }
-      template = parsed;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.warn(
-        `[model-execution] cURL 模板解密失败（fail-open，回落既有 env 模型）：chapter=${context.chapterId} ${message}`
-      );
-      return null;
-    }
+    const curlClient = await this.createCurlClient(context.authorId, context.inputSummary, 'chapter');
+    if (!curlClient) return null;
 
     try {
-      const curlClient = new CurlOpenAiChatClient(template);
       const realProvider = new RealAiModelProvider(curlClient);
       return await realProvider.generate({
         ...context,
@@ -434,6 +462,18 @@ export class AiTaskProcessor {
       );
       return null;
     }
+  }
+
+  /**
+   * 模型配置中心 P3b：判断任务解析快照是否为 cURL 条目（input_summary.model_resolution）。
+   * 章节链路另有 context.connectionType（同口径）；plot/editor/character_map 等链路无该字段，
+   * 一律以解析快照为准——快照在任务启动时写入，不含模板/凭据。
+   */
+  private isCurlResolution(inputSummary: Record<string, unknown> | null | undefined): boolean {
+    return (
+      (inputSummary?.model_resolution as { connection_type?: string } | undefined)?.connection_type ===
+      'curl_openai_chat'
+    );
   }
 
   /** RA-2 T05：从 input_summary 解析注入角色 id 列表（宽松：非数组/非字符串一律跳过） */
@@ -653,6 +693,33 @@ export class AiTaskProcessor {
       }
 
       if (started.context.kind === 'plot') {
+        // 模型配置中心 P3b：剧情链路 cURL 运行时适配。
+        // 解析到 cURL 条目（input_summary.model_resolution.connection_type='curl_openai_chat'）时，
+        // 逐请求构造 CurlOpenAiChatClient 作为 chat 端口，包成 RealPlotModelProvider 执行；
+        // 失败 fail-open 回落既有 this.plotModel（env Provider），不因 cURL 运行时异常阻断任务。
+        if (this.isCurlResolution(started.context.inputSummary)) {
+          const curlClient = await this.createCurlClient(
+            started.context.authorId,
+            started.context.inputSummary,
+            'plot'
+          );
+          if (curlClient) {
+            const curlPlotModel = new RealPlotModelProvider(curlClient);
+            if (started.context.operation === 'generation') {
+              const payload = await curlPlotModel.generateTree(started.context.plot);
+              await this.finishPlotGenerationSucceeded(started.context, payload);
+              return;
+            }
+            const plotCandidate = await curlPlotModel.generateStep(started.context.plot);
+            if (started.context.forkId) {
+              await this.finishPlotForkSucceeded(started.context, plotCandidate);
+              return;
+            }
+            await this.finishPlotSucceeded(started.context, plotCandidate);
+            return;
+          }
+          // curlClient 为 null 表示 cURL 运行时不可用（未注入连接服务/解密失败），继续走既有 Provider
+        }
         if (started.context.operation === 'generation') {
           const payload = await this.plotModel.generateTree(started.context.plot);
           await this.finishPlotGenerationSucceeded(started.context, payload);
@@ -1425,7 +1492,17 @@ export class AiTaskProcessor {
       await appendEvent(manager, task, this.eventBus, 'running', { tool: context.tool, stage: 'generate' });
     });
 
-    const candidates = await this.selectionRewrite.generate(input);
+    // 模型配置中心 P3b：选区链路 cURL 运行时适配。
+    // 解析到 cURL 条目时逐请求构造 CurlOpenAiChatClient 作为 chat 端口，包成
+    // RealSelectionRewriteProvider 执行；失败 fail-open 回落既有 this.selectionRewrite。
+    let rewriteProvider = this.selectionRewrite;
+    if (this.isCurlResolution(context.inputSummary)) {
+      const curlClient = await this.createCurlClient(context.authorId, context.inputSummary, 'editor');
+      if (curlClient) rewriteProvider = new RealSelectionRewriteProvider(curlClient);
+      // curlClient 为 null 表示 cURL 运行时不可用（未注入连接服务/解密失败），继续走既有 Provider
+    }
+
+    const candidates = await rewriteProvider.generate(input);
     const count = await this.writeEditorCandidates(context, candidates);
     await this.finishEditorSucceeded(context, count, Date.now() - startedAt);
   }

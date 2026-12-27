@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createWritingFixture,
   destroyWritingFixture,
   type WritingFixture
 } from '../../test/writing-fixture';
 import { ChatRoomService, MockChatRoomLlmProvider } from './chat-room.service';
+import { ModelExecutionResolver } from '../model/model-execution.resolver';
+import { ModelConnectionService } from '../model/model-connection.service';
 import { AuthorEntity } from '../database/author.entity';
 import { WorkEntity } from '../database/work.entity';
 
@@ -239,6 +241,115 @@ describe('ChatRoomService (F6 聊天室房间模型 · 真实 PG)', () => {
     const seqs = events.map((e) => e.event_seq);
     expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
     expect(seqs[0]).toBe(0);
+  });
+
+  // 模型配置中心 P3b：聊天室链路 cURL 运行时适配
+  it('P3b：cURL 条目解密失败时 fail-open 回落既有 Provider（step 仍成功且产出内容）', async () => {
+    const catalogId = randomUUID();
+    const fakeResolver = {
+      isEnabled: () => true,
+      resolveForExecution: async () => ({
+        model: 'curl-model-chat',
+        resolution: {
+          model_catalog_id: catalogId,
+          provider: 'other',
+          model_id: 'curl-model-chat',
+          connection_type: 'curl_openai_chat',
+          source_scope: 'function',
+          source_ref: 'chat_room',
+          fallback_reasons: []
+        }
+      })
+    } as unknown as ModelExecutionResolver;
+    const connectionService = {
+      getConnectionTemplate: vi.fn(async () => {
+        throw new Error('cURL 模板解密失败');
+      })
+    } as unknown as ModelConnectionService;
+    const chatService = new ChatRoomService(
+      fixture.dataSource,
+      new MockChatRoomLlmProvider(),
+      undefined,
+      fakeResolver,
+      connectionService
+    );
+
+    const room = await chatService.createRoom(fixture.authorId, fixture.workId, {
+      name: 'CURL',
+      room_key: 'curl-1'
+    });
+    const stepped = await chatService.step(fixture.authorId, fixture.workId, room.id, {
+      prompt: '推一步'
+    });
+
+    // fail-open：解密失败回落既有 Mock Provider，历史非空、任务不阻断
+    expect(stepped.room.step_index).toBe(1);
+    expect(stepped.room.history[0]?.content).not.toBe('');
+    expect(connectionService.getConnectionTemplate).toHaveBeenCalledWith(fixture.authorId, catalogId);
+  });
+
+  it('P3b：cURL 条目逐请求构造 cURL 客户端执行（step 历史内容来自 cURL 响应）', async () => {
+    const catalogId = randomUUID();
+    const fakeResolver = {
+      isEnabled: () => true,
+      resolveForExecution: async () => ({
+        model: 'curl-model-chat',
+        resolution: {
+          model_catalog_id: catalogId,
+          provider: 'other',
+          model_id: 'curl-model-chat',
+          connection_type: 'curl_openai_chat',
+          source_scope: 'function',
+          source_ref: 'chat_room',
+          fallback_reasons: []
+        }
+      })
+    } as unknown as ModelExecutionResolver;
+    const connectionService = {
+      getConnectionTemplate: vi.fn(async () => ({
+        id: 'conn-chat',
+        template: JSON.stringify({
+          type: 'curl_openai_chat',
+          protocol_version: 1,
+          method: 'POST',
+          url: 'https://api.example.com/v1/chat/completions',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer chat-key' },
+          body: { model: 'curl-model-chat', messages: [{ role: 'user', content: 'placeholder' }] },
+          auth: 'bearer'
+        })
+      }))
+    } as unknown as ModelConnectionService;
+    const fetcher = vi.fn(async (_url: string, _init?: RequestInit) =>
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '来自 cURL 端点的聊天室推衍内容' } }]
+        }),
+        { status: 200 }
+      )
+    );
+    vi.stubGlobal('fetch', fetcher);
+    const chatService = new ChatRoomService(
+      fixture.dataSource,
+      new MockChatRoomLlmProvider(),
+      undefined,
+      fakeResolver,
+      connectionService
+    );
+
+    const room = await chatService.createRoom(fixture.authorId, fixture.workId, {
+      name: 'CURL2',
+      room_key: 'curl-2'
+    });
+    const stepped = await chatService.step(fixture.authorId, fixture.workId, room.id, {
+      prompt: '推一步'
+    });
+
+    expect(stepped.room.history[0]?.content).toContain('来自 cURL 端点');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const init = fetcher.mock.calls[0]![1] as { headers: Record<string, string>; body: string };
+    expect(init.headers['authorization']).toBe('Bearer chat-key');
+    expect(JSON.parse(init.body).model).toBe('curl-model-chat');
+    vi.unstubAllGlobals();
   });
 });
 

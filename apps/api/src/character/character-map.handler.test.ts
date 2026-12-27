@@ -349,6 +349,118 @@ describe('CharacterMapTaskHandler', () => {
     expect(detail).not.toHaveProperty('type_fallbacks');
   });
 
+  // 模型配置中心 P3b：建图链路 cURL 运行时适配
+  const curlSummary = {
+    model_resolution: {
+      model_catalog_id: 'catalog-curl-1',
+      connection_type: 'curl_openai_chat'
+    }
+  };
+  const okCurlResponse = (content: string) =>
+    new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
+
+  it('P3b：cURL 条目解密失败时 fail-open 回落既有 Provider（不抛错）', async () => {
+    await quickChar('甲');
+    await quickChar('乙');
+    const model = new MockCharacterMapModelProvider({ output: { relations: [] } });
+    const spy = vi.spyOn(model, 'generateCharacterMap');
+    const connectionService = {
+      getConnectionTemplate: vi.fn(async (_authorId: string, _catalogId: string) => {
+        throw new Error('cURL 模板解密失败（密钥版本不在当前密钥环中）');
+      })
+    };
+    const h = new CharacterMapTaskHandler(
+      fixture.dataSource,
+      auditMock as never,
+      model,
+      undefined,
+      connectionService as never
+    );
+    const result = await h.handle({
+      ...ctx,
+      authorId: fixture.authorId,
+      workId: fixture.workId,
+      inputSummary: curlSummary
+    });
+    expect(result.relations_considered).toBe(0);
+    expect(connectionService.getConnectionTemplate.mock.calls[0]![1]).toBe('catalog-curl-1');
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('P3b：cURL 条目逐请求构造 cURL 客户端执行（请求体携带模板鉴权与动态 model）', async () => {
+    await quickChar('甲');
+    await quickChar('乙');
+    const raw = JSON.stringify({
+      relations: [{ from: '甲', to: '乙', relation_type: 'kinship_spouse' }]
+    });
+    const fetcher = vi.fn(async (_url: string, init?: RequestInit) => okCurlResponse(raw));
+    vi.stubGlobal('fetch', fetcher);
+    const connectionService = {
+      getConnectionTemplate: vi.fn(async () => ({
+        id: 'conn-1',
+        template: JSON.stringify({
+          type: 'curl_openai_chat',
+          protocol_version: 1,
+          method: 'POST',
+          url: 'https://api.example.com/v1/chat/completions',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer secret-key' },
+          body: { model: 'curl-model', messages: [{ role: 'user', content: 'placeholder' }] },
+          auth: 'bearer'
+        })
+      }))
+    } as never;
+    const h = new CharacterMapTaskHandler(
+      fixture.dataSource,
+      auditMock as never,
+      new MockCharacterMapModelProvider(),
+      undefined,
+      connectionService
+    );
+
+    const result = await h.handle({
+      ...ctx,
+      authorId: fixture.authorId,
+      workId: fixture.workId,
+      model: 'curl-model',
+      inputSummary: curlSummary
+    });
+
+    expect(result.relations_created).toBe(1);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const init = fetcher.mock.calls[0]![1] as { headers: Record<string, string>; body: string };
+    expect(init.headers['authorization']).toBe('Bearer secret-key');
+    expect(JSON.parse(init.body).model).toBe('curl-model');
+    vi.unstubAllGlobals();
+  });
+
+  it('P3b：cURL 模板结构非法时 fail-open 回落既有 Provider（不抛错）', async () => {
+    await quickChar('甲');
+    await quickChar('乙');
+    const model = new MockCharacterMapModelProvider({ output: { relations: [] } });
+    const spy = vi.spyOn(model, 'generateCharacterMap');
+    const connectionService = {
+      getConnectionTemplate: vi.fn(async () => ({
+        id: 'conn-1',
+        template: JSON.stringify({ type: 'curl_openai_chat', method: 'GET', url: '', body: {} })
+      }))
+    } as never;
+    const h = new CharacterMapTaskHandler(
+      fixture.dataSource,
+      auditMock as never,
+      model,
+      undefined,
+      connectionService
+    );
+    const result = await h.handle({
+      ...ctx,
+      authorId: fixture.authorId,
+      workId: fixture.workId,
+      inputSummary: curlSummary
+    });
+    expect(result.relations_considered).toBe(0);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
   // 批次 5 T5.1：角色清单超过单次提示词上限（60）时标记 input_truncated
   it('角色清单超过单次上限：input_truncated=true，未超限为 false', async () => {
     const repo = fixture.dataSource.getRepository(CharacterEntity);

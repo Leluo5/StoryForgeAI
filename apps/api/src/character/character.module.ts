@@ -90,6 +90,7 @@ import {
   resolveCharacterMapModelFromEnv
 } from './character-map.real.provider';
 import { AiTaskModule } from '../ai/ai-task.module';
+import { ModelModule } from '../model/model.module';
 
 // M3c-2 角色版图模块：角色 / 关系 / 视图 / 成长线 / 归档锚点
 @Module({
@@ -131,7 +132,9 @@ import { AiTaskModule } from '../ai/ai-task.module';
     FeatureSettingsModule,
     // 批次 4：CHARACTER_* / AI_SUBGRAPH_INJECTION 敏感开关的运行态判定
     RuntimeFlagsModule,
-    forwardRef(() => AiTaskModule)
+    forwardRef(() => AiTaskModule),
+    // P3b：建图链路 cURL 运行时适配（CharacterMapTaskHandler 注入 ModelConnectionService 解密模板）
+    ModelModule
   ],
   providers: [
     CharacterService,

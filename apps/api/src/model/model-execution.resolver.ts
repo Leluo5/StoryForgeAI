@@ -34,7 +34,13 @@ export interface ModelExecutionInput {
  * 未列出的 scope 遇到 cURL 条目时返回 null，回落既有 env 模型——绝不伪造覆盖
  * （把 cURL 条目的 model 名透传给普通 Provider 会让执行看似生效而实际走 env 模型，违反 §7.1）。
  */
-const CURL_RUNTIME_SCOPES: ReadonlySet<ModelExecutionScope> = new Set(['chapter']);
+const CURL_RUNTIME_SCOPES: ReadonlySet<ModelExecutionScope> = new Set([
+  'chapter',
+  'plot',
+  'editor',
+  'character_map',
+  'chat_room'
+]);
 
 /**
  * 解析结果：模型名（覆盖 client 的 input.model）+ 完整解析快照（供 input_summary 落账）。

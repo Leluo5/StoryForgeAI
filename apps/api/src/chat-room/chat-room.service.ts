@@ -13,6 +13,11 @@ import { ChatRoomEntity } from '../database/chat-room.entity';
 import { WorkEntity } from '../database/work.entity';
 import { CHAT_ROOM_EVENT_BUS } from './chat-room.sse';
 import { ModelExecutionResolver } from '../model/model-execution.resolver';
+import { ModelConnectionService } from '../model/model-connection.service';
+import { CurlOpenAiChatClient } from '../model/model-curl-client.runtime';
+import type { CurlTemplate } from '@storyforge/contracts';
+import { RealChatRoomLlmProvider } from './real-chat-room-llm.provider';
+import { Logger } from '@nestjs/common';
 
 /** 单作品聊天室容量上限（DoD #10 硬约束） */
 export const CHAT_ROOM_MAX_PER_WORK = 10;
@@ -84,6 +89,8 @@ export interface ChatRoomEventBusLike {
 /** 房间推衍服务：PG 持久化 + 事务行锁 + 一步一断 + 容量上限。 */
 @Injectable()
 export class ChatRoomService {
+  private readonly logger = new Logger(ChatRoomService.name);
+
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Optional() @Inject(CHAT_ROOM_LLM_PROVIDER)
@@ -94,7 +101,13 @@ export class ChatRoomService {
      * 未注入或开关关闭时恒不触发解析，行为与改造前完全一致。
      */
     @Optional() @Inject(ModelExecutionResolver)
-    private readonly modelExecutionResolver: ModelExecutionResolver | null = null
+    private readonly modelExecutionResolver: ModelExecutionResolver | null = null,
+    /**
+     * 模型配置中心 P3b：cURL 连接解密。
+     * 可选注入：单测直接 new 或模块未装配时缺省；未注入时 cURL 条目回退既有 env Provider（fail-open）。
+     */
+    @Optional() @Inject(ModelConnectionService)
+    private readonly modelConnectionService: ModelConnectionService | null = null
   ) {}
 
   /** 创建房间：容量校验 + (work_id, room_key) 幂等；缺省种子由幂等键确定性派生 */
@@ -232,14 +245,23 @@ export class ChatRoomService {
   }
 
   /** 模型配置中心 P3：聊天室执行层模型解析（fail-open；未注入/开关关闭返回 null） */
-  private async resolveChatRoomModel(authorId: string, workId: string): Promise<{ model: string } | null> {
+  private async resolveChatRoomModel(
+    authorId: string,
+    workId: string
+  ): Promise<{ model: string; connectionType?: string; modelCatalogId?: string | null } | null> {
     if (!this.modelExecutionResolver) return null;
     const result = await this.modelExecutionResolver.resolveForExecution({
       authorId,
       scope: 'chat_room',
       workId
     });
-    return result ? { model: result.model } : null;
+    return result
+      ? {
+          model: result.model,
+          connectionType: result.resolution.connection_type,
+          modelCatalogId: result.resolution.model_catalog_id
+        }
+      : null;
   }
 
   /**
@@ -267,7 +289,7 @@ export class ChatRoomService {
     // 阶段2：事务外调模型（不持锁，长耗时不阻塞同房间其他操作）
     // 模型配置中心 P3：聊天室解析（fail-open；开关关闭返回 null，零行为变化）
     const chatRoomModel = await this.resolveChatRoomModel(authorId, workId);
-    const candidate = await this.modelProvider.derive({
+    const modelContext = {
       workId,
       roomId: locked.id,
       randomSeed: locked.random_seed ?? 0,
@@ -277,7 +299,16 @@ export class ChatRoomService {
       history: locked.history,
       stepNo: expectedStep + 1,
       ...(chatRoomModel ? { model: chatRoomModel.model } : {})
-    });
+    };
+
+    // 模型配置中心 P3b：聊天室链路 cURL 运行时适配。
+    // 解析到 cURL 条目时，逐请求构造 CurlOpenAiChatClient 作为 chat 端口，
+    // 包成 RealChatRoomLlmProvider 执行；失败 fail-open 回落既有 this.modelProvider（env Provider）。
+    const provider =
+      chatRoomModel?.connectionType === 'curl_openai_chat'
+        ? await this.resolveCurlModelProvider(authorId, chatRoomModel.modelCatalogId)
+        : this.modelProvider;
+    const candidate = await provider.derive(modelContext);
 
     // 阶段3：短事务乐观写回
     return this.dataSource.transaction(async (tx) => {
@@ -309,6 +340,50 @@ export class ChatRoomService {
       });
       return { room: fresh, event };
     });
+  }
+
+  /**
+   * 模型配置中心 P3b：cURL 条目解析出聊天室 Provider。
+   * - 未注入 ModelConnectionService / 无 model_catalog_id / 解密或校验失败 → fail-open 回落 this.modelProvider。
+   * 绝不把模板/凭据写入日志或持久化。
+   */
+  private async resolveCurlModelProvider(
+    authorId: string,
+    modelCatalogId: string | null | undefined
+  ): Promise<ChatRoomLlmProvider> {
+    if (!this.modelConnectionService || !modelCatalogId) return this.modelProvider;
+
+    let template: CurlTemplate;
+    try {
+      const conn = await this.modelConnectionService.getConnectionTemplate(authorId, modelCatalogId);
+      const parsed = JSON.parse(conn.template) as CurlTemplate;
+      if (
+        parsed?.type !== 'curl_openai_chat' ||
+        parsed.method !== 'POST' ||
+        !parsed.url ||
+        !parsed.body
+      ) {
+        this.logger.warn('[model-execution] cURL 模板结构非法（fail-open）：scope=chat_room');
+        return this.modelProvider;
+      }
+      template = parsed;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `[model-execution] cURL 模板解密失败（fail-open，回落既有 env 模型）：scope=chat_room ${message}`
+      );
+      return this.modelProvider;
+    }
+
+    try {
+      return new RealChatRoomLlmProvider(new CurlOpenAiChatClient(template));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `[model-execution] cURL 客户端构造失败（fail-open，回落既有 env 模型）：scope=chat_room ${message}`
+      );
+      return this.modelProvider;
+    }
   }
 
   /** 房间事件列表（SSE snapshot / 补取共用） */
