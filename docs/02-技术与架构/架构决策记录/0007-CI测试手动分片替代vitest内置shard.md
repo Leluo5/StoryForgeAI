@@ -12,7 +12,7 @@
 
 **已采纳（2026-12-08）**：
 
-1. CI 的 api-e2e matrix 分片**不再使用** `vitest --shard <i>/<n>`，改用手动分片脚本 [scripts/run-tests-shard.mjs](file:///E:/workspace_trae/StoryForgeAI/scripts/run-tests-shard.mjs)。
+1. CI 的 api-e2e matrix 分片**不再使用** `vitest --shard <i>/<n>`，改用手动分片脚本 `scripts/run-tests-shard.mjs`。
 2. 切片方式：`vitest list --filesOnly` 静态枚举全部测试文件 → 「序号 % 分片数 === 分片号 - 1」round-robin 分配。**只要文件数 ≥ 分片数，每片必然非空**，从机制上消除空分片。
 3. 与 ADR-0006 的关系：0006 否决的是「**按 `VITEST_POOL_ID` 把 fork 映射到分片库**」的进程内分片；本方案的分片发生在**进程外**（先切文件列表、再起独立 vitest 进程），不依赖任何 Vitest 内部 poolId 语义，0006 的三条否决根因对本方案均不成立。0006 结论不改写。
 
@@ -41,9 +41,9 @@ CI api-e2e job 按 `matrix.shard: [1,2,3,4]` 并行 4 片。上一版直接用 `
 
 ### 3.2 CI 接入
 
-`ci.yml` matrix `shard: [1,2,3,4]`，api-e2e job 经 `pnpm verify:m1`（`M1_STAGES: api-e2e`、`M1_API_SHARD: ${{ matrix.shard }}/4`）触发；[scripts/verify-m1.mjs](file:///E:/workspace_trae/StoryForgeAI/scripts/verify-m1.mjs) 检测到 `M1_API_SHARD` 时把 `api-e2e` 检查项路由为 `node scripts/run-tests-shard.mjs <index> <total>`。
+`ci.yml` matrix `shard: [1,2,3,4]`，api-e2e job 经 `pnpm verify:m1`（`M1_STAGES: api-e2e`、`M1_API_SHARD: ${{ matrix.shard }}/4`）触发；`scripts/verify-m1.mjs` 检测到 `M1_API_SHARD` 时把 `api-e2e` 检查项路由为 `node scripts/run-tests-shard.mjs <index> <total>`。
 
-分片索引同时驱动分片库命名（`CI_SHARD_INDEX`/`CI_SHARD_TOTAL` → `storyforge_test_shard_<i>_test`，1-based，见 [apps/api/test/test-database.ts](file:///E:/workspace_trae/StoryForgeAI/apps/api/test/test-database.ts)）：**同一分片号派生文件集合与库名，二者稳定对应**。
+分片索引同时驱动分片库命名（`CI_SHARD_INDEX`/`CI_SHARD_TOTAL` → `storyforge_test_shard_<i>_test`，1-based，见 `apps/api/test/test-database.ts`）：**同一分片号派生文件集合与库名，二者稳定对应**。
 
 ### 3.3 分片内仍串行、分片间靠库隔离
 
@@ -59,7 +59,7 @@ CI api-e2e job 按 `matrix.shard: [1,2,3,4]` 并行 4 片。上一版直接用 `
 `config/env` 的 env 单例在**模块 import 时**求值并缓存，e2e 文件顶部的 `process.env.DATABASE_URL = databaseUrl` 赋值发生在 import 之后，对已缓存的 env 无效（isolate:false 下模块图跨文件共享）。因此分片进程里 `env.DATABASE_URL` 只能由**进程启动前**的环境决定：
 
 - `run-tests-shard.mjs` 自己落定 `CI_SHARD_INDEX`/`CI_SHARD_TOTAL`（调用方漏传也不会退化成共用主库），并把 `DATABASE_URL` 按同一命名规则派生为 `storyforge_test_shard_<index>_test`，同时用 `||` 而非 `??` 兜住空串。
-- 否则，读 `env.DATABASE_URL` 的代码（`AppDataSource`、`bootstrap-author`）会连主库 `storyforge_test`，而用例用 `testDatabaseUrl()` 查分片库，实测 [apps/api/test/bootstrap-author.e2e-spec.ts](file:///E:/workspace_trae/StoryForgeAI/apps/api/test/bootstrap-author.e2e-spec.ts) 断言拿到 `expected [] to have a length of 1`——**写入与校验落在两个库上**。
+- 否则，读 `env.DATABASE_URL` 的代码（`AppDataSource`、`bootstrap-author`）会连主库 `storyforge_test`，而用例用 `testDatabaseUrl()` 查分片库，实测 `apps/api/test/bootstrap-author.e2e-spec.ts` 断言拿到 `expected [] to have a length of 1`——**写入与校验落在两个库上**。
 
 ---
 
@@ -91,7 +91,7 @@ node scripts/run-tests-shard.mjs <index> 4   # index = 1..4，逐片执行
 
 4 片在**本机串行逐片**执行（每片独立 `node scripts/run-tests-shard.mjs <i> 4`）。此前尝试 4 片同时执行时，legacy 两文件的隔离库 `CREATE/DROP DATABASE` 与另外 3 片的迁移共抢同一 PG 实例，出现过 `Hook timed out in 120000ms`（已把两文件 hook 超时由默认 30s 抬到 120s），属本机共享 PG 的资源争用，非分片机制问题。CI 的 4 个 matrix job 各自独立 runner 与独立 PG 实例，不存在该争用。
 
-**2026-12-08 补充实测（4 片本机真并发）**：4 片同时执行的结果为 shard3/4 各 `36 passed` 全绿、shard1/2 各 1 个 e2e 文件失败——失败形态均为 `beforeAll` 的 `Hook timed out in 30000ms`（AppModule 启动在争用下超时），失败文件 [test/selection-task.e2e-spec.ts](file:///E:/workspace_trae/StoryForgeAI/apps/api/test/selection-task.e2e-spec.ts)、[test/plot-room-sync.e2e-spec.ts](file:///E:/workspace_trae/StoryForgeAI/apps/api/test/plot-room-sync.e2e-spec.ts) 在本机空闲后**串行复跑各自全绿**（11/11、7/7），确认是资源争用而非分片机制或代码回归。当时本机还同时运行着另一项目（video-management-platform-group）的 vitest 全量测试（20+ 子进程），与 4 片争抢同一 CPU/PG，是本次超时的直接诱因之一。结论不变：**本机 4 片真并发不可作为验收口径，CI 的独立 runner 并行才是本方案的目标形态。**
+**2026-12-08 补充实测（4 片本机真并发）**：4 片同时执行的结果为 shard3/4 各 `36 passed` 全绿、shard1/2 各 1 个 e2e 文件失败——失败形态均为 `beforeAll` 的 `Hook timed out in 30000ms`（AppModule 启动在争用下超时），失败文件 `test/selection-task.e2e-spec.ts`、`test/plot-room-sync.e2e-spec.ts` 在本机空闲后**串行复跑各自全绿**（11/11、7/7），确认是资源争用而非分片机制或代码回归。当时本机还同时运行着另一项目（video-management-platform-group）的 vitest 全量测试（20+ 子进程），与 4 片争抢同一 CPU/PG，是本次超时的直接诱因之一。结论不变：**本机 4 片真并发不可作为验收口径，CI 的独立 runner 并行才是本方案的目标形态。**
 
 ### 4.4 未覆盖项
 

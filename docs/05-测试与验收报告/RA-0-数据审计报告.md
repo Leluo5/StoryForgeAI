@@ -2,7 +2,7 @@
 
 > 日期：2026-12-08 · 状态：已执行（G0 通过）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
-> 关联：[RA-0 技术方案 §2.4](../../02-技术与架构/角色档案双层模型与身份映射技术方案.md)、[RA-0 任务规划 T01](../../02-技术与架构/角色档案双层模型与身份映射任务规划.md)、[ADR-0004](../../02-技术与架构/架构决策记录/0004-角色档案双层模型与身份映射决策.md)
+> 关联：[RA-0 技术方案 §2.4](../02-技术与架构/已交付技术设计-卷T1-角色技术.md#part-t1-ra0-tech)、[RA-0 任务规划 T01](../02-技术与架构/已交付技术设计-卷T1-角色技术.md#part-t1-ra0-plan)、[ADR-0004](../02-技术与架构/架构决策记录/0004-角色档案双层模型与身份映射决策.md)
 > 执行方式：`scripts/ra0-character-audit.sql` 全量执行（只读查询），7 组查询 + 3 组补充查询全部返回结果。
 
 ---
@@ -130,7 +130,7 @@ global 库共 2000 条未删条目，均非 `character` 类型（详见 M3c-3 �
 | --- | --- | --- |
 | [`RA-0-角色映射表.csv`](./RA-0-角色映射表.csv) | `project_id,role_id,character_id,source,confidence,note`；source 全为 `legacy`，confidence 1.00 | 1 表头 + 100 数据 |
 | [`RA-0-未匹配清单.csv`](./RA-0-未匹配清单.csv) | `agent_id,agent_name,kind,project_id,role_id,match_source,note`；**0 条待处理** | 仅表头 |
-| [`scripts/ra0-character-audit.sql`](../../scripts/ra0-character-audit.sql) | 可重跑的只读审计脚本 | 7 组查询 |
+| [`scripts/ra0-character-audit.sql`](../scripts/ra0-character-audit.sql) | 可重跑的只读审计脚本 | 7 组查询 |
 
 映射表 100 条全部来自 `legacy_id_map`（`source=legacy`），无 `direct`/`manual` 来源（`ai_agents.role_id` 全空，无直接映射产生）。
 

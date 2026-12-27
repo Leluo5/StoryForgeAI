@@ -1,227 +1,164 @@
-# StoryForgeAI UI 设计方案（重设计落地文档）
+# StoryForgeAI UI 设计方案
 
-> 版本：v1.0 · 状态：生效（2026-11-13）
-> 项目：StoryForgeAI —— 专业小说 AI 写作软件
-> 类型：设计方案（依据《UI设计规范》对既有界面的全面重设计落地说明）
-> 适用范围：产品、研发、设计、测试
-> 关联：[UI设计规范](./UI设计规范.md)（唯一权威基准）、[项目概述](./项目概述.md)、[需求规格说明书](./需求规格说明书.md)
-> 改造范围：`templates/index.html`、`static/css/style.css`、`static/js/{app.js, knowledge_panel.js, novel_editor.js, plot_tree_panel.js, role_map_panel.js}`
-> 设计风格：**墨韵科技风（Ink & Tech）**
+> 版本：v2.0 · 状态：生效（2026-12-27）  
+> 项目：StoryForgeAI —— 专业小说 AI 写作软件  
+> 类型：设计方案（现栈界面信息架构与落地映射）  
+> 适用范围：产品、设计、前端、测试  
+> 关联：[UI设计规范](./UI设计规范.md)（视觉 Token **唯一权威**）、[项目概述](./项目概述.md)、[工作台壳层-卷册门户](./工作台壳层-卷册门户.md)、[编辑器与工作台-卷册门户](./编辑器与工作台-卷册门户.md)、[开发规范 · 前端](../02-技术与架构/开发规范/02-前端规范与API约定.md)
 
----
-
-## 一、改造概览
-
-### 1.1 改造目标
-
-将 StoryForgeAI 既有界面（基于 `style.css` + 各面板 JS 内联样式）全面重设计，使其严格符合《UI设计规范》的色彩系统、字体系统、间距系统（8px 基准）、组件状态机、图标规范与布局规则，并支持浅/深双主题与 4 档响应式断点。
-
-### 1.2 改造文件与策略
-
-| 文件 | 改造内容 | 策略 |
-| --- | --- | --- |
-| `static/css/style.css` | 主题变量块重构、base 层、组件、断点、滚动/焦点/动效 | 全量重写 Token，规则使用处统一 `var(--*)` |
-| `templates/index.html` | 主题切换按钮、语义化、可访问性、响应式结构 | 新增 `.header-actions`，补充 `aria-*`/`role` |
-| `static/js/app.js` | `initTheme()` 主题切换、动态内联样式变量化 | 新增主题逻辑；硬编码 → `var(--*)` |
-| `static/js/knowledge_panel.js` | Kbmio 前缀内联 `<style>`、toast | 硬编码 → `var(--*)`（带 fallback） |
-| `static/js/novel_editor.js` | kbri 前缀内联 `<style>`、预览模态、toast | 硬编码 → `var(--*)`（带 fallback） |
-| `static/js/plot_tree_panel.js` | ptp 前缀内联 `<style>`、toast | 硬编码 → `var(--*)`（带 fallback） |
-| `static/js/role_map_panel.js` | rmp 前缀内联 `<style>`、SVG 属性、toast | 硬编码 → `var(--*)`（带 fallback） |
-
-> **零破坏原则**：所有改造仅调整样式值与 Token 引用，**不改动任何类名、元素结构、JS 逻辑与全局对象导出**（`StoryForgeKnowledgeMarkdownIO`/`StoryForgeKBRoleImport`/`StoryForgePlotPanel`/`StoryForgeRoleMap` 均未变），保证既有功能零回归。
+> **口径**：本文描述 **React 19 + Vite 6 + design-tokens** 下的界面方案与模块落点。早期针对 `templates/index.html` / `static/css/style.css` / `static/js/*.js` 的改造说明已过时，仅作历史；视觉色板、字号、间距、状态机仍以《UI设计规范》为准，本文不重复抄全表。
 
 ---
 
-## 二、设计稿标注（关键 Token 与尺寸）
+## 一、目标与原则
 
-### 2.1 色彩系统标注
+### 1.1 目标
 
-#### 品牌主色阶梯（靛蓝）
+1. 支撑**长时间写作**：中央稿件优先，Chrome 克制，密度可调。  
+2. 信息架构稳定：**大厅 / 作品工作台 / 知识库 / 角色版图 / 剧情 / 设置** 可预期导航。  
+3. 与 AI 协作**可感知、可撤销**：生成态、预览、冲突（409）有明确 UI，不静默改正文。  
+4. 符合 [UI设计规范](./UI设计规范.md) 的**墨韵科技风**、明暗主题、8px 间距、WCAG AA 对比度。
 
-| Token | 浅色 | 深色 | 用途 |
-| --- | --- | --- | --- |
-| `--brand-50` | `#F5F7FF` | `#1E1B4B` | 极浅底（悬停/选中底） |
-| `--brand-100` | `#EEF2FF` | `#312E81` | 浅底（标签/选中） |
-| `--brand-400` | `#818CF8` | `#818CF8` | 描边/次级强调 |
-| `--brand-500` | `#4F46E5` | `#6366F1` | **主色**（CTA/焦点/链接） |
-| `--brand-600` | `#4338CA` | `#818CF8` | 主色悬停/深色强调 |
-| `--brand-700` | `#3730A3` | `#A5B4FC` | 深色文字强调 |
+### 1.2 原则
 
-#### 语义色（WCAG AA 达标）
-
-| Token | 浅色 | 深色 | 用途 |
-| --- | --- | --- | --- |
-| `--success` | `#22C55E` | `#34D399` | 成功状态 |
-| `--warning` | `#F59E0B` | `#FBBF24` | 警告状态 |
-| `--danger` | `#EF4444` | `#F87171` | 错误/危险操作 |
-| `--danger-hover` | `#DC2626` | `#EF4444` | 危险按钮悬停 |
-| `--info` | `#0891B2` | `#0891B2` | 信息提示 |
-
-#### 功能色（背景/文字/边框）
-
-| Token | 浅色 | 深色 |
-| --- | --- | --- |
-| `--bg-primary` | `#F0F2F5` | `#0F172A` |
-| `--bg-card` | `#FFFFFF` | `#1E293B` |
-| `--bg-hover` | `#F0F2F5` | `#334155` |
-| `--bg-input` | `#FFFFFF` | `#0F172A` |
-| `--bg-chat-user` | `#4F46E5` | `#4F46E5` |
-| `--bg-chat-ai` | `#F0F2F5` | `#334155` |
-| `--text-primary` | `#1A1A2E` | `#F1F5F9` |
-| `--text-secondary` | `#475569` | `#94A3B8` |
-| `--text-tertiary` | `#94A3B8` | `#64748B` |
-| `--text-inverse` | `#FFFFFF` | `#FFFFFF` |
-| `--border-color` | `#E2E8F0` | `#334155` |
-| `--border-light` | `#F1F5F9` | `#1E293B` |
-| `--bg-modal-overlay` | `rgba(0,0,0,.5)` | `rgba(0,0,0,.6)` |
-
-> **对比度校验**：正文/深色文字 `--text-primary` 对 `--bg-card`（浅 `#1A1A2E`/`#FFF` ≈ 14:1；深 `#F1F5F9`/`#1E293B` ≈ 12:1）均 ≥ 4.5:1（AA）。主色 CTA 白字对 `#4F46E5` ≈ 6.3:1，深色 `#6366F1` 白字 ≈ 4.6:1，均 ≥ 4.5:1（AA）。
-
-### 2.2 字体系统标注
-
-| Token | 值 | 用途 |
-| --- | --- | --- |
-| `--font-sans` | `PingFang SC, Microsoft YaHei, Inter, Segoe UI, sans-serif` | 全局正文 |
-| `--fs-h1` | `26px` | 页面主标题 |
-| `--fs-h2` | `22px` | 区块标题 |
-| `--fs-h3` | `16px` | 卡片/面板标题 |
-| `--fs-body-lg` | `15px` | 次级正文 |
-| `--fs-body` | `14px` | 正文（行高 1.6） |
-| `--fs-small` | `12-13px` | 辅助/按钮 |
-| `--fs-caption` | `10-11px` | 标签/角标 |
-| `--fw-medium` | `500` | 中等字重 |
-| `--fw-semibold` | `600` | 强调/标题 |
-
-### 2.3 间距系统标注（8px 基准）
-
-| Token | 值 | 用途 |
-| --- | --- | --- |
-| `--sp-1` | `4px` | 图标/标签内边距 |
-| `--sp-2` | `8px` | 组件间距、小按钮 |
-| `--sp-3` | `12px` | 卡片内边距 |
-| `--sp-4` | `16px` | 面板/卡片边距 |
-| `--sp-5` | `24px` | 页面区块间距 |
-| `--sp-6` | `32px` | 大区块/页面留白 |
-| `--sp-7` | `48px` | 页面头部 |
-| `--sp-8` | `64px` | 极宽留白 |
-
-### 2.4 圆角与动效标注
-
-| Token | 值 | 用途 |
-| --- | --- | --- |
-| `--radius-sm` | `6px` | 输入框/小按钮/标签 |
-| `--radius-md` | `8px` | 卡片/面板/弹窗 |
-| `--transition` | `0.2s ease` | 常规交互过渡 |
-| 阴影 | `--shadow-sm/md/lg/xl` | 卡片/弹窗层级 |
-
----
-
-## 三、组件使用说明（状态机与交互）
-
-### 3.1 按钮（Button）
-
-| 变体 | 类名 | 使用场景 | 状态机 |
-| --- | --- | --- | --- |
-| 主按钮 | `.btn-primary` | 关键 CTA（保存/发送/确认） | 默认 → hover（`--accent-hover`）→ active（`scale(.98)`）→ disabled（`opacity:.5`） |
-| 次按钮 | `.btn-secondary` | 次要操作（取消/返回/辅助） | 默认 → hover（`--bg-hover`）→ active |
-| 危险按钮 | `.btn-danger` | 破坏性操作（删除/重置） | 默认 → hover（`--danger-hover`）→ active |
-| 图标按钮 | `.btn-icon` | 纯图标操作（主题切换/关闭） | hover（`--bg-hover`）+ focus-visible 焦点环 |
-| 面板按钮 | `.ptp-btn/.rmp-btn/.kbmio-btn/.kbri-btn` | 各面板内按钮 | 统一 hover/active/primary/danger 变体 |
-
-> **使用禁忌**：危险按钮不作常规操作；主按钮每区最多 1 个；禁用态不可 hover 变色；按钮高度统一（≥ 36px 可点区域）。
-
-### 3.2 输入框与选择器
-
-| 元素 | 焦点态（规范要求） |
+| 原则 | 含义 |
 | --- | --- |
-| `.input/.textarea/.select/.ptp-field input/.rmp-field select/.kbri-search` 等 | `border-color: var(--accent)` + `box-shadow: 0 0 0 3px var(--accent-light)` + `outline:none` |
+| Token 单源 | 颜色 / 字号 / 间距走 `packages/design-tokens` 与规范 Token，组件禁止散落硬编码品牌色 |
+| 编辑器优先 | 工作台编辑器最小宽度等布局约束见壳层与 ED0（如 ≥480 硬下限与右栏退让） |
+| 命令一致 | 右键 / 快捷键 / 命令面板共用同一命令模型（见编辑器卷） |
+| 开关可回退 | 增强能力默认关或可关；关闭后回到可解释的基线 UI |
+| 零回归于契约 | UI 不发明后端字段；展示名与 `tag_refs` 等契约字段对齐 |
 
-> **可访问性**：所有表单控件需配对 `<label for>` 或 `aria-label`；焦点环为可见轮廓（`:focus-visible` 2px 实线），键盘可完整导航。
+---
 
-### 3.3 卡片（Card）
+## 二、设计风格（摘要）
 
-- `.work-card`：`padding: var(--sp-6) var(--sp-7)`、`max-width: 1400px`、hover `translateY(-4px)` + `--shadow-md`
-- 网格：`.works-grid` 用 `repeat(auto-fill, minmax(320px, 1fr))`、`gap: var(--sp-5)`，自适应列数（≥640px 单列，≥1024px 多列）
+完整 Token 表见《UI设计规范》。方案层只固定方向：
 
-### 3.4 导航与标签
+- **风格名**：墨韵科技风（Ink & Tech）——书卷沉静 + 创作靛蓝效率感。  
+- **主色**：品牌靛蓝阶梯（CTA / 焦点 / 链接）；语义色 success / warning / danger / info。  
+- **主题**：浅 / 深双主题，背景—卡片—文字对比度满足 AA。  
+- **字体**：系统中文优先栈 + 正文约 14px、行高约 1.6；标题字重 600 级。  
+- **间距**：8px 基准；工作台侧栏约 240px（可折）、右栏约 320px（可退让为浮层）。
 
-- `.site-header`：`padding: var(--sp-5) var(--sp-7)`，主题切换 + 管理后台按钮入 `.header-actions`（`gap: var(--sp-2)`）
-- `.badge`：`padding: 2px var(--sp-3)`、`border-radius: 20px`、`--fs-small`
-- Tab（`.ptp-tab/.kbmio-tab/.kbri-tab`）：active 态底部 2px `--accent` 下划线
+---
 
-### 3.5 弹窗 / 抽屉 / Toast
+## 三、信息架构
 
-| 组件 | 关键样式 | 说明 |
+### 3.1 全局导航（产品壳）
+
+典型顶层入口（具体标签以现网为准）：
+
+| 区域 | 内容 |
+| --- | --- |
+| 品牌 / 回大厅 | Logo、作品列表或大厅 |
+| 主模块 | 工作台、知识库、角色版图、剧情（树 / 推衍）等 |
+| 全局动作 | 搜索、主题、设置、用户 / 访问身份 |
+
+### 3.2 创作工作台（核心）
+
+```text
+┌─────────────┬──────────────────────────────┬────────────────┐
+│ 左：章节导航 │ 中：稿件编辑器（ProseMirror） │ 右：上下文栏   │
+│ 多页签/卷章  │ 工具栏 · 正文 · 底栏状态     │ 角色/推荐/生成 │
+│ 可折叠       │ 最小宽度约束                 │ 优先级退让     │
+└─────────────┴──────────────────────────────┴────────────────┘
+```
+
+- **左栏**：章节树、卷目标、多页签；窄屏可折叠。  
+- **中栏**：选区菜单、AI 内联预览（接受前不入文档）、装饰高亮、焦点模式、字数与保存态。  
+- **右栏**：五级优先级（生成态 > 确认条 > 角色详情 > 推荐 > 空态等，以布局实现为准）；窄屏改为非模态浮层，避免挡住输入。
+
+详设：[工作台壳层-卷 UI1–UI4](./工作台壳层-卷册门户.md)、[编辑器卷 ED0–ED5](./编辑器与工作台-卷册门户.md)。
+
+### 3.3 知识库
+
+- **方案 C**：全局管理全页（列表密度、筛选、标签云 / 管理、详情）。  
+- **方案 D**：工作台抽屉（连续引用、与选区 / 推荐联动）。  
+- 密度三档、粘性详情头、卡片预览类型见知识库卷 E。
+
+### 3.4 角色版图与剧情
+
+- **版图**：画布 + 工具条 + 视图 / 筛选 / 关系面板；实时事件与多视图切换。  
+- **剧情**：树可视化、推衍会话、节点与正文跳转；大树性能与开关灰度见剧情规格闭环。
+
+### 3.5 设置与模型
+
+- 站点 / 作品 / 功能级设置；模型配置中心分层（全局、作品、功能、库务 Agent）。  
+- 运行态开关与功能常量面板（默认关项需在文案中说明如何开启）。
+
+---
+
+## 四、关键页面与组件落点（现栈）
+
+| 页面 / 能力 | 前端落点（示意） | 设计真源 |
 | --- | --- | --- |
-| Modal | `.modal-content { padding: var(--sp-6) }`，overlay `--bg-modal-overlay` | 居中，`width:min(420px,92vw)` |
-| 侧滑详情 | `.rmp-detail`（`--bg-card`，宽 `min(360px,92vw)`） | 移动端全屏（`width:100vw`） |
-| Toast | `top/right: var(--sp-4)`、`--sp-3/--sp-4` 内边距、语义色背景 | 自动淡出，`z-index:99999` |
+| 工作台布局 | `apps/web` workbench layout、right-rail 优先级 | 壳层 UI1、ED0 交界 |
+| 正文编辑器 | ProseMirror 视图、commands、context menu、AI preview | ED1–ED5 |
+| 知识库管理 | knowledge manager、密度、标签、详情 | 卷 E / D |
+| 智能推荐面板 | 推荐列表、reason、加入生成 | 卷 F |
+| 角色版图 | character workspace、graph、toolbar、relation panel | 子图卷 S4、角色交付档案 |
+| 剧情树 / 推衍 | plot 相关模块 | 剧情卷 P* |
+| 设计 Token | `packages/design-tokens` + 全局 CSS 变量 | UI设计规范 |
 
-### 3.6 加载与进度
-
-- Spinner：`width/height: var(--sp-5)`（24px），`--accent` 色
-- 进度条：`.kbmio-progress-bar`（`--border-color` 底）+ `.kbmio-progress-fill`（`--accent` 填充，`transition: width .2s`）
+> 类名与文件以仓库为准；本文不绑定已删除的 `static/js/*_panel.js`。
 
 ---
 
-## 四、实现注意事项
+## 五、交互与状态（跨页约定）
 
-### 4.1 主题切换（浅/深双主题）
-
-- **驱动方式**：`body[data-theme="light|dark"]` 属性，CSS 变量在 `:root` 与 `[data-theme="dark"]` 分别定义。
-- **JS**：`app.js` 新增 `initTheme()`，读取 `localStorage['storyforge-theme']`（默认浅色），点击 `#btn-theme-toggle` 切换并持久化；同步 `aria-pressed`/`title`/`aria-label`。
-- **图标显隐**：`body[data-theme="dark"]` 时隐藏 `.icon-moon`、显示 `.icon-sun`；浅色反之。
-- **面板一致性**：所有面板（ptp/rmp/kbmio/kbri）内联样式统一 `var(--*, fallback)`，随 `body[data-theme]` 自动适配，无需单独切换逻辑。
-- **SVG 属性**：`.rmp-node text`/`.rmp-link-label` 的 `fill`、`.rmp-link` 的 `stroke` 用 `var(--text-*, fallback)`，不能用 `color`。
-- **注意**：深色下 badge/文件预览/AI 生成区需覆盖对应色（`--badge-*-bg`、`--ai-gen-bg`、`--file-preview-*`）已补充。
-
-### 4.2 响应式断点（4 档）
-
-| 断点 | 行为 |
+| 场景 | UI 约定 |
 | --- | --- |
-| `≥1280px` | 大桌面：标准布局，`works-grid` 多列 |
-| `1024-1279px` | 小桌面：筛选栏可横向滚动（`.rmp-filterbar` 折叠为 nowrap） |
-| `768-1023px` | 平板：卡片 2 列，间距收缩 |
-| `<768px` | 移动：单列，`.rmp-detail` 全屏、头部/工具栏紧凑 |
-
-> 原断点仅 768/480，已扩展为规范要求的 **640/768/1024/1280**。
-
-### 4.3 可访问性（A11y）
-
-- `:focus-visible` 全局焦点环：`outline: 2px solid var(--accent); outline-offset: 2px`；`:focus:not(:focus-visible){outline:none}`。
-- `#works-grid` 加 `aria-live="polite"`；`#empty-state` 加 `role="status"` + `aria-live="polite"`。
-- 图标按钮/装饰 SVG 加 `aria-hidden="true"`；主题按钮带 `aria-pressed`。
-- `@media (prefers-reduced-motion: reduce)` 禁用动画；滚动容器 `scroll-behavior: smooth`。
-
-### 4.4 CSS 变量衔接（开发约定）
-
-- **所有面板 JS 内联样式必须带 fallback**：`var(--token, <原值>)`，避免 CSS 加载顺序问题导致空白。
-- **变量命名统一**：`--bg-*/--text-*/--border-*/--accent-*/--danger-*/--success-*/--warning-*/--sp-*/--fs-*/--radius-*/--transition`。
-- **禁止散落硬编码颜色**：规则使用处一律引用变量；仅 `:root`/`[data-theme]` 定义块可写字面量。
-- **渐变/品牌识别**：品牌渐变（`--gradient-header`/`--gradient-accent`）仅用于头部装饰与 CTA，不用于正文。
+| AI 生成中 | 可取消 / 可查看进度；正文区不假装已写入 |
+| AI 预览 | 明确预览层；接受 / 拒绝；冲突时展示可读错误（含子码） |
+| 保存失败 / 版本冲突 | 非静默；引导重试或刷新基线 |
+| 空态 | 说明下一步（导入、创建角色、打开推荐等），避免空白死页 |
+| 危险操作 | 二次确认；不可逆操作使用 danger 语义色 |
+| 加载 | 列表骨架或局部 spinner；长任务进任务面板 / 浮窗 |
+| 无障碍 | 菜单键盘可达、焦点可见、`prefers-reduced-motion` 减弱位移动画 |
 
 ---
 
-## 五、验收校验（对照《UI设计规范》）
+## 六、响应式
 
-| 校验项 | 结果 |
+| 断点（与规范对齐） | 工作台行为 |
 | --- | --- |
-| 色彩系统符合规范（主色/辅助/语义/双主题/对比度 AA） | ✅ 通过 |
-| 字体系统符合规范（层级/字号/行高/字重） | ✅ 通过 |
-| 间距系统符合规范（8px 基准，sp-1~sp-8） | ✅ 通过 |
-| 组件状态机完整（按钮 3 态/输入框焦点/禁用） | ✅ 通过 |
-| 图标规范（线性、aria-hidden、尺寸） | ✅ 通过 |
-| 布局规则（栅格/断点 4 档/容器宽度） | ✅ 通过 |
-| 双主题一致（浅/深均无硬编码规则处） | ✅ 通过 |
-| 面板样式双主题自适应（ptp/rmp/kbmio/kbri） | ✅ 通过 |
-| 可访问性（focus-visible/aria-live/role/prefers-reduced-motion） | ✅ 通过 |
-| 无规范冲突（无规则处散落字面量颜色） | ✅ 通过 |
-| JS 依赖零破坏（类名/导出/逻辑未变） | ✅ 通过 |
+| ≥1280 | 三栏完整 |
+| 平板宽度 | 右栏抽屉 / 浮层，左栏可折 |
+| 更窄 | 主内容优先；导航进折叠或顶栏 |
+
+具体像素以《UI设计规范》断点 Token 为准。
 
 ---
 
-## 六、维护与演进
+## 七、与规范、实现的分工
 
-- **增量修改**：新增组件/页面须先读取《UI设计规范》§五 组件库标准，遵循同一 Token 与状态机。
-- **文档同步**：代码改动后同步更新本设计方案与《UI设计规范》，保持"文档在，记忆就在"。
-- **冲突收敛**：任何与规范冲突的既有样式，按《UI设计规范》§十二 维护与演进逐步收敛，禁止新引入冲突。
+| 文档 | 职责 |
+| --- | --- |
+| **UI设计规范** | 色板、字体、间距、组件状态、图标、无障碍基线 |
+| **本文（设计方案）** | 信息架构、工作台与各主页面布局策略、与卷册 / 前端模块映射 |
+| **壳层 / 编辑器卷** | 交互状态机、命令、布局避让、性能降级 |
+| **前端规范** | 目录、API 约定、feature flags、禁止事项 |
+
+---
+
+## 八、验收关注点（设计侧）
+
+- [ ] 明暗主题下正文与 CTA 对比度仍达 AA。  
+- [ ] 工作台在规定最小宽度下中栏可编辑，右栏按优先级退让。  
+- [ ] 选区菜单 / 命令面板与快捷键文档一致。  
+- [ ] 知识库方案 C/D 入口可发现，密度切换不丢筛选上下文。  
+- [ ] 默认关闭的增强能力，设置或文案中可找到开启方式。
+
+功能级验收以各交付档案与 [验收标准](./验收标准.md) 为准。
+
+---
+
+## 九、版本与历史
+
+| 版本 | 日期 | 说明 |
+| --- | --- | --- |
+| v1.0 | 2026-11-13 | 基于 Flask 静态资源的全面重设计落地说明 |
+| **v2.0** | **2026-12-27** | 按 React 工作台 + design-tokens + 卷册真源重写；关闭盘点 O-2 文档债 |
+
+v1.0 中的 `style.css` / `app.js` 改造表不再维护；Token 数值变更只改《UI设计规范》与 `design-tokens`。

@@ -94,6 +94,9 @@
 
 ### 5.1 遗留：D19 真实模型门禁（M3b 关联）
 
+> **预发执行表**：[知识库 P0 预发核对清单 §2](../../07-上线与运维/知识库P0预发核对清单-2026-12-27.md)（抽样 10 格 + 环境勾选）。通过后回写 [05-验证结论](./05-验证结论.md)。
+
+
 - D19「抽样 10 条 ≥8 条可用」本期未通过：知识库接入的是 **Mock** 结构/嵌入/LLM Provider，仅满足 CI 结构测试，未接真实文本模型。
 - **M3b 关联已接入真实模型 Provider**（2026-11-25，见下）：`knowledge.module.ts` 现按凭据可用性装配——`COZE_*` / `KNOWLEDGE_OPENAI_*` 配置后走真实 `RealKnowledgeLlmProvider`（Coze→OpenAI 回退链）+ `RealEmbeddingProvider`（OpenAI `/v1/embeddings`，1024 维），凭据缺失自动回退 `Mock*`（CI/本地不炸）。三个 DI 令牌（`KNOWLEDGE_STRUCTURE_PROVIDER` / `KNOWLEDGE_EMBEDDING_PROVIDER` / `KNOWLEDGE_LLM_PROVIDER`）已具备真实实现替换能力。
 - **D19 门禁仍待复测**：真实模型代码已就位，但「抽样 10 条 ≥8 条可用」需在验收环境配置真实凭据后执行（M3b 调用预算就绪时），记录可用率与 P95（§11.6 决策 A）。
