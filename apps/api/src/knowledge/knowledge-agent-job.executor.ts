@@ -48,7 +48,13 @@ import {
 import { KNOWLEDGE_TYPE_DETECTION, type KnowledgeTypeDetectionPort } from './knowledge-type-detection.port';
 import { resolveDetection } from './knowledge-type-orchestrator';
 import { tfidfSimilarity } from './knowledge-linker.service';
-import { ModelExecutionResolver } from '../model/model-execution.resolver';
+import {
+  ModelExecutionResolver,
+  type ModelExecutionResult
+} from '../model/model-execution.resolver';
+import { ModelConnectionService } from '../model/model-connection.service';
+import { CurlOpenAiChatClient } from '../model/model-curl-client.runtime';
+import type { CurlTemplate } from '@storyforge/contracts';
 
 /** kb.* 作业的有界重试（接口契约 §5.7.2「队列可重试（有界）」） */
 export const KNOWLEDGE_AGENT_JOB_MAX_ATTEMPTS = 3;
@@ -123,7 +129,11 @@ export class KnowledgeAgentJobExecutor {
     // P3 收敛子项：逐请求模型解析（MODEL_CONFIG_CENTER 门控；未注入 = 关闭态零变化）
     @Optional()
     @Inject(ModelExecutionResolver)
-    private readonly modelResolver?: ModelExecutionResolver
+    private readonly modelResolver?: ModelExecutionResolver,
+    // P3b：cURL 条目解密模板构造运行时客户端（@Optional 未注入 = 未接连接服务，fail-open 回落 env）
+    @Optional()
+    @Inject(ModelConnectionService)
+    private readonly modelConnectionService?: ModelConnectionService
   ) {}
 
   /**
@@ -218,17 +228,74 @@ export class KnowledgeAgentJobExecutor {
    * 解析知识库库务的逐请求模型（knowledge_agent scope，作者级绑定）。
    * - 开关关闭（MODEL_CONFIG_CENTER=false）/ resolver 未注入 → 返回 undefined（零行为变化）。
    * - 解析失败 / 未配置 → 返回 undefined，回落既有 env 静态模型（fail-open，绝不阻断）。
-   * - cURL 条目（connection_type=curl_openai_chat）：knowledge_agent 尚未接入 cURL 运行时
-   *   （CURL_RUNTIME_SCOPES 不含本 scope），resolver 返回 null → undefined 回落 env，不伪造覆盖。
-   * - 只取 model 名（解析快照落 input_summary 由调用方/Job result 负责，本方法不写库）。
+   * - 普通 Provider 条目：调用方取 `result.model` 透传既有 chat 依赖。
+   * - cURL 条目（resolution.connection_type='curl_openai_chat'）：调用方经
+   *   `resolveCurlChatForJob` 解密模板构造 curlClient，把 `curlClient.chat` 作为逐请求
+   *   chatOverride 传给三消费点；失败 fail-open 回落既有 env 模型（不伪造覆盖，§7.1）。
+   * - 本方法不写库（解析快照落账由调用方负责）。
    */
-  private async resolveModelForJob(entity: KnowledgeJobEntity): Promise<string | undefined> {
+  private async resolveModelForJob(entity: KnowledgeJobEntity): Promise<ModelExecutionResult | undefined> {
     if (!this.modelResolver) return undefined;
-    const result = await this.modelResolver.resolveForExecution({
+    const resolved = await this.modelResolver.resolveForExecution({
       authorId: entity.owner_id,
       scope: 'knowledge_agent'
     });
-    return result?.model;
+    return resolved ?? undefined;
+  }
+
+  /**
+   * 模型配置中心 P3b：cURL 条目逐请求 chat 覆盖（knowledge_agent scope）。
+   * - 解析快照非 cURL / 未注入 ModelConnectionService / 无 model_catalog_id / 解密或校验失败
+   *   → 返回 undefined（fail-open），调用方沿用既有 env chat 依赖，不因 cURL 运行时异常阻断任务。
+   * - 成功 → 返回 `curlClient.chat.bind(curlClient)`（cURL 客户端的 chat 方法），
+   *   模板/凭据只在客户端存活期间存在，绝不写入日志或 Job result。
+   */
+  private async resolveCurlChatForJob(
+    entity: KnowledgeJobEntity,
+    resolved: ModelExecutionResult
+  ): Promise<((input: { system: string; user: string; model?: string }) => Promise<string>) | undefined> {
+    if (resolved.resolution.connection_type !== 'curl_openai_chat') return undefined;
+    if (!this.modelConnectionService) return undefined;
+    const catalogId = resolved.resolution.model_catalog_id;
+    if (!catalogId) return undefined;
+
+    let template: CurlTemplate;
+    try {
+      const conn = await this.modelConnectionService.getConnectionTemplate(entity.owner_id, catalogId);
+      const parsed = JSON.parse(conn.template) as CurlTemplate;
+      // 防解析失败：模板必须含 type/method/url/body，否则 fail-open
+      if (
+        parsed?.type !== 'curl_openai_chat' ||
+        parsed.method !== 'POST' ||
+        !parsed.url ||
+        !parsed.body
+      ) {
+        this.logger.warn(
+          `[model-execution] cURL 模板结构非法（fail-open）：scope=knowledge_agent job=${entity.id}`
+        );
+        return undefined;
+      }
+      template = parsed;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `[model-execution] cURL 模板解密失败（fail-open，回落既有 env 模型）：` +
+          `scope=knowledge_agent job=${entity.id} ${message}`
+      );
+      return undefined;
+    }
+
+    try {
+      const curlClient = new CurlOpenAiChatClient(template);
+      return curlClient.chat.bind(curlClient);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `[model-execution] cURL 客户端构造失败（fail-open，回落既有 env 模型）：` +
+          `scope=knowledge_agent job=${entity.id} ${message}`
+      );
+      return undefined;
+    }
   }
 
   // ───────────────────────────── Agent（D29） ─────────────────────────────
@@ -358,13 +425,17 @@ export class KnowledgeAgentJobExecutor {
     entries: KnowledgeEntryEntity[]
   ): Promise<KindOutcome> {
     const items: Array<Record<string, unknown>> = [];
-    const model = await this.resolveModelForJob(entity);
+    const resolved = await this.resolveModelForJob(entity);
+    const model = resolved?.model;
+    // P3b：cURL 条目逐请求 chat 覆盖；失败 fail-open（未传即回落既有 env chat 依赖）
+    const chatOverride = resolved ? await this.resolveCurlChatForJob(entity, resolved) : undefined;
     for (let index = 0; index < entries.length; index += 1) {
       const entry = entries[index]!;
       const detection = await this.typeDetection.detectType({
         title: entry.title,
         rawContent: entry.original_text,
-        ...(model ? { model } : {})
+        ...(model ? { model } : {}),
+        ...(chatOverride ? { chatOverride } : {})
       });
       const resolution = resolveDetection({
         detection,
@@ -389,7 +460,10 @@ export class KnowledgeAgentJobExecutor {
     entries: KnowledgeEntryEntity[]
   ): Promise<KindOutcome> {
     const items: Array<Record<string, unknown>> = [];
-    const model = await this.resolveModelForJob(entity);
+    const resolved = await this.resolveModelForJob(entity);
+    const model = resolved?.model;
+    // P3b：cURL 条目逐请求 chat 覆盖；失败 fail-open（未传即回落既有 env chat 依赖）
+    const chatOverride = resolved ? await this.resolveCurlChatForJob(entity, resolved) : undefined;
     for (let index = 0; index < entries.length; index += 1) {
       const entry = entries[index]!;
       // 只产出结构化草案，不写条目（apply 时才落 structured）
@@ -398,7 +472,8 @@ export class KnowledgeAgentJobExecutor {
         rawContent: entry.original_text,
         entryType: entry.entry_type as KnowledgeEntryType,
         title: entry.title,
-        ...(model ? { model } : {})
+        ...(model ? { model } : {}),
+        ...(chatOverride ? { chatOverride } : {})
       });
       const payload = knowledgeStructurePayloadSchema.parse({
         type: knowledgeEntryTypeSchema.parse(entry.entry_type),
@@ -418,13 +493,17 @@ export class KnowledgeAgentJobExecutor {
     entries: KnowledgeEntryEntity[]
   ): Promise<KindOutcome> {
     const items: Array<Record<string, unknown>> = [];
-    const model = await this.resolveModelForJob(entity);
+    const resolved = await this.resolveModelForJob(entity);
+    const model = resolved?.model;
+    // P3b：cURL 条目逐请求 chat 覆盖；失败 fail-open（未传即回落既有 env chat 依赖）
+    const chatOverride = resolved ? await this.resolveCurlChatForJob(entity, resolved) : undefined;
     for (let index = 0; index < entries.length; index += 1) {
       const entry = entries[index]!;
       const outcome = await this.tagSuggestions.runSuggestionForEntryDetailed(
         entity.owner_id,
         entry.id,
-        model
+        model,
+        chatOverride
       );
       if (!outcome) {
         throw new KnowledgeAgentJobError(

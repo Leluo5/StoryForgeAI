@@ -115,6 +115,8 @@ import { createKnowledgeJobsQueue } from './jobs.queue';
 import { KnowledgeService } from './knowledge.service';
 import { KnowledgeOutlineService } from './knowledge-outline.service';
 import { KnowledgeMarkdownService } from './knowledge-markdown.service';
+// P3 收敛子项：逐请求模型解析（ModelExecutionResolver）+ cURL 模板解密（ModelConnectionService）
+import { ModelModule } from '../model/model.module';
 
 /**
  * 知识库作业队列 token（KnowledgeJobService 构造的 queue 为裸接口类型，
@@ -160,7 +162,9 @@ const KNOWLEDGE_JOBS_QUEUE = Symbol('KNOWLEDGE_JOBS_QUEUE');
     // W28 P1：单文件上传上限读作者生效值
     FeatureSettingsModule,
     // 运行态开关：KNOWLEDGE_PREVIEW（批次 2 只读开关）
-    RuntimeFlagsModule
+    RuntimeFlagsModule,
+    // P3 收敛子项：逐请求模型解析（ModelExecutionResolver / ModelConnectionService 按需注入）
+    ModelModule
   ],
   controllers: [
     // 新知识库控制器（T21-T26）

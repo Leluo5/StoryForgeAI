@@ -203,7 +203,12 @@ export class KnowledgeTagSuggestionService {
   async runSuggestionForEntryDetailed(
     authorId: string,
     entryId: string,
-    model?: string
+    model?: string,
+    /**
+     * 模型配置中心 P3b：cURL 条目逐请求 chat 覆盖（CurlOpenAiChatClient.chat.bind）。
+     * 未传沿用 provider 单例 chat，零行为变化。
+     */
+    chatOverride?: (input: { system: string; user: string; model?: string }) => Promise<string>
   ): Promise<TagSuggestionRunOutcome | null> {
     const entry = await this.dataSource
       .getRepository(KnowledgeEntryEntity)
@@ -211,7 +216,7 @@ export class KnowledgeTagSuggestionService {
     if (!entry || entry.owner_id !== authorId || entry.deleted_at !== null) {
       return null;
     }
-    const merged = await this.runProvider(entry, model);
+    const merged = await this.runProvider(entry, model, chatOverride);
     if (!merged) {
       return { suggestions: [], new_tag_candidates: [], prefilled: [], llm_dropped: true };
     }
@@ -503,7 +508,8 @@ export class KnowledgeTagSuggestionService {
   /** provider 缺失（测试缺省注入）→ 视为双通道都失败的空结果 */
   private async runProvider(
     entry: KnowledgeEntryEntity,
-    model?: string
+    model?: string,
+    chatOverride?: (input: { system: string; user: string; model?: string }) => Promise<string>
   ): Promise<MergedTagSuggestion | null> {
     if (!this.provider) return null;
     const existingTagNames = await this.loadEntryTagNames(entry.id);
@@ -519,7 +525,8 @@ export class KnowledgeTagSuggestionService {
         rawContent: entry.original_text,
         existingTagNames,
         allowedTagNames,
-        ...(model ? { model } : {})
+        ...(model ? { model } : {}),
+        ...(chatOverride ? { chatOverride } : {})
       });
     } catch {
       // fail-open：provider 抛错不中断调用方，按双通道都失败处理

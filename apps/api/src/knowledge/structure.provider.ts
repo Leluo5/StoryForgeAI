@@ -63,6 +63,11 @@ export interface StructureInput {
    * 可选：未传（开关关闭 / 解析失败 / Mock）沿用既有 env 静态模型，零行为变化。
    */
   model?: string;
+  /**
+   * 模型配置中心 P3b：cURL 条目逐请求 chat 覆盖（CurlOpenAiChatClient.chat.bind）。
+   * 可选：优先于 provider 单例 chat，仅覆盖当前调用；未传沿用既有依赖，零行为变化。
+   */
+  chatOverride?: (input: { system: string; user: string; model?: string }) => Promise<string>;
 }
 
 /** 分块结果：文本 + 类型 + 顺序 + 结构化输出 */

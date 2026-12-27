@@ -52,6 +52,11 @@ export interface TagSuggestionRequest {
    * 可选：未传（开关关闭 / 解析失败）沿用既有 env 静态模型，零行为变化。
    */
   model?: string;
+  /**
+   * 模型配置中心 P3b：cURL 条目逐请求 chat 覆盖（CurlOpenAiChatClient.chat.bind）。
+   * 可选：优先于 provider 单例 chat，仅覆盖当前调用；未传沿用既有依赖，零行为变化。
+   */
+  chatOverride?: (input: { system: string; user: string; model?: string }) => Promise<string>;
 }
 
 /** 可辨识空结果：无 LLM 通道或 LLM 输出不可用时，LLM 层视为被丢弃 */
@@ -70,9 +75,11 @@ export class KnowledgeTagSuggestionProvider {
 
   async suggest(request: TagSuggestionRequest): Promise<MergedTagSuggestion> {
     const ruleHits = this.ruleHits(request);
-    if (ruleHits.length === 0 && !this.deps.chat) return EMPTY_MERGED;
+    // P3b：cURL 条目逐请求 chat 覆盖，优先于单例依赖；仅覆盖当前调用
+    const activeChat = request.chatOverride ?? this.deps.chat;
+    if (ruleHits.length === 0 && !activeChat) return EMPTY_MERGED;
 
-    const llm = await this.suggestByLlm(request);
+    const llm = await this.suggestByLlm(request, activeChat);
     return mergeTagSuggestions(ruleHits, llm, {
       existingTagNames: request.existingTagNames ?? [],
       allowedTagNames: request.allowedTagNames
@@ -91,8 +98,10 @@ export class KnowledgeTagSuggestionProvider {
   // ───────────────────────────── LLM 层 ─────────────────────────────
 
   /** LLM 建议；无通道 / 超时 / 失败 / 输出不可解析 → null（调用方按 llm_dropped 处理） */
-  private async suggestByLlm(request: TagSuggestionRequest): Promise<ReturnType<typeof parseTagSuggestionResult>> {
-    const chat = this.deps.chat;
+  private async suggestByLlm(
+    request: TagSuggestionRequest,
+    chat: ((input: { system: string; user: string; model?: string }) => Promise<string>) | undefined
+  ): Promise<ReturnType<typeof parseTagSuggestionResult>> {
     if (!chat) return null;
 
     const user = buildTagSuggestionUserPrompt({

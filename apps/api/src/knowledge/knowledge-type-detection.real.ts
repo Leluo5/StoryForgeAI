@@ -54,7 +54,8 @@ export class RealKnowledgeTypeDetection implements KnowledgeTypeDetectionPort {
   constructor(private readonly deps: TypeDetectionLlmDeps) {}
 
   async detectType(input: TypeDetectionInput): Promise<TypeDetectionResult> {
-    const chat = this.deps.chat;
+    // P3b：cURL 条目逐请求 chat 覆盖，优先于单例依赖；仅覆盖当前调用
+    const chat = input.chatOverride ?? this.deps.chat;
     if (!chat) return EMPTY_RESULT;
 
     const system = TYPE_DETECTION_SYSTEM_PROMPT;

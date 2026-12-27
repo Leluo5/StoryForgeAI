@@ -20,6 +20,7 @@ import type { KnowledgeContextService } from './knowledge-context.service';
 import type { KnowledgeStructureProvider } from './structure.provider';
 import type { KnowledgeTypeDetectionPort } from './knowledge-type-detection.port';
 import type { ModelExecutionResolver } from '../model/model-execution.resolver';
+import type { ModelConnectionService } from '../model/model-connection.service';
 import {
   createWritingFixture,
   destroyWritingFixture,
@@ -92,6 +93,7 @@ function makeExecutor(overrides: Partial<{
   settingsService: KnowledgeSettingsService;
   consumeService: KnowledgeAgentJobConsumeService;
   modelResolver?: ModelExecutionResolver;
+  modelConnectionService?: ModelConnectionService;
 }> = {}): KnowledgeAgentJobExecutor {
   const agents = overrides.agentService ?? ({
     ensureDefaultAgent: async () => fallbackAgent
@@ -106,7 +108,8 @@ function makeExecutor(overrides: Partial<{
     overrides.context ?? (contextPort as unknown as KnowledgeContextService),
     overrides.settingsService ?? (settings as unknown as KnowledgeSettingsService),
     overrides.consumeService ?? (consume as unknown as KnowledgeAgentJobConsumeService),
-    overrides.modelResolver
+    overrides.modelResolver,
+    overrides.modelConnectionService
   );
 }
 
@@ -506,5 +509,125 @@ describe('KnowledgeAgentJobExecutor · P3 知识库库务逐请求模型解析',
     await makeExecutor({ modelResolver: resolver({ model: 'author-kb-model', resolution: { model_id: 'author-kb-model' } }) })
       .execute(tagJob, 0);
     expect(tagSuggestions.runSuggestionForEntryDetailed.mock.calls.at(0)?.at(2)).toBe('author-kb-model');
+  });
+
+  // ───────────── P3b：知识库库务 cURL 运行时适配 ─────────────
+  // cURL 条目（connection_type='curl_openai_chat'）：executor 经 ModelConnectionService 解密模板
+  // 构造 CurlOpenAiChatClient，把 chat 作为逐请求 chatOverride 传给三消费点；
+  // 解密失败 / 未注入连接服务 / 模板非法 → fail-open 回落既有 env chat 依赖（不传 chatOverride）。
+  const curlTemplate = JSON.stringify({
+    type: 'curl_openai_chat',
+    protocol_version: 1,
+    method: 'POST',
+    url: 'https://api.example.com/v1/chat/completions',
+    headers: { authorization: 'Bearer test-key' },
+    body: { model: 'curl-model', messages: [] },
+    auth: 'bearer'
+  });
+
+  const curlConnectionService = (): ModelConnectionService =>
+    ({ getConnectionTemplate: vi.fn(async () => ({ summary: {}, template: curlTemplate })) }) as unknown as ModelConnectionService;
+
+  const curlResolution = () => ({
+    model: 'curl-model',
+    resolution: {
+      model_id: 'curl-model',
+      connection_type: 'curl_openai_chat',
+      model_catalog_id: 'catalog-curl'
+    }
+  });
+
+  it('cURL 条目（kb.type_detect）：chatOverride 传至 detectType，模型名透传', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.type_detect', [entry.id]);
+
+    await makeExecutor({
+      modelResolver: resolver(curlResolution()),
+      modelConnectionService: curlConnectionService()
+    }).execute(job, 0);
+
+    const call = detection.detectType.mock.calls.at(0)?.at(0) as { model?: string; chatOverride?: unknown };
+    expect(call.model).toBe('curl-model');
+    expect(typeof call.chatOverride).toBe('function');
+  });
+
+  it('cURL 条目（kb.structure）：chatOverride 传至 structure', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.structure', [entry.id]);
+
+    await makeExecutor({
+      modelResolver: resolver(curlResolution()),
+      modelConnectionService: curlConnectionService()
+    }).execute(job, 0);
+
+    const call = structure.structure.mock.calls.at(0)?.at(0) as { model?: string; chatOverride?: unknown };
+    expect(call.model).toBe('curl-model');
+    expect(typeof call.chatOverride).toBe('function');
+  });
+
+  it('cURL 条目（kb.auto_tag）：chatOverride 透传到 runSuggestionForEntryDetailed 第 4 参', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.auto_tag', [entry.id]);
+
+    await makeExecutor({
+      modelResolver: resolver(curlResolution()),
+      modelConnectionService: curlConnectionService()
+    }).execute(job, 0);
+
+    const call = tagSuggestions.runSuggestionForEntryDetailed.mock.calls.at(0);
+    expect(call?.at(2)).toBe('curl-model');
+    expect(typeof call?.at(3)).toBe('function');
+  });
+
+  it('cURL 模板解密失败 fail-open：不传 chatOverride，回落既有 env chat 依赖，作业成功', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.type_detect', [entry.id]);
+
+    const brokenConnection = {
+      getConnectionTemplate: vi.fn(async () => {
+        throw new Error('decrypt failed');
+      })
+    } as unknown as ModelConnectionService;
+
+    await makeExecutor({
+      modelResolver: resolver(curlResolution()),
+      modelConnectionService: brokenConnection
+    }).execute(job, 0);
+
+    const call = detection.detectType.mock.calls.at(0)?.at(0) as { chatOverride?: unknown };
+    expect(call.chatOverride).toBeUndefined();
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.status).toBe('succeeded');
+  });
+
+  it('未注入 ModelConnectionService fail-open：不传 chatOverride，作业成功', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.type_detect', [entry.id]);
+
+    await makeExecutor({ modelResolver: resolver(curlResolution()) }).execute(job, 0);
+
+    const call = detection.detectType.mock.calls.at(0)?.at(0) as { chatOverride?: unknown };
+    expect(call.chatOverride).toBeUndefined();
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.status).toBe('succeeded');
+  });
+
+  it('cURL 模板结构非法 fail-open：不传 chatOverride，作业成功', async () => {
+    const entry = await createEntry();
+    const job = await startJob('kb.type_detect', [entry.id]);
+
+    const badConnection = {
+      getConnectionTemplate: vi.fn(async () => ({ summary: {}, template: JSON.stringify({ type: 'wrong' }) }))
+    } as unknown as ModelConnectionService;
+
+    await makeExecutor({
+      modelResolver: resolver(curlResolution()),
+      modelConnectionService: badConnection
+    }).execute(job, 0);
+
+    const call = detection.detectType.mock.calls.at(0)?.at(0) as { chatOverride?: unknown };
+    expect(call.chatOverride).toBeUndefined();
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.status).toBe('succeeded');
   });
 });

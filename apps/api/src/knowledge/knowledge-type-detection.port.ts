@@ -14,6 +14,12 @@ export interface TypeDetectionInput {
    * 可选：未传（开关关闭 / 解析失败 / Mock）沿用既有 env 静态模型，零行为变化。
    */
   model?: string;
+  /**
+   * 模型配置中心 P3b：cURL 条目逐请求 chat 覆盖（CurlOpenAiChatClient.chat 绑定）。
+   * 可选：cURL 条目时传入（与 model 同时生效）；未传（普通 Provider / env）沿用既有依赖 chat。
+   * 仅覆盖当前调用，绝不修改 provider 单例状态。
+   */
+  chatOverride?: (input: { system: string; user: string; model?: string }) => Promise<string>;
 }
 
 /** 类型判定输出：type 为 null 表示无判定（无凭据 / 非法 JSON / 校验失败），不抛错、可辨识 */

@@ -147,6 +147,19 @@ describe('ModelExecutionResolver', () => {
     }
   });
 
+  it('cURL 条目在 knowledge_agent scope 返回解析结果（P3b 库务运行时适配）', async () => {
+    env.MODEL_CONFIG_CENTER = true;
+    const service = makeService({
+      resolveKnowledgeAgent: vi.fn(async () => makeResolution({ connection_type: 'curl_openai_chat' }))
+    });
+    const resolver = new ModelExecutionResolver(service);
+
+    const result = await resolver.resolveForExecution({ authorId: 'a', scope: 'knowledge_agent' });
+    expect(result?.model).toBe('glm-4-plus');
+    expect(result?.resolution.connection_type).toBe('curl_openai_chat');
+    expect(result?.resolution.model_catalog_id).toBe('catalog-1');
+  });
+
   it('角色建图 / 聊天室 / 选区等内置功能键均映射到 resolveBuiltIn 对应功能键', async () => {
     env.MODEL_CONFIG_CENTER = true;
     const service = makeService({ resolveBuiltIn: vi.fn(async () => makeResolution()) });

@@ -39,7 +39,8 @@ const CURL_RUNTIME_SCOPES: ReadonlySet<ModelExecutionScope> = new Set([
   'plot',
   'editor',
   'character_map',
-  'chat_room'
+  'chat_room',
+  'knowledge_agent'
 ]);
 
 /**

@@ -63,7 +63,8 @@ export class LlmKnowledgeStructureProvider implements KnowledgeStructureProvider
     // 逐块结构化：失败块降级为空结构，不中断整体
     for (const block of blocks) {
       try {
-        block.structured = await this.parseBlock(block, baseContext);
+        // P3b：cURL 条目逐请求 chat 覆盖，优先于单例依赖；仅覆盖当前调用
+        block.structured = await this.parseBlock(block, baseContext, entry.chatOverride);
       } catch (err) {
         warnings.push(`BLOCK_STRUCTURE_FAILED:${block.order}`);
         block.structured = emptyStructured(entry.entryType);
@@ -80,7 +81,11 @@ export class LlmKnowledgeStructureProvider implements KnowledgeStructureProvider
    *  - 六类新类型（R05）走真实模型通道，提示词从 docs 导入、输出按 entry_type schema 校验；
    *    LLM 不可用或输出不通过校验 → 返回空结构（降级，handler 落 failed）。
    */
-  private async parseBlock(block: StructureBlock, baseContext: KnowledgeLlmContext): Promise<KnowledgeEntryStructured> {
+  private async parseBlock(
+    block: StructureBlock,
+    baseContext: KnowledgeLlmContext,
+    chatOverride?: (input: { system: string; user: string; model?: string }) => Promise<string>
+  ): Promise<KnowledgeEntryStructured> {
     const ctx: KnowledgeLlmContext = { ...baseContext, rawContent: block.text };
     switch (block.type) {
       case 'paper':
@@ -100,7 +105,8 @@ export class LlmKnowledgeStructureProvider implements KnowledgeStructureProvider
           entryType: block.type,
           ...(baseContext.title ? { title: baseContext.title } : {}),
           ...(baseContext.model ? { model: baseContext.model } : {}),
-          relatedContexts: baseContext.relatedContexts ?? []
+          relatedContexts: baseContext.relatedContexts ?? [],
+          ...(chatOverride ? { chatOverride } : {})
         };
         const validated = await this.parseWithPrompt(entry, block);
         return validated ?? emptyFor(block.type);
@@ -116,7 +122,9 @@ export class LlmKnowledgeStructureProvider implements KnowledgeStructureProvider
     entry: StructureInput,
     block: StructureBlock
   ): Promise<KnowledgeEntryStructured | null> {
-    if (!this.chat) return null;
+    // P3b：cURL 条目逐请求 chat 覆盖，优先于单例依赖；仅覆盖当前调用
+    const chat = entry.chatOverride ?? this.chat;
+    if (!chat) return null;
     const system = getStructuredSystemPrompt(entry.entryType);
     const user = buildStructuredUserPrompt(
       entry.entryType,
@@ -126,7 +134,7 @@ export class LlmKnowledgeStructureProvider implements KnowledgeStructureProvider
         candidateEntries: (entry.relatedContexts ?? []).join('\n')
       }
     );
-    const raw = await this.chat({ system, user, ...(entry.model ? { model: entry.model } : {}) });
+    const raw = await chat({ system, user, ...(entry.model ? { model: entry.model } : {}) });
     const parsed = parseJsonObject(raw);
     if (!parsed) return null;
     return validateStructured(parsed, entry.entryType);

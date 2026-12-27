@@ -12,6 +12,42 @@ function makeDeps(chat: (input: { system: string; user: string }) => Promise<str
   return { chat, logger: { warn: () => {} } };
 }
 
+describe('RealKnowledgeTypeDetection · P3b cURL 逐请求 chat 覆盖', () => {
+  it('chatOverride 优先于单例 deps.chat，仅覆盖当前调用', async () => {
+    const singleChat = vi.fn().mockResolvedValue('{"type":"article","confidence":0.9,"reason":"单例"}');
+    const overrideChat = vi.fn().mockResolvedValue('{"type":"paper","confidence":0.95,"reason":"覆盖"}');
+    const det = new RealKnowledgeTypeDetection(makeDeps(singleChat));
+
+    // 覆盖调用：只用 chatOverride，不用单例
+    const r1 = await det.detectType({ rawContent: 'x', chatOverride: overrideChat });
+    expect(r1.type).toBe('paper');
+    expect(r1.reason).toBe('覆盖');
+    expect(overrideChat).toHaveBeenCalledTimes(1);
+    expect(singleChat).not.toHaveBeenCalled();
+
+    // 后续调用无 chatOverride：回落单例（不改单例状态）
+    const r2 = await det.detectType({ rawContent: 'y' });
+    expect(r2.type).toBe('article');
+    expect(singleChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('chatOverride 携带 model 时透传', async () => {
+    const overrideChat = vi.fn().mockResolvedValue('{"type":"article","confidence":0.9,"reason":"x"}');
+    const det = new RealKnowledgeTypeDetection(makeDeps(() => Promise.resolve('{"type":"article","confidence":0.9,"reason":"s"}')));
+
+    await det.detectType({ rawContent: 'x', model: 'curl-model', chatOverride: overrideChat });
+    expect(overrideChat.mock.calls[0]![0]).toMatchObject({ model: 'curl-model' });
+  });
+
+  it('chatOverride 抛错 → 空结果不抛错（fail-open）', async () => {
+    const overrideChat = vi.fn().mockRejectedValue(new Error('cURL 上游失败'));
+    const det = new RealKnowledgeTypeDetection(makeDeps(() => Promise.resolve('{"type":"article","confidence":0.9,"reason":"s"}')));
+
+    const r = await det.detectType({ rawContent: 'x', chatOverride: overrideChat });
+    expect(r).toEqual({ type: null, confidence: 0, reason: '' });
+  });
+});
+
 describe('RealKnowledgeTypeDetection · 合法 LLM JSON', () => {
   it('返回 {type, confidence, reason} 三字段且 type ∈ 11 值', async () => {
     const chat = vi.fn().mockResolvedValue('{"type":"article","confidence":0.93,"reason":"以创作观点和经验总结为主，有完整论述逻辑"}');
