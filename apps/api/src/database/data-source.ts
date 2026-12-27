@@ -59,6 +59,7 @@ import { AgentArchiveOutboxEntity } from './agent-archive-outbox.entity';
 import { KnowledgeEntryEntity } from './knowledge-entry.entity';
 import { WorkflowEntity } from './workflow.entity';
 import { ModelEntity } from './model.entity';
+import { ModelBindingEntity } from './model-binding.entity';
 import { KnowledgeWorkRefEntity } from './knowledge-work-ref.entity';
 import { KnowledgeTagEntity } from './knowledge-tag.entity';
 import { KnowledgeTagSuggestionEntity } from './knowledge-tag-suggestion.entity';
@@ -185,6 +186,7 @@ import { AuditLogWorkId1762800003800 } from './migrations/1762800003800-audit-lo
 import { AiTaskChannelN8n1762800003900 } from './migrations/1762800003900-ai-task-channel-n8n';
 import { AiTaskUsage1762800004000 } from './migrations/1762800004000-ai-task-usage';
 import { AiTaskRetentionIndexes1762800004100 } from './migrations/1762800004100-ai-task-retention-indexes';
+import { AiModelBindings1762800004200 } from './migrations/1762800004200-ai-model-bindings';
 
 export function createDataSource(
   // 优先读 process.env：env 单例在模块 import 时求值并缓存，测试进程（singleFork）里
@@ -263,6 +265,7 @@ export function createDataSource(
       KnowledgeEntryEntity,
       WorkflowEntity,
       ModelEntity,
+      ModelBindingEntity,
       KnowledgeWorkRefEntity,
       KnowledgeTagEntity,
       KnowledgeTagSuggestionEntity,
@@ -381,7 +384,8 @@ export function createDataSource(
       AuditLogWorkId1762800003800,
       AiTaskChannelN8n1762800003900,
       AiTaskUsage1762800004000,
-      AiTaskRetentionIndexes1762800004100
+      AiTaskRetentionIndexes1762800004100,
+      AiModelBindings1762800004200
     ],
     migrationsTableName: 'migrations',
     synchronize: false,
