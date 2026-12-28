@@ -9,6 +9,7 @@ import { NotificationCenter } from './revision/notification-center';
 import { unreadCount } from './revision/collab-client';
 import { FeatureSettingsProvider } from './settings/feature-settings-context';
 import { fetchRuntimeFlags, logHalfOpenWarnings } from './editor/runtime-flags-client';
+import { AgentTaskWindowHost } from './agent-task/agent-task-window-host';
 import './app.css';
 
 // 路由级懒加载：作品库与工作台（含 ProseMirror 编辑器、剧情画布）按需加载，
@@ -142,6 +143,8 @@ export function App() {
       <Route path="/experience/works/:workId" element={<Suspense fallback={<p role="status">正在加载体验聊天</p>}><ExperienceChatPage /></Suspense>} />
       <Route path="*" element={<Navigate to="/works" replace />} />
     </Routes>
+    {/* Agent 任务浮窗宿主：仅登录态挂载；无窗口时不渲染任何 DOM */}
+    <AgentTaskWindowHost />
     </BrowserRouter>
   </FeatureSettingsProvider>;
 }
