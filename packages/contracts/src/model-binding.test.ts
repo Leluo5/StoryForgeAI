@@ -8,7 +8,9 @@ import {
   effectiveModelResponseSchema,
   modelBindingErrorCodes,
   modelBindingScopeValues,
-  modelFunctionKeyValues
+  modelFunctionKeyValues,
+  modelLegacyReportItemSchema,
+  modelLegacyReportResponseSchema
 } from './model-binding';
 
 const bindingSample = {
@@ -228,6 +230,136 @@ describe('model-binding contracts', () => {
     it('exposes binding conflict and not configured codes', () => {
       expect(modelBindingErrorCodes).toContain('MODEL_BINDING_CONFLICT');
       expect(modelBindingErrorCodes).toContain('MODEL_NOT_CONFIGURED');
+    });
+  });
+
+  describe('modelLegacyReportItemSchema（旧配置迁移报告，P4）', () => {
+    const matchedItem = {
+      id: '66666666-6666-4666-8666-666666666666',
+      source: 'agent' as const,
+      legacy_model_id: 'gpt-4o-mini',
+      label: '章节 Agent',
+      match_status: 'matched' as const,
+      matched_catalog_id: bindingSample.model_catalog_id,
+      matched_model_id: 'gpt-4o-mini',
+      unmatched_reason: null
+    };
+
+    it('parses a matched item for each legacy source', () => {
+      for (const source of ['agent', 'workflow', 'global'] as const) {
+        const parsed = modelLegacyReportItemSchema.parse({ ...matchedItem, source });
+        expect(parsed.match_status).toBe('matched');
+        expect(parsed.matched_catalog_id).toBe(bindingSample.model_catalog_id);
+        expect(parsed.unmatched_reason).toBeNull();
+      }
+    });
+
+    it('allows a null label for the global legacy source', () => {
+      const parsed = modelLegacyReportItemSchema.parse({ ...matchedItem, source: 'global', label: null });
+      expect(parsed.label).toBeNull();
+    });
+
+    it('parses unmatched items with each reason and null match fields', () => {
+      for (const reason of ['model_id_not_found', 'model_inactive', 'legacy_value_invalid'] as const) {
+        const parsed = modelLegacyReportItemSchema.parse({
+          ...matchedItem,
+          id: 'global',
+          source: 'global',
+          label: null,
+          legacy_model_id: '',
+          match_status: 'unmatched',
+          matched_catalog_id: null,
+          matched_model_id: null,
+          unmatched_reason: reason
+        });
+        expect(parsed.match_status).toBe('unmatched');
+        expect(parsed.unmatched_reason).toBe(reason);
+        expect(parsed.matched_catalog_id).toBeNull();
+        expect(parsed.matched_model_id).toBeNull();
+      }
+    });
+
+    it('rejects an unknown legacy source', () => {
+      expect(() => modelLegacyReportItemSchema.parse({ ...matchedItem, source: 'model' })).toThrow();
+    });
+
+    it('rejects an unknown match status', () => {
+      expect(() => modelLegacyReportItemSchema.parse({ ...matchedItem, match_status: 'partial' })).toThrow();
+    });
+
+    it('rejects a matched item carrying a match catalog id of wrong shape', () => {
+      expect(() =>
+        modelLegacyReportItemSchema.parse({ ...matchedItem, matched_catalog_id: 'not-a-uuid' })
+      ).toThrow();
+    });
+
+    it('rejects an unmatched item that still carries a matched catalog id', () => {
+      expect(
+        modelLegacyReportItemSchema.safeParse({
+          ...matchedItem,
+          match_status: 'unmatched',
+          matched_catalog_id: bindingSample.model_catalog_id,
+          unmatched_reason: 'model_inactive'
+        })
+      ).toMatchObject({ success: true });
+    });
+
+    it('rejects an unmatched item with a reason outside the known set', () => {
+      expect(() =>
+        modelLegacyReportItemSchema.parse({
+          ...matchedItem,
+          match_status: 'unmatched',
+          unmatched_reason: 'mystery'
+        })
+      ).toThrow();
+    });
+  });
+
+  describe('modelLegacyReportResponseSchema（旧配置迁移报告响应，P4）', () => {
+    it('parses an empty report with zeroed counts', () => {
+      const parsed = modelLegacyReportResponseSchema.parse({
+        items: [],
+        matched_count: 0,
+        unmatched_count: 0
+      });
+      expect(parsed.items).toHaveLength(0);
+      expect(parsed.matched_count).toBe(0);
+      expect(parsed.unmatched_count).toBe(0);
+    });
+
+    it('parses a report with matched and unmatched items', () => {
+      const parsed = modelLegacyReportResponseSchema.parse({
+        items: [
+          {
+            id: '77777777-7777-4777-8777-777777777777',
+            source: 'workflow',
+            legacy_model_id: 'gpt-4o',
+            label: '主线工作流',
+            match_status: 'matched',
+            matched_catalog_id: bindingSample.model_catalog_id,
+            matched_model_id: 'gpt-4o',
+            unmatched_reason: null
+          },
+          {
+            id: 'global',
+            source: 'global',
+            legacy_model_id: '',
+            label: null,
+            match_status: 'unmatched',
+            matched_catalog_id: null,
+            matched_model_id: null,
+            unmatched_reason: 'legacy_value_invalid'
+          }
+        ],
+        matched_count: 1,
+        unmatched_count: 1
+      });
+      expect(parsed.items).toHaveLength(2);
+      expect(parsed.matched_count + parsed.unmatched_count).toBe(parsed.items.length);
+    });
+
+    it('requires counts', () => {
+      expect(() => modelLegacyReportResponseSchema.parse({ items: [] })).toThrow();
     });
   });
 });

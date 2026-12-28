@@ -1,0 +1,114 @@
+/* 旧配置迁移报告（模型配置中心 P4） */
+.model-legacy-migration {
+  margin-top: 24px;
+  padding: 20px;
+  border: 1px solid #d0d7de;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.model-legacy-migration__title {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #1f2328;
+}
+
+.model-legacy-migration__hint {
+  margin: 0 0 16px;
+  font-size: 12px;
+  color: #6e7781;
+}
+
+.model-legacy-migration__summary {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #1f2328;
+}
+
+.model-legacy-migration__summary strong {
+  font-weight: 700;
+}
+
+.model-legacy-migration__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.model-legacy-migration__table th,
+.model-legacy-migration__table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #d8dee4;
+  text-align: left;
+  vertical-align: top;
+}
+
+.model-legacy-migration__table th {
+  font-weight: 700;
+  color: #57606a;
+  background: #f6f8fa;
+}
+
+.model-legacy-migration__model {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #1f2328;
+}
+
+.model-legacy-migration__status {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.model-legacy-migration__status--ok {
+  color: #1a7f37;
+  background: #dafbe1;
+}
+
+.model-legacy-migration__status--warn {
+  color: #9a6700;
+  background: #fff8c5;
+}
+
+.model-legacy-migration__migrate {
+  padding: 4px 10px;
+  border: 1px solid #1f883d;
+  border-radius: 6px;
+  background: #1f883d;
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.model-legacy-migration__migrate:hover:not(:disabled) {
+  background: #1a7f37;
+}
+
+.model-legacy-migration__migrate:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.model-legacy-migration__none {
+  color: #8c959f;
+}
+
+.model-legacy-migration__empty {
+  margin: 0;
+  font-size: 12px;
+  color: #8c959f;
+}
+
+.model-legacy-migration__error {
+  margin: 0;
+  font-size: 12px;
+  color: #cf222e;
+}
+
+.model-legacy-migration__action {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: #1a7f37;
+}

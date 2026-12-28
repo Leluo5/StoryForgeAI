@@ -4,7 +4,8 @@ import {
   listBindings,
   upsertBinding,
   deleteBinding,
-  getEffective
+  getEffective,
+  getLegacyReport
 } from './model-binding-client';
 
 vi.mock('../api/client', () => ({
@@ -175,7 +176,6 @@ describe('getEffective', () => {
     );
     expect(res.source_scope).toBe('global');
   });
-
   it('builds agent / workflow / built-in contexts', async () => {
     mockedApiRequest.mockResolvedValue({
       ...effective,
@@ -201,5 +201,47 @@ describe('getEffective', () => {
   it('keeps ApiError identity for transport failures', async () => {
     mockedApiRequest.mockRejectedValue(new ApiError(503, 'MODEL_ENCRYPTION_NOT_CONFIGURED', '未配置密钥', undefined, 'req-9'));
     await expect(getEffective()).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('getLegacyReport', () => {
+  it('requests the read-only legacy report path and parses the response', async () => {
+    mockedApiRequest.mockResolvedValue({
+      items: [
+        {
+          id: AGENT,
+          source: 'agent',
+          legacy_model_id: 'gpt-4o-mini',
+          label: '章节 Agent',
+          match_status: 'matched',
+          matched_catalog_id: MODEL,
+          matched_model_id: 'gpt-4o-mini',
+          unmatched_reason: null
+        },
+        {
+          id: 'global',
+          source: 'global',
+          legacy_model_id: '',
+          label: null,
+          match_status: 'unmatched',
+          matched_catalog_id: null,
+          matched_model_id: null,
+          unmatched_reason: 'legacy_value_invalid'
+        }
+      ],
+      matched_count: 1,
+      unmatched_count: 1
+    });
+
+    const res = await getLegacyReport();
+
+    expect(mockedApiRequest).toHaveBeenCalledWith(
+      '/api/v1/ai-model-bindings/legacy-report',
+      expect.anything()
+    );
+    expect(res.matched_count).toBe(1);
+    expect(res.unmatched_count).toBe(1);
+    expect(res.items[0]?.source).toBe('agent');
+    expect(res.items[1]?.unmatched_reason).toBe('legacy_value_invalid');
   });
 });

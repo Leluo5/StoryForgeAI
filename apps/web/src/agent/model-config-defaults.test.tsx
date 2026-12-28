@@ -6,7 +6,13 @@ import { ModelConfigDefaults } from './model-config-defaults';
 import { readServiceOnlyFlag } from '../editor/runtime-flags-client';
 import { listWorks } from '../works/writing-client';
 import { listModels } from './model-client';
-import { deleteBinding, getEffective, listBindings, upsertBinding } from './model-binding-client';
+import {
+  deleteBinding,
+  getEffective,
+  getLegacyReport,
+  listBindings,
+  upsertBinding
+} from './model-binding-client';
 
 vi.mock('../editor/runtime-flags-client', () => ({
   readServiceOnlyFlag: vi.fn()
@@ -17,7 +23,8 @@ vi.mock('./model-binding-client', () => ({
   listBindings: vi.fn(),
   upsertBinding: vi.fn(),
   deleteBinding: vi.fn(),
-  getEffective: vi.fn()
+  getEffective: vi.fn(),
+  getLegacyReport: vi.fn()
 }));
 
 const WORK = '22222222-2222-4222-8222-222222222222';
@@ -77,6 +84,7 @@ beforeEach(() => {
   vi.mocked(listModels).mockResolvedValue({ models: [model], total: 1, page: 1, page_size: 100 });
   vi.mocked(listBindings).mockResolvedValue({ bindings: [], total: 0, page: 1, page_size: 20 });
   vi.mocked(getEffective).mockResolvedValue(effective);
+  vi.mocked(getLegacyReport).mockResolvedValue({ items: [], matched_count: 0, unmatched_count: 0 });
 });
 
 describe('ModelConfigDefaults', () => {

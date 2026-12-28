@@ -26,6 +26,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
 import { ModelBindingService } from './model-binding.service';
 import { ModelResolutionService } from './model-resolution.service';
+import { ModelLegacyReportService } from './model-legacy-report.service';
 
 /**
  * 模型绑定（模型配置中心 P1）：作者级配置层级读写与生效解析。
@@ -34,14 +35,15 @@ import { ModelResolutionService } from './model-resolution.service';
  * - PUT    /ai-model-bindings                  创建或更新绑定（幂等 upsert，按 scope 键位）
  * - DELETE /ai-model-bindings/:bindingId       解除绑定
  * - GET    /ai-model-bindings/effective        按上下文预览生效模型、来源与回退原因
- * - GET    /ai-model-bindings/legacy-report    旧模型值匹配情况（P1 仅占位，P2 完整实现）
+ * - GET    /ai-model-bindings/legacy-report    旧模型值匹配情况与未匹配清单（P4，只读）
  */
 @Controller()
 @UseGuards(SessionGuard)
 export class ModelBindingController {
   constructor(
     @Inject(ModelBindingService) private readonly bindingService: ModelBindingService,
-    @Inject(ModelResolutionService) private readonly resolutionService: ModelResolutionService
+    @Inject(ModelResolutionService) private readonly resolutionService: ModelResolutionService,
+    @Inject(ModelLegacyReportService) private readonly legacyReportService: ModelLegacyReportService
   ) {}
 
   // ── 查询绑定 ──
@@ -113,5 +115,16 @@ export class ModelBindingController {
     }
     // 无明确上下文：作者全局默认（全局级 → 旧全局配置兜底）
     return ok(request, await this.resolutionService.resolveGlobal(request.author.id));
+  }
+
+  // ── 旧配置迁移报告（P4） ──
+
+  /**
+   * 返回当前作者的旧模型值匹配情况与未匹配清单（§5）。
+   * 只读：无查询参数、不写库、不记审计；作者确认匹配项后再经绑定 upsert 创建新绑定。
+   */
+  @Get('ai-model-bindings/legacy-report')
+  async legacyReport(@Req() request: AuthenticatedRequest) {
+    return ok(request, await this.legacyReportService.buildLegacyReport(request.author.id));
   }
 }

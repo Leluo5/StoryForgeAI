@@ -1,6 +1,7 @@
 import { useEffect, useState, type JSX } from 'react';
 import type { ModelFunctionKey, Work } from '@storyforge/contracts';
 import { ModelBindingSelect } from './model-binding-select';
+import { ModelLegacyMigration } from './model-legacy-migration';
 import { readServiceOnlyFlag } from '../editor/runtime-flags-client';
 import { listWorks } from '../works/writing-client';
 import './model-config-defaults.css';
@@ -113,6 +114,8 @@ export function ModelConfigDefaults(): JSX.Element | null {
           </div>
         )}
       </div>
+
+      <ModelLegacyMigration />
     </section>
   );
 }

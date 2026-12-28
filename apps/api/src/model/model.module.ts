@@ -13,6 +13,7 @@ import { ModelResolutionService } from './model-resolution.service';
 import { ModelExecutionResolver } from './model-execution.resolver';
 import { ModelConnectionService } from './model-connection.service';
 import { ModelSecretService } from './model-secret.service';
+import { ModelLegacyReportService } from './model-legacy-report.service';
 import { AuthModule } from '../auth/auth.module';
 import { AuditService } from '../revision/audit.service';
 import { env } from '../config/env';
@@ -33,6 +34,7 @@ import { env } from '../config/env';
     ModelResolutionService,
     ModelExecutionResolver,
     ModelConnectionService,
+    ModelLegacyReportService,
     AuditService,
     {
       provide: ModelSecretService,
@@ -44,6 +46,14 @@ import { env } from '../config/env';
         })
     }
   ],
-  exports: [ModelService, ModelBindingService, ModelResolutionService, ModelExecutionResolver, ModelConnectionService, ModelSecretService]
+  exports: [
+    ModelService,
+    ModelBindingService,
+    ModelResolutionService,
+    ModelExecutionResolver,
+    ModelConnectionService,
+    ModelSecretService,
+    ModelLegacyReportService
+  ]
 })
 export class ModelModule {}

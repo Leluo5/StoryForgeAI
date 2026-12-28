@@ -213,4 +213,74 @@ describe('model binding endpoints (real PostgreSQL)', () => {
     };
     expect(body.error?.details?.code).toBe('MODEL_NOT_CONFIGURED');
   });
+
+  // ── legacy-report（P4 旧配置迁移报告）──
+
+  it('returns the legacy report without requiring a CSRF header (read-only)', async () => {
+    // 造旧值：agent.model_id + 目录条目（active）
+    const modelId = await createModel('gpt-4o-mini');
+    const { AgentEntity } = await import('../src/database/agent.entity');
+    const agentRepo = dataSource.getRepository(AgentEntity);
+    await agentRepo.save(agentRepo.create({
+      id: randomUUID(),
+      author_id: ctx.authorId,
+      name: '报告 Agent',
+      platform: 'mock',
+      model_id: 'gpt-4o-mini'
+    }));
+
+    // 只读：不带 x-csrf-token 头也能成功
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/ai-model-bindings/legacy-report')
+      .set('Cookie', [session.cookie, session.csrf])
+      .expect(200);
+    const data = res.body.data as {
+      items: Array<Record<string, unknown>>;
+      matched_count: number;
+      unmatched_count: number;
+    };
+    expect(data.matched_count).toBe(1);
+    expect(data.unmatched_count).toBe(0);
+    const item = data.items[0]!;
+    expect(item.source).toBe('agent');
+    expect(item.legacy_model_id).toBe('gpt-4o-mini');
+    expect(item.match_status).toBe('matched');
+    expect(item.matched_catalog_id).toBe(modelId);
+    expect(item.matched_model_id).toBe('gpt-4o-mini');
+    expect(item.unmatched_reason).toBeNull();
+  });
+
+  it('returns unmatched legacy items with reasons (not found / invalid)', async () => {
+    // 造一个目录不存在的旧值 + 一个空串旧值
+    const { AgentEntity } = await import('../src/database/agent.entity');
+    const agentRepo = dataSource.getRepository(AgentEntity);
+    await agentRepo.save(agentRepo.create({
+      id: randomUUID(),
+      author_id: ctx.authorId,
+      name: '幽灵模型 Agent',
+      platform: 'mock',
+      model_id: 'ghost-model'
+    }));
+    await agentRepo.save(agentRepo.create({
+      id: randomUUID(),
+      author_id: ctx.authorId,
+      name: '空模型 Agent',
+      platform: 'mock',
+      model_id: ''
+    }));
+
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/ai-model-bindings/legacy-report')
+      .set('Cookie', [session.cookie, session.csrf])
+      .expect(200);
+    const data = res.body.data as {
+      items: Array<Record<string, unknown>>;
+      matched_count: number;
+      unmatched_count: number;
+    };
+    expect(data.matched_count).toBe(0);
+    expect(data.unmatched_count).toBe(2);
+    const reasons = data.items.map((i) => i.unmatched_reason).sort();
+    expect(reasons).toEqual(['legacy_value_invalid', 'model_id_not_found']);
+  });
 });

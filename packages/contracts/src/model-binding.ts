@@ -198,6 +198,60 @@ export const deleteModelBindingResponseSchema = z.object({
   id: z.string().uuid()
 });
 
+// ───────────────────────────── 旧配置迁移报告（P4） ─────────────────────────────
+
+/**
+ * 旧配置项的目标层级与类型（§5 旧配置迁移顺序）。
+ * - agent：Agent 旧 model_id（作者级实例旧配置）；
+ * - workflow：工作流旧 llm_config.model（作者级实例旧配置）；
+ * - global：旧站点/全局配置（site_config.llm_config.model，作者级旧全局配置）。
+ * 内置功能的环境模型覆盖来自部署环境变量（非数据库），不在报告清单内。
+ */
+export const modelLegacySourceSchema = z.enum(['agent', 'workflow', 'global']);
+
+/** 旧配置项在模型目录中的匹配状态 */
+export const modelLegacyMatchStatusSchema = z.enum(['matched', 'unmatched']);
+
+/** 旧配置项未匹配原因（matched 时省略） */
+export const modelLegacyUnmatchedReasonSchema = z.enum([
+  /** 模型目录中不存在该 model_id（当前作者名下） */
+  'model_id_not_found',
+  /** 模型目录存在但已停用/删除，无法建立新绑定 */
+  'model_inactive',
+  /** 旧配置值为空或格式非法（非字符串 / 空串） */
+  'legacy_value_invalid'
+]);
+
+/** 旧配置迁移报告单项（按作者列出旧值 + 目录匹配情况 + 未匹配原因） */
+export const modelLegacyReportItemSchema = z.object({
+  /** 旧配置项唯一标识（agent/workflow 为实例 ID；global 为 author_id 级固定标识 'global'） */
+  id: z.string(),
+  /** 旧值来源层级 */
+  source: modelLegacySourceSchema,
+  /** 旧模型标识字符串（Agent.model_id / workflow.llm_config.model / site_config.llm_config.model） */
+  legacy_model_id: z.string(),
+  /** 关联上下文：Agent 名 / 工作流名；global 为 null */
+  label: z.string().nullable(),
+  /** 目录匹配状态 */
+  match_status: modelLegacyMatchStatusSchema,
+  /** 匹配到的目录条目 ID（matched 时有值） */
+  matched_catalog_id: z.string().uuid().nullable(),
+  /** 匹配到的目录条目 model_id（matched 时有值） */
+  matched_model_id: z.string().nullable(),
+  /** 未匹配原因（unmatched 时有值） */
+  unmatched_reason: modelLegacyUnmatchedReasonSchema.nullable()
+});
+
+/** 旧配置迁移报告响应：按作者列出全部旧值 + 匹配汇总 */
+export const modelLegacyReportResponseSchema = z.object({
+  /** 全部旧配置项（agent / workflow / global 合并，按 source 排序） */
+  items: z.array(modelLegacyReportItemSchema),
+  /** 可匹配项数（可据此创建新绑定） */
+  matched_count: z.number().int().nonnegative(),
+  /** 未匹配项数 */
+  unmatched_count: z.number().int().nonnegative()
+});
+
 // ───────────────────────────── 错误码 ─────────────────────────────
 
 /**
@@ -222,3 +276,8 @@ export type ListModelBindingsQuery = z.infer<typeof listModelBindingsQuerySchema
 export type ModelBindingListResponse = z.infer<typeof modelBindingListResponseSchema>;
 export type EffectiveModelResponse = z.infer<typeof effectiveModelResponseSchema>;
 export type DeleteModelBindingResponse = z.infer<typeof deleteModelBindingResponseSchema>;
+export type ModelLegacySource = z.infer<typeof modelLegacySourceSchema>;
+export type ModelLegacyMatchStatus = z.infer<typeof modelLegacyMatchStatusSchema>;
+export type ModelLegacyUnmatchedReason = z.infer<typeof modelLegacyUnmatchedReasonSchema>;
+export type ModelLegacyReportItem = z.infer<typeof modelLegacyReportItemSchema>;
+export type ModelLegacyReportResponse = z.infer<typeof modelLegacyReportResponseSchema>;

@@ -3,6 +3,7 @@ import {
   effectiveModelResponseSchema,
   modelBindingListResponseSchema,
   modelBindingSchema,
+  modelLegacyReportResponseSchema,
   upsertModelBindingRequestSchema,
   type DeleteModelBindingResponse,
   type EffectiveModelResponse,
@@ -10,6 +11,7 @@ import {
   type ModelBindingListResponse,
   type ModelFunctionKey,
   type ModelBindingScope,
+  type ModelLegacyReportResponse,
   type UpsertModelBindingInput
 } from '@storyforge/contracts';
 import { apiRequest } from '../api/client';
@@ -93,4 +95,12 @@ export function getEffective(query: EffectiveModelQuery = {}) {
   );
 }
 
-export type { EffectiveModelResponse, ModelBinding };
+/** 旧配置迁移报告：按作者列出旧模型值、目录匹配情况与未匹配原因（P4，只读） */
+export function getLegacyReport() {
+  return apiRequest<ModelLegacyReportResponse>(
+    `${root}/ai-model-bindings/legacy-report`,
+    modelLegacyReportResponseSchema
+  );
+}
+
+export type { EffectiveModelResponse, ModelBinding, ModelLegacyReportResponse };
