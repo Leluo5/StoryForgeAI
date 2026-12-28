@@ -365,7 +365,7 @@
 }
 
 .kb-job__auto-apply--failed {
-  border-color: var(--danger-400, #f87171);
+  border-color: var(--danger-500);
   background: var(--danger-50, #fef2f2);
   color: var(--danger-600, #dc2626);
 }
@@ -414,7 +414,7 @@
 
 .kb-job__confirm {
   padding: var(--sp-2, 8px);
-  border: 1px solid var(--danger-400, #f87171);
+  border: 1px solid var(--danger-500);
   border-radius: var(--radius-md, 8px);
   background: var(--danger-50, #fef2f2);
   color: var(--danger-600, #dc2626);
@@ -441,7 +441,7 @@
 .kb-job__error {
   margin: 0;
   padding: var(--sp-2, 8px);
-  border: 1px solid var(--danger-400, #f87171);
+  border: 1px solid var(--danger-500);
   border-radius: var(--radius-md, 8px);
   background: var(--danger-50, #fef2f2);
   color: var(--danger-600, #dc2626);

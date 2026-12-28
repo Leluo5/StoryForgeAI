@@ -1,5 +1,5 @@
 .audit-panel h2 { margin: 0 0 var(--sp-1); }
-.audit-hint { margin: 0 0 var(--sp-3); color: var(--text-tertiary); font-size: var(--fs-xs); }
+.audit-hint { margin: 0 0 var(--sp-3); color: var(--text-tertiary); font-size: var(--fs-caption); }
 
 .audit-filters {
   display: flex; flex-direction: column; gap: var(--sp-1);
@@ -23,19 +23,19 @@
 }
 .audit-head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-1); }
 .audit-action {
-  padding: 1px 8px; font-size: var(--fs-xs); border-radius: var(--radius-full);
+  padding: 1px 8px; font-size: var(--fs-caption); border-radius: 999px;
   background: var(--brand-100); color: var(--brand-700);
 }
-.audit-head time { margin-left: auto; color: var(--text-tertiary); font-size: var(--fs-xs); }
-.audit-actor, .audit-target, .audit-detail { margin: 0; color: var(--text-secondary); font-size: var(--fs-xs); }
+.audit-head time { margin-left: auto; color: var(--text-tertiary); font-size: var(--fs-caption); }
+.audit-actor, .audit-target, .audit-detail { margin: 0; color: var(--text-secondary); font-size: var(--fs-caption); }
 .audit-detail { overflow-wrap: anywhere; }
 .audit-empty { color: var(--text-tertiary); text-align: center; padding: var(--sp-4); }
-.audit-error { color: var(--danger-600); font-size: var(--fs-sm); }
+.audit-error { color: var(--danger-600); font-size: var(--fs-small); }
 .audit-error button {
   margin-left: var(--sp-2); padding: 1px var(--sp-2); color: var(--text-primary);
   background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); cursor: pointer;
 }
-.audit-pager { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-3); color: var(--text-tertiary); font-size: var(--fs-xs); }
+.audit-pager { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-3); color: var(--text-tertiary); font-size: var(--fs-caption); }
 .audit-pager button {
   padding: var(--sp-1) var(--sp-2); color: var(--text-primary);
   background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); cursor: pointer;

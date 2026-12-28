@@ -14,7 +14,7 @@
   margin: 0;
   font-size: 13px;
   font-weight: 600;
-  color: var(--text, #1f2329);
+  color: var(--text, #1f2329) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .profile-card-hint {
@@ -41,15 +41,15 @@
   gap: 8px;
   padding: 10px 12px;
   border: 1px dashed var(--border, rgba(0, 0, 0, 0.12));
-  border-radius: 8px;
-  background: var(--surface-muted, #f7f8fa);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted, #f7f8fa) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .profile-card-content {
   margin: 0;
   font-size: 13px;
   line-height: 1.6;
-  color: var(--text, #1f2329);
+  color: var(--text, #1f2329) /* 批次A：有意独立色板，保留未映射 */;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -99,7 +99,7 @@
   border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
   border-radius: 6px;
   background: var(--surface, #fff);
-  color: var(--text, #1f2329);
+  color: var(--text, #1f2329) /* 批次A：有意独立色板，保留未映射 */;
   cursor: pointer;
 }
 

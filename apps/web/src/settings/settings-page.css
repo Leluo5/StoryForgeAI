@@ -67,7 +67,7 @@
 }
 
 .settings-notice--error {
-  border-color: var(--danger, #dc2626);
+  border-color: var(--danger-600);
 }
 
 /* 运行态开关半边开启提示：就地、只读、不抢占主流程 */
@@ -76,7 +76,7 @@
   margin-bottom: var(--sp-4, 16px);
   background: var(--bg-secondary, #ffffff);
   border: 1px solid var(--border-color);
-  border-left: 3px solid var(--warning, #d97706);
+  border-left: 3px solid var(--btn-accent-bg-active);
   border-radius: var(--radius-lg, 12px);
 }
 
@@ -184,7 +184,7 @@
 }
 
 .settings-button--primary {
-  color: #fff;
+  color: var(--text-inverse);
   background: var(--accent, #2563eb);
   border-color: var(--accent, #2563eb);
 }
@@ -197,7 +197,7 @@
 .settings-feedback {
   margin: 0 0 var(--sp-3, 12px);
   padding: var(--sp-2, 8px) var(--sp-3, 12px);
-  color: var(--success, #16a34a);
+  color: var(--success, #16a34a) /* 批次A：有意独立色板，保留未映射 */;
   background: var(--bg-secondary, #ffffff);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md, 8px);
@@ -205,8 +205,8 @@
 }
 
 .settings-feedback--error {
-  color: var(--danger, #dc2626);
-  border-color: var(--danger, #dc2626);
+  color: var(--danger-600);
+  border-color: var(--danger-600);
 }
 
 .settings-section {
@@ -416,7 +416,7 @@
 }
 
 .settings-card__field input[aria-invalid='true'] {
-  border-color: var(--danger, #dc2626);
+  border-color: var(--danger-600);
 }
 
 .settings-card__unit,
@@ -440,7 +440,7 @@
 
 .settings-card__error {
   margin: 0;
-  color: var(--danger, #dc2626);
+  color: var(--danger-600);
   font-size: var(--fs-caption, 12px);
 }
 

@@ -145,7 +145,7 @@
   padding: 0 4px;
   border-radius: var(--radius-sm, 4px);
   background: var(--accent-100, #e0e7ff);
-  color: var(--accent-700, #4338ca);
+  color: var(--brand-600);
   font-size: 10px;
   line-height: 16px;
 }

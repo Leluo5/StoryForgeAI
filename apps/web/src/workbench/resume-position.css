@@ -6,20 +6,20 @@
   width: calc(100% - 16px);
   margin: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--color-border-subtle, #cbd5e1);
+  border: 1px solid var(--color-border-subtle, #cbd5e1) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: 6px;
-  background: var(--color-surface-raised, #f8fafc);
+  background: var(--color-surface-raised, #f8fafc) /* 批次A：有意独立色板，保留未映射 */;
   color: inherit;
   text-align: left;
   cursor: pointer;
 }
 
 .resume-write-card:hover {
-  border-color: var(--color-accent, #059669);
+  border-color: var(--success-600);
 }
 
 .resume-write-card__label {
-  color: var(--color-accent, #047857);
+  color: var(--success-600);
   font-size: 11px;
   font-weight: 600;
 }
@@ -29,6 +29,6 @@
 }
 
 .resume-write-card__meta {
-  color: var(--color-text-muted, #64748b);
+  color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 11px;
 }

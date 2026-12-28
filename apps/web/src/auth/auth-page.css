@@ -18,7 +18,7 @@
   flex-direction: column;
   justify-content: center;
   padding: var(--sp-8, 64px);
-  color: #ffffff;
+  color: var(--text-inverse);
   background: linear-gradient(135deg, var(--brand-500, #4f46e5) 0%, var(--accent-500, #7c3aed) 55%, #a855f7 100%);
   position: relative;
   overflow: hidden;
@@ -79,7 +79,7 @@
   flex: none;
   width: 20px;
   height: 20px;
-  border-radius: var(--radius-full, 999px);
+  border-radius: 999px 999px);
   background: rgb(255 255 255 / 22%);
   display: inline-flex;
   align-items: center;

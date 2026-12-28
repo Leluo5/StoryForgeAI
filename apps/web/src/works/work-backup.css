@@ -42,7 +42,7 @@
   justify-content: space-between;
   gap: var(--sp-2);
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--border-default, #d4d4d8);
+  border: 1px solid var(--border-default, #d4d4d8) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: var(--radius-sm, 6px);
 }
 
@@ -66,7 +66,7 @@
 
 .work-backup__preview {
   padding: var(--sp-2);
-  border: 1px solid var(--border-default, #d4d4d8);
+  border: 1px solid var(--border-default, #d4d4d8) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: var(--radius-sm, 6px);
   display: flex;
   flex-direction: column;

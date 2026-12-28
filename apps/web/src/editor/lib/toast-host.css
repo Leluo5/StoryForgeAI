@@ -2,7 +2,7 @@
 .editor-toast-host {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--sp-5) + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--sp-5));
   transform: translateX(-50%);
   z-index: 1200;
   pointer-events: none;

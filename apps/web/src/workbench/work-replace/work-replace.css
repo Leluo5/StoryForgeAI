@@ -18,7 +18,7 @@
   padding: 16px;
   overflow: auto;
   border-radius: 10px;
-  background: var(--color-surface, #fff);
+  background: var(--bg-secondary);
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.32);
 }
 
@@ -45,7 +45,7 @@
   flex-direction: column;
   gap: 6px;
   padding: 8px;
-  border: 1px solid var(--color-border-subtle, #e2e8f0);
+  border: 1px solid var(--border-color);
   border-radius: 6px;
 }
 
@@ -59,8 +59,8 @@
 .work-replace__form input:not([type]) {
   flex: 1 1 auto;
   padding: 4px 6px;
-  border: 1px solid var(--color-border-subtle, #cbd5e1);
-  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
 }
 
 .work-replace__options {
@@ -78,7 +78,7 @@
 
 .work-replace__error {
   margin: 0;
-  color: var(--color-danger, #dc2626);
+  color: var(--danger-600);
   font-size: 12px;
 }
 
@@ -98,7 +98,7 @@
 
 .work-replace__chapters > li {
   padding: 6px 8px;
-  border: 1px solid var(--color-border-subtle, #e2e8f0);
+  border: 1px solid var(--border-color);
   border-radius: 6px;
 }
 
@@ -110,7 +110,7 @@
 
 .work-replace__chapter-head em {
   margin-left: auto;
-  color: var(--color-warning, #b45309);
+  color: var(--warning-600);
   font-size: 11px;
   font-style: normal;
 }
@@ -118,24 +118,24 @@
 .work-replace__snippets {
   margin: 4px 0 0;
   padding-left: 18px;
-  color: var(--color-text-muted, #475569);
+  color: var(--text-secondary);
   font-size: 12px;
 }
 
 .work-replace__snippets mark {
-  background: var(--color-find-active-bg, #ffb648);
+  background: var(--color-find-active-bg, #ffb648) /* 批次A：有意独立色板，保留未映射 */;
   color: inherit;
 }
 
 .work-replace__result {
   padding: 8px;
-  border: 1px solid var(--color-border-subtle, #e2e8f0);
+  border: 1px solid var(--border-color);
   border-radius: 6px;
   font-size: 12px;
 }
 
 .work-replace__hint {
-  color: var(--color-text-muted, #64748b);
+  color: var(--text-secondary);
 }
 
 .work-replace__footer {
@@ -144,7 +144,7 @@
   justify-content: flex-end;
   gap: 8px;
   padding-top: 6px;
-  border-top: 1px solid var(--color-border-subtle, #e2e8f0);
+  border-top: 1px solid var(--border-color);
 }
 
 .work-replace__footer label {

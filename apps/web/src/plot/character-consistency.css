@@ -5,7 +5,7 @@
   gap: 8px;
   padding-top: 10px;
   margin-top: 10px;
-  border-top: 1px solid var(--color-border-subtle, #e2e8f0);
+  border-top: 1px solid var(--border-color);
 }
 
 .character-consistency__head {
@@ -26,13 +26,13 @@
 }
 
 .character-consistency__scope button[aria-pressed='true'] {
-  border-color: var(--color-accent, #059669);
-  background: var(--color-accent-soft, rgba(5, 150, 105, 0.12));
+  border-color: var(--emerald-500);
+  background: var(--color-accent-soft, rgba(5, 150, 105, 0.12)) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .character-consistency__severity {
   margin-left: 4px;
-  color: var(--color-text-muted, #64748b);
+  color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 11px;
 }
 
@@ -47,31 +47,31 @@
 
 .character-consistency__findings > li {
   padding: 8px;
-  border: 1px solid var(--color-border-subtle, #e2e8f0);
+  border: 1px solid var(--border-color);
   border-radius: 6px;
 }
 
 .character-consistency__findings > li[data-severity='P1'] {
-  border-left: 3px solid var(--color-danger, #dc2626);
+  border-left: 3px solid var(--danger-600);
 }
 
 .character-consistency__findings > li[data-severity='P2'] {
-  border-left: 3px solid var(--color-warning, #d97706);
+  border-left: 3px solid var(--btn-accent-bg-active);
 }
 
 .character-consistency__badges {
   display: flex;
   gap: 6px;
   margin: 0 0 4px;
-  color: var(--color-text-muted, #64748b);
+  color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 11px;
 }
 
 .character-consistency__excerpt {
   margin: 0 0 4px;
   padding: 4px 6px;
-  border-radius: 4px;
-  background: var(--color-surface-sunken, #f8fafc);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken, #f8fafc) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 13px;
   line-height: 1.6;
 }
@@ -79,6 +79,6 @@
 .character-consistency__excerpt mark {
   padding: 0 2px;
   border-radius: 2px;
-  background: var(--color-find-active-bg, #ffb648);
+  background: var(--color-find-active-bg, #ffb648) /* 批次A：有意独立色板，保留未映射 */;
   color: inherit;
 }

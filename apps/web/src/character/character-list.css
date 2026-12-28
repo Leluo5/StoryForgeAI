@@ -100,7 +100,7 @@
 .character-list-cell {
   min-width: 0;
   padding: 2px 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
   color: var(--text-primary, #111);
   overflow-wrap: anywhere;
@@ -133,7 +133,7 @@
 
 .character-list-status {
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font-size: 11px;
   font-weight: 400;
   color: var(--text-secondary, #666);
@@ -173,7 +173,7 @@
 
 .character-relation-tag {
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font-size: 11px;
   color: var(--tag-text, #4b5563);
   background: var(--tag-bg, #f3f4f6);
@@ -349,7 +349,7 @@
 
 .character-list-confirm-actions .is-danger {
   color: var(--danger-600, #dc2626);
-  border-color: var(--danger-200, #fecaca);
+  border-color: var(--danger-200, #fecaca) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 /* ── 四档响应式：375 / 768 / 1024 / 1440 ── */

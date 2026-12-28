@@ -56,7 +56,7 @@
 .kb-tagmgr__cat--active {
   background: var(--kb-tagmgr-cyan);
   border-color: var(--kb-tagmgr-cyan);
-  color: #fff;
+  color: var(--text-inverse);
 }
 .kb-tagmgr__search {
   width: 200px;

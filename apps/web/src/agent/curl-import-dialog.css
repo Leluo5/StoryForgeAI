@@ -101,7 +101,7 @@
 .curl-dialog__primary {
   border: none;
   background: var(--accent, #2563eb);
-  color: #fff;
+  color: var(--text-inverse);
 }
 .curl-dialog__primary:hover { filter: brightness(1.05); }
 .curl-dialog__primary:disabled { opacity: 0.6; cursor: not-allowed; }
@@ -113,7 +113,7 @@
 .curl-dialog__secondary:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .curl-dialog__error {
-  color: #b91c1c;
+  color: var(--btn-danger-bg-hover);
   background: #fee2e2;
   border: 1px solid #fecaca;
   border-radius: var(--radius-md, 8px);

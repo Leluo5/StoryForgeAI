@@ -11,7 +11,7 @@
   bottom: 0;
   left: 0;
   z-index: 50;
-  width: var(--sidenav-width-collapsed, 64px);
+  width: var(--sp-8);
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -22,7 +22,7 @@
 }
 
 .side-nav--expanded {
-  width: var(--sidenav-width-expanded, 224px);
+  width: var(--sidenav-width-expanded, 224px) /* 批次A：有意独立色板，保留未映射 */;
   box-shadow: 0 0 24px rgba(0, 0, 0, 0.12);
 }
 
@@ -59,7 +59,7 @@
 }
 
 .side-nav__item--active {
-  background: var(--brand-soft, rgba(88, 101, 242, 0.12));
+  background: var(--brand-soft, rgba(88, 101, 242, 0.12)) /* 批次A：有意独立色板，保留未映射 */;
   color: var(--brand-600, #5865f2);
 }
 

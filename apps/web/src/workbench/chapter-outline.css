@@ -17,7 +17,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--color-text-muted, #64748b);
+  color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 12px;
 }
 
@@ -30,7 +30,7 @@
 }
 
 .chapter-outline__warn {
-  color: var(--color-warning, #b45309);
+  color: var(--warning-600);
 }
 
 .chapter-outline__list {
@@ -55,7 +55,7 @@
   width: 100%;
   padding: 4px 6px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: inherit;
   text-align: left;
@@ -64,7 +64,7 @@
 }
 
 .chapter-outline__link:hover {
-  background: var(--color-surface-hover, #f1f5f9);
+  background: var(--border-light);
 }
 
 .chapter-outline__link.is-heading {
@@ -72,16 +72,16 @@
 }
 
 .chapter-outline__link.is-current {
-  border-color: var(--color-accent, #059669);
-  background: var(--color-accent-soft, rgba(5, 150, 105, 0.12));
+  border-color: var(--emerald-500);
+  background: var(--color-accent-soft, rgba(5, 150, 105, 0.12)) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .chapter-outline__tag {
   flex: none;
   padding: 0 4px;
   border-radius: 3px;
-  background: var(--color-surface-raised, #e2e8f0);
-  color: var(--color-text-muted, #64748b);
+  background: var(--bg-secondary);
+  color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 11px;
   font-weight: 400;
 }
@@ -89,7 +89,7 @@
 .chapter-outline__empty,
 .chapter-outline__state {
   padding: 8px;
-  color: var(--color-text-muted, #64748b);
+  color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 12px;
   line-height: 1.6;
 }
@@ -100,7 +100,7 @@
 }
 
 .chapter-outline__example {
-  color: var(--color-text-tertiary, #94a3b8);
+  color: var(--text-secondary);
 }
 
 /* 焦点模式浮层：不挤压正文宽度 */
@@ -115,9 +115,9 @@
   flex-direction: column;
   gap: 6px;
   padding: 10px;
-  border: 1px solid var(--color-border-subtle, #cbd5e1);
-  border-radius: 8px;
-  background: var(--color-surface-raised, #fff);
+  border: 1px solid var(--color-border-subtle, #cbd5e1) /* 批次A：有意独立色板，保留未映射 */;
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
   overflow: auto;
 }

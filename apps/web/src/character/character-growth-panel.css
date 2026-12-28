@@ -53,8 +53,8 @@
   padding: 8px 10px;
   font-size: 12px;
   color: var(--warning-700, #b45309);
-  background: var(--warning-50, #fffbeb);
-  border: 1px solid var(--warning-200, #fde68a);
+  background: var(--warning-50, #fffbeb) /* 批次A：有意独立色板，保留未映射 */;
+  border: 1px solid var(--warning-200, #fde68a) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: 6px;
 }
 
@@ -86,7 +86,7 @@
   padding: 10px 12px;
   border: 1px solid var(--border, #e5e7eb);
   border-left: 3px solid var(--brand-500, #4f46e5);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface, #fff);
   overflow-wrap: anywhere;
 }
@@ -128,7 +128,7 @@
 
 .character-growth-item__node {
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--tag-bg, #f3f4f6);
   color: var(--tag-text, #4b5563);
 }
@@ -150,7 +150,7 @@
   gap: 8px;
   padding: 12px;
   border: 1px solid var(--border, #e5e7eb);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-subtle, #fafafa);
 }
 

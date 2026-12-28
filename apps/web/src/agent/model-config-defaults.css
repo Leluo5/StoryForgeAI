@@ -4,7 +4,7 @@
   padding: 20px;
   border: 1px solid #d0d7de;
   border-radius: 10px;
-  background: #fff;
+  background: var(--bg-secondary);
 }
 
 .model-config-defaults__title {
@@ -48,7 +48,7 @@
   padding: 6px 10px;
   border: 1px solid #d0d7de;
   border-radius: 6px;
-  background: #fff;
+  background: var(--bg-secondary);
   font-size: 13px;
 }
 

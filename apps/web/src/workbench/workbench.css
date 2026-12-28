@@ -55,7 +55,7 @@
   background: var(--btn-mode-active-bg-active);
 }
 .workbench-grid {
-  display: grid; grid-template-columns: var(--left-width) minmax(0, 1fr) var(--right-width);
+  display: grid; grid-template-columns: var(--left-width) var(--right-width) /* 批次A：有意独立色板，保留未映射 */;
   flex: 1; min-height: 480px; overflow: hidden;
 }
 .workbench-left, .workbench-right { min-width: 0; padding: var(--sp-3); overflow: auto; background: var(--bg-secondary); }
@@ -129,15 +129,15 @@
 }
 .chapter-info-bar__title:hover { text-decoration: underline dotted; color: var(--brand-500); }
 [data-theme='dark'] .chapter-info-bar__title { color: var(--brand-400); }
-[data-theme='dark'] .chapter-info-bar__title:hover { color: var(--brand-300); }
+[data-theme='dark'] .chapter-info-bar__title:hover { color: var(--brand-400); }
 .chapter-info-bar__words { font-size: var(--fs-small); color: var(--text-tertiary); white-space: nowrap; }
 /* W2 5c：章信息条「检查本章」入口（开关关闭时不渲染） */
 .chapter-info-bar__check {
   margin-left: 8px;
   padding: 2px 8px;
-  border: 1px solid var(--color-border-subtle, #cbd5e1);
-  border-radius: 4px;
-  background: var(--color-surface, #fff);
+  border: 1px solid var(--color-border-subtle, #cbd5e1) /* 批次A：有意独立色板，保留未映射 */;
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
   font-size: var(--fs-small);
   cursor: pointer;
 }
@@ -228,7 +228,7 @@
    左栏被隐藏或转 overlay 时不再占用 grid cell，中央区改占整行（消除 0 宽轨道把正文挤成窄条）。 */
 .workbench-grid:has(.workbench-left.is-hidden),
 .workbench-grid:has(.workbench-left.is-overlay) {
-  grid-template-columns: minmax(0, 1fr) var(--right-width);
+  grid-template-columns: minmax(0, 1fr) var(--right-width) /* 批次A：有意独立色板，保留未映射 */;
 }
 /* 右栏转 overlay：文档流里的 rail 不渲染，内容由非模态浮层承载（不占宽、不冻结编辑器） */
 .workbench[data-right-mode='overlay'] .workbench-grid > .workbench-right { display: none; }
@@ -343,7 +343,7 @@
 }
 .editor-tabs-bar__title { overflow: hidden; text-overflow: ellipsis; }
 /* 脏标记：未落盘的小圆点 */
-.editor-tabs-bar__dot { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--brand-500); flex: none; }
+.editor-tabs-bar__dot { width: 6px; height: 6px; border-radius: 999px; background: var(--brand-500); flex: none; }
 .editor-tabs-bar__close {
   display: inline-flex; align-items: center; justify-content: center;
   width: 16px; height: 16px; margin-left: var(--sp-1);
@@ -360,7 +360,7 @@
 }
 .editor-tabs-bar__more:hover { background: var(--bg-secondary); color: var(--text-primary); }
 .editor-tabs-bar__menu {
-  position: absolute; z-index: var(--z-dropdown, 30); min-width: 160px;
+  position: absolute; z-index: var(--z-dropdown, 30); min-width: 160px /* 批次A：有意独立色板，保留未映射 */;
   padding: var(--sp-1); display: flex; flex-direction: column; gap: 2px;
   background: var(--bg-primary); border: 1px solid var(--border-color);
   border-radius: var(--radius-md); box-shadow: var(--shadow-md);
@@ -491,9 +491,9 @@
   right: 16px;
   z-index: 60;
   padding: 6px 12px;
-  border: 1px solid var(--color-border-subtle, #cbd5e1);
+  border: 1px solid var(--color-border-subtle, #cbd5e1) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: 6px;
-  background: var(--color-surface, #fff);
+  background: var(--bg-secondary);
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
   cursor: pointer;
 }
@@ -509,7 +509,7 @@
   font-family: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, serif;
   line-height: 1.95;
   padding: 32px 48px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   box-shadow: inset 0 0 0 1px rgba(120, 98, 66, 0.12);
 }
 
@@ -522,5 +522,5 @@
   color: #e8e2d6;
   line-height: 1.9;
   padding: 32px 48px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }

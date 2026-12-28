@@ -7,7 +7,7 @@
   padding: 16px;
   background: var(--surface, #fff);
   border: 1px solid var(--border, #e5e7eb);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .character-archive-view__header h2 {
@@ -32,8 +32,8 @@
   font-size: 13px;
   color: var(--text-primary, #111);
   background: var(--surface-subtle, #fafafa);
-  border: 1px solid var(--border-strong, #d1d5db);
-  border-radius: 8px;
+  border: 1px solid var(--border-strong, #d1d5db) /* 批次A：有意独立色板，保留未映射 */;
+  border-radius: var(--radius-md);
 }
 
 .character-archive-view__notice,
@@ -78,7 +78,7 @@
   color: var(--text-primary, #111);
   background: var(--surface-subtle, #fafafa);
   border: 1px solid var(--border, #e5e7eb);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
 
@@ -111,8 +111,8 @@
   font-size: 13px;
   color: var(--text-primary, #111);
   background: var(--surface, #fff);
-  border: 1px solid var(--border-strong, #d1d5db);
-  border-radius: 8px;
+  border: 1px solid var(--border-strong, #d1d5db) /* 批次A：有意独立色板，保留未映射 */;
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
 
@@ -125,7 +125,7 @@
   padding: 12px;
   background: var(--surface-subtle, #fafafa);
   border: 1px solid var(--border, #e5e7eb);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 .character-archive-view__detail h3 {
@@ -170,7 +170,7 @@
   width: min(420px, calc(100vw - 32px));
   padding: 16px;
   background: var(--surface, #fff);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
 }
 
@@ -190,8 +190,8 @@
   padding: 6px 14px;
   font: inherit;
   font-size: 13px;
-  border-radius: 8px;
-  border: 1px solid var(--border-strong, #d1d5db);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong, #d1d5db) /* 批次A：有意独立色板，保留未映射 */;
   background: var(--surface, #fff);
   color: var(--text-primary, #111);
   cursor: pointer;

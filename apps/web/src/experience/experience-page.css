@@ -11,7 +11,7 @@
   padding: var(--sp-8, 32px) 0;
 }
 .experience-page__banner h1 {
-  font-size: var(--fs-2xl, 28px);
+  font-size: var(--fs-h1);
   margin: 0 0 var(--sp-2, 8px);
 }
 .experience-page__banner p {
@@ -55,14 +55,14 @@
   align-items: center;
   justify-content: center;
   font-size: 24px;
-  background: var(--surface-alt, #f1f5f9);
+  background: var(--border-light);
 }
 .experience-card__body { flex: 1; min-width: 0; }
 .experience-card__name { font-weight: 600; display: block; }
 .experience-card__desc {
   margin: var(--sp-1, 4px) 0 0;
   color: var(--text-secondary, #475569);
-  font-size: var(--fs-sm, 13px);
+  font-size: var(--fs-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -73,10 +73,10 @@
   color: var(--brand-500, #4f46e5);
   border: 1px solid var(--brand-500, #4f46e5);
   padding: 2px var(--sp-2, 8px);
-  border-radius: var(--radius-full, 999px);
+  border-radius: 999px 999px);
 }
 .experience-page__status, .experience-page__empty { text-align: center; color: var(--text-secondary, #475569); }
-.experience-page__error { color: var(--danger, #dc2626); }
+.experience-page__error { color: var(--danger-600); }
 .experience-page__footer { text-align: center; margin-top: var(--sp-6, 24px); }
 
 /* ── 聊天页 ── */
@@ -90,9 +90,9 @@
   flex-direction: column;
 }
 .experience-chat__header { text-align: center; padding-bottom: var(--sp-3, 12px); border-bottom: 1px solid var(--border, #e2e8f0); }
-.experience-chat__header h1 { margin: var(--sp-2, 8px) 0 0; font-size: var(--fs-xl, 22px); }
+.experience-chat__header h1 { margin: var(--sp-2, 8px) 0 0; font-size: var(--fs-h2); }
 .experience-chat__header p { margin: var(--sp-1, 4px) 0 0; color: var(--text-secondary, #475569); }
-.experience-chat__back { font-size: var(--fs-sm, 13px); color: var(--brand-500, #4f46e5); text-decoration: none; }
+.experience-chat__back { font-size: var(--fs-mono); color: var(--brand-500, #4f46e5); text-decoration: none; }
 
 .experience-chat__verify { margin: auto 0; text-align: center; }
 .experience-chat__verify-row { display: flex; gap: var(--sp-2, 8px); justify-content: center; margin-top: var(--sp-3, 12px); }
@@ -107,7 +107,7 @@
   border: none;
   border-radius: var(--radius-md, 8px);
   background: var(--brand-500, #4f46e5);
-  color: #fff;
+  color: var(--text-inverse);
   cursor: pointer;
 }
 
@@ -130,12 +130,12 @@
 .experience-chat__msg--user {
   align-self: flex-end;
   background: var(--brand-500, #4f46e5);
-  color: #fff;
+  color: var(--text-inverse);
 }
 .experience-chat__msg--assistant {
   align-self: flex-start;
-  background: var(--surface-alt, #f1f5f9);
-  color: var(--text, #0f172a);
+  background: var(--border-light);
+  color: var(--bg-primary);
 }
 
 .experience-chat__input {
@@ -156,7 +156,7 @@
   border: none;
   border-radius: var(--radius-md, 8px);
   background: var(--brand-500, #4f46e5);
-  color: #fff;
+  color: var(--text-inverse);
   cursor: pointer;
 }
 .experience-chat__input button:disabled { opacity: 0.6; cursor: not-allowed; }

@@ -184,7 +184,7 @@
   padding: 0 4px;
   border-radius: 999px;
   background: var(--accent, #4F46E5);
-  color: #fff;
+  color: var(--text-inverse);
   font-size: 11px;
   line-height: 16px;
   text-align: center;
@@ -200,7 +200,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1, 4px);
-  border-radius: var(--radius-full, 999px);
+  border-radius: 999px 999px);
   padding: 2px var(--sp-2, 8px);
   font: var(--fw-medium, 500) var(--fs-caption, 12px) / 1.4 var(--font-sans, sans-serif);
   border: 1px solid transparent;

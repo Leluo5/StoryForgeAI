@@ -9,7 +9,7 @@
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm, 6px);
   background: var(--bg-primary);
-  font-size: var(--font-size-sm, 12px);
+  font-size: var(--fs-caption);
 }
 
 .generation-strip__main {
@@ -31,7 +31,7 @@
   height: 8px;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: var(--accent-color, #2f6fed);
+  background: var(--accent-color, #2f6fed) /* 批次A：有意独立色板，保留未映射 */;
   animation: generation-strip-pulse 1.2s ease-in-out infinite;
 }
 
@@ -43,8 +43,8 @@
   height: 14px;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: var(--danger-color, #c0392b);
-  color: #fff;
+  background: var(--danger-color, #c0392b) /* 批次A：有意独立色板，保留未映射 */;
+  color: var(--text-inverse);
   font-size: 10px;
   line-height: 1;
 }
@@ -82,7 +82,7 @@
 
 .generation-strip__error {
   margin: 0;
-  color: var(--danger-color, #c0392b);
+  color: var(--danger-color, #c0392b) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 @keyframes generation-strip-pulse {

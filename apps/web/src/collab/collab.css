@@ -86,7 +86,7 @@
   border: none;
   border-radius: 6px;
   background: var(--accent, #1f6feb);
-  color: #fff;
+  color: var(--text-inverse);
   font-size: 13px;
   cursor: pointer;
 }
@@ -133,7 +133,7 @@
 
 .collab-modal {
   background: var(--card-bg, #fff);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   padding: 18px 20px;
   width: min(420px, 90vw);
   display: flex;
@@ -147,7 +147,7 @@
   flex-direction: column;
   gap: 6px;
   border: 1px solid var(--border-color, #eee);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 10px 12px;
 }
 
@@ -184,12 +184,12 @@
   font-size: 11px;
   padding: 2px 7px;
   border-radius: 10px;
-  background: var(--accent-soft, #e6f0ff);
+  background: var(--accent-soft, #e6f0ff) /* 批次A：有意独立色板，保留未映射 */;
   color: var(--accent, #1f6feb);
 }
 
 .collab-tag-muted {
-  background: var(--muted-bg, #f0f0f0);
+  background: var(--muted-bg, #f0f0f0) /* 批次A：有意独立色板，保留未映射 */;
   color: var(--text-secondary, #777);
 }
 

@@ -42,7 +42,7 @@
   border: none;
   border-radius: var(--radius-md, 8px);
   background: var(--accent, #2563eb);
-  color: #fff;
+  color: var(--text-inverse);
   font-size: var(--fs-body, 14px);
   font-weight: var(--fw-medium, 500);
   cursor: pointer;
@@ -94,7 +94,7 @@
 }
 
 .models-page__error {
-  color: #b91c1c;
+  color: var(--btn-danger-bg-hover);
   background: #fee2e2;
   border: 1px solid #fecaca;
 }
@@ -178,7 +178,7 @@
 .models-page__primary {
   border: none;
   background: var(--accent, #2563eb);
-  color: #fff;
+  color: var(--text-inverse);
 }
 .models-page__primary:disabled { opacity: 0.6; cursor: not-allowed; }
 
@@ -233,7 +233,7 @@
 
 .model-card__badge--active { background: #dcfce7; color: #15803d; }
 .model-card__badge--disabled { background: #f3f4f6; color: #6b7280; }
-.model-card__badge--curl { background: #ede9fe; color: #6d28d9; }
+.model-card__badge--curl { background: #ede9fe; color: var(--accent-600); }
 
 .model-card__actions {
   display: flex;
@@ -253,7 +253,7 @@
 .model-card__action:hover { background: var(--bg-hover, #f3f4f6); }
 .model-card__action:disabled { opacity: 0.6; cursor: not-allowed; }
 
-.model-card__action--danger { color: #b91c1c; border-color: #fecaca; }
+.model-card__action--danger { color: var(--btn-danger-bg-hover); border-color: #fecaca; }
 .model-card__action--danger:hover { background: #fee2e2; }
 
 .model-card__meta {

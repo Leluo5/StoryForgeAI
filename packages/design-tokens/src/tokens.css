@@ -5,7 +5,7 @@
   --violet-500: #7C3AED; --magenta-500: #DB2777; --cyan-500: #0891B2; --emerald-500: #059669;
   --success-500: #22C55E; --success-100: #F0FDF4; --warning-500: #F59E0B; --warning-100: #FEF3C7;
   --danger-500: #EF4444; --danger-100: #FEF2F2; --info-500: #0891B2; --info-100: #ECFEFF;
-  --text-primary: #1A1A2E; --text-secondary: #475569; --text-tertiary: #5B6B7F;
+  --text-primary: #1A1A2E; --text-secondary: #475569; --text-tertiary: #5B6B7F; --text-inverse: #FFFFFF;
   --bg-primary: #F0F2F5; --bg-secondary: #FFFFFF; --bg-tertiary: #F8F9FA; --bg-hover: #EEF2F7;
   --border-color: #E2E8F0; --border-light: #F1F5F9;
   --font-sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
@@ -49,7 +49,7 @@
   --brand-500: #6366F1; --brand-600: #4F46E5; --brand-700: #4338CA;
   --success-500: #4ADE80; --success-100: #14532D; --warning-500: #FBBF24; --warning-100: #451A03;
   --danger-500: #F87171; --danger-100: #450A0A; --info-500: #22D3EE; --info-100: #164E63;
-  --text-primary: #F1F5F9; --text-secondary: #94A3B8; --text-tertiary: #94A3B8;
+  --text-primary: #F1F5F9; --text-secondary: #94A3B8; --text-tertiary: #94A3B8; --text-inverse: #FFFFFF;
   --bg-primary: #0F172A; --bg-secondary: #1E293B; --bg-tertiary: #263449; --bg-hover: #334155;
   --border-color: #334155; --border-light: #1E293B;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 24%); --shadow-md: 0 8px 24px rgb(0 0 0 / 32%);

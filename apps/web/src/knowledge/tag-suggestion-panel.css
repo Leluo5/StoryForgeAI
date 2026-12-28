@@ -105,7 +105,7 @@
 
 .kb-suggest__error {
   padding: var(--sp-2, 8px);
-  border: 1px solid var(--danger-400, #f87171);
+  border: 1px solid var(--danger-500);
   border-radius: var(--radius-md, 8px);
   background: var(--danger-50, #fef2f2);
   color: var(--danger-600, #dc2626);

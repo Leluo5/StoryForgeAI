@@ -11,6 +11,6 @@
 
 .module-layout__content {
   /* 预留收起态工具栏宽度，避免内容被遮挡；展开态为浮层覆盖，不改变此间距 */
-  margin-left: var(--sidenav-width-collapsed, 64px);
+  margin-left: var(--sp-8);
   min-height: 100vh;
 }

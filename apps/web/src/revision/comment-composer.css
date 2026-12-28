@@ -70,7 +70,7 @@
 .comment-composer__actions button.primary {
   border-color: var(--accent-500);
   background: var(--accent-500);
-  color: #fff;
+  color: var(--text-inverse);
 }
 
 .comment-composer__actions button:disabled {

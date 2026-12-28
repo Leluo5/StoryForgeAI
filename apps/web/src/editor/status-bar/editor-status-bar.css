@@ -70,9 +70,9 @@
   background: var(--accent-500);
 }
 
-.status-decoration.tier-l1 .status-decoration-dot { background: #d97706; }
-.status-decoration.tier-l2 .status-decoration-dot { background: #dc2626; }
-.status-decoration.tier-l3 .status-decoration-dot { background: #7c3aed; }
+.status-decoration.tier-l1 .status-decoration-dot { background: var(--btn-accent-bg-active); }
+.status-decoration.tier-l2 .status-decoration-dot { background: var(--btn-danger-bg-hover); }
+.status-decoration.tier-l3 .status-decoration-dot { background: var(--violet-500); }
 
 .status-decoration-hint {
   color: var(--text-tertiary);
@@ -163,7 +163,7 @@
 .status-goal-actions button.primary {
   border-color: var(--accent-500);
   background: var(--accent-500);
-  color: #fff;
+  color: var(--text-inverse);
 }
 
 /* 焦点模式：底栏精简（隐藏今日新增以外的次要信息，§3.9） */

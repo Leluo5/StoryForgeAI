@@ -9,10 +9,10 @@
   padding: 0 4px;
   min-width: 20px;
   height: 18px;
-  border: 1px solid var(--color-border, #d8dde6);
+  border: 1px solid var(--color-border, #d8dde6) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: 9px;
-  background: var(--color-surface-muted, #f4f6fa);
-  color: var(--color-text-secondary, #4a5568);
+  background: var(--color-surface-muted, #f4f6fa) /* 批次A：有意独立色板，保留未映射 */;
+  color: var(--color-text-secondary, #4a5568) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 11px;
   line-height: 1;
   vertical-align: baseline;
@@ -21,12 +21,12 @@
 }
 
 .annotation-gutter:hover {
-  background: var(--color-surface-hover, #e8edf5);
-  border-color: var(--color-accent, #2f855a);
+  background: var(--color-surface-hover, #e8edf5) /* 批次A：有意独立色板，保留未映射 */;
+  border-color: var(--color-accent, #2f855a) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .annotation-gutter:focus-visible {
-  outline: 2px solid var(--color-accent, #2f855a);
+  outline: 2px solid var(--color-accent, #2f855a) /* 批次A：有意独立色板，保留未映射 */;
   outline-offset: 1px;
 }
 
@@ -34,7 +34,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--color-accent, #2f855a);
+  background: var(--color-accent, #2f855a) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .annotation-gutter__count {
@@ -66,17 +66,17 @@
 
 .annotation-panel__create {
   padding: 4px 8px;
-  border: 1px solid var(--color-accent, #2f855a);
-  border-radius: 4px;
+  border: 1px solid var(--color-accent, #2f855a) /* 批次A：有意独立色板，保留未映射 */;
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--color-accent, #2f855a);
+  color: var(--color-accent, #2f855a) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 12px;
   cursor: pointer;
 }
 
 .annotation-panel__create:disabled {
-  border-color: var(--color-border, #d8dde6);
-  color: var(--color-text-disabled, #9aa5b1);
+  border-color: var(--color-border, #d8dde6) /* 批次A：有意独立色板，保留未映射 */;
+  color: var(--color-text-disabled, #9aa5b1) /* 批次A：有意独立色板，保留未映射 */;
   cursor: not-allowed;
 }
 
@@ -88,17 +88,17 @@
 
 .annotation-panel__filters button {
   padding: 2px 8px;
-  border: 1px solid var(--color-border, #d8dde6);
+  border: 1px solid var(--color-border, #d8dde6) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: 10px;
   background: transparent;
-  color: var(--color-text-secondary, #4a5568);
+  color: var(--color-text-secondary, #4a5568) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 12px;
   cursor: pointer;
 }
 
 .annotation-panel__filters button[aria-pressed='true'] {
-  border-color: var(--color-accent, #2f855a);
-  background: var(--color-accent-soft, rgba(47, 133, 90, 0.12));
+  border-color: var(--color-accent, #2f855a) /* 批次A：有意独立色板，保留未映射 */;
+  background: var(--color-accent-soft, rgba(47, 133, 90, 0.12)) /* 批次A：有意独立色板，保留未映射 */;
   color: var(--annotation-accent-strong, #1e5c3f);
 }
 
@@ -107,20 +107,20 @@
   align-items: center;
   gap: 4px;
   font-size: 12px;
-  color: var(--color-text-secondary, #4a5568);
+  color: var(--color-text-secondary, #4a5568) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .annotation-panel__count {
   margin: 0;
   font-size: 12px;
-  color: var(--color-text-secondary, #4a5568);
+  color: var(--color-text-secondary, #4a5568) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .annotation-panel__empty {
   margin: 8px 0;
   font-size: 13px;
   line-height: 1.6;
-  color: var(--color-text-secondary, #4a5568);
+  color: var(--color-text-secondary, #4a5568) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .annotation-panel__list {
@@ -133,10 +133,10 @@
 }
 
 .annotation-panel__item {
-  border: 1px solid var(--color-border, #d8dde6);
+  border: 1px solid var(--color-border, #d8dde6) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: 6px;
   padding: 6px 8px;
-  background: var(--color-surface, #fff);
+  background: var(--bg-secondary);
 }
 
 .annotation-panel__item[data-state='invalid'] {
@@ -148,7 +148,7 @@
   align-items: center;
   gap: 6px;
   font-size: 11px;
-  color: var(--color-text-secondary, #4a5568);
+  color: var(--color-text-secondary, #4a5568) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .annotation-panel__kind {
@@ -157,8 +157,8 @@
 
 .annotation-panel__state {
   padding: 0 4px;
-  border-radius: 8px;
-  background: var(--color-surface-muted, #f4f6fa);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted, #f4f6fa) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .annotation-panel__state[data-state='active'] {
@@ -166,7 +166,7 @@
 }
 
 .annotation-panel__state[data-state='invalid'] {
-  color: var(--color-danger, #c53030);
+  color: var(--color-danger, #c53030) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .annotation-panel__item-head time {
@@ -183,10 +183,10 @@
 .annotation-panel__excerpt {
   margin: 2px 0;
   padding-left: 6px;
-  border-left: 2px solid var(--color-border, #d8dde6);
+  border-left: 2px solid var(--color-border, #d8dde6) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--color-text-secondary, #4a5568);
+  color: var(--color-text-secondary, #4a5568) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .annotation-panel__actions {
@@ -196,8 +196,8 @@
 
 .annotation-panel__actions button {
   padding: 2px 6px;
-  border: 1px solid var(--color-border, #d8dde6);
-  border-radius: 4px;
+  border: 1px solid var(--color-border, #d8dde6) /* 批次A：有意独立色板，保留未映射 */;
+  border-radius: var(--radius-sm);
   background: transparent;
   font-size: 12px;
   cursor: pointer;
@@ -206,5 +206,5 @@
 .annotation-panel__error {
   margin: 0;
   font-size: 12px;
-  color: var(--color-danger, #c53030);
+  color: var(--color-danger, #c53030) /* 批次A：有意独立色板，保留未映射 */;
 }

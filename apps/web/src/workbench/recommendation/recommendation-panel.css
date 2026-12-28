@@ -14,16 +14,16 @@
   gap: 8px;
   width: 100%;
   padding: 8px 12px;
-  border: 1px solid var(--border-weak, #e2e5ea);
-  border-radius: 8px;
-  background: var(--bg-subtle, #f7f8fa);
+  border: 1px solid var(--border-weak, #e2e5ea) /* 批次A：有意独立色板，保留未映射 */;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle, #f7f8fa) /* 批次A：有意独立色板，保留未映射 */;
   cursor: pointer;
   font: inherit;
-  color: var(--text, #1f2937);
+  color: var(--text, #1f2937) /* 批次A：有意独立色板，保留未映射 */;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 .recommend-panel__trigger:hover {
-  border-color: var(--accent-strong, #3b82f6);
+  border-color: var(--accent-strong, #3b82f6) /* 批次A：有意独立色板，保留未映射 */;
   background: var(--bg-hover, #eef2ff);
 }
 .recommend-panel__trigger-label {
@@ -36,8 +36,8 @@
   height: 20px;
   padding: 0 6px;
   border-radius: 10px;
-  background: var(--accent-strong, #3b82f6);
-  color: #fff;
+  background: var(--accent-strong, #3b82f6) /* 批次A：有意独立色板，保留未映射 */;
+  color: var(--text-inverse);
   font-size: 12px;
   line-height: 20px;
   text-align: center;
@@ -61,7 +61,7 @@
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--text, #1f2937);
+  color: var(--text, #1f2937) /* 批次A：有意独立色板，保留未映射 */;
 }
 .recommend-panel__toolbar {
   display: flex;
@@ -71,13 +71,13 @@
   margin: 0;
   padding: 4px 8px;
   border-radius: 6px;
-  background: var(--bg-warn, #fef9c3);
-  color: var(--text-warn, #854d0e);
+  background: var(--bg-warn, #fef9c3) /* 批次A：有意独立色板，保留未映射 */;
+  color: var(--text-warn, #854d0e) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 12px;
 }
 .recommend-panel__cite-error {
   margin: 4px 0 0;
-  color: var(--danger, #b91c1c);
+  color: var(--danger-600);
   font-size: 12px;
 }
 
@@ -92,12 +92,12 @@
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px;
-  border: 1px solid var(--border-weak, #e2e5ea);
-  border-radius: 8px;
+  border: 1px solid var(--border-weak, #e2e5ea) /* 批次A：有意独立色板，保留未映射 */;
+  border-radius: var(--radius-md);
 }
 .recommend-panel__skeleton-line {
   height: 10px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: linear-gradient(90deg, #eef0f3 25%, #f5f6f8 50%, #eef0f3 75%);
   background-size: 200% 100%;
   animation: recommend-skeleton 1.2s ease-in-out infinite;
@@ -126,18 +126,18 @@
 .recommend-panel__empty-icon {
   margin: 0;
   font-size: 28px;
-  color: var(--accent-strong, #3b82f6);
+  color: var(--accent-strong, #3b82f6) /* 批次A：有意独立色板，保留未映射 */;
 }
 .recommend-panel__empty-title {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--text, #1f2937);
+  color: var(--text, #1f2937) /* 批次A：有意独立色板，保留未映射 */;
 }
 .recommend-panel__empty-hint {
   margin: 0;
   font-size: 12px;
-  color: var(--text-muted, #6b7280);
+  color: var(--text-muted, #6b7280) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 /* 卡片列表 */
@@ -153,21 +153,21 @@
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px;
-  border: 1px solid var(--border-weak, #e2e5ea);
-  border-radius: 8px;
-  background: var(--bg, #fff);
+  border: 1px solid var(--border-weak, #e2e5ea) /* 批次A：有意独立色板，保留未映射 */;
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
   transition: border-color 0.15s ease;
 }
 .recommend-card:hover {
-  border-color: var(--accent-strong, #3b82f6);
+  border-color: var(--accent-strong, #3b82f6) /* 批次A：有意独立色板，保留未映射 */;
 }
 .recommend-card.is-cited {
-  border-color: var(--success, #16a34a);
-  background: var(--bg-success-subtle, #f0fdf4);
+  border-color: var(--success, #16a34a) /* 批次A：有意独立色板，保留未映射 */;
+  background: var(--success-100);
 }
 .recommend-card.is-added {
-  border-color: var(--accent-strong, #3b82f6);
-  background: var(--bg-subtle, #f7f8fa);
+  border-color: var(--accent-strong, #3b82f6) /* 批次A：有意独立色板，保留未映射 */;
+  background: var(--bg-subtle, #f7f8fa) /* 批次A：有意独立色板，保留未映射 */;
 }
 .recommend-card.is-citing {
   opacity: 0.75;
@@ -181,9 +181,9 @@
 .recommend-card__type {
   flex-shrink: 0;
   padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--bg-chip, #f3f4f6);
-  color: var(--text-muted, #6b7280);
+  border-radius: var(--radius-sm);
+  background: var(--bg-chip, #f3f4f6) /* 批次A：有意独立色板，保留未映射 */;
+  color: var(--text-muted, #6b7280) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 11px;
   font-weight: 500;
 }
@@ -191,7 +191,7 @@
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--text, #1f2937);
+  color: var(--text, #1f2937) /* 批次A：有意独立色板，保留未映射 */;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -199,7 +199,7 @@
 .recommend-card__preview {
   margin: 0;
   font-size: 12px;
-  color: var(--text-muted, #6b7280);
+  color: var(--text-muted, #6b7280) /* 批次A：有意独立色板，保留未映射 */;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -218,20 +218,20 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  color: var(--text, #1f2937);
+  color: var(--text, #1f2937) /* 批次A：有意独立色板，保留未映射 */;
 }
 .recommend-card__reason-primary-line {
   flex: 1;
   min-width: 0;
   font-size: 12px;
-  color: var(--text-muted, #6b7280);
+  color: var(--text-muted, #6b7280) /* 批次A：有意独立色板，保留未映射 */;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .recommend-card__chevron {
   flex-shrink: 0;
-  color: var(--text-muted, #6b7280);
+  color: var(--text-muted, #6b7280) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 11px;
 }
 
@@ -242,13 +242,13 @@
   gap: 4px;
   padding: 6px 8px;
   border-radius: 6px;
-  background: var(--bg-subtle, #f7f8fa);
+  background: var(--bg-subtle, #f7f8fa) /* 批次A：有意独立色板，保留未映射 */;
 }
 .recommend-card__reason-primary {
   margin: 0;
   font-size: 12px;
   font-weight: 500;
-  color: var(--text, #1f2937);
+  color: var(--text, #1f2937) /* 批次A：有意独立色板，保留未映射 */;
 }
 .recommend-card__signals {
   margin: 0;
@@ -263,14 +263,14 @@
   align-items: center;
   gap: 4px;
   font-size: 11px;
-  color: var(--text-muted, #6b7280);
+  color: var(--text-muted, #6b7280) /* 批次A：有意独立色板，保留未映射 */;
 }
 .recommend-card__signal-label {
-  color: var(--text, #1f2937);
+  color: var(--text, #1f2937) /* 批次A：有意独立色板，保留未映射 */;
 }
 .recommend-card__signal-weight {
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted, #6b7280);
+  color: var(--text-muted, #6b7280) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 /* 操作区 */

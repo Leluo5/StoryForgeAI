@@ -14,7 +14,7 @@
   border: 0; border-radius: var(--radius-sm); cursor: pointer;
 }
 .todo-compose button:disabled { opacity: 0.5; cursor: not-allowed; }
-.todo-notice { margin: 0; color: var(--success-700); font-size: var(--fs-sm); }
+.todo-notice { margin: 0; color: var(--success-700); font-size: var(--fs-small); }
 
 .todo-filter {
   display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-1);
@@ -35,16 +35,16 @@
 .todo-card[data-status='done'] { opacity: 0.6; }
 .todo-head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
 .todo-status {
-  padding: 1px 8px; font-size: var(--fs-xs); border-radius: var(--radius-full);
+  padding: 1px 8px; font-size: var(--fs-caption); border-radius: 999px;
   background: var(--brand-100); color: var(--brand-700);
 }
 .todo-card[data-status='in_progress'] .todo-status { background: var(--warning-100); color: var(--warning-700); }
 .todo-card[data-status='done'] .todo-status { background: var(--success-100); color: var(--success-700); }
 .todo-card[data-status='cancelled'] .todo-status { background: var(--bg-tertiary); color: var(--text-tertiary); }
-.todo-head time { margin-left: auto; color: var(--text-tertiary); font-size: var(--fs-xs); }
-.todo-title { margin: 0 0 var(--sp-1); font-size: var(--fs-md); }
+.todo-head time { margin-left: auto; color: var(--text-tertiary); font-size: var(--fs-caption); }
+.todo-title { margin: 0 0 var(--sp-1); font-size: var(--fs-body); }
 .todo-desc { margin: 0 0 var(--sp-2); color: var(--text-secondary); white-space: pre-wrap; }
-.todo-assignee { margin: 0 0 var(--sp-2); color: var(--text-tertiary); font-size: var(--fs-xs); }
+.todo-assignee { margin: 0 0 var(--sp-2); color: var(--text-tertiary); font-size: var(--fs-caption); }
 .todo-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .todo-actions button {
   padding: var(--sp-1) var(--sp-2); color: var(--text-primary);

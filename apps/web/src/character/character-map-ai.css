@@ -6,7 +6,7 @@
   overflow: auto;
   padding: 16px;
   border-radius: 10px;
-  border: 1px solid var(--border-secondary, #e5e7eb);
+  border: 1px solid var(--border-secondary, #e5e7eb) /* 批次A：有意独立色板，保留未映射 */;
   background: var(--bg-primary, #ffffff);
   box-shadow: 0 12px 32px rgb(15 23 42 / 24%);
 }
@@ -73,7 +73,7 @@
   height: 14px;
   flex: 0 0 auto;
   border-radius: 50%;
-  border: 2px solid var(--brand-200, #c7d2fe);
+  border: 2px solid var(--brand-200, #c7d2fe) /* 批次A：有意独立色板，保留未映射 */;
   border-top-color: var(--brand-600, #4338ca);
   animation: character-map-ai-spin 0.9s linear infinite;
 }
@@ -92,7 +92,7 @@
 .character-map-ai__actions button {
   padding: 6px 12px;
   border-radius: 6px;
-  border: 1px solid var(--border-secondary, #e5e7eb);
+  border: 1px solid var(--border-secondary, #e5e7eb) /* 批次A：有意独立色板，保留未映射 */;
   background: var(--bg-primary, #ffffff);
   cursor: pointer;
 }

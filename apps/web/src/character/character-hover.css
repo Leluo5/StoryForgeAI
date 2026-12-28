@@ -4,9 +4,9 @@
   z-index: 65;
   width: 284px;
   padding: 10px;
-  border: 1px solid var(--color-border-subtle, #cbd5e1);
-  border-radius: 8px;
-  background: var(--color-surface, #fff);
+  border: 1px solid var(--color-border-subtle, #cbd5e1) /* 批次A：有意独立色板，保留未映射 */;
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
   box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22);
   font-size: 13px;
 }
@@ -29,14 +29,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--color-surface-raised, #e2e8f0);
-  color: var(--color-text-muted, #64748b);
+  background: var(--border-color);
+  color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
   font-weight: 600;
 }
 
 .character-hover-card__aliases {
   margin: 2px 0 0;
-  color: var(--color-text-muted, #64748b);
+  color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 11px;
 }
 
@@ -44,13 +44,13 @@
   margin-left: auto;
   padding: 1px 6px;
   border-radius: 999px;
-  background: var(--color-surface-raised, #e2e8f0);
+  background: var(--border-color);
   font-size: 11px;
 }
 
 .character-hover-card__status.is-archived,
 .character-hover-card__status.is-merged {
-  color: var(--color-danger, #b91c1c);
+  color: var(--danger-600);
 }
 
 .character-hover-card__rows {
@@ -62,7 +62,7 @@
 }
 
 .character-hover-card__rows dt {
-  color: var(--color-text-muted, #64748b);
+  color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .character-hover-card__rows dd {
@@ -76,9 +76,9 @@
 
 .character-hover-card__actions button {
   padding: 3px 8px;
-  border: 1px solid var(--color-border-subtle, #cbd5e1);
-  border-radius: 4px;
-  background: var(--color-surface, #fff);
+  border: 1px solid var(--color-border-subtle, #cbd5e1) /* 批次A：有意独立色板，保留未映射 */;
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
   cursor: pointer;
   font-size: 12px;
 }

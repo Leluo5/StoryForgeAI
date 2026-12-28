@@ -187,7 +187,7 @@
 .agent-detail__form-actions button[type="submit"] {
   background: var(--brand-500);
   border-color: var(--brand-500);
-  color: #fff;
+  color: var(--text-inverse);
 }
 .agent-detail__form-actions button[type="submit"]:hover:not(:disabled) { filter: brightness(1.08); }
 .agent-detail__form-actions button:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -292,7 +292,7 @@
   background: var(--danger-100);
 }
 .agent-detail__edit-btn--danger:hover {
-  background: var(--danger-200, var(--bg-hover));
+  background: var(--bg-hover) var(--bg-hover));
 }
 
 /* 版本历史（T3.1） */

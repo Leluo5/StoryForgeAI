@@ -482,7 +482,7 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
   padding: 0 4px; border-radius: 3px;
   font-size: var(--fs-caption); line-height: 1.5; white-space: nowrap;
   background: var(--brand-100); color: var(--brand-600);
-  border: 1px solid var(--brand-200, var(--border-color));
+  border: 1px solid var(--brand-200, var(--border-color)) /* 批次A：有意独立色板，保留未映射 */;
 }
 [data-theme='dark'] .hook-badge { color: var(--brand-400); }
 .hook-badge[data-hook-status='paid'] { background: var(--success-100, #d1fae5); color: var(--success-700, #047857); }
@@ -581,7 +581,7 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 .plot-facts-panel { display: flex; flex-direction: column; gap: var(--sp-2); }
 .plot-facts-views { display: flex; gap: var(--sp-1); }
 .plot-facts-views button { min-height: 26px; padding: 1px var(--sp-2); font-size: var(--fs-caption); }
-.plot-facts-views button[aria-pressed='true'] { background: var(--brand-500); color: #fff; border-color: var(--brand-500); }
+.plot-facts-views button[aria-pressed='true'] { background: var(--brand-500); color: var(--text-inverse); border-color: var(--brand-500); }
 .fact-create { flex-direction: column; }
 .fact-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .fact-item {

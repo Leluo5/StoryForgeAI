@@ -43,11 +43,11 @@
 }
 
 .admin-page__error {
-  color: var(--danger, #dc2626);
+  color: var(--danger-600);
 }
 
 .admin-page__notice {
-  color: var(--success, #16a34a);
+  color: var(--success, #16a34a) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .admin-section {
@@ -60,7 +60,7 @@
 }
 
 .admin-section__title {
-  font: var(--fw-bold, 700) var(--fs-lg, 18px) / 1.4 var(--font-sans, sans-serif);
+  font: var(--fw-bold, 700) var(--fs-body-lg);
   color: var(--text-primary, #1a1a2e);
   margin: 0 0 var(--sp-3, 12px);
 }
@@ -92,7 +92,7 @@
 /* 密钥字段说明：只提示「已配置/不回显」口径，不承载任何密钥内容 */
 .admin-field__hint {
   margin: 0;
-  font: var(--fw-regular, 400) var(--fs-sm, 12px) / 1.6 var(--font-sans, sans-serif);
+  font: var(--fw-regular, 400) var(--fs-caption);
   color: var(--text-secondary, #475569);
 }
 
@@ -115,7 +115,7 @@
 .admin-field__error {
   margin: var(--sp-2, 8px) 0 0;
   font: var(--fw-regular, 400) var(--fs-body, 14px) / 1.6 var(--font-sans, sans-serif);
-  color: var(--danger, #dc2626);
+  color: var(--danger-600);
 }
 
 .admin-field__options {
@@ -143,7 +143,7 @@
   border: none;
   border-radius: var(--radius-md, 8px);
   background: var(--accent, #4f46e5);
-  color: #ffffff;
+  color: var(--text-inverse);
   font: var(--fw-semibold, 600) var(--fs-body, 14px) / 1.5 var(--font-sans, sans-serif);
   cursor: pointer;
 }
@@ -198,7 +198,7 @@
 
 .coze-import-item__type--dataset {
   background: rgba(22, 163, 74, 0.12);
-  color: var(--success, #16a34a);
+  color: var(--success, #16a34a) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .coze-import-item__name {
@@ -228,11 +228,11 @@
 }
 
 .coze-import-result__item.is-success {
-  color: var(--success, #16a34a);
+  color: var(--success, #16a34a) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .coze-import-result__item.is-error {
-  color: var(--danger, #dc2626);
+  color: var(--danger-600);
 }
 
 @media (max-width: 767px) {

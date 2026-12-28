@@ -13,7 +13,7 @@
   width: min(460px, calc(100vw - 32px));
   padding: 16px;
   border-radius: 10px;
-  background: var(--color-surface, #fff);
+  background: var(--bg-secondary);
   box-shadow: 0 18px 48px rgba(15, 23, 42, 0.28);
 }
 
@@ -24,7 +24,7 @@
 
 .paste-dialog__desc {
   margin: 0 0 12px;
-  color: var(--color-text-muted, #64748b);
+  color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 13px;
 }
 
@@ -39,7 +39,7 @@
 
 .paste-dialog__options legend {
   margin-bottom: 4px;
-  color: var(--color-text-muted, #64748b);
+  color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 12px;
 }
 
@@ -48,7 +48,7 @@
   align-items: flex-start;
   gap: 8px;
   padding: 8px;
-  border: 1px solid var(--color-border-subtle, #e2e8f0);
+  border: 1px solid var(--border-color);
   border-radius: 6px;
   cursor: pointer;
 }
@@ -60,7 +60,7 @@
 }
 
 .paste-dialog__option small {
-  color: var(--color-text-muted, #64748b);
+  color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
 }
 
 .paste-dialog__remember {
@@ -79,8 +79,8 @@
 
 .paste-dialog__actions button {
   padding: 5px 12px;
-  border: 1px solid var(--color-border-subtle, #cbd5e1);
+  border: 1px solid var(--border-color);
   border-radius: 5px;
-  background: var(--color-surface, #fff);
+  background: var(--bg-secondary);
   cursor: pointer;
 }

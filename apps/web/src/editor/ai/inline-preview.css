@@ -50,7 +50,7 @@
 .ai-candidate-actions button:first-child {
   border-color: var(--accent-500);
   background: var(--accent-500);
-  color: #fff;
+  color: var(--text-inverse);
 }
 
 .ai-candidate-actions button:hover {

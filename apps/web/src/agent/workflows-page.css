@@ -37,7 +37,7 @@
   border: none;
   border-radius: var(--radius-md, 8px);
   background: var(--accent, #2563eb);
-  color: #fff;
+  color: var(--text-inverse);
   font-size: var(--fs-body, 14px);
   font-weight: var(--fw-medium, 500);
   cursor: pointer;
@@ -81,7 +81,7 @@
 }
 
 .workflows-page__error {
-  color: #b91c1c;
+  color: var(--btn-danger-bg-hover);
   background: #fee2e2;
   border: 1px solid #fecaca;
 }
@@ -150,7 +150,7 @@
 .workflows-page__primary {
   border: none;
   background: var(--accent, #2563eb);
-  color: #fff;
+  color: var(--text-inverse);
 }
 .workflows-page__primary:disabled { opacity: 0.6; cursor: not-allowed; }
 
@@ -205,7 +205,7 @@
 
 .workflow-card__badge--active { background: #dcfce7; color: #15803d; }
 .workflow-card__badge--disabled { background: #f3f4f6; color: #6b7280; }
-.workflow-card__badge--archived { background: #fef3c7; color: #b45309; }
+.workflow-card__badge--archived { background: var(--warning-100); color: var(--btn-accent-bg); }
 
 .workflow-card__actions {
   display: flex;
@@ -225,7 +225,7 @@
 .workflow-card__action:hover { background: var(--bg-hover, #f3f4f6); }
 .workflow-card__action:disabled { opacity: 0.6; cursor: not-allowed; }
 
-.workflow-card__action--danger { color: #b91c1c; border-color: #fecaca; }
+.workflow-card__action--danger { color: var(--btn-danger-bg-hover); border-color: #fecaca; }
 .workflow-card__action--danger:hover { background: #fee2e2; }
 
 .workflow-card__action--rollback { color: #2563eb; border-color: #bfdbfe; }
@@ -302,8 +302,8 @@
 
 /* 运行按钮与状态（F-10 / T3.3） */
 .workflow-card__action--run {
-  color: var(--accent-fg, #1a1a2e);
-  border-color: var(--accent-color, #6366f1);
+  color: var(--text-primary);
+  border-color: var(--brand-500);
 }
 .workflow-card__run {
   display: flex;
@@ -319,7 +319,7 @@
 }
 .workflow-card__run--succeeded { border-color: var(--success-500, #22c55e); }
 .workflow-card__run--failed { border-color: var(--danger-500, #ef4444); }
-.workflow-card__run--running { border-color: var(--accent-color, #6366f1); }
+.workflow-card__run--running { border-color: var(--brand-500); }
 .workflow-card__run-label { color: var(--text-primary, #1a1a2e); }
 .workflow-card__run-error {
   color: var(--danger-600, #dc2626);
