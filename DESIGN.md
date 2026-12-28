@@ -24,9 +24,11 @@ colors:
   accent-500: "#7C3AED"
   accent-600: "#6D28D9"
   accent-100: "#F3E8FF"
+  accent-50: "#FAF5FF"
   text-primary: "#1A1A2E"
   text-secondary: "#475569"
-  text-tertiary: "#94A3B8"
+  text-tertiary: "#5B6B7F"
+  text-inverse: "#FFFFFF"
   bg-primary: "#F0F2F5"
   bg-secondary: "#FFFFFF"
   bg-tertiary: "#F8F9FA"
@@ -40,6 +42,10 @@ colors:
     brand-500: "#4F46E5"
     brand-600: "#4338CA"
     brand-700: "#3730A3"
+    violet-500: "#7C3AED"
+    magenta-500: "#DB2777"
+    cyan-500: "#0891B2"
+    emerald-500: "#059669"
     success-500: "#22C55E"
     success-100: "#F0FDF4"
     warning-500: "#F59E0B"
@@ -48,18 +54,20 @@ colors:
     danger-100: "#FEF2F2"
     info-500: "#0891B2"
     info-100: "#ECFEFF"
+    accent-500: "#7C3AED"
+    accent-600: "#6D28D9"
+    accent-100: "#F3E8FF"
+    accent-50: "#FAF5FF"
     text-primary: "#1A1A2E"
     text-secondary: "#475569"
-    text-tertiary: "#94A3B8"
+    text-tertiary: "#5B6B7F"
+    text-inverse: "#FFFFFF"
     bg-primary: "#F0F2F5"
     bg-secondary: "#FFFFFF"
     bg-tertiary: "#F8F9FA"
     bg-hover: "#EEF2F7"
     border-color: "#E2E8F0"
     border-light: "#F1F5F9"
-    accent-500: "#7C3AED"
-    accent-600: "#6D28D9"
-    accent-100: "#F3E8FF"
   dark:
     brand-50: "#17143B"
     brand-100: "#1E1B4B"
@@ -75,18 +83,20 @@ colors:
     danger-100: "#450A0A"
     info-500: "#22D3EE"
     info-100: "#164E63"
+    accent-500: "#A78BFA"
+    accent-600: "#8B5CF6"
+    accent-100: "#2E1065"
+    accent-50: "#1E1B4B"
     text-primary: "#F1F5F9"
     text-secondary: "#94A3B8"
     text-tertiary: "#94A3B8"
+    text-inverse: "#FFFFFF"
     bg-primary: "#0F172A"
     bg-secondary: "#1E293B"
     bg-tertiary: "#263449"
     bg-hover: "#334155"
     border-color: "#334155"
     border-light: "#1E293B"
-    accent-500: "#A78BFA"
-    accent-600: "#8B5CF6"
-    accent-100: "#2E1065"
 typography:
   display:
     fontFamily: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif
@@ -134,8 +144,14 @@ typography:
     lineHeight: 1.5
     fontWeight: 400
 rounded:
+  2xs: 2px
+  xs: 3px
   sm: 4px
+  5px: 5px
+  sm2: 6px
   md: 8px
+  9px: 9px
+  md2: 10px
   lg: 12px
 spacing:
   sp-1: 4px
@@ -146,23 +162,53 @@ spacing:
   sp-6: 32px
   sp-7: 48px
   sp-8: 64px
+shadow:
+  sm: "0 1px 2px rgb(15 23 42 / 8%)"
+  md: "0 8px 24px rgb(15 23 42 / 12%)"
 ---
 
 ## Overview
 
 StoryForgeAI 是面向网络小说创作者的专业 AI 写作工具。核心是「角色驱动创作」：作者建立角色档案与角色图谱，AI 据此生成正文、推衍剧情，并支持知识库与多 Agent 协同。视觉上追求「墨韵科技风」——书卷墨色基底 + 创作靛蓝强调，低饱和大面积色块、高饱和小面积强调，让文字成为焦点；浅/深双主题由 `packages/design-tokens` 的 CSS 变量驱动，同一语义色在双主题下均满足 WCAG AA。
 
+## Token 体系
+
+`packages/design-tokens/src/tokens.css` 是唯一令牌源，共 **120 个令牌**，分 9 组：语义色（41）、组件级（45）、字号（9）、圆角（9）、间距（8）、字重（6）、阴影（2）、字体（2）、其它（5）。所有业务 CSS 一律引用 `var(--*)`，禁止散落字面量。本文件 frontmatter 是 tokens.css 的**精确镜像**（light/dark 双主题），正文补充各组语义说明。
+
 ## Colors
 
-色彩系统以「创作靛蓝 `brand-500`」为品牌主色锚点（主 CTA、激活态、链接），辅助色区分创作域（角色=紫罗兰、剧情=品红、知识库=青、版本=翡翠），语义色（success/warning/danger/info）仅作状态与反馈，中性色承载文字/背景/边框。所有颜色必须同时定义浅色与深色主题；任何新正文色需通过 4.5:1 对比度校验。
+色彩系统以「创作靛蓝 `brand-500`」为品牌主色锚点（主 CTA、激活态、链接），辅助色区分创作域（角色=紫罗兰、剧情=品红、知识库=青、版本=翡翠），语义色（success/warning/danger/info）仅作状态与反馈，中性色承载文字/背景/边框。**所有颜色必须同时定义浅色与深色主题**；任何新正文色需通过 4.5:1 对比度校验。辅助强调色 `accent-*`（紫罗兰系）用于「返回/退出」类动作与创作域识别；`text-inverse`（`#FFFFFF` 双主题恒定）用于彩色/深色背景上的白色文字。
 
 ## Themes
 
-浅/深双主题在 `packages/design-tokens/src/tokens.css` 中由 `:root` 与 `[data-theme="dark"]` 成对维护。同一语义色在双主题下均须达标，禁止只改一主题；深色下主色提亮（`brand-500` → `#6366F1`）仅用于深底前景，深色主按钮底色改用 `brand-600`（`#4F46E5`），白字对比度 6.3:1。
+浅/深双主题在 `packages/design-tokens/src/tokens.css` 中由 `:root` 与 `[data-theme="dark"]` 成对维护。同一语义色在双主题下均须达标，禁止只改一主题；深色下主色提亮（`brand-500` → `#6366F1`）仅用于深底前景，深色主按钮底色改用 `brand-600`（`#4F46E5`），白字对比度 6.3:1。**组件级令牌**（`btn-*`/`input-*`/`card-*`/`panel-*`/`tab-*`/`focus-ring`/`surface`/`tag-*` 等）随主题成对维护，见下表。
+
+## Component Tokens
+
+组件级语义令牌（45 个）统一在 tokens.css 定义，业务组件只引用 `var(--*)`，禁止内联字面量：
+
+| 组 | 令牌 | 说明 |
+| --- | --- | --- |
+| 按钮 primary | `--btn-primary-bg/-hover/-active/-text` | 主 CTA，bg=brand-500，text=#FFF |
+| 按钮 secondary | `--btn-secondary-bg/-hover/-text/-border` | 次按钮，bg=bg-secondary |
+| 按钮 danger | `--btn-danger-bg/-hover/-text` | 破坏性，bg=danger-500，hover=#DC2626/#B91C1C |
+| 按钮 accent | `--btn-accent-bg/-hover/-active/-text` | 「返回/退出」琥珀金，dark 提亮 |
+| 按钮 mode-active | `--btn-mode-active-bg/-hover/-active/-text` | 编辑模式选中态（翡翠绿） |
+| 按钮 ghost | `--btn-ghost-text/-hover/-bg-hover` | 幽灵按钮，文字=text-secondary |
+| 按钮 disabled | `--btn-disabled-bg/-text` | 禁用态 |
+| 输入 | `--input-bg/-bg-focus/-border/-border-focus/-placeholder` | 输入框，border-focus=brand-500 |
+| 卡片 | `--card-bg/-border/-radius/-shadow` | card-bg=bg-secondary，radius=radius-lg |
+| 面板 | `--panel-bg/-header-bg` | 面板容器 |
+| 页签 | `--tab-active-text/-border/-inactive-text` | tab 激活态=brand-600 |
+| 焦点环 | `--focus-ring` | `0 0 0 3px rgb(79 70 229 / 20%)` |
+| 表面兼容 | `--surface/-subtle/-border/-grid-line/-accent/-accent-glow` | 独立模块（角色版图/剧情画布）兼容变量 |
+| 标签 | `--tag-bg/-text` | 标签/徽标底色 |
+| 导航 | `--nav-bg` | 工作台章节导航栏底色 |
+| 色阶 | `--danger-50/-600`、`--warning-600/-700`、`--success-600/-700` | 语义色阶（600 档深色文字/边框） |
 
 ## Typography
 
-字体族依赖系统栈（不引入外部字体文件）：中文优先 `PingFang SC / Microsoft YaHei`，西文 `Inter / Segoe UI`，等宽 `JetBrains Mono`。字号以 16px 为基准、1.25 模块化比例扩展。最小可读字号 12px，正文默认 14px，章节正文阅读用 16px 提升沉浸感。中文粗体在 500–600 区间视觉最均衡，标题用 600、页面主标题才用 700。页面级标题（H1/Display）移动端下调一档（32→28、24→22），正文/卡片标题不变；章节正文阅读宽度最大 720px 居中。
+字体族依赖系统栈（不引入外部字体文件）：中文优先 `PingFang SC / Microsoft YaHei`，西文 `Inter / Segoe UI`，等宽 `JetBrains Mono`。字号以 16px 为基准、1.25 模块化比例扩展，`--fs-display:32px`、`--fs-h1:24px`、`--fs-h2:20px`、`--fs-h3:16px`、`--fs-body:14px`、`--fs-body-lg:16px`、`--fs-small:12px`、`--fs-caption:12px`、`--fs-mono:13px`；字重 `--fw-regular:400`、`--fw-medium:500`、`--fw-semibold:600`、`--fw-bold:700`。最小可读字号 12px，正文默认 14px，章节正文阅读用 16px 提升沉浸感。中文粗体在 500–600 区间视觉最均衡，标题用 600、页面主标题才用 700。页面级标题（H1/Display）移动端下调一档（32→28、24→22），正文/卡片标题不变；章节正文阅读宽度最大 720px 居中。
 
 ## Layout
 
@@ -170,11 +216,11 @@ StoryForgeAI 是面向网络小说创作者的专业 AI 写作工具。核心是
 
 ## Elevation & Depth
 
-卡片最多一层阴影，浮层用更强的 `shadow-md`，禁止多层叠加。卡片默认 `shadow-sm`（`0 1px 2px rgb(15 23 42 / 8%)`），可点击卡片 hover 时升级 `shadow-md`（`0 8px 24px rgb(15 23 42 / 12%)`）+ 上浮 2px + 描边主色。弹窗遮罩 `rgba(15 23 42 / 48%)`，容器 `shadow-md`，淡入 + 上移 8px、200ms。
+卡片最多一层阴影，浮层用更强的 `shadow-md`，禁止多层叠加。卡片默认 `shadow-sm`（`0 1px 2px rgb(15 23 42 / 8%)`），可点击卡片 hover 时升级 `shadow-md`（`0 8px 24px rgb(15 23 42 / 12%)`）+ 上浮 2px + 描边主色。弹窗遮罩 `rgba(15 23 42 / 48%)`，容器 `shadow-md`，淡入 + 上移 8px、200ms。深色主题阴影改用 `rgb(0 0 0 / 24%)` / `rgb(0 0 0 / 32%)`。
 
 ## Shapes
 
-圆角三档：`sm 4px`（工具栏按钮、树节点）、`md 8px`（按钮、输入框、面板）、`lg 12px`（卡片、弹窗）；徽标/胶囊用 `999px`。圆角取自 CSS 变量，禁止散落字面量。
+圆角 9 档，取自 `--radius-*` 令牌：`2xs 2px`（行内高亮）、`xs 3px`（细线条）、`sm 4px`（工具栏按钮、树节点）、`5px 5px`、`sm2 6px`（输入框、小控件）、`md 8px`（按钮、输入框、面板）、`9px 9px`、`md2 10px`（卡片、弹窗）、`lg 12px`（卡片、弹窗）；徽标/胶囊用 `999px`。**6 个非栅格档位**（`2xs/xs/5px/sm2/9px/md2`）是既有组件的有意设计值（零视觉变化令牌化），新组件优先用栅格档位（sm/md/lg）。圆角一律引用 CSS 变量，禁止散落字面量（999px 胶囊值除外）。
 
 ## Components
 
@@ -182,9 +228,9 @@ StoryForgeAI 是面向网络小说创作者的专业 AI 写作工具。核心是
 
 ## Do's and Don'ts
 
-- **Do**：所有间距/尺寸/颜色/圆角/阴影/字号取自 `packages/design-tokens` 的 CSS 变量，禁止散落字面量。
+- **Do**：所有间距/尺寸/颜色/圆角/阴影/字号取自 `packages/design-tokens` 的 CSS 变量，禁止散落字面量（999px 胶囊值除外）。
 - **Do**：任何可交互元素必须保留可见 focus 态；正文文本对比度 ≥ 4.5:1（WCAG AA），大号文本 ≥ 3:1。
-- **Do**：新颜色必须同时定义 `:root` 与 `[data-theme="dark"]`。
+- **Do**：新颜色必须同时定义 `:root` 与 `[data-theme="dark"]`；新圆角优先用栅格档位（sm/md/lg）。
 - **Don't**：禁用高饱和大红/亮绿大面积铺底，语义色仅作状态与强调。
 - **Don't**：禁用无意义渐变背景，渐变仅用于品牌头图、主 CTA、AI 生成区域，普通内容区/卡片/弹窗/表单一律纯色。
 - **Don't**：禁用纯黑 `#000` 文本，用 `text-primary`。
