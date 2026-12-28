@@ -1,0 +1,193 @@
+---
+version: alpha
+name: StoryForgeAI
+description: 墨韵科技风 —— 面向网络小说创作者的专业 AI 写作工具。书卷墨色基底 + 创作靛蓝强调，纸张质感与科技效率融合；浅/深双主题由 CSS 变量驱动。
+colors:
+  brand-50: "#F5F7FF"
+  brand-100: "#EEF2FF"
+  brand-400: "#818CF8"
+  brand-500: "#4F46E5"
+  brand-600: "#4338CA"
+  brand-700: "#3730A3"
+  violet-500: "#7C3AED"
+  magenta-500: "#DB2777"
+  cyan-500: "#0891B2"
+  emerald-500: "#059669"
+  success-500: "#22C55E"
+  success-100: "#F0FDF4"
+  warning-500: "#F59E0B"
+  warning-100: "#FEF3C7"
+  danger-500: "#EF4444"
+  danger-100: "#FEF2F2"
+  info-500: "#0891B2"
+  info-100: "#ECFEFF"
+  accent-500: "#7C3AED"
+  accent-600: "#6D28D9"
+  accent-100: "#F3E8FF"
+  text-primary: "#1A1A2E"
+  text-secondary: "#475569"
+  text-tertiary: "#94A3B8"
+  bg-primary: "#F0F2F5"
+  bg-secondary: "#FFFFFF"
+  bg-tertiary: "#F8F9FA"
+  bg-hover: "#EEF2F7"
+  border-color: "#E2E8F0"
+  border-light: "#F1F5F9"
+  light:
+    brand-50: "#F5F7FF"
+    brand-100: "#EEF2FF"
+    brand-400: "#818CF8"
+    brand-500: "#4F46E5"
+    brand-600: "#4338CA"
+    brand-700: "#3730A3"
+    success-500: "#22C55E"
+    success-100: "#F0FDF4"
+    warning-500: "#F59E0B"
+    warning-100: "#FEF3C7"
+    danger-500: "#EF4444"
+    danger-100: "#FEF2F2"
+    info-500: "#0891B2"
+    info-100: "#ECFEFF"
+    text-primary: "#1A1A2E"
+    text-secondary: "#475569"
+    text-tertiary: "#94A3B8"
+    bg-primary: "#F0F2F5"
+    bg-secondary: "#FFFFFF"
+    bg-tertiary: "#F8F9FA"
+    bg-hover: "#EEF2F7"
+    border-color: "#E2E8F0"
+    border-light: "#F1F5F9"
+    accent-500: "#7C3AED"
+    accent-600: "#6D28D9"
+    accent-100: "#F3E8FF"
+  dark:
+    brand-50: "#17143B"
+    brand-100: "#1E1B4B"
+    brand-400: "#A5B4FC"
+    brand-500: "#6366F1"
+    brand-600: "#4F46E5"
+    brand-700: "#4338CA"
+    success-500: "#4ADE80"
+    success-100: "#14532D"
+    warning-500: "#FBBF24"
+    warning-100: "#451A03"
+    danger-500: "#F87171"
+    danger-100: "#450A0A"
+    info-500: "#22D3EE"
+    info-100: "#164E63"
+    text-primary: "#F1F5F9"
+    text-secondary: "#94A3B8"
+    text-tertiary: "#94A3B8"
+    bg-primary: "#0F172A"
+    bg-secondary: "#1E293B"
+    bg-tertiary: "#263449"
+    bg-hover: "#334155"
+    border-color: "#334155"
+    border-light: "#1E293B"
+    accent-500: "#A78BFA"
+    accent-600: "#8B5CF6"
+    accent-100: "#2E1065"
+typography:
+  display:
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif
+    fontSize: 32px
+    lineHeight: 1.25
+    fontWeight: 700
+  h1:
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif
+    fontSize: 24px
+    lineHeight: 1.3
+    fontWeight: 600
+  h2:
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif
+    fontSize: 20px
+    lineHeight: 1.35
+    fontWeight: 600
+  h3:
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif
+    fontSize: 16px
+    lineHeight: 1.4
+    fontWeight: 600
+  body:
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif
+    fontSize: 14px
+    lineHeight: 1.6
+    fontWeight: 400
+  body-lg:
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif
+    fontSize: 16px
+    lineHeight: 1.6
+    fontWeight: 400
+  small:
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif
+    fontSize: 12px
+    lineHeight: 1.5
+    fontWeight: 400
+  caption:
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif
+    fontSize: 12px
+    lineHeight: 1.4
+    fontWeight: 500
+  mono:
+    fontFamily: "'JetBrains Mono', 'SF Mono', 'Fira Code', Consolas, monospace"
+    fontSize: 13px
+    lineHeight: 1.5
+    fontWeight: 400
+rounded:
+  sm: 4px
+  md: 8px
+  lg: 12px
+spacing:
+  sp-1: 4px
+  sp-2: 8px
+  sp-3: 12px
+  sp-4: 16px
+  sp-5: 24px
+  sp-6: 32px
+  sp-7: 48px
+  sp-8: 64px
+---
+
+## Overview
+
+StoryForgeAI 是面向网络小说创作者的专业 AI 写作工具。核心是「角色驱动创作」：作者建立角色档案与角色图谱，AI 据此生成正文、推衍剧情，并支持知识库与多 Agent 协同。视觉上追求「墨韵科技风」——书卷墨色基底 + 创作靛蓝强调，低饱和大面积色块、高饱和小面积强调，让文字成为焦点；浅/深双主题由 `packages/design-tokens` 的 CSS 变量驱动，同一语义色在双主题下均满足 WCAG AA。
+
+## Colors
+
+色彩系统以「创作靛蓝 `brand-500`」为品牌主色锚点（主 CTA、激活态、链接），辅助色区分创作域（角色=紫罗兰、剧情=品红、知识库=青、版本=翡翠），语义色（success/warning/danger/info）仅作状态与反馈，中性色承载文字/背景/边框。所有颜色必须同时定义浅色与深色主题；任何新正文色需通过 4.5:1 对比度校验。
+
+## Themes
+
+浅/深双主题在 `packages/design-tokens/src/tokens.css` 中由 `:root` 与 `[data-theme="dark"]` 成对维护。同一语义色在双主题下均须达标，禁止只改一主题；深色下主色提亮（`brand-500` → `#6366F1`）仅用于深底前景，深色主按钮底色改用 `brand-600`（`#4F46E5`），白字对比度 6.3:1。
+
+## Typography
+
+字体族依赖系统栈（不引入外部字体文件）：中文优先 `PingFang SC / Microsoft YaHei`，西文 `Inter / Segoe UI`，等宽 `JetBrains Mono`。字号以 16px 为基准、1.25 模块化比例扩展。最小可读字号 12px，正文默认 14px，章节正文阅读用 16px 提升沉浸感。中文粗体在 500–600 区间视觉最均衡，标题用 600、页面主标题才用 700。页面级标题（H1/Display）移动端下调一档（32→28、24→22），正文/卡片标题不变；章节正文阅读宽度最大 720px 居中。
+
+## Layout
+
+采用 8px 栅格间距基准（核心档位 4/8/12/16/24/32/48/64），所有间距、内边距、组件尺寸均落在网格上。12 列栅格系统，gutter 16px（页面）/24px（宽屏）。断点 `<640`（单列堆叠）/ `≥640`（2 列）/ `≥1024`（3 列）/ `≥1280`（4 列）；移动端以 `max-width: 639px` 判定，桌面以 `min-width` 判定。页面级布局：顶部导航 64px + 左侧边栏 240px（折叠 64px）+ 内容自适应 + 可选右面板 320px；阅读容器最大 720px。
+
+## Elevation & Depth
+
+卡片最多一层阴影，浮层用更强的 `shadow-md`，禁止多层叠加。卡片默认 `shadow-sm`（`0 1px 2px rgb(15 23 42 / 8%)`），可点击卡片 hover 时升级 `shadow-md`（`0 8px 24px rgb(15 23 42 / 12%)`）+ 上浮 2px + 描边主色。弹窗遮罩 `rgba(15 23 42 / 48%)`，容器 `shadow-md`，淡入 + 上移 8px、200ms。
+
+## Shapes
+
+圆角三档：`sm 4px`（工具栏按钮、树节点）、`md 8px`（按钮、输入框、面板）、`lg 12px`（卡片、弹窗）；徽标/胶囊用 `999px`。圆角取自 CSS 变量，禁止散落字面量。
+
+## Components
+
+基础组件由 `packages/ui` 提供（button/card/input/textarea/tabs/badge/spinner/modal/toolbar/tree），统一前缀 `sf-`，状态机为 default/hover/active/focus/disabled/loading/selected，焦点可见性为 `outline: 2px solid var(--brand-500); outline-offset: 2px`（禁止 `outline: none` 无替代）。按钮变体 primary/secondary/ghost/danger/text，尺寸 sm/md/lg（高 32/40/48px），默认圆角 8px，一个区域只放一个 primary。输入框默认 8px 圆角、内边距 `8px 12px`，禁止高度 <36px、禁止无 label 裸输入框。卡片内边距 16px（宽松 24px），不嵌套卡片（≤1 层）。标签/徽标高 20px、字号 12px、圆角 4px，同一行 ≤3 个。弹窗宽 480px（默认）/640px（宽），必须带标题，破坏性弹窗必须有取消 + 确认（danger）。图标线性描边 1.5px、圆角端点，尺寸 16/20/24/32/48px，功能图标必须配 aria-label、装饰性图标 `aria-hidden="true"`，禁止 emoji 代替系统图标。
+
+## Do's and Don'ts
+
+- **Do**：所有间距/尺寸/颜色/圆角/阴影/字号取自 `packages/design-tokens` 的 CSS 变量，禁止散落字面量。
+- **Do**：任何可交互元素必须保留可见 focus 态；正文文本对比度 ≥ 4.5:1（WCAG AA），大号文本 ≥ 3:1。
+- **Do**：新颜色必须同时定义 `:root` 与 `[data-theme="dark"]`。
+- **Don't**：禁用高饱和大红/亮绿大面积铺底，语义色仅作状态与强调。
+- **Don't**：禁用无意义渐变背景，渐变仅用于品牌头图、主 CTA、AI 生成区域，普通内容区/卡片/弹窗/表单一律纯色。
+- **Don't**：禁用纯黑 `#000` 文本，用 `text-primary`。
+- **Don't**：禁用小于 12px 正文；正文不用 `vw/vh` 单位（会随窗口抖动）。
+- **Don't**：禁用卡片嵌套卡片、多层阴影叠加；禁用按钮内换行。
+- **Don't**：禁用用彩色 emoji 代替功能图标。
