@@ -16,7 +16,7 @@
   width: min(760px, calc(100vw - 32px));
   max-height: min(84vh, 720px);
   padding: 16px;
-  border-radius: 10px;
+  border-radius: var(--radius-md2);
   background: var(--bg-secondary);
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.3);
 }
@@ -63,7 +63,7 @@
   padding: 10px;
   overflow: auto;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   background: var(--color-surface-sunken, #f8fafc) /* 批次A：有意独立色板，保留未映射 */;
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12px;
@@ -75,7 +75,7 @@
 .chapter-export__warning {
   padding: 8px 10px;
   border: 1px solid var(--btn-accent-bg-active);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   background: var(--color-warning-soft, #fffbeb) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 12px;
 }

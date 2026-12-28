@@ -3,7 +3,7 @@
   margin-top: 24px;
   padding: 20px;
   border: 1px solid #d0d7de;
-  border-radius: 10px;
+  border-radius: var(--radius-md2);
   background: var(--bg-secondary);
 }
 
@@ -75,7 +75,7 @@
 .model-legacy-migration__migrate {
   padding: 4px 10px;
   border: 1px solid #1f883d;
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   background: #1f883d;
   color: var(--text-inverse);
   font-size: 12px;

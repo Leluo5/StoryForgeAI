@@ -45,7 +45,7 @@
   font-size: 12px;
   color: var(--danger-600, #dc2626);
   background: var(--danger-50, #fef2f2);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
 }
 
 .character-growth-panel__warnings {
@@ -55,7 +55,7 @@
   color: var(--warning-700, #b45309);
   background: var(--warning-50, #fffbeb) /* 批次A：有意独立色板，保留未映射 */;
   border: 1px solid var(--warning-200, #fde68a) /* 批次A：有意独立色板，保留未映射 */;
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
 }
 
 .character-growth-panel__warnings p {
@@ -183,7 +183,7 @@
   color: var(--text-primary, #111);
   background: var(--surface, #fff);
   border: 1px solid var(--border, #e5e7eb);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
 }
 
 .character-growth-form__row input:focus-visible,
@@ -214,7 +214,7 @@
   color: var(--text-primary, #111);
   background: var(--surface, #fff);
   border: 1px solid var(--border, #e5e7eb);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   cursor: pointer;
 }
 
@@ -254,7 +254,7 @@
   padding: 16px;
   background: var(--surface, #fff);
   border: 1px solid var(--border, #e5e7eb);
-  border-radius: 10px;
+  border-radius: var(--radius-md2);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
   overflow-wrap: anywhere;
 }

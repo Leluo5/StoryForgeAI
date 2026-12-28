@@ -467,7 +467,7 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 /* 段落定位高亮（D18）：从关联段落跳回正文时标出该段 */
 .editor-pid-highlight {
   background: var(--brand-100); outline: 2px solid var(--brand-500); outline-offset: 1px;
-  border-radius: 2px;
+  border-radius: var(--radius-2xs);
 }
 [data-theme='dark'] .editor-pid-highlight { background: rgba(52, 211, 153, 0.18); }
 
@@ -479,7 +479,7 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 /* 徽标：类型缩写 + 强度点；仅在有钩子时渲染（chapter-tree / 面板共用） */
 .hook-badge {
   display: inline-flex; align-items: center; gap: 3px;
-  padding: 0 4px; border-radius: 3px;
+  padding: 0 4px; border-radius: var(--radius-xs);
   font-size: var(--fs-caption); line-height: 1.5; white-space: nowrap;
   background: var(--brand-100); color: var(--brand-600);
   border: 1px solid var(--brand-200, var(--border-color)) /* 批次A：有意独立色板，保留未映射 */;
@@ -538,7 +538,7 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 /* 作品级钩子视图（右侧面板） */
 .plot-hooks-panel { display: flex; flex-direction: column; gap: var(--sp-2); }
 .hook-checkup { display: flex; flex-wrap: wrap; gap: var(--sp-2); font-size: var(--fs-caption); }
-.hook-checkup__count { padding: 2px 6px; border-radius: 3px; }
+.hook-checkup__count { padding: 2px 6px; border-radius: var(--radius-xs); }
 .hook-checkup__count.is-error { background: var(--danger-100, #fee2e2); color: var(--danger-600, #dc2626); }
 .hook-checkup__count.is-warning { background: var(--warning-100, #fef3c7); color: var(--warning-600, #d97706); }
 .hook-checkup__count.is-info { background: var(--brand-100); color: var(--brand-600); }
@@ -600,7 +600,7 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 .fact-item__meta, .fact-item__status { color: var(--text-secondary); }
 .fact-item__issues { display: flex; gap: 2px; }
 .fact-issue-tag {
-  padding: 0 4px; border-radius: 3px; font-size: var(--fs-caption);
+  padding: 0 4px; border-radius: var(--radius-xs); font-size: var(--fs-caption);
   background: var(--danger-100, #fee2e2); color: var(--danger-600, #dc2626);
 }
 .fact-detail {

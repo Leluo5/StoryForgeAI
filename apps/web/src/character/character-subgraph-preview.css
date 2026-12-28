@@ -5,7 +5,7 @@
   z-index: 26;
   overflow: auto;
   padding: 16px;
-  border-radius: 10px;
+  border-radius: var(--radius-md2);
   border: 1px solid var(--border-secondary, #e5e7eb) /* 批次A：有意独立色板，保留未映射 */;
   background: var(--bg-primary, #ffffff);
   box-shadow: 0 12px 32px rgb(15 23 42 / 24%);
@@ -85,7 +85,7 @@
 
 .character-subgraph-preview__actions button {
   padding: 6px 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   border: 1px solid var(--border-secondary, #e5e7eb) /* 批次A：有意独立色板，保留未映射 */;
   background: var(--bg-primary, #ffffff);
   cursor: pointer;

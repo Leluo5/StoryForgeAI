@@ -79,7 +79,7 @@
 .chapter-outline__tag {
   flex: none;
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: var(--bg-secondary);
   color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 11px;

@@ -35,7 +35,7 @@
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  border-radius: 10px;
+  border-radius: var(--radius-md2);
   background: var(--accent-strong, #3b82f6) /* 批次A：有意独立色板，保留未映射 */;
   color: var(--text-inverse);
   font-size: 12px;
@@ -70,7 +70,7 @@
 .recommend-panel__notice {
   margin: 0;
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   background: var(--bg-warn, #fef9c3) /* 批次A：有意独立色板，保留未映射 */;
   color: var(--text-warn, #854d0e) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 12px;
@@ -241,7 +241,7 @@
   flex-direction: column;
   gap: 4px;
   padding: 6px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   background: var(--bg-subtle, #f7f8fa) /* 批次A：有意独立色板，保留未映射 */;
 }
 .recommend-card__reason-primary {

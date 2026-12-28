@@ -88,7 +88,7 @@
 .editor-find-bar__confirm {
   padding: 8px;
   border: 1px solid var(--color-border-subtle, #cbd5e1) /* 批次A：有意独立色板，保留未映射 */;
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   background: var(--bg-secondary);
 }
 

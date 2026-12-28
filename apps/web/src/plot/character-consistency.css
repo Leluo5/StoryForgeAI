@@ -48,7 +48,7 @@
 .character-consistency__findings > li {
   padding: 8px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
 }
 
 .character-consistency__findings > li[data-severity='P1'] {
@@ -78,7 +78,7 @@
 
 .character-consistency__excerpt mark {
   padding: 0 2px;
-  border-radius: 2px;
+  border-radius: var(--radius-2xs);
   background: var(--color-find-active-bg, #ffb648) /* 批次A：有意独立色板，保留未映射 */;
   color: inherit;
 }

@@ -16,6 +16,8 @@
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
   --sp-5: 24px; --sp-6: 32px; --sp-7: 48px; --sp-8: 64px;
   --radius-sm: 4px; --radius-md: 8px; --radius-lg: 12px;
+  /* 非栅格圆角（有意设计值，不在 4px 栅格体系内，供既有组件引用保持零视觉变化） */
+  --radius-2xs: 2px; --radius-xs: 3px; --radius-5px: 5px; --radius-sm2: 6px; --radius-9px: 9px; --radius-md2: 10px;
   --shadow-sm: 0 1px 2px rgb(15 23 42 / 8%); --shadow-md: 0 8px 24px rgb(15 23 42 / 12%);
   /* 辅助色（创作域识别）：紫罗兰为辅助强调，对应设计规范 2.2 */
   --accent-500: #7C3AED; --accent-600: #6D28D9; --accent-100: #F3E8FF; --accent-50: #FAF5FF;

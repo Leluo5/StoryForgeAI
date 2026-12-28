@@ -101,7 +101,7 @@
   flex: none;
   padding: 0 var(--sp-1);
   border: 1px solid var(--border-color);
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   color: var(--text-tertiary);
   font-size: var(--fs-caption);
   font-family: var(--font-mono, monospace);

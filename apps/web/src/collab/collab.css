@@ -7,7 +7,7 @@
 
 .collab-card {
   border: 1px solid var(--border-color, #e2e2e2);
-  border-radius: 10px;
+  border-radius: var(--radius-md2);
   padding: 14px 16px;
   background: var(--card-bg, #fff);
   display: flex;
@@ -48,7 +48,7 @@
 .collab-textarea {
   width: 100%;
   border: 1px solid var(--border-color, #d9d9d9);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   padding: 7px 9px;
   font-size: 13px;
   background: var(--input-bg, #fff);
@@ -84,7 +84,7 @@
 .collab-btn {
   padding: 7px 14px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   background: var(--accent, #1f6feb);
   color: var(--text-inverse);
   font-size: 13px;
@@ -183,7 +183,7 @@
 .collab-tag {
   font-size: 11px;
   padding: 2px 7px;
-  border-radius: 10px;
+  border-radius: var(--radius-md2);
   background: var(--accent-soft, #e6f0ff) /* 批次A：有意独立色板，保留未映射 */;
   color: var(--accent, #1f6feb);
 }

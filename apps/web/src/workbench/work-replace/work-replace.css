@@ -17,7 +17,7 @@
   max-height: min(88vh, 760px);
   padding: 16px;
   overflow: auto;
-  border-radius: 10px;
+  border-radius: var(--radius-md2);
   background: var(--bg-secondary);
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.32);
 }
@@ -46,7 +46,7 @@
   gap: 6px;
   padding: 8px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
 }
 
 .work-replace__form > label {
@@ -99,7 +99,7 @@
 .work-replace__chapters > li {
   padding: 6px 8px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
 }
 
 .work-replace__chapter-head {
@@ -130,7 +130,7 @@
 .work-replace__result {
   padding: 8px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   font-size: 12px;
 }
 

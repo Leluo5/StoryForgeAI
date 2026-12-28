@@ -74,7 +74,7 @@
   position: absolute;
   width: 180px;
   height: 110px;
-  border-radius: 10px;
+  border-radius: var(--radius-md2);
   background: var(--surface, #fff);
   border: 1px solid var(--border, #e5e7eb);
   box-shadow: 0 2px 6px rgba(0,0,0,0.08);
@@ -165,7 +165,7 @@
   padding: 4px 10px;
   font-size: 12px;
   border: 1px solid var(--border, #e5e7eb);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   background: var(--surface, #fff);
   color: var(--text-primary, #111);
   cursor: pointer;
@@ -185,7 +185,7 @@
   padding: 4px 8px;
   font-size: 12px;
   border: 1px solid var(--border, #e5e7eb);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   background: var(--surface, #fff);
   color: var(--text-primary, #111);
 }
@@ -502,7 +502,7 @@
   background: transparent;
   color: inherit;
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   cursor: pointer;
 }
 
@@ -543,7 +543,7 @@
   z-index: 26;
   overflow: auto;
   padding: 16px;
-  border-radius: 10px;
+  border-radius: var(--radius-md2);
   border: 1px solid var(--border-secondary, #e5e7eb) /* 批次A：有意独立色板，保留未映射 */;
   background: var(--bg-primary, #ffffff);
   box-shadow: 0 12px 32px rgb(15 23 42 / 24%);
@@ -633,7 +633,7 @@
   padding: 4px 8px;
   font-size: 12px;
   border: 1px solid var(--border, #e5e7eb);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   background: var(--surface, #fff);
   color: var(--text-primary, #111);
 }
@@ -650,7 +650,7 @@
   padding: 4px 10px;
   font-size: 12px;
   border: 1px solid var(--border, #e5e7eb);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   background: var(--surface, #fff);
   color: var(--text-primary, #111);
   cursor: pointer;
@@ -696,7 +696,7 @@
   z-index: 20;
   overflow: auto;
   padding: 16px;
-  border-radius: 10px;
+  border-radius: var(--radius-md2);
   border: 1px solid var(--border-secondary, #e5e7eb) /* 批次A：有意独立色板，保留未映射 */;
   background: var(--bg-primary, #ffffff);
   box-shadow: 0 12px 32px rgb(15 23 42 / 24%);
@@ -738,7 +738,7 @@
   z-index: 25;
   overflow: auto;
   padding: 16px;
-  border-radius: 10px;
+  border-radius: var(--radius-md2);
   border: 1px solid var(--border-secondary, #e5e7eb) /* 批次A：有意独立色板，保留未映射 */;
   background: var(--bg-primary, #ffffff);
   box-shadow: 0 12px 32px rgb(15 23 42 / 24%);
@@ -774,7 +774,7 @@
   padding: 4px 8px;
   font-size: 12px;
   border: 1px solid var(--border, #e5e7eb);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   background: var(--surface, #fff);
   color: var(--text-primary, #111);
 }
@@ -800,7 +800,7 @@
   padding: 6px 12px;
   font-size: 12px;
   border: 1px solid var(--border, #e5e7eb);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   background: var(--surface, #fff);
   color: var(--text-primary, #111);
   cursor: pointer;
@@ -825,7 +825,7 @@
   padding: 6px 8px;
   font-size: 12px;
   border: 1px solid var(--border, #e5e7eb);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   background: var(--surface, #fff);
 }
 
@@ -872,7 +872,7 @@
   padding: 2px 8px;
   font-size: 12px;
   border: 1px solid var(--border, #e5e7eb);
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   background: var(--surface, #fff);
   color: var(--text-primary, #111);
   cursor: pointer;

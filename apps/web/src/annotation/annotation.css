@@ -10,7 +10,7 @@
   min-width: 20px;
   height: 18px;
   border: 1px solid var(--color-border, #d8dde6) /* 批次A：有意独立色板，保留未映射 */;
-  border-radius: 9px;
+  border-radius: var(--radius-9px);
   background: var(--color-surface-muted, #f4f6fa) /* 批次A：有意独立色板，保留未映射 */;
   color: var(--color-text-secondary, #4a5568) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 11px;
@@ -89,7 +89,7 @@
 .annotation-panel__filters button {
   padding: 2px 8px;
   border: 1px solid var(--color-border, #d8dde6) /* 批次A：有意独立色板，保留未映射 */;
-  border-radius: 10px;
+  border-radius: var(--radius-md2);
   background: transparent;
   color: var(--color-text-secondary, #4a5568) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 12px;
@@ -134,7 +134,7 @@
 
 .annotation-panel__item {
   border: 1px solid var(--color-border, #d8dde6) /* 批次A：有意独立色板，保留未映射 */;
-  border-radius: 6px;
+  border-radius: var(--radius-sm2);
   padding: 6px 8px;
   background: var(--bg-secondary);
 }
