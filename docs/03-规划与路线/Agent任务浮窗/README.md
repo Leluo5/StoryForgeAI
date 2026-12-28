@@ -1,6 +1,6 @@
 # Agent 任务浮窗 · 文档索引
 
-> 版本：v1.4 · 状态：需求已确认、技术方案已定稿、P0/P1 代码完成待 CI 复核、P3 前端基础层已落地（2026-12-28）
+> 版本：v1.5 · 状态：需求已确认、技术方案已定稿、P0/P1/P2 代码完成待 CI 复核、P3 前端基础层已落地（2026-12-28）
 > 基线：`main` @ `c3eb130`（2026-12-28）
 > 类型：规划与路线
 > 关联：[文档中心](../../README.md)、[模型配置中心](../模型配置中心/README.md)、[AI 与 Agent 平台规格闭环规划方案](../AI与Agent平台-规格闭环规划方案.md)
@@ -16,8 +16,8 @@ Agent 任务浮窗是现有 AI 任务面板的统一替代交互层：作者从�
 | 文档 | 内容 | 状态 |
 | --- | --- | --- |
 | [01-需求澄清](./01-需求澄清.md) | 定位、范围、浮窗交互、通道路由、回退、候选、验收标准 | 已确认 |
-| [02-技术方案](./02-技术方案.md) | 会话数据模型、状态机、平台/模型通道路由、候选与执行器桥接、前端、接口与迁移 | 已定稿（v1.2） |
-| [03-任务规划](./03-任务规划.md) | P0–P4 共 22 个任务、依赖、落点、完成标准、风险与文档同步 | 已规划（P0/P1 代码完成，待 CI 数据库与 Redis 用例） |
+| [02-技术方案](./02-技术方案.md) | 会话数据模型、状态机、平台/模型通道路由、候选与执行器桥接、前端、接口与迁移 | 已定稿（v1.3） |
+| [03-任务规划](./03-任务规划.md) | P0–P4 共 22 个任务、依赖、落点、完成标准、风险与文档同步 | 已规划（P0/P1/P2 代码完成，待 CI 数据库与 Redis 用例） |
 
 ## 三、已确认关键决策
 
@@ -38,7 +38,7 @@ Agent 任务浮窗是现有 AI 任务面板的统一替代交互层：作者从�
 - 需求与边界：先读 [01-需求澄清](./01-需求澄清.md)，重点确认平台/模型通道边界与专用任务回退后果。
 - 技术依赖：模型配置中心 P0–P4 已交付，提供模型绑定解析与 cURL 模型通道；P1 已在其上落地平台通道多轮会话适配、限额错误分类、通道路由、模型通道与轮次队列/执行器。
 - 实施顺序：P0（数据模型/契约/服务骨架）→ P1（通道路由与平台/模型适配）→ P2（生成任务与专用任务候选）→ P3（浮窗宿主与入口）→ P4（开关、旧面板灰度与恢复验收）；逐任务说明见 [03-任务规划](./03-任务规划.md)。
-- 现状：P0 已落地四表（`agent_task_sessions` / `agent_task_messages` / `agent_task_candidates` / `agent_task_events`）、契约与事件/会话服务骨架；P1 已落地 `invokeTurn` 多轮平台通道、平台错误分类（仅 `PLATFORM_USAGE_LIMITED` 回退）、`AgentChannelRouter`、模型通道（cURL/Provider）与独立轮次队列执行器（Worker 已在 `main.ts`/`worker.ts` 启动）；数据库与 Redis 消费用例待 CI 复核，真实平台联调留预发；现有 AI 任务面板分散在各入口，工作台由 `apps/web/src/ai/ai-task-panel.tsx` 承载。
+- 现状：P0 已落地四表（`agent_task_sessions` / `agent_task_messages` / `agent_task_candidates` / `agent_task_events`）、契约与事件/会话服务骨架；P1 已落地 `invokeTurn` 多轮平台通道、平台错误分类（仅 `PLATFORM_USAGE_LIMITED` 回退）、`AgentChannelRouter`、模型通道（cURL/Provider）与独立轮次队列执行器（Worker 已在 `main.ts`/`worker.ts` 启动）；P2 已落地生成任务适配器（`chapter`/`editor`/`plot`/`character`，convert/rerun）、四类专用任务草案 Schema、既有执行器桥接、生成载体写入、候选确认幂等与审计（模型通道确认标注 `AGENT_SPECIALIZED_NOT_EXECUTED` 且不调用原执行器）；数据库、Redis 消费与真实平台/执行器联调用例待 CI/预发复核；现有 AI 任务面板分散在各入口，工作台由 `apps/web/src/ai/ai-task-panel.tsx` 承载。
 
 ## 五、评审记录
 
@@ -49,3 +49,4 @@ Agent 任务浮窗是现有 AI 任务面板的统一替代交互层：作者从�
 | 2026-12-28 | 维护人（自评） | P0 代码落地：四表迁移 + 四实体、契约 14 例单测、事件/会话服务骨架与数据库级测试；`pnpm --filter @storyforge/contracts test` 647 例与 `pnpm --filter @storyforge/api typecheck` 本地通过 | v1.2；数据库用例交 CI 覆盖，P1 待规划实施 |
 | 2026-12-28 | 维护人（自评） | 按 ui-skills 路由加载 `emilkowalski/emil-design-eng`，落地 P3 前端基础层：客户端、窗口 store、宿主与窗口内容区（挂 `app.tsx`）；`agent-task-window.test.tsx` 9 例与 Web typecheck 通过 | v1.3；P3-4 入口适配、P3-5 恢复入口与 P1/P2 真实后端联调待后续 |
 | 2026-12-28 | 维护人（自评） | 落地 P1：平台 `invokeTurn` 多轮会话 + 错误分类（含 `MODEL_PROVIDER_ERROR`）、通道路由、模型通道与轮次队列/执行器；新增 50 例纯单测与既有 collab 通道 19 例通过，contracts 647 例、api/web typecheck 通过 | v1.4；02 技术方案同步 v1.2；数据库/Redis 用例与真实平台联调交 CI/预发，下一步 P2 |
+| 2026-12-28 | 维护人（自评） | 落地 P2：生成任务适配器与 convert/rerun、四类专用任务草案 Schema、既有执行器桥接（角色资料/工作流运行/角色建图/知识库 Job）、生成载体写入（修订集/AI 任务）、候选确认幂等与审计；新增 API 纯单测 26 例与契约草案单测 6 例，P1 50 例回归通过，contracts 构建与 api/web typecheck 通过 | v1.5；02 技术方案同步 v1.3（§6.4）；数据库落库、并发确认幂等与真实执行器联调交 CI/预发，下一步 P3 剩余入口/恢复与 P4 |

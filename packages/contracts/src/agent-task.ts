@@ -351,3 +351,100 @@ export const listAgentTaskEventsResponseSchema = z.object({
   events: z.array(agentTaskEventSchema)
 });
 export type ListAgentTaskEventsResponse = z.infer<typeof listAgentTaskEventsResponseSchema>;
+
+// ───────────────────────────── P2：候选载荷与专用任务草案 Schema ─────────────────────────────
+// 生成任务候选载荷（adapter 转换结果；确认后写入既有 AI 任务/修订候选载体）
+export const generationCandidatePayloadSchema = z
+  .object({
+    scope: z.enum(AGENT_TASK_GENERATION_SCOPES),
+    content: z.string().trim().min(1),
+    channel_at_generation: agentTaskChannelSchema,
+    source_message_id: uuid,
+    source_turn_no: z.number().int().positive(),
+    // editor 选区候选：确认时据此生成 replace 步骤（不伪造选区则不携带）
+    editor_selection: z
+      .object({
+        from: z.number().int().nonnegative(),
+        to: z.number().int().nonnegative(),
+        kind: z.enum(['insert', 'replace'])
+      })
+      .optional()
+  })
+  .passthrough();
+export type GenerationCandidatePayload = z.infer<typeof generationCandidatePayloadSchema>;
+
+// 专用任务草案：按 scope 注册，字段与既有执行器入参对齐；校验失败不创建可确认候选
+export const agentRoleProfileDraftSchema = z
+  .object({
+    character_id: uuid,
+    fields: z.array(z.enum(['identity', 'personality', 'experience'])).min(2).max(3),
+    instruction: z.string().trim().min(1).max(500)
+  })
+  .strict();
+export type AgentRoleProfileDraft = z.infer<typeof agentRoleProfileDraftSchema>;
+
+export const agentWorkflowRunDraftSchema = z
+  .object({
+    workflow_id: uuid,
+    parameters: z.record(z.unknown()).default({}),
+    idempotency_key: z.string().trim().min(1).max(128).optional()
+  })
+  .strict();
+export type AgentWorkflowRunDraft = z.infer<typeof agentWorkflowRunDraftSchema>;
+
+export const agentCharacterMapDraftSchema = z
+  .object({
+    // 缺省时确认使用会话 work_id；两者都缺失则拒绝
+    work_id: uuid.optional(),
+    character_ids: z.array(uuid).max(100).optional(),
+    instruction: z.string().trim().max(500).optional(),
+    parameters: z.record(z.unknown()).default({})
+  })
+  .strict();
+export type AgentCharacterMapDraft = z.infer<typeof agentCharacterMapDraftSchema>;
+
+export const agentKnowledgeJobDraftSchema = z
+  .object({
+    job_kind: z.string().trim().min(1).max(64),
+    library_scope: z.enum(['global', 'work']).default('work'),
+    work_id: uuid.nullable().optional(),
+    entry_id: uuid.nullable().optional(),
+    entry_ids: z.array(uuid).max(100).optional(),
+    instruction: z.string().trim().max(1000).optional(),
+    idempotency_key: z.string().trim().min(1).max(128).optional()
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.library_scope === 'work' && !value.work_id) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: '作品级知识库 Job 需要 work_id',
+        path: ['work_id']
+      });
+    }
+  });
+export type AgentKnowledgeJobDraft = z.infer<typeof agentKnowledgeJobDraftSchema>;
+
+export const AGENT_SPECIALIZED_DRAFT_SCHEMAS = {
+  role_profile: agentRoleProfileDraftSchema,
+  workflow_run: agentWorkflowRunDraftSchema,
+  character_map: agentCharacterMapDraftSchema,
+  knowledge_job: agentKnowledgeJobDraftSchema
+} as const;
+
+export type AgentSpecializedDraftScope = keyof typeof AGENT_SPECIALIZED_DRAFT_SCHEMAS;
+
+export function getSpecializedDraftSchema(scope: AgentTaskScope) {
+  return (AGENT_SPECIALIZED_DRAFT_SCHEMAS as Record<string, z.ZodTypeAny>)[scope] ?? null;
+}
+
+// 专用任务候选载荷：草案本体 + 生成通道与「原专用任务未执行」标记
+export const specializedDraftCandidatePayloadSchema = z
+  .object({
+    draft: z.record(z.unknown()),
+    channel_at_generation: agentTaskChannelSchema,
+    not_executed: z.boolean().default(false),
+    not_executed_code: z.literal(AGENT_TASK_ERROR_CODES.SPECIALIZED_NOT_EXECUTED).optional()
+  })
+  .strict();
+export type SpecializedDraftCandidatePayload = z.infer<typeof specializedDraftCandidatePayloadSchema>;
