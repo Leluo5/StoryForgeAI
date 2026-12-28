@@ -9,6 +9,7 @@ import {
 import { retryAiTask } from '../ai/ai-client';
 import type { CharacterClient } from './character-client';
 import { characterErrorMessage } from './character-state';
+import { describeEntryLaunchFailure, launchAgentTaskEntry } from '../agent-task/agent-task-entry-adapter';
 import './character-map-ai.css';
 
 // M4-T8 AI 建图：发起建图 → 轮询任务状态 → 成功刷新版图 / 失败重试 / 长耗时兜底
@@ -181,6 +182,20 @@ export function CharacterMapAi(props: Props): JSX.Element | null {
     if (busy) return;
     if (characters.length < 2) {
       setError('至少需要 2 个角色才能建图');
+      return;
+    }
+    // P3-4：开关开启时建图任务打开浮窗（专用任务草案走角色建图执行器），不调用旧 character-map 接口
+    const launch = await launchAgentTaskEntry({
+      scope: 'character_map',
+      entry: 'character',
+      title: '角色建图 · 角色',
+      workId,
+      context: { work_id: workId, character_ids: characters.map((item) => item.id) },
+      prefillMessage: '请为当前作品的角色建立关系版图。'
+    });
+    if (launch.opened) return;
+    if (launch.reason !== 'disabled') {
+      setError(describeEntryLaunchFailure(launch));
       return;
     }
     setBusy(true);

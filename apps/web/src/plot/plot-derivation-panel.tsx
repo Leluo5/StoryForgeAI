@@ -6,6 +6,7 @@ import { plotClient, type PlotClient, type PlotSessionDetail } from './plot-clie
 import { PlotCharacterPicker } from './plot-character-picker';
 import { PlotForkSection } from './plot-fork-section';
 import { plotErrorMessage, usePlotStore } from './plot-state';
+import { describeEntryLaunchFailure, launchAgentTaskEntry } from '../agent-task/agent-task-entry-adapter';
 
 interface Props {
   workId: string;
@@ -167,6 +168,30 @@ export function PlotDerivationPanel({
     }
     if (named.length === 0 && characterRefs.length === 0) {
       setError('至少选择或录入 1 个参与角色');
+      return;
+    }
+    // P3-4：开关开启时剧情推衍打开浮窗（预填设定上下文与指令），不调用旧 derivation 接口
+    const launch = await launchAgentTaskEntry({
+      scope: 'plot',
+      entry: 'plot',
+      title: '剧情推演 · 剧情',
+      workId,
+      context: {
+        work_id: workId,
+        node_id: node.id,
+        place: place.trim(),
+        background: background.trim(),
+        time_node: timeNode.trim() || null,
+        premise_node_ids: premiseIds,
+        related_node_ids: relatedIds,
+        characters: named.map((item) => ({ name: item.name.trim(), description: item.description.trim() })),
+        character_refs: characterRefs
+      },
+      prefillMessage: `请基于以下设定推演下一步剧情：\n场所：${place.trim()}\n背景：${background.trim()}`
+    });
+    if (launch.opened) return;
+    if (launch.reason !== 'disabled') {
+      setError(describeEntryLaunchFailure(launch));
       return;
     }
     setBusy(true);

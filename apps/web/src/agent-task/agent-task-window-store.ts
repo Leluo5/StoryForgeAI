@@ -8,6 +8,8 @@ import type {
   AgentTaskScope
 } from '@storyforge/contracts';
 
+/** 窗口预填信息：既用于新任务草稿，也用于从任务记录恢复既有会话（P3-5） */
+
 // 浮窗窗口状态（P3-2）：模块级 store，组件外也可直接 openAgentTaskWindow 打开窗口
 // （应用壳层只挂一次 <AgentTaskWindowHost />）。不持久化 prompt 正文与凭据。
 
@@ -29,6 +31,12 @@ export interface OpenAgentTaskWindowInput {
   context?: Record<string, unknown>;
   prefillMessage?: string;
   channel?: AgentTaskChannel;
+  /** 恢复已有会话时传入；缺省为未发送的新任务草稿 */
+  sessionId?: string | null;
+  agentLocked?: boolean;
+  channelSource?: AgentTaskChannelSource;
+  messages?: AgentTaskMessage[];
+  candidates?: AgentTaskCandidate[];
 }
 
 export interface AgentTaskWindowState {
@@ -90,7 +98,7 @@ export function openAgentTaskWindow(input: OpenAgentTaskWindowInput): string {
   const channel = input.channel ?? 'platform';
   const next: AgentTaskWindowState = {
     id,
-    sessionId: null,
+    sessionId: input.sessionId ?? null,
     scope: input.scope,
     entry: input.entry,
     title: input.title,
@@ -99,15 +107,15 @@ export function openAgentTaskWindow(input: OpenAgentTaskWindowInput): string {
     agentId: input.agentId,
     agentName: input.agentName,
     availableAgents: input.availableAgents ?? [],
-    agentLocked: false,
+    agentLocked: input.agentLocked ?? false,
     channel,
-    channelSource: channel === 'model' ? 'manual_model' : 'default_platform',
+    channelSource: input.channelSource ?? (channel === 'model' ? 'manual_model' : 'default_platform'),
     context: input.context ?? {},
     contextEditing: false,
     contextDraft: JSON.stringify(input.context ?? {}, null, 2),
     draftMessage: input.prefillMessage ?? '',
-    messages: [],
-    candidates: [],
+    messages: input.messages ?? [],
+    candidates: input.candidates ?? [],
     busy: false,
     error: '',
     minimized: false

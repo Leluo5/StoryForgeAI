@@ -160,6 +160,8 @@ describe('readAllFeatureFlags', () => {
       'plot.diffMerge': false,
       // D-4=A：自动建树草稿抽屉（纯前端键）默认关
       'plot.generationDrafts': false,
+      // P4-1：Agent 任务浮窗默认关（与后端 AGENT_TASK_WINDOW dual）
+      'agent.taskWindow': false,
       // W22：选区菜单四项独立开关默认关
       'editor.selectionSemantic': false,
       'editor.selectionEntity': false,
@@ -179,6 +181,15 @@ describe('readAllFeatureFlags', () => {
       'editor.workReplace': false,
       // M3c-12 T01：命令面板开关默认关（palette.enabled，G1 前不开）
     });
+  });
+
+  it('P4-1：agent.taskWindow 默认关，可被服务端生效快照覆盖（dual）', () => {
+    expect(DEFAULT_FEATURE_FLAGS['agent.taskWindow']).toBe(false);
+    expect(readAllFeatureFlags(storage({}))['agent.taskWindow']).toBe(false);
+    expect(readFeatureFlag('agent.taskWindow', storage({ 'agent.taskWindow': '1' }))).toBe(true);
+    setServerFeatureFlagSnapshot({ 'agent.taskWindow': true });
+    expect(readFeatureFlag('agent.taskWindow', storage({}))).toBe(true);
+    setServerFeatureFlagSnapshot(null);
   });
 
   it('W22：选区菜单四项开关默认全关且快照含全部 key', () => {

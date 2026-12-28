@@ -133,8 +133,9 @@ import { useChapterAnnotations } from '../annotation/annotation-state';
 import { AnnotationPanel } from '../annotation/annotation-panel';
 import { findParagraphPosition } from '../annotation/annotation-index';
 import { TodoPanel } from '../revision/todo-panel';
-import { AiTaskPanel } from '../ai/ai-task-panel';
 import { createAiTask } from '../ai/ai-client';
+import { AgentTaskEntrySwitch } from '../agent-task/agent-task-entry-switch';
+import { describeEntryLaunchFailure, launchAgentTaskEntry } from '../agent-task/agent-task-entry-adapter';
 import { GenerationBar } from './generation-bar';
 // M3c-13 A-4：生成态条带（右栏页签条上方一行，生成面板可见时让位）
 import { GenerationStrip } from './generation-strip';
@@ -1269,6 +1270,27 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     } catch {
       injection = null;
     }
+    // P3-4：开关开启时知识注入确认也走浮窗（同一触发不双请求）；关闭时保持旧 createAiTask
+    const launch = await launchAgentTaskEntry({
+      scope: 'chapter',
+      entry: 'workbench',
+      title: '章节续写 · 知识注入',
+      workId,
+      chapterId,
+      context: {
+        work_id: workId,
+        chapter_id: chapterId,
+        entry_ids: entryIds,
+        ...(injection ? { knowledge_injection: injection } : {})
+      },
+      prefillMessage: '请结合已选知识条目续写当前章节。'
+    });
+    if (launch.opened) return;
+    if (launch.reason !== 'disabled') {
+      const message = describeEntryLaunchFailure(launch);
+      if (message) showToast(message, { durationMs: 3000 });
+      return;
+    }
     await createAiTask(workId, chapterId, {
       tool: 'continue',
       input_summary: {
@@ -2094,7 +2116,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       </section>;
     } else if (currentPanel === 'ai') {
       body = <section role="tabpanel" aria-label="生成">
-        <AiTaskPanel workId={workId} chapterId={chapterId} />
+        <AgentTaskEntrySwitch workId={workId} chapterId={chapterId} />
       </section>;
     } else if (currentPanel === 'pending') {
       body = <PendingPanel
@@ -2559,7 +2581,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         {/* 创作工具独立中央视图：由 header「创作工具」按钮进入（tools 页签），独立展示 AI 创作面板 */}
         <div hidden={currentTab !== 'tools'}>
           <section role="tabpanel" aria-label="创作工具">
-            <AiTaskPanel workId={workId} chapterId={chapterId} />
+            <AgentTaskEntrySwitch workId={workId} chapterId={chapterId} />
             {/* W20 T01：Agent 管理不再占右栏，随中央「创作工具」页签展示 */}
             <AgentPanel />
             {/* T3.2：作品级 Agent 工作台（provision / 分组树 / 角色进度 / 工具开关），门控 COLLAB_AGENT */}

@@ -54,6 +54,15 @@ export function AgentTaskWindowHost() {
     },
     []
   );
+  // P3-5：从任务记录恢复的窗口已有 sessionId，同样接上事件流（不重新创建会话）
+  useEffect(() => {
+    for (const task of windows) {
+      if (task.sessionId && !streamsRef.current.has(task.id)) {
+        ensureStream(task.id, task.sessionId);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [windows]);
 
   async function refresh(windowId: string, sessionId: string): Promise<void> {
     try {

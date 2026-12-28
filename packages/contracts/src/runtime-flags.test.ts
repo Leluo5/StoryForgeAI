@@ -54,6 +54,14 @@ describe('RUNTIME_FLAG_BINDINGS 不变量', () => {
     expect(isRuntimeFlagEnvKey('plot.foreshadow')).toBe(false);
   });
 
+  it('AGENT_TASK_WINDOW ↔ agent.taskWindow 按 dual 成对登记且非敏感（P4-1）', () => {
+    const binding = getRuntimeFlagBindingByEnvKey('AGENT_TASK_WINDOW');
+    expect(binding).toMatchObject({ webFlag: 'agent.taskWindow', kind: 'dual' });
+    expect(binding?.sensitive).toBeUndefined();
+    expect(getRuntimeFlagBindingByWebFlag('agent.taskWindow')).toMatchObject({ envKey: 'AGENT_TASK_WINDOW' });
+    expect(RUNTIME_FLAG_SENSITIVE_KEYS).not.toContain('AGENT_TASK_WINDOW');
+  });
+
   it('web-only 不参与服务端 resolve，且不得标敏感', () => {
     const webOnly = bindings.filter((binding) => binding.kind === 'web-only');
     expect(webOnly.length).toBeGreaterThan(0);

@@ -583,6 +583,13 @@ const envSchema = z.object({
         : value === 'true' || value === true,
     z.boolean()
   ),
+  // AGENT_TASK_WINDOW：Agent 任务浮窗（P4-1），默认关闭（所有环境）；与前端 agent.taskWindow dual 绑定。
+  // 关闭态：新会话写接口 404 + AGENT_TASK_WINDOW_DISABLED，旧记录只读保留；开启态：入口走浮窗。
+  AGENT_TASK_WINDOW: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   // MODEL_CONFIG_CENTER：模型配置中心 P2 的统一模型绑定入口（模型页/作品/Agent/工作流/知识库库务）。
   // 默认关（生产）：关闭时界面不出「默认与覆盖」入口，保持既有解析路径；测试环境默认开便于 e2e 覆盖。
   MODEL_CONFIG_CENTER: z.preprocess(

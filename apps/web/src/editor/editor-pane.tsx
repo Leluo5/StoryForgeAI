@@ -42,6 +42,7 @@ import { EditorToolbar, type ToolbarAction } from './toolbar/editor-toolbar';
 import { useToolbarCollapse } from './toolbar/use-toolbar-collapse';
 import { FindBar, replaceDisabledReason, type FindBarSnapshot } from './find/find-bar';
 import { showToast } from './lib/toast';
+import { describeEntryLaunchFailure, launchAgentTaskEntry } from '../agent-task/agent-task-entry-adapter';
 import { PasteSanitizeDialog } from './paste/paste-sanitize-dialog';
 import type { PastePayload } from './paste/paste-sanitize';
 import { useCharacterDirectory } from '../character/use-character-directory';
@@ -299,6 +300,36 @@ export function EditorPane({
   // 命令层快照 → 契约请求；成功后记录装饰定位坐标（失败由下方 effect 统一提示并清理）
   const startAiTask = useCallback(async (input: AiSelectionTaskInput): Promise<boolean> => {
     if (!menu) return false;
+    // P3-4：agent.taskWindow 开启时打开浮窗并预填选区指令/上下文，不调用旧 selection-tasks 接口
+    const launch = await launchAgentTaskEntry({
+      scope: 'editor',
+      entry: 'editor',
+      title: '选区改写 · 编辑器',
+      workId: menu.workId,
+      chapterId: menu.chapterId,
+      context: {
+        work_id: menu.workId,
+        chapter_id: menu.chapterId,
+        selection_text: input.selectionText,
+        selection: {
+          from: input.from,
+          to: input.to,
+          mode: input.mode,
+          base_version: input.baseVersion
+        },
+        ...(input.tone !== undefined ? { tone: input.tone } : {}),
+        ...(input.ratio !== undefined ? { ratio: input.ratio } : {}),
+        ...(input.windowBefore !== undefined ? { window_before: input.windowBefore } : {}),
+        ...(input.windowAfter !== undefined ? { window_after: input.windowAfter } : {})
+      },
+      prefillMessage: `请对当前选区执行「${input.mode}」处理：\n${input.selectionText}`
+    });
+    if (launch.opened) return true;
+    if (launch.reason !== 'disabled') {
+      const message = describeEntryLaunchFailure(launch);
+      if (message) menu.showToast(message, { durationMs: 3000 });
+      return false;
+    }
     const request: StartSelectionTaskInput = {
       work_id: menu.workId,
       chapter_id: menu.chapterId,

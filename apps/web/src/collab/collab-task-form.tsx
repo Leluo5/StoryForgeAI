@@ -2,6 +2,7 @@ import { useCallback, useState, type JSX } from 'react';
 import type { CollabRoleField } from '@storyforge/contracts';
 import type { CollabClient, CreateRoleProfileTaskResult } from './collab-client';
 import { collabErrorMessage } from './collab-state';
+import { describeEntryLaunchFailure, launchAgentTaskEntry } from '../agent-task/agent-task-entry-adapter';
 import './collab.css';
 
 const FIELD_OPTIONS: { value: CollabRoleField; label: string }[] = [
@@ -36,6 +37,23 @@ export function CollabTaskForm({ workId, client, characterId, whitelistFields, o
     setSubmitting(true);
     setError('');
     try {
+      // P3-4：开关开启时角色资料任务打开浮窗（预填指令与范围），不调用旧协同任务接口
+      const launch = await launchAgentTaskEntry({
+        scope: 'role_profile',
+        entry: 'character',
+        title: '角色资料 · 角色',
+        workId,
+        context: { work_id: workId, character_id: characterId, fields },
+        prefillMessage: instruction.trim()
+      });
+      if (launch.opened) {
+        setInstruction('');
+        return;
+      }
+      if (launch.reason !== 'disabled') {
+        setError(describeEntryLaunchFailure(launch));
+        return;
+      }
       const result = await client.createRoleProfileTask(workId, {
         character_id: characterId,
         fields,

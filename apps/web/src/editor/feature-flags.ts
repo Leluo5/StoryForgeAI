@@ -86,6 +86,9 @@ export type FeatureFlagKey =
   | 'plot.diffMerge'
   // D-4=A：自动建树草稿抽屉（纯前端键，默认关闭）
   | 'plot.generationDrafts'
+  // P4-1：Agent 任务浮窗（默认关闭；与后端 AGENT_TASK_WINDOW dual 绑定）
+  // 关闭：入口保持旧 AI 任务面板；开启：入口打开浮窗并隐藏旧面板入口
+  | 'agent.taskWindow'
   // W22 选区菜单 P1/P2 四项独立开关（默认关闭；关闭时菜单与实现前一致，D12 回滚口径）
   | 'editor.selectionSemantic'
   | 'editor.selectionEntity'
@@ -156,6 +159,8 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'plot.diffMerge': false,
   // D-4=A：自动建树草稿抽屉默认关闭（关闭时不渲染入口、零请求）
   'plot.generationDrafts': false,
+  // P4-1：Agent 任务浮窗默认关闭（关闭时入口保持旧 AI 任务面板）
+  'agent.taskWindow': false,
   // W22：语义化 / 实体联动 / 粒度扩展 / 可发现性，四项独立灰度
   'editor.selectionSemantic': false,
   'editor.selectionEntity': false,
@@ -258,6 +263,7 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'plot.deriveFork': readFeatureFlag('plot.deriveFork', storage),
     'plot.diffMerge': readFeatureFlag('plot.diffMerge', storage),
     'plot.generationDrafts': readFeatureFlag('plot.generationDrafts', storage),
+    'agent.taskWindow': readFeatureFlag('agent.taskWindow', storage),
     'editor.selectionSemantic': readFeatureFlag('editor.selectionSemantic', storage),
     'editor.selectionEntity': readFeatureFlag('editor.selectionEntity', storage),
     'editor.selectionGranularity': readFeatureFlag('editor.selectionGranularity', storage),

@@ -52,6 +52,7 @@ import {
 import { TrustAutoTagSwitch } from './trust-auto-tag-switch';
 import { ModelBindingSelect } from '../agent/model-binding-select';
 import { readServiceOnlyFlag } from '../editor/runtime-flags-client';
+import { describeEntryLaunchFailure, launchAgentTaskEntry } from '../agent-task/agent-task-entry-adapter';
 import './knowledge-job-panel.css';
 
 export interface KnowledgeJobPanelProps {
@@ -414,6 +415,25 @@ export function KnowledgeJobPanel({
     setCreating(true);
     setCreateError(null);
     try {
+      // P3-4：开关开启时库务任务打开浮窗（专用任务草案走既有库务 Job 执行器），不调用旧 createAgentJob
+      const launch = await launchAgentTaskEntry({
+        scope: 'knowledge_job',
+        entry: 'knowledge',
+        title: '知识库库务 · 知识库',
+        workId: workId ?? null,
+        context: {
+          kind,
+          library_scope: scope,
+          entry_ids: entryIds,
+          ...(scope === 'work' && workId !== undefined ? { work_id: workId } : {})
+        },
+        prefillMessage: '请为所选知识库条目执行库务任务。'
+      });
+      if (launch.opened) return;
+      if (launch.reason !== 'disabled') {
+        setCreateError(describeEntryLaunchFailure(launch));
+        return;
+      }
       const response = await knowledgeClient.createAgentJob({
         kind,
         ...(entryIds.length === 1 ? { entry_id: entryIds[0] as string } : { entry_ids: entryIds }),

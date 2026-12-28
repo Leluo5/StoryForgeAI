@@ -9,6 +9,9 @@ import { AgentEntity } from '../database/agent.entity';
 import { CollabModule } from '../collab/collab.module';
 import { ModelModule } from '../model/model.module';
 import { AuditService } from '../revision/audit.service';
+import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
+import { AgentTaskController } from './agent-task.controller';
+import { AgentTaskEventsSseService } from './agent-task-events.sse';
 import { AgentTaskEventService } from './agent-task-event.service';
 import { AgentTaskSessionService } from './agent-task-session.service';
 import { AgentChannelRouter } from './agent-channel.router';
@@ -43,10 +46,14 @@ import { AgentTaskCandidateService } from './agent-task-candidate.service';
     // 平台通道适配复用 collab/channel 既有 Coze / Flowise 适配器与注册表
     CollabModule,
     // 模型通道调用模型配置中心解析链与 cURL 连接服务
-    ModelModule
+    ModelModule,
+    // P4-1：AGENT_TASK_WINDOW 运行态开关门禁
+    RuntimeFlagsModule
   ],
+  controllers: [AgentTaskController],
   providers: [
     AuditService,
+    AgentTaskEventsSseService,
     AgentTaskEventService,
     AgentTaskSessionService,
     AgentChannelRouter,
