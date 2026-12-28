@@ -37,8 +37,8 @@
 .appearance-dialog__options {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 10px 0;
+  gap: 8px;
+  margin: 8px 0;
   padding: 0;
   border: none;
 }
@@ -72,7 +72,7 @@
 }
 
 .appearance-dialog__hint {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
 }
 
 .appearance-dialog__actions {

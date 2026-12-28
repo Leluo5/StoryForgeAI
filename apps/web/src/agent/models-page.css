@@ -225,7 +225,7 @@
 }
 
 .model-card__badge {
-  padding: 2px 10px;
+  padding: 2px 8px;
   border-radius: 999px;
   font-size: var(--fs-small, 12px);
   font-weight: var(--fw-medium, 500);
@@ -242,7 +242,7 @@
 }
 
 .model-card__action {
-  padding: 4px 10px;
+  padding: 4px 8px;
   border: 1px solid var(--border-color, #d1d5db);
   border-radius: var(--radius-sm, 6px);
   background: var(--bg-secondary, #fff);
@@ -282,7 +282,7 @@
 }
 
 .model-card__cap {
-  padding: 2px 10px;
+  padding: 2px 8px;
   border-radius: 999px;
   font-size: var(--fs-small, 12px);
 }

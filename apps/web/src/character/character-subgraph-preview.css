@@ -34,7 +34,7 @@
 
 .character-subgraph-preview__factions {
   margin: 0 0 12px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-secondary, #e5e7eb) /* 批次A：有意独立色板，保留未映射 */;
 }
@@ -64,7 +64,7 @@
 .character-subgraph-preview__options label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-size: 13px;
 }
 
@@ -84,7 +84,7 @@
 }
 
 .character-subgraph-preview__actions button {
-  padding: 6px 12px;
+  padding: 8px 12px;
   border-radius: var(--radius-sm2);
   border: 1px solid var(--border-secondary, #e5e7eb) /* 批次A：有意独立色板，保留未映射 */;
   background: var(--bg-primary, #ffffff);
@@ -133,6 +133,6 @@
 
 .character-subgraph-preview__nodes {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 16px;
   font-size: 13px;
 }

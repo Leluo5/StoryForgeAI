@@ -40,7 +40,7 @@
 }
 
 .character-ai-preview__progress {
-  padding: 4px 10px;
+  padding: 4px 8px;
   border-radius: var(--radius-sm2);
   background: var(--surface-subtle, #f3f4f6);
   color: var(--text-primary, #111);
@@ -48,7 +48,7 @@
 
 .character-ai-preview__error {
   margin: 0;
-  padding: 6px 10px;
+  padding: 8px 8px;
   font-size: 12px;
   color: var(--danger-600, #dc2626);
   background: var(--danger-50, #fef2f2);
@@ -61,7 +61,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 8px 8px;
   border: 1px solid var(--border, #e5e7eb);
   border-radius: var(--radius-md);
   background: var(--surface-subtle, #fafafa);
@@ -106,7 +106,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--border, #e5e7eb);
   border-radius: var(--radius-md);
   background: var(--surface, #fff);
@@ -138,7 +138,7 @@
 }
 
 .character-ai-item__status {
-  padding: 1px 6px;
+  padding: 1px 8px;
   border-radius: var(--radius-sm);
   font-size: 11px;
   color: var(--tag-text, #4b5563);
@@ -159,9 +159,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin: 0;
-  padding: 8px 10px;
+  padding: 8px 8px;
   border: 1px dashed var(--warning-300, #fcd34d) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: var(--radius-sm2);
   background: var(--warning-50, #fffbeb) /* 批次A：有意独立色板，保留未映射 */;
@@ -182,7 +182,7 @@
 }
 
 .character-ai-item__duplicates select {
-  padding: 3px 6px;
+  padding: 3px 8px;
   font-size: 12px;
   color: var(--text-primary, #111);
   background: var(--surface, #fff);
@@ -199,7 +199,7 @@
 .character-ai-batch button,
 .character-ai-item__actions button {
   min-height: 30px;
-  padding: 4px 10px;
+  padding: 4px 8px;
   font-size: 12px;
   color: var(--text-primary, #111);
   background: var(--surface, #fff);

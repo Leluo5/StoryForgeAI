@@ -83,7 +83,7 @@
 .character-anchor-panel__bulk button,
 .character-anchor-panel__rescan,
 .character-anchor-panel__scan button {
-  padding: 4px 10px;
+  padding: 4px 8px;
   font: inherit;
   font-size: 13px;
   color: var(--text-primary, #111);
@@ -109,7 +109,7 @@
 .character-anchor-panel__marks {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -158,7 +158,7 @@
 }
 
 .character-anchor-panel__mark button {
-  padding: 4px 10px;
+  padding: 4px 8px;
   font: inherit;
   font-size: 12px;
   color: var(--text-primary, #111);

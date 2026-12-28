@@ -58,7 +58,7 @@
   border: 0;
   background: transparent;
   text-align: left;
-  padding: 6px 8px;
+  padding: 8px 8px;
   border-radius: var(--radius-sm, 4px);
   color: var(--text-primary, #0f172a);
   font: var(--fs-body, 14px) / 1.4 var(--font-sans, sans-serif);

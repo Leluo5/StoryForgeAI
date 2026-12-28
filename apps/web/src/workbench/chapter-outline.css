@@ -9,7 +9,7 @@
 .chapter-outline {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-height: 0;
 }
 
@@ -51,9 +51,9 @@
 .chapter-outline__link {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  padding: 4px 6px;
+  padding: 4px 8px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -113,8 +113,8 @@
   max-height: min(70vh, 640px);
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px;
+  gap: 8px;
+  padding: 8px;
   border: 1px solid var(--color-border-subtle, #cbd5e1) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: var(--radius-md);
   background: var(--bg-secondary);

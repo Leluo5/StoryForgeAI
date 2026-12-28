@@ -314,7 +314,7 @@
 }
 
 .settings-badge {
-  padding: 1px 6px;
+  padding: 1px 8px;
   border-radius: 999px;
   font-size: var(--fs-caption, 12px);
   line-height: 1.6;

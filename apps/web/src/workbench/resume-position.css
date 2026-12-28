@@ -5,7 +5,7 @@
   gap: 2px;
   width: calc(100% - 16px);
   margin: 8px;
-  padding: 8px 10px;
+  padding: 8px 8px;
   border: 1px solid var(--color-border-subtle, #cbd5e1) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: var(--radius-sm2);
   background: var(--color-surface-raised, #f8fafc) /* 批次A：有意独立色板，保留未映射 */;

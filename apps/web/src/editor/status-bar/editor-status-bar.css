@@ -191,14 +191,14 @@
 }
 
 .status-session-pop__title {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   font-weight: 600;
 }
 
 .status-session-pop dl {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 4px 10px;
+  gap: 4px 8px;
   margin: 0 0 8px;
   font-size: 12px;
 }

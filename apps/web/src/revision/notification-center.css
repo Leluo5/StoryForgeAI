@@ -2,7 +2,7 @@
 .notice-toolbar h2 { display: flex; align-items: center; gap: var(--sp-2); margin: 0; }
 .notice-badge {
   display: inline-flex; align-items: center; justify-content: center;
-  min-width: 20px; height: 20px; padding: 0 6px;
+  min-width: 20px; height: 20px; padding: 0 8px;
   background: var(--danger-600); color: var(--bg-secondary); border-radius: 999px;
   font-size: var(--fs-caption); font-weight: var(--fw-semibold);
 }

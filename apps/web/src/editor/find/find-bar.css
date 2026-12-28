@@ -3,7 +3,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 6px 10px;
+  padding: 8px 8px;
   border-bottom: 1px solid var(--color-border-subtle, #d8dee9) /* 批次A：有意独立色板，保留未映射 */;
   background: var(--color-surface-raised, #f8fafc) /* 批次A：有意独立色板，保留未映射 */;
   font-size: 13px;
@@ -12,14 +12,14 @@
 .editor-find-bar__row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-height: 28px;
 }
 
 .editor-find-bar__field {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex: 1 1 240px;
   min-width: 0;
 }
@@ -32,7 +32,7 @@
 .editor-find-bar__field input {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 4px 6px;
+  padding: 4px 8px;
   border: 1px solid var(--color-border-subtle, #cbd5e1) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: var(--radius-sm);
   background: var(--bg-secondary);
@@ -93,7 +93,7 @@
 }
 
 .editor-find-bar__confirm p {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
 }
 
 .editor-find-bar__confirm-actions {

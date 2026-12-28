@@ -72,7 +72,7 @@
 .workbench-left.is-overlay { display: none; }
 /* 收起态（is-collapsed）：--left-width 44px 窄轨，清左右 padding 让按钮占满，仅显示图标、垂直居中 */
 .workbench-left.is-collapsed { padding: var(--sp-3) 0; }
-.workbench-left.is-collapsed .panel-collapse-toggle { justify-content: center; padding: 6px 0; margin-bottom: 0; }
+.workbench-left.is-collapsed .panel-collapse-toggle { justify-content: center; padding: 8px 0; margin-bottom: 0; }
 .workbench-left.is-collapsed .panel-collapse-toggle__label { display: none; }
 /* 需求7：卷名 / 章节名超出显示范围时渐隐截断，悬停 title 属性显示完整文本（见 chapter-tree 的 title={...}）
    用 mask 做渐隐（保留文字真实颜色与对比度），mask 不支持时回退到普通省略号 */
@@ -105,8 +105,8 @@
 }
 /* 需求5：折叠 / 展开按钮，与共享导航工具栏 .side-nav__toggle 同款样式 */
 .panel-collapse-toggle {
-  display: flex; align-items: center; gap: 6px; width: 100%;
-  padding: 5px 10px; background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm2);
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 4px 8px; background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm2);
   color: var(--text-secondary); font-size: var(--fs-small); cursor: pointer;
   margin-bottom: var(--sp-2);
 }
@@ -440,7 +440,7 @@
   color: var(--text-secondary);
   cursor: pointer;
   font-size: 11px;
-  padding: 2px 6px;
+  padding: 2px 8px;
   white-space: nowrap;
 }
 .workbench-hotkey-toggle[aria-pressed='true'] { color: var(--accent, #4F46E5); border-color: currentColor; }
@@ -450,7 +450,7 @@
    axe target-size / target-offset 报 serious；补纵向触达高度并保留分组间距。 */
 .pending-panel__group > summary {
   min-height: 28px;
-  padding: 5px var(--sp-2);
+  padding: 4px var(--sp-2);
   line-height: 1.4;
   cursor: pointer;
 }
@@ -490,7 +490,7 @@
   top: 16px;
   right: 16px;
   z-index: 60;
-  padding: 6px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--color-border-subtle, #cbd5e1) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: var(--radius-sm2);
   background: var(--bg-secondary);

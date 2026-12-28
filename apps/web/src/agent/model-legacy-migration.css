@@ -1,7 +1,7 @@
 /* 旧配置迁移报告（模型配置中心 P4） */
 .model-legacy-migration {
   margin-top: 24px;
-  padding: 20px;
+  padding: 16px;
   border: 1px solid #d0d7de;
   border-radius: var(--radius-md2);
   background: var(--bg-secondary);
@@ -38,7 +38,7 @@
 
 .model-legacy-migration__table th,
 .model-legacy-migration__table td {
-  padding: 8px 10px;
+  padding: 8px 8px;
   border-bottom: 1px solid #d8dee4;
   text-align: left;
   vertical-align: top;
@@ -73,7 +73,7 @@
 }
 
 .model-legacy-migration__migrate {
-  padding: 4px 10px;
+  padding: 4px 8px;
   border: 1px solid #1f883d;
   border-radius: var(--radius-sm2);
   background: #1f883d;

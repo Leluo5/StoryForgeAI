@@ -321,7 +321,7 @@
   min-width: 2.5em;
 }
 .agent-detail__version-type {
-  padding: 1px 6px;
+  padding: 1px 8px;
   border-radius: 999px;
   background: var(--tag-bg);
   color: var(--tag-text);

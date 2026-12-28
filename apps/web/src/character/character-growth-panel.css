@@ -41,7 +41,7 @@
 
 .character-growth-panel__error {
   margin: 0;
-  padding: 6px 10px;
+  padding: 8px 8px;
   font-size: 12px;
   color: var(--danger-600, #dc2626);
   background: var(--danger-50, #fef2f2);
@@ -50,7 +50,7 @@
 
 .character-growth-panel__warnings {
   margin: 0;
-  padding: 8px 10px;
+  padding: 8px 8px;
   font-size: 12px;
   color: var(--warning-700, #b45309);
   background: var(--warning-50, #fffbeb) /* 批次A：有意独立色板，保留未映射 */;
@@ -65,7 +65,7 @@
 
 .character-growth-panel__warnings ul {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 16px;
   line-height: 1.6;
 }
 
@@ -82,8 +82,8 @@
 .character-growth-item {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 8px 12px;
   border: 1px solid var(--border, #e5e7eb);
   border-left: 3px solid var(--brand-500, #4f46e5);
   border-radius: var(--radius-md);
@@ -121,13 +121,13 @@
 .character-growth-item__meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   font-size: 12px;
   color: var(--text-secondary, #666);
 }
 
 .character-growth-item__node {
-  padding: 1px 6px;
+  padding: 1px 8px;
   border-radius: var(--radius-sm);
   background: var(--tag-bg, #f3f4f6);
   color: var(--tag-text, #4b5563);
@@ -170,14 +170,14 @@
 .character-growth-form__row label {
   font-size: 12px;
   color: var(--text-secondary, #666);
-  padding-top: 6px;
+  padding-top: 8px;
 }
 
 .character-growth-form__row input,
 .character-growth-form__row textarea {
   width: 100%;
   box-sizing: border-box;
-  padding: 5px 8px;
+  padding: 4px 8px;
   font-size: 13px;
   font-family: inherit;
   color: var(--text-primary, #111);
@@ -209,7 +209,7 @@
 .character-growth-form__actions button,
 .character-growth-confirm__actions button {
   min-height: 30px;
-  padding: 4px 10px;
+  padding: 4px 8px;
   font-size: 12px;
   color: var(--text-primary, #111);
   background: var(--surface, #fff);

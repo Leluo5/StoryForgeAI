@@ -45,7 +45,7 @@
   background: transparent;
   color: var(--text-secondary, #475569);
   font: var(--fw-medium, 500) var(--fs-body, 14px) / 1 var(--font-sans, sans-serif);
-  padding: 7px 14px;
+  padding: 8px 12px;
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
@@ -106,7 +106,7 @@
   border: 0;
   background: transparent;
   border-radius: var(--radius-sm, 6px);
-  padding: 7px var(--sp-2, 8px);
+  padding: 8px var(--sp-2, 8px);
   font: var(--fw-regular, 400) var(--fs-body, 14px) / 1.4 var(--font-sans, sans-serif);
   color: var(--text-secondary, #475569);
   cursor: pointer;
@@ -203,7 +203,7 @@
   background: transparent;
   color: var(--text-secondary, #475569);
   font: var(--fw-medium, 500) var(--fs-body, 14px) / 1 var(--font-sans, sans-serif);
-  padding: 8px 12px 10px;
+  padding: 8px 12px 8px;
   cursor: pointer;
 }
 .kb-mgr__pane-btn--active {
@@ -316,7 +316,7 @@
 .kb-mgr__card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   padding: var(--sp-3, 12px) var(--sp-4, 16px);
   background: var(--card-bg, #fff);
   border: 1px solid var(--card-border, #e2e8f0);
@@ -442,13 +442,13 @@
   background: transparent;
   color: var(--text-secondary, #475569);
   font-size: 12px;
-  padding: 4px 10px;
+  padding: 4px 8px;
   cursor: pointer;
 }
 .kb-mgr__detail-title-input {
   flex: 1;
   min-width: 0;
-  padding: 6px 8px;
+  padding: 8px 8px;
   font: var(--fw-semibold, 600) var(--fs-body-lg, 16px) / 1.4 var(--font-sans, sans-serif);
   color: var(--text-primary, #1a1a2e);
   border: 1px solid var(--border-color, #e2e8f0);
@@ -471,7 +471,7 @@
 .kb-mgr__editor-field textarea {
   width: 100%;
   box-sizing: border-box;
-  padding: 6px 8px;
+  padding: 8px 8px;
   font: var(--fs-body, 14px) / 1.6 var(--font-sans, sans-serif);
   color: var(--text-primary, #1a1a2e);
   border: 1px solid var(--border-color, #e2e8f0);
@@ -583,7 +583,7 @@
   margin: 0 0 var(--sp-2, 8px);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .kb-mgr__outline-count {
   font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1 var(--font-sans, sans-serif);
@@ -592,7 +592,7 @@
 .kb-mgr__outline-item {
   font: var(--fw-regular, 400) var(--fs-body, 14px) / 1.5 var(--font-sans, sans-serif);
   color: var(--text-primary, #1a1a2e);
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   padding-left: 12px;
   border-left: 2px solid color-mix(in srgb, var(--kb-cyan) 40%, transparent);
 }
@@ -750,7 +750,7 @@
 }
 .kb-mgr__density-btn {
   height: 32px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 0;
   background: transparent;
   font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1 var(--font-sans, sans-serif);
@@ -763,7 +763,7 @@
   font-weight: var(--fw-medium, 500);
 }
 .kb-mgr__card-status {
-  padding: 1px 6px;
+  padding: 1px 8px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--text-secondary, #475569) 10%, transparent);
   color: var(--text-secondary, #475569);
@@ -778,7 +778,7 @@
   color: var(--danger-500, #ef4444);
 }
 .kb-mgr__card-badge {
-  padding: 1px 6px;
+  padding: 1px 8px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--kb-cyan) 12%, transparent);
   color: var(--kb-cyan);
@@ -799,7 +799,7 @@
 }
 .kb-mgr__detail-preview {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 16px;
   font: var(--fw-regular, 400) var(--fs-body, 14px) / 1.6 var(--font-sans, sans-serif);
   color: var(--text-secondary, #475569);
 }

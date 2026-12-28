@@ -34,7 +34,7 @@
   margin-left: auto;
   min-width: 20px;
   height: 20px;
-  padding: 0 6px;
+  padding: 0 8px;
   border-radius: var(--radius-md2);
   background: var(--accent-strong, #3b82f6) /* 批次A：有意独立色板，保留未映射 */;
   color: var(--text-inverse);
@@ -90,8 +90,8 @@
 .recommend-panel__skeleton-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 8px 12px;
   border: 1px solid var(--border-weak, #e2e5ea) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: var(--radius-md);
 }
@@ -119,7 +119,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 24px 12px;
   text-align: center;
 }
@@ -151,8 +151,8 @@
 .recommend-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 8px 12px;
   border: 1px solid var(--border-weak, #e2e5ea) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
@@ -175,12 +175,12 @@
 .recommend-card__header {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 .recommend-card__type {
   flex-shrink: 0;
-  padding: 1px 6px;
+  padding: 1px 8px;
   border-radius: var(--radius-sm);
   background: var(--bg-chip, #f3f4f6) /* 批次A：有意独立色板，保留未映射 */;
   color: var(--text-muted, #6b7280) /* 批次A：有意独立色板，保留未映射 */;
@@ -210,7 +210,7 @@
 .recommend-card__reason-toggle {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
   padding: 4px 0;
   border: none;
@@ -240,7 +240,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 6px 8px;
+  padding: 8px 8px;
   border-radius: var(--radius-sm2);
   background: var(--bg-subtle, #f7f8fa) /* 批次A：有意独立色板，保留未映射 */;
 }
@@ -256,7 +256,7 @@
   list-style: none;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 4px 8px;
 }
 .recommend-card__signal {
   display: inline-flex;
@@ -276,7 +276,7 @@
 /* 操作区 */
 .recommend-card__actions {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   margin-top: 4px;
 }
 /* W20 T03：三档负反馈与降权说明 */
@@ -288,7 +288,7 @@
 .recommend-card__feedback {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   padding: 0 var(--sp-3) var(--sp-2);
 }
 .recommend-card__feedback button {

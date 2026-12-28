@@ -2,17 +2,17 @@
 .collab-panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .collab-card {
   border: 1px solid var(--border-color, #e2e2e2);
   border-radius: var(--radius-md2);
-  padding: 14px 16px;
+  padding: 12px 16px;
   background: var(--card-bg, #fff);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .collab-card-title {
@@ -26,20 +26,20 @@
 
 .collab-block {
   border-top: 1px dashed var(--border-color, #e2e2e2);
-  padding-top: 10px;
+  padding-top: 8px;
   margin-top: 4px;
 }
 
 .collab-block-title {
   font-size: 13px;
   font-weight: 600;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .collab-label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   font-size: 13px;
   color: var(--text-secondary, #555);
 }
@@ -49,7 +49,7 @@
   width: 100%;
   border: 1px solid var(--border-color, #d9d9d9);
   border-radius: var(--radius-sm2);
-  padding: 7px 9px;
+  padding: 8px 9px;
   font-size: 13px;
   background: var(--input-bg, #fff);
   color: var(--text-primary, #222);
@@ -70,7 +70,7 @@
 .collab-check {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-size: 13px;
   color: var(--text-primary, #222);
 }
@@ -78,11 +78,11 @@
 .collab-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .collab-btn {
-  padding: 7px 14px;
+  padding: 8px 12px;
   border: none;
   border-radius: var(--radius-sm2);
   background: var(--accent, #1f6feb);
@@ -134,7 +134,7 @@
 .collab-modal {
   background: var(--card-bg, #fff);
   border-radius: var(--radius-lg);
-  padding: 18px 20px;
+  padding: 16px 16px;
   width: min(420px, 90vw);
   display: flex;
   flex-direction: column;
@@ -145,10 +145,10 @@
 .collab-writeback {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   border: 1px solid var(--border-color, #eee);
   border-radius: var(--radius-md);
-  padding: 10px 12px;
+  padding: 8px 12px;
 }
 
 .collab-writeback-field {
@@ -162,7 +162,7 @@
 .collab-archive {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -182,7 +182,7 @@
 
 .collab-tag {
   font-size: 11px;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: var(--radius-md2);
   background: var(--accent-soft, #e6f0ff) /* 批次A：有意独立色板，保留未映射 */;
   color: var(--accent, #1f6feb);
@@ -228,7 +228,7 @@
   font-weight: 500;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .collab-item-sub {

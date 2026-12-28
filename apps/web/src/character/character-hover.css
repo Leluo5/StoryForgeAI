@@ -3,7 +3,7 @@
   position: fixed;
   z-index: 65;
   width: 284px;
-  padding: 10px;
+  padding: 8px;
   border: 1px solid var(--color-border-subtle, #cbd5e1) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
@@ -42,7 +42,7 @@
 
 .character-hover-card__status {
   margin-left: auto;
-  padding: 1px 6px;
+  padding: 1px 8px;
   border-radius: 999px;
   background: var(--border-color);
   font-size: 11px;
@@ -56,7 +56,7 @@
 .character-hover-card__rows {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 4px 10px;
+  gap: 4px 8px;
   margin: 8px 0;
   font-size: 12px;
 }
@@ -71,7 +71,7 @@
 
 .character-hover-card__actions {
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }
 
 .character-hover-card__actions button {
