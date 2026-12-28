@@ -156,6 +156,29 @@ describe('KnowledgeManager · 规模交互（F-04 / F-05）', () => {
     expect(statusText()).toContain('第 3 / 3 条');
   });
 
+  it('F-05 读屏语义：列表容器可聚焦，选中写入 aria-live 文案并随键位更新', async () => {
+    listEntries.mockResolvedValue({ items: entries(3), next_cursor: null, total: 3 });
+    const { container } = renderManager();
+    await screen.findByText('条目 1');
+
+    const region = listRegion();
+    expect(region).toHaveAttribute('tabindex', '0');
+
+    fireEvent.keyDown(region, { key: 'j' });
+    await waitFor(() => expect(statusText()).toBe('第 1 / 3 条：条目 1'));
+    const live = screen
+      .queryAllByRole('status')
+      .find((node) => node.textContent?.startsWith('第 '));
+    expect(live).toHaveAttribute('aria-live', 'polite');
+    expect(container.querySelector('[data-entry-id="e1"]')).toHaveAttribute('aria-current', 'true');
+    expect(container.querySelectorAll('[data-entry-id][aria-current="true"]')).toHaveLength(1);
+    expect(screen.getAllByRole('checkbox', { name: /选中 条目/ })).toHaveLength(3);
+
+    fireEvent.keyDown(region, { key: 'Escape' });
+    await waitFor(() => expect(statusText()).toBe(''));
+    expect(container.querySelectorAll('[data-entry-id][aria-current="true"]')).toHaveLength(0);
+  });
+
   it('输入类元素内按 j 不触发导航；Esc 清除选中', async () => {
     listEntries.mockResolvedValue({ items: entries(3), next_cursor: null, total: 3 });
     renderManager();

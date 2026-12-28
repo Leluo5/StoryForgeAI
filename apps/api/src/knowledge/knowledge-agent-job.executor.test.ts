@@ -461,6 +461,9 @@ describe('KnowledgeAgentJobExecutor · P3 知识库库务逐请求模型解析',
       .execute(job, 0);
 
     expect(detection.detectType.mock.calls.at(0)?.at(0)).toMatchObject({ model: 'author-kb-model' });
+    // 模型解析快照落 result.meta，与 AI 任务 input_summary.model_resolution 同口径
+    const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
+    expect(saved.result).toMatchObject({ meta: { model_resolution: { model_id: 'author-kb-model' } } });
   });
 
   it('resolver 未注入（开关关闭态）：零变化，解析不触发、入参不含 model', async () => {
@@ -485,6 +488,8 @@ describe('KnowledgeAgentJobExecutor · P3 知识库库务逐请求模型解析',
     );
     const saved = await fixture.dataSource.getRepository(KnowledgeJobEntity).findOneByOrFail({ id: job.id });
     expect(saved.status).toBe('succeeded');
+    // 解析失败不写快照（meta 不出现 model_resolution）
+    expect((saved.result as { meta?: Record<string, unknown> } | null)?.meta?.model_resolution).toBeUndefined();
   });
 
   it('cURL 条目（resolver 返回 null，scope 未适配）：回落 env 不伪造覆盖', async () => {

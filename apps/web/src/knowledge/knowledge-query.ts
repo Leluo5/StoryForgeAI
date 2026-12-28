@@ -16,7 +16,8 @@ import {
   KNOWLEDGE_TYPE_LABELS,
   type KnowledgeEntryType,
   type KnowledgeScope,
-  type KnowledgeTagSearchResponse
+  type KnowledgeTagSearchResponse,
+  type TagDomainScope
 } from '@storyforge/contracts';
 
 // ───────────────────────────── 语法解析（纯函数） ─────────────────────────────
@@ -141,10 +142,15 @@ export function parseKnowledgeQuery(input: string): ParsedKnowledgeQuery {
 
 // ───────────────────────────── 标签名 → id ─────────────────────────────
 
-/** 标签检索入参（对齐 GET /knowledge/tags/search 的查询契约） */
+/** 知识库库范围（KnowledgeScope）→ 标签域范围（TagDomainScope）：全局库对应作者级标签 `author` */
+export function toTagDomainScope(scope: KnowledgeScope): TagDomainScope {
+  return scope === 'work' ? 'work' : 'author';
+}
+
+/** 标签检索入参（对齐 GET /knowledge/tags/search 的查询契约：scope 取标签域枚举 author / work） */
 export interface KnowledgeTagSearchInput {
   q: string;
-  scope: KnowledgeScope;
+  scope: TagDomainScope;
   work_id?: string;
   page_size?: number;
 }
@@ -192,7 +198,7 @@ export function createKnowledgeTagLookup(options: KnowledgeTagLookupOptions): Kn
 
     const response = await searchTags({
       q: name,
-      scope,
+      scope: toTagDomainScope(scope),
       ...(workId !== undefined ? { work_id: workId } : {}),
       page_size: 20
     });

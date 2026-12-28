@@ -450,7 +450,11 @@ export class KnowledgeAgentJobExecutor {
       items.push({ entry_id: entry.id, ...payload });
       await this.reportProgress(entity.id, entity.kind, index + 1, entries.length);
     }
-    return { payload: this.pack(items) };
+    // 模型配置中心：解析快照落 result.meta（口径与 AI 任务 input_summary.model_resolution 一致）
+    return {
+      payload: this.pack(items),
+      ...(resolved ? { contextMeta: { model_resolution: resolved.resolution } } : {})
+    };
   }
 
   // ───────────────────────────── kb.structure ─────────────────────────────
@@ -483,7 +487,10 @@ export class KnowledgeAgentJobExecutor {
       items.push({ entry_id: entry.id, ...payload });
       await this.reportProgress(entity.id, entity.kind, index + 1, entries.length);
     }
-    return { payload: this.pack(items) };
+    return {
+      payload: this.pack(items),
+      ...(resolved ? { contextMeta: { model_resolution: resolved.resolution } } : {})
+    };
   }
 
   // ───────────────────────────── kb.auto_tag ─────────────────────────────
@@ -521,7 +528,10 @@ export class KnowledgeAgentJobExecutor {
       items.push({ entry_id: entry.id, ...payload });
       await this.reportProgress(entity.id, entity.kind, index + 1, entries.length);
     }
-    return { payload: this.pack(items) };
+    return {
+      payload: this.pack(items),
+      ...(resolved ? { contextMeta: { model_resolution: resolved.resolution } } : {})
+    };
   }
 
   // ───────────────────────────── kb.link_suggest ─────────────────────────────

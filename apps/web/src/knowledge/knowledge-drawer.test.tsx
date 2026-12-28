@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { KnowledgeDrawer, type KnowledgeDrawerHandle } from './knowledge-drawer';
 import { knowledgeClient } from './knowledge-client';
+import { clearKnowledgeTagCache } from './knowledge-query';
 import type { KnowledgeEntryDetail, KnowledgeEntrySummary } from '@storyforge/contracts';
 import { generationSelectionStore } from '../workbench/generation-selection';
 
@@ -19,13 +20,15 @@ const listEntries = vi.fn() as Mock;
 const listTags = vi.fn() as Mock;
 const fetchEntry = vi.fn() as Mock;
 const createRefs = vi.fn() as Mock;
+const searchTags = vi.fn() as Mock;
 
 vi.mock('./knowledge-client', () => ({
   knowledgeClient: {
     listEntries: (...args: unknown[]) => listEntries(...args),
     listTags: (...args: unknown[]) => listTags(...args),
     fetchEntry: (...args: unknown[]) => fetchEntry(...args),
-    createRefs: (...args: unknown[]) => createRefs(...args)
+    createRefs: (...args: unknown[]) => createRefs(...args),
+    searchTags: (...args: unknown[]) => searchTags(...args)
   }
 }));
 
@@ -64,6 +67,7 @@ const DETAIL = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearKnowledgeTagCache();
   // jsdom 未实现 dialog showModal/close，测试桩保持一致
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new Event('close')); };
@@ -72,6 +76,27 @@ beforeEach(() => {
     { id: 't1', name: '世界观', entry_count: 3 },
     { id: 't2', name: '人物', entry_count: 1 }
   ]);
+  searchTags.mockResolvedValue({
+    items: [
+      {
+        id: 't1',
+        name: '世界观',
+        slug: '世界观',
+        scope: 'author',
+        work_id: null,
+        category: 'custom',
+        description: null,
+        is_system: false,
+        is_pinned: false,
+        status: 'active',
+        merged_into_id: null,
+        usage_count: 3
+      }
+    ],
+    total: 1,
+    page: 1,
+    page_size: 20
+  });
   fetchEntry.mockResolvedValue(DETAIL);
   createRefs.mockResolvedValue([]);
   window.localStorage.clear();
@@ -163,6 +188,48 @@ describe('KnowledgeDrawer（方案 D）', () => {
     await waitFor(() => {
       expect(listEntries).toHaveBeenCalledWith(expect.objectContaining({ keyword: '世界' }));
     });
+  });
+
+  // T1.1：抽屉与全页共用检索语法解析（tag: / type: 前缀）
+  it('抽屉检索支持 type: 前缀：拆出 types 并回显类型 Chip 选中态', async () => {
+    openDrawer();
+    await waitFor(() => expect(screen.getAllByText('世界观速记').length).toBeGreaterThan(0));
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索知识条目' }), {
+      target: { value: 'type:novel 设定' }
+    });
+    await waitFor(() => {
+      const last = listEntries.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+      expect(last.keyword).toBe('设定');
+      expect(last.types).toEqual(['novel']);
+    });
+    expect(chipLabel('小说')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('抽屉检索支持 tag: 前缀：经标签检索换成 tag_ids', async () => {
+    openDrawer();
+    await waitFor(() => expect(screen.getAllByText('世界观速记').length).toBeGreaterThan(0));
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索知识条目' }), {
+      target: { value: 'tag:世界观 雪夜' }
+    });
+    await waitFor(() => {
+      const last = listEntries.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+      expect(last.keyword).toBe('雪夜');
+      expect(last.tag_ids).toEqual(['t1']);
+    });
+    expect(searchTags).toHaveBeenCalledWith(expect.objectContaining({ q: '世界观', scope: 'work', work_id: 'w1' }));
+  });
+
+  // T1.3：抽屉检索栏同样记录最近搜索（本机 localStorage，与全页共用同一存储键）
+  it('抽屉检索记录最近搜索，清空聚焦后展示并可复用', async () => {
+    openDrawer();
+    await waitFor(() => expect(screen.getAllByText('世界观速记').length).toBeGreaterThan(0));
+    const search = screen.getByRole('searchbox', { name: '搜索知识条目' });
+    fireEvent.change(search, { target: { value: '雪夜' } });
+    await waitFor(() => expect(window.localStorage.getItem('kb.search.recent')).toContain('雪夜'));
+    fireEvent.click(screen.getByRole('button', { name: '清空' }));
+    fireEvent.focus(search);
+    expect(screen.getByText('最近搜索')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '雪夜' })).toBeInTheDocument();
   });
 
   it('紧凑卡片：标签最多 2 个、收藏/大纲标记、点击即选中', async () => {

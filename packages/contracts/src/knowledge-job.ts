@@ -4,6 +4,7 @@ import {
   knowledgeEntryTypeSchema,
   knowledgeScopeSchema
 } from './knowledge';
+import { effectiveModelResponseSchema } from './model-binding';
 
 // ============================================================================
 // M3c-3 知识库作业与 SSE 事件契约（F2 §3.1~§3.4、§4.5、§4.6）
@@ -505,7 +506,12 @@ export const knowledgeAgentJobResultMetaSchema = z
     context_truncated: z.boolean().optional(),
     context_error: z.string().max(128).optional(),
     /** D-6：信任自动标结果（仅 `kb.auto_tag` 且开关 on 时写入） */
-    auto_apply: knowledgeAutoApplyMetaSchema.optional()
+    auto_apply: knowledgeAutoApplyMetaSchema.optional(),
+    /**
+     * 模型配置中心：逐请求解析快照（仅 LLM 类 kb.* 且模型中心开关开启、解析成功时写入）。
+     * 口径与 AI 任务 `input_summary.model_resolution` 一致；不含模板/凭据。
+     */
+    model_resolution: effectiveModelResponseSchema.optional()
   })
   .strict();
 export type KnowledgeAgentJobResultMeta = z.infer<typeof knowledgeAgentJobResultMetaSchema>;

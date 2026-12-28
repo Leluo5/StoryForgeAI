@@ -123,7 +123,7 @@ describe('createKnowledgeTagLookup', () => {
     await expect(lookup('世界观')).resolves.toBe('tag-1');
     await expect(lookup('世界观')).resolves.toBe('tag-1');
     expect(searchTags).toHaveBeenCalledTimes(1);
-    expect(searchTags).toHaveBeenCalledWith(expect.objectContaining({ q: '世界观', scope: 'global', page_size: 20 }));
+    expect(searchTags).toHaveBeenCalledWith(expect.objectContaining({ q: '世界观', scope: 'author', page_size: 20 }));
   });
 
   it('按库与作品隔离缓存', async () => {

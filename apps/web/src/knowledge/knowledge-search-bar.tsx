@@ -75,7 +75,8 @@ export function KnowledgeSearchBar({
       createKnowledgeTagLookup({
         scope,
         ...(workId !== undefined ? { workId } : {}),
-        ...(searchTags !== undefined ? { searchTags } : {})
+        // 缺省走真实标签检索（未注入 searchTags 时不再静默回落关键词，修复 tag: 前缀在生产不生效）
+        searchTags: searchTags ?? ((query) => knowledgeClient.searchTags(query))
       }),
     [scope, workId, searchTags]
   );

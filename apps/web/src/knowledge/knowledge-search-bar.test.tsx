@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KnowledgeTagSearchResponse } from '@storyforge/contracts';
 import { KnowledgeSearchBar } from './knowledge-search-bar';
+import { knowledgeClient } from './knowledge-client';
 import { clearKnowledgeTagCache } from './knowledge-query';
 import { readRecentSearches, type RecentSearchStorage } from './knowledge-recent-searches';
 
@@ -106,6 +107,22 @@ describe('KnowledgeSearchBar 检索语法与最近搜索', () => {
       expect(onSearch).toHaveBeenLastCalledWith({ keyword: '开局', types: ['article'], tagIds: ['tag-1'], parsed: true })
     );
     expect(searchTags).toHaveBeenCalledTimes(1);
+  });
+
+  it('未注入 searchTags 时默认走 knowledgeClient.searchTags（tag: 前缀真实生效）', async () => {
+    const spy = vi
+      .spyOn(knowledgeClient, 'searchTags')
+      .mockResolvedValue(tagResponse([tagItem('tag-default', '世界观')]));
+    const onSearch = vi.fn();
+    render(<KnowledgeSearchBar onSearch={onSearch} debounceMs={10} storage={memoryStorage()} />);
+    fireEvent.change(screen.getByPlaceholderText('搜索标题、标签、内容…'), {
+      target: { value: 'tag:世界观 雪夜' }
+    });
+    await waitFor(() =>
+      expect(onSearch).toHaveBeenCalledWith({ keyword: '雪夜', types: [], tagIds: ['tag-default'], parsed: true })
+    );
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ q: '世界观', scope: 'author', page_size: 20 }));
+    spy.mockRestore();
   });
 
   it('标签不存在时整串回落为关键词，不报错', async () => {

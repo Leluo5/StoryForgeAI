@@ -26,6 +26,7 @@ import { KnowledgeSearchBar } from './knowledge-search-bar';
 import type { ResolvedKnowledgeQuery } from './knowledge-query';
 import { knowledgeInitialState, knowledgeReducer, knowledgeErrorMessage, appendKnowledgeEntries, type KnowledgeState } from './knowledge-state';
 import { readFeatureFlag } from '../editor/feature-flags';
+import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 import { TagManager } from './tag-manager';
 import { EntryCreate } from './entry-create';
 import { ImportExport, type ExportRange } from './import-export';
@@ -831,16 +832,28 @@ export function KnowledgeManager(): JSX.Element {
   const [detailCollapsed, setDetailCollapsed] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(() => (urlEntry ? urlEntry : null));
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
-  const [activeType, setActiveType] = useState<KnowledgeEntryType | 'all'>(() => {
-    const first = urlType.split(',').filter((value) => value.length > 0)[0];
-    return isEntryType(first) ? first : 'all';
-  });
+  // T1.1：类型 / 标签筛选为多值数组，前缀解析出的多个条件全部生效（面板点击仍单选 / 逐个切换）
+  const [activeTypes, setActiveTypes] = useState<KnowledgeEntryType[]>(() =>
+    urlType
+      .split(',')
+      .map((value) => value.trim())
+      .filter((value): value is KnowledgeEntryType => isEntryType(value))
+  );
   const [tags, setTags] = useState<KnowledgeTag[]>([]);
   const [keyword, setKeyword] = useState(() => urlKeyword);
   const [sortField, setSortField] = useState<SortField>(() => (isSortField(urlSort) ? urlSort : 'updated_at'));
   // R14：时间范围（服务端 time_from/time_to；'today'|'7d'|'30d'|'custom'|undefined）与标签云点击筛选
   const [timeRange, setTimeRange] = useState<TimeRange | undefined>(() => (isTimeRange(urlTimeRange) ? urlTimeRange : undefined));
-  const [activeTag, setActiveTag] = useState<string | undefined>(() => (urlTag ? urlTag : undefined));
+  const [activeTagIds, setActiveTagIds] = useState<string[]>(() =>
+    urlTag
+      .split(',')
+      .map((value) => value.trim())
+      .filter((value) => value.length > 0)
+  );
+  // T1.1：当前筛选是否由检索前缀写入——清空 / 改写检索框时只撤前缀筛选，不动面板手选
+  const prefixFilterAppliedRef = useRef(false);
+  // F-03 口径收敛：管理页与抽屉共用 interface.knowledge_list_limit（默认 50），不再各自写死/各读一份
+  const listLimit = useFeatureSettingNumber('interface.knowledge_list_limit', 50);
   const [customFrom, setCustomFrom] = useState(() => (urlTimeRange === 'custom' ? urlTimeFrom : ''));
   const [customTo, setCustomTo] = useState(() => (urlTimeRange === 'custom' ? urlTimeTo : ''));
   // R14：批量收藏进度与逐条结果提示
@@ -1000,19 +1013,19 @@ export function KnowledgeManager(): JSX.Element {
 
   // 列表查询条件（首屏与续页共用，避免两处参数漂移导致游标错页）
   const listFilters = useMemo(() => {
-    const types = activeType === 'all' ? undefined : [activeType];
+    const types = activeTypes.length > 0 ? activeTypes : undefined;
     return {
       types,
       timeFrom: timeRangeFrom(timeRange, customFrom),
       timeTo: timeRangeTo(timeRange, customTo)
     };
-  }, [activeType, timeRange, customFrom, customTo]);
+  }, [activeTypes, timeRange, customFrom, customTo]);
   const listCacheKey = [
     effectiveScope,
     workId ?? '',
     deferredKeyword,
     listFilters.types?.join(',') ?? '',
-    activeTag ?? '',
+    activeTagIds.join(','),
     listFilters.timeFrom ?? ''
   ].join('|');
 
@@ -1036,11 +1049,11 @@ export function KnowledgeManager(): JSX.Element {
       work_id: workId,
       keyword: deferredKeyword || undefined,
       types: listFilters.types,
-      tag_ids: activeTag ? [activeTag] : undefined,
+      tag_ids: activeTagIds.length > 0 ? activeTagIds : undefined,
       time_field: sortField === 'title' ? 'updated_at' : sortField,
       ...(listFilters.timeFrom !== undefined ? { time_from: listFilters.timeFrom } : {}),
       ...(listFilters.timeTo !== undefined ? { time_to: listFilters.timeTo } : {}),
-      limit: 50
+      limit: listLimit
     }).then((res) => {
       if (cancelled || generation !== listGenerationRef.current) return;
       dispatch({ type: 'LIST_LOADED', items: res.items, nextCursor: res.next_cursor, total: res.total, cacheKey: listCacheKey });
@@ -1048,7 +1061,7 @@ export function KnowledgeManager(): JSX.Element {
       if (!cancelled && generation === listGenerationRef.current) dispatch({ type: 'LIST_ERROR', message: '加载失败' });
     });
     return () => { cancelled = true; };
-  }, [effectiveScope, workId, activeType, deferredKeyword, sortField, activeTag, timeRange, customFrom, customTo, refreshTick, listFilters, listCacheKey]);
+  }, [effectiveScope, workId, activeTypes, deferredKeyword, sortField, activeTagIds, timeRange, customFrom, customTo, refreshTick, listFilters, listCacheKey, listLimit]);
 
   // 游标续页：按当前筛选条件取下一页，拼接去重后保持服务端顺序
   const loadMore = useCallback(() => {
@@ -1063,12 +1076,12 @@ export function KnowledgeManager(): JSX.Element {
       work_id: workId,
       keyword: deferredKeyword || undefined,
       types: listFilters.types,
-      tag_ids: activeTag ? [activeTag] : undefined,
+      tag_ids: activeTagIds.length > 0 ? activeTagIds : undefined,
       time_field: sortField === 'title' ? 'updated_at' : sortField,
       ...(listFilters.timeFrom !== undefined ? { time_from: listFilters.timeFrom } : {}),
       ...(listFilters.timeTo !== undefined ? { time_to: listFilters.timeTo } : {}),
       cursor,
-      limit: 50
+      limit: listLimit
     }).then((res) => {
       if (generation !== listGenerationRef.current) return;
       dispatch({
@@ -1085,7 +1098,7 @@ export function KnowledgeManager(): JSX.Element {
       loadingMoreRef.current = false;
       if (generation === listGenerationRef.current) setLoadingMore(false);
     });
-  }, [state.nextCursor, state.items, effectiveScope, workId, deferredKeyword, sortField, activeTag, listFilters, listCacheKey]);
+  }, [state.nextCursor, state.items, effectiveScope, workId, deferredKeyword, sortField, activeTagIds, listFilters, listCacheKey, listLimit]);
 
   // R14：筛选状态写入 URL（q/type/time_range/tag），支持直达还原与分享；不残留脏参数
   // A-11：补排序与自定义时间范围（time_from/time_to），刷新/回退后与当前筛选一致
@@ -1094,11 +1107,11 @@ export function KnowledgeManager(): JSX.Element {
     const nextKeyword = keyword.trim();
     if (nextKeyword) params.set('q', nextKeyword);
     else params.delete('q');
-    if (activeType !== 'all') params.set('type', activeType);
+    if (activeTypes.length > 0) params.set('type', activeTypes.join(','));
     else params.delete('type');
     if (timeRange) params.set('time_range', timeRange);
     else params.delete('time_range');
-    if (activeTag) params.set('tag', activeTag);
+    if (activeTagIds.length > 0) params.set('tag', activeTagIds.join(','));
     else params.delete('tag');
     if (sortField !== 'updated_at') params.set('sort', sortField);
     else params.delete('sort');
@@ -1109,7 +1122,7 @@ export function KnowledgeManager(): JSX.Element {
     if (params.toString() !== searchParams.toString()) {
       setSearchParams(params, { replace: true });
     }
-  }, [keyword, activeType, timeRange, activeTag, sortField, customFrom, customTo, searchParams, setSearchParams]);
+  }, [keyword, activeTypes, timeRange, activeTagIds, sortField, customFrom, customTo, searchParams, setSearchParams]);
 
   // 选中条目加载详情
   useEffect(() => {
@@ -1175,10 +1188,11 @@ export function KnowledgeManager(): JSX.Element {
     dispatch({ type: 'SCOPE_SET', scope: next, ...(next === 'work' && urlWorkId ? { workId: urlWorkId } : {}) });
     setSelectedId(null);
     setCheckedIds(new Set());
-    setActiveType('all');
+    setActiveTypes([]);
     setKeyword('');
     setTimeRange(undefined);
-    setActiveTag(undefined);
+    setActiveTagIds([]);
+    prefixFilterAppliedRef.current = false;
     setCustomFrom('');
     setCustomTo('');
     // 引用分区只在作品上下文存在，切库时回到默认分区
@@ -1187,14 +1201,34 @@ export function KnowledgeManager(): JSX.Element {
     setReferenceError(undefined);
   }, [urlWorkId]);
 
-  // T1.1 检索语法：前缀解析结果落到既有筛选状态。类型/标签面板目前均为单值，
-  // 同名多值取首个（与面板展示一致），不另开契约字段。
+  // T1.1 检索语法：前缀解析结果整体落到筛选状态（types / tag_ids 多值全量生效）。
+  // 清空检索框或改写为纯关键词 / 非法前缀时撤掉前缀带来的筛选，避免筛选残留；
+  // 面板手选的筛选不受影响（面板操作会清掉前缀标记，继续保留）。
+  const applyPanelTypes = useCallback((next: KnowledgeEntryType[]) => {
+    prefixFilterAppliedRef.current = false;
+    setActiveTypes(next);
+  }, []);
+  const togglePanelTag = useCallback((tagId: string) => {
+    prefixFilterAppliedRef.current = false;
+    setActiveTagIds((prev) => (prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId]));
+  }, []);
+  const clearPanelTags = useCallback(() => {
+    prefixFilterAppliedRef.current = false;
+    setActiveTagIds([]);
+  }, []);
   const handleSearchQuery = useCallback((query: ResolvedKnowledgeQuery) => {
     setKeyword(query.keyword);
-    const type = query.types[0];
-    if (type !== undefined) setActiveType(type);
-    const tagId = query.tagIds[0];
-    if (tagId !== undefined) setActiveTag(tagId);
+    if (query.parsed) {
+      prefixFilterAppliedRef.current = true;
+      setActiveTypes(query.types);
+      setActiveTagIds(query.tagIds);
+      return;
+    }
+    if (prefixFilterAppliedRef.current) {
+      prefixFilterAppliedRef.current = false;
+      setActiveTypes([]);
+      setActiveTagIds([]);
+    }
   }, []);
 
   const handleToggleFavorite = useCallback((detail: KnowledgeEntryDetail) => {
@@ -1502,8 +1536,8 @@ export function KnowledgeManager(): JSX.Element {
     setCreateOpen(false);
     setSelectedId(entryId);
     dispatch({ type: 'CACHE_INVALIDATE' });
-    // 触发列表重载（activeType 归位后由筛选 effect 自动拉取）
-    setActiveType('all');
+    // 触发列表重载（类型筛选归位后由筛选 effect 自动拉取）
+    setActiveTypes([]);
   }, []);
 
   // ── 导入导出（方案 C §3.5「Markdown 导入导出：独立面板」） ──
@@ -1566,7 +1600,7 @@ export function KnowledgeManager(): JSX.Element {
       setIoPreview(undefined);
       setSelectedId(null);
       dispatch({ type: 'CACHE_INVALIDATE' });
-      setActiveType('all');
+      setActiveTypes([]);
     } catch (cause) {
       setIoError(knowledgeErrorMessage(cause));
     } finally {
@@ -1621,7 +1655,7 @@ export function KnowledgeManager(): JSX.Element {
       setBackupPreview(undefined);
       setSelectedId(null);
       dispatch({ type: 'CACHE_INVALIDATE' });
-      setActiveType('all');
+      setActiveTypes([]);
     } catch (cause) {
       setBackupError(knowledgeErrorMessage(cause));
     } finally {
@@ -1654,7 +1688,7 @@ export function KnowledgeManager(): JSX.Element {
       setCheckedIds(new Set());
       if (selectedId && res.deleted.includes(selectedId)) setSelectedId(null);
       dispatch({ type: 'CACHE_INVALIDATE' });
-      setActiveType('all');
+      setActiveTypes([]);
       setBatchResult({ action: 'delete', succeeded: res.deleted.length, failed: [] });
     } catch (cause) {
       setDeleteError(knowledgeErrorMessage(cause));
@@ -1680,7 +1714,7 @@ export function KnowledgeManager(): JSX.Element {
       setBatchResult({ action: 'favorite', succeeded: res.updated.length, failed });
       setCheckedIds(new Set(res.rejected));
       dispatch({ type: 'CACHE_INVALIDATE' });
-      setActiveType('all');
+      setActiveTypes([]);
     } catch (cause) {
       setBatchResult({ action: 'favorite', succeeded: 0, failed: [{ id: '', message: knowledgeErrorMessage(cause) }] });
     } finally {
@@ -1922,8 +1956,8 @@ export function KnowledgeManager(): JSX.Element {
                 <div className="kb-mgr__type-list">
                   <button
                     type="button"
-                    className={`kb-mgr__type-item${activeType === 'all' ? ' kb-mgr__type-item--active' : ''}`}
-                    onClick={() => setActiveType('all')}
+                    className={`kb-mgr__type-item${activeTypes.length === 0 ? ' kb-mgr__type-item--active' : ''}`}
+                    onClick={() => applyPanelTypes([])}
                   >
                     全部 <span className="kb-mgr__type-count">{state.total}</span>
                   </button>
@@ -1931,8 +1965,8 @@ export function KnowledgeManager(): JSX.Element {
                     <button
                       key={type}
                       type="button"
-                      className={`kb-mgr__type-item${activeType === type ? ' kb-mgr__type-item--active' : ''}`}
-                      onClick={() => setActiveType(type)}
+                      className={`kb-mgr__type-item${activeTypes.includes(type) ? ' kb-mgr__type-item--active' : ''}`}
+                      onClick={() => applyPanelTypes([type])}
                     >
                       {TYPE_META[type].label}
                       <span className="kb-mgr__type-count">{typeCounts[type]}</span>
@@ -1961,10 +1995,10 @@ export function KnowledgeManager(): JSX.Element {
                       <button
                         key={tag.id}
                         type="button"
-                        className={`kb-mgr__tag-chip${activeTag === tag.id ? ' kb-mgr__tag-chip--active' : ''}`}
+                        className={`kb-mgr__tag-chip${activeTagIds.includes(tag.id) ? ' kb-mgr__tag-chip--active' : ''}`}
                         title={`${tag.name} (${tag.entry_count})`}
-                        aria-pressed={activeTag === tag.id}
-                        onClick={() => setActiveTag((prev) => (prev === tag.id ? undefined : tag.id))}
+                        aria-pressed={activeTagIds.includes(tag.id)}
+                        onClick={() => togglePanelTag(tag.id)}
                       >
                         {tag.name}
                       </button>
@@ -1973,8 +2007,8 @@ export function KnowledgeManager(): JSX.Element {
                 ) : (
                   <p className="kb-mgr__nav-empty">暂无标签</p>
                 )}
-                {activeTag && (
-                  <button type="button" className="kb-mgr__tag-clear" onClick={() => setActiveTag(undefined)}>
+                {activeTagIds.length > 0 && (
+                  <button type="button" className="kb-mgr__tag-clear" onClick={clearPanelTags}>
                     清除标签筛选
                   </button>
                 )}
@@ -2028,11 +2062,15 @@ export function KnowledgeManager(): JSX.Element {
                 />
                 <select
                   className="kb-mgr__select"
-                  value={activeType}
-                  onChange={(e) => setActiveType(e.target.value as KnowledgeEntryType | 'all')}
+                  value={activeTypes.length === 1 ? (activeTypes[0] ?? 'all') : activeTypes.length > 1 ? '__multi__' : 'all'}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    applyPanelTypes(isEntryType(value) ? [value] : []);
+                  }}
                   aria-label="类型多选"
                 >
                   <option value="all">全部类型</option>
+                  {activeTypes.length > 1 && <option value="__multi__">已选 {activeTypes.length} 类</option>}
                   {ALL_TYPES.map((t) => <option key={t} value={t}>{TYPE_META[t].label}</option>)}
                 </select>
                 <select
@@ -2076,9 +2114,9 @@ export function KnowledgeManager(): JSX.Element {
                     />
                   </>
                 )}
-                {activeTag && (
-                  <button type="button" className="kb-mgr__tag-clear" onClick={() => setActiveTag(undefined)}>
-                    ✕ 标签筛选
+                {activeTagIds.length > 0 && (
+                  <button type="button" className="kb-mgr__tag-clear" onClick={clearPanelTags}>
+                    ✕ 标签筛选{activeTagIds.length > 1 ? `（${activeTagIds.length}）` : ''}
                   </button>
                 )}
                 {/* W18 T05：三档密度分段控件（作者本机记忆；切换不重新请求列表） */}

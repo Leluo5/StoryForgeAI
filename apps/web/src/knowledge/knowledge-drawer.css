@@ -162,6 +162,17 @@ dialog.kb-drawer:not([open]) {
   gap: var(--sp-2);
 }
 
+/* T1.1 / T1.3：抽屉检索栏复用 KnowledgeSearchBar（清空按钮 + 最近搜索下拉）撑满抽屉宽度 */
+.kb-drawer__search .knowledge-search-bar {
+  display: flex;
+  width: 100%;
+}
+
+.kb-drawer__search .knowledge-search-bar__recent {
+  width: 100%;
+  max-width: none;
+}
+
 .kb-drawer__search-field {
   flex: 1 1 auto;
   min-width: 0;

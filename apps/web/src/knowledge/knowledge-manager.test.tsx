@@ -11,6 +11,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { JSX } from 'react';
 import { KnowledgeManager } from './knowledge-manager';
 import { knowledgeClient } from './knowledge-client';
+import { clearKnowledgeTagCache } from './knowledge-query';
 import { ApiError } from '../api/client';
 import { listWorks } from '../works/writing-client';
 import type { KnowledgeEntrySummary, Work } from '@storyforge/contracts';
@@ -388,6 +389,87 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
     await waitFor(() => {
       expect(screen.getByTestId('location')).toHaveTextContent('tag=tag-1');
       expect(screen.getByTestId('location')).toHaveTextContent('sort=created_at');
+    });
+  });
+
+  // ── T1.1：管理页检索前缀与筛选联动（多值全量生效 / 清空不残留 / 面板手选不被误清） ──
+  describe('T1.1 · 管理页前缀筛选', () => {
+    const lastListQuery = (): Record<string, unknown> | undefined => {
+      const calls = listEntries.mock.calls as unknown as Array<[Record<string, unknown>]>;
+      return calls.at(-1)?.[0];
+    };
+
+    beforeEach(() => {
+      clearKnowledgeTagCache();
+    });
+
+    it('type: 多值前缀：请求 types 全量生效，下拉显示已选类数', async () => {
+      renderManager();
+      await screen.findByText('第一条');
+      const input = screen.getByLabelText('列表关键词');
+      fireEvent.change(input, { target: { value: 'type:article type:novel 雪夜' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => {
+        expect(lastListQuery()?.types).toEqual(['article', 'novel']);
+        expect(lastListQuery()?.keyword).toBe('雪夜');
+      });
+      expect(screen.getByLabelText('类型多选')).toHaveValue('__multi__');
+      expect(screen.getByRole('option', { name: '已选 2 类' })).toBeInTheDocument();
+    });
+
+    it('tag: 多值前缀：标签名换成多个 tag_ids，点「清空」后不残留', async () => {
+      searchTags.mockImplementation(async (query: { q: string }) => {
+        const ids: Record<string, string> = { 世界观: 'tag-1', 设定: 'tag-2' };
+        const id = ids[query.q];
+        return {
+          items: id ? [{ id, name: query.q, status: 'active' }] : [],
+          total: id ? 1 : 0,
+          page: 1,
+          page_size: 20
+        };
+      });
+      renderManager();
+      await screen.findByText('第一条');
+      const input = screen.getByLabelText('列表关键词');
+      fireEvent.change(input, { target: { value: 'tag:世界观 tag:设定' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => {
+        expect(lastListQuery()?.tag_ids).toEqual(['tag-1', 'tag-2']);
+      });
+      expect(screen.getByRole('button', { name: '✕ 标签筛选（2）' })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: '清空' }));
+      await waitFor(() => {
+        expect(lastListQuery()?.tag_ids).toBeUndefined();
+        expect(lastListQuery()?.keyword).toBeUndefined();
+      });
+      expect(screen.queryByRole('button', { name: /标签筛选/ })).toBeNull();
+    });
+
+    it('面板手选筛选不因纯关键词检索或清空检索框被误清', async () => {
+      renderManager('/knowledge?type=novel');
+      await screen.findByText('第一条');
+      const input = screen.getByLabelText('列表关键词');
+      fireEvent.change(input, { target: { value: '雪夜' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => {
+        expect(lastListQuery()?.keyword).toBe('雪夜');
+        expect(lastListQuery()?.types).toEqual(['novel']);
+      });
+      fireEvent.click(screen.getByRole('button', { name: '清空' }));
+      await waitFor(() => {
+        expect(lastListQuery()?.keyword).toBeUndefined();
+        expect(lastListQuery()?.types).toEqual(['novel']);
+      });
+    });
+
+    it('URL 多值直达还原：type 与 tag 逗号列表全量生效', async () => {
+      renderManager('/knowledge?type=article,novel&tag=tag-1,tag-2');
+      await screen.findByText('第一条');
+      await waitFor(() => {
+        expect(lastListQuery()?.types).toEqual(['article', 'novel']);
+        expect(lastListQuery()?.tag_ids).toEqual(['tag-1', 'tag-2']);
+      });
     });
   });
 

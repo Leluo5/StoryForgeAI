@@ -29,6 +29,8 @@ import {
   type KnowledgeState
 } from './knowledge-state';
 import { knowledgeClient } from './knowledge-client';
+import { KnowledgeSearchBar } from './knowledge-search-bar';
+import type { ResolvedKnowledgeQuery } from './knowledge-query';
 import { EntryCreate } from './entry-create';
 import { ImportExport } from './import-export';
 import { DrawerEntryCard } from './drawer-entry-card';
@@ -201,7 +203,6 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
   );
 
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const debounceTimer = useRef<number | null>(null);
   const toastTimer = useRef<number | null>(null);
   const highlightTimer = useRef<number | null>(null);
   // 推荐面板「查看」：打开后要定位的条目 id（列表加载完成后消费）
@@ -255,7 +256,6 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
   const activeScope: KnowledgeScope = state.scope === 'work' && !workId ? 'global' : state.scope;
 
   useEffect(() => () => {
-    if (debounceTimer.current) window.clearTimeout(debounceTimer.current);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     if (highlightTimer.current) window.clearTimeout(highlightTimer.current);
   }, []);
@@ -386,13 +386,17 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
     loadDetail(entryId);
   }, [loadDetail]);
 
-  /** 搜索防抖：输入后按设置的防抖时长应用关键词筛选（默认 300ms） */
-  const handleKeywordChange = useCallback((value: string) => {
-    if (debounceTimer.current) window.clearTimeout(debounceTimer.current);
-    debounceTimer.current = window.setTimeout(() => {
-      setFilters((prev) => (prev.keyword === value ? prev : { ...prev, keyword: value }));
-    }, searchDebounceMs);
-  }, [searchDebounceMs]);
+  /**
+   * T1.1 / T1.3：抽屉与全页共用检索栏（`tag:` / `type:` 前缀解析 + 最近搜索）。
+   * 识别出合法前缀时以解析结果为准（多值同时生效）；无前缀或整串回落时保留当前 Chip 筛选。
+   */
+  const handleSearchQuery = useCallback((query: ResolvedKnowledgeQuery) => {
+    setFilters((prev) => ({
+      keyword: query.keyword,
+      types: query.parsed ? query.types : prev.types,
+      tagIds: query.parsed ? query.tagIds : prev.tagIds
+    }));
+  }, []);
 
   const handleSelect = useCallback((entryId: string) => {
     setSelectedId(entryId);
@@ -570,15 +574,19 @@ export const KnowledgeDrawer = forwardRef<KnowledgeDrawerHandle, Props>(function
           </div>
         </div>
 
-        {/* 搜索（防抖） */}
+        {/* 搜索（防抖 + tag:/type: 前缀解析 + 最近搜索，与全页同一检索栏） */}
         <div className="kb-drawer__search">
-          <input
-            type="search"
-            className="kb-drawer__search-field"
-            placeholder="搜索标题 / 正文 / 标签"
-            aria-label="搜索知识条目"
+          <KnowledgeSearchBar
+            inputId="kb-drawer-search"
+            label="搜索知识条目"
+            placeholder="搜索标题 / 正文 / 标签（支持 tag: / type:）"
+            inputClassName="kb-drawer__search-field"
+            debounceMs={searchDebounceMs}
+            initialValue={filters.keyword}
+            onSearch={handleSearchQuery}
+            scope={activeScope}
+            {...(workId !== null ? { workId } : {})}
             disabled={state.loading}
-            onChange={(event) => handleKeywordChange(event.target.value)}
           />
         </div>
 

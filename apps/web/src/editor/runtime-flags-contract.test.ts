@@ -24,4 +24,28 @@ describe('RUNTIME_FLAG_BINDINGS ↔ DEFAULT_FEATURE_FLAGS', () => {
     const byWebFlag = RUNTIME_FLAG_BINDINGS.find((binding) => binding.webFlag === 'plot.foreshadow');
     expect(byWebFlag?.envKey).toBe('PLOT_FORESHADOW');
   });
+
+  // T4.3：知识库与推荐域 dual 键前后端成对登记，前端同名键默认关（关闭态与改造前一致）
+  it('知识库与推荐 dual 键前后端成对登记，前端键默认关', () => {
+    const pairs: Array<[string, string]> = [
+      ['KNOWLEDGE_TAG_V2', 'knowledge-tag-v2'],
+      ['KNOWLEDGE_INJECTION', 'knowledge-injection'],
+      ['KNOWLEDGE_PREVIEW', 'knowledge.preview'],
+      ['RECOMMENDATION_V1', 'knowledge.recommend']
+    ];
+    for (const [envKey, webFlag] of pairs) {
+      expect(RUNTIME_FLAG_BINDINGS.find((binding) => binding.envKey === envKey), envKey).toMatchObject({
+        webFlag,
+        kind: 'dual'
+      });
+      expect(RUNTIME_FLAG_BINDINGS.find((binding) => binding.webFlag === webFlag)?.envKey, webFlag).toBe(envKey);
+      expect(DEFAULT_FEATURE_FLAGS[webFlag as keyof typeof DEFAULT_FEATURE_FLAGS], webFlag).toBe(false);
+    }
+    // 引用展示为纯前端键（无服务端同名开关），同样默认关
+    expect(RUNTIME_FLAG_BINDINGS.find((binding) => binding.webFlag === 'knowledge-refs')).toMatchObject({
+      envKey: null,
+      kind: 'web-only'
+    });
+    expect(DEFAULT_FEATURE_FLAGS['knowledge-refs']).toBe(false);
+  });
 });
