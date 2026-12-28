@@ -2,7 +2,7 @@
 // 职责：把已就绪的 ModelResolutionService 接入实际执行路径，受灰度开关 MODEL_CONFIG_CENTER 门控。
 // 硬要求（技术方案 §7）：开关关闭时零行为变化；解析失败（未配置/异常/cURL 条目）fail-open
 // 回落既有 env 模型并记日志，不阻断任何既有执行链路。
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { env } from '../config/env';
 import { ModelResolutionService } from './model-resolution.service';
 import type { EffectiveModelResponse } from '@storyforge/contracts';
@@ -70,7 +70,7 @@ export interface ModelExecutionResult {
 export class ModelExecutionResolver {
   private readonly logger = new Logger(ModelExecutionResolver.name);
 
-  constructor(private readonly resolution: ModelResolutionService) {}
+  constructor(@Inject(ModelResolutionService) private readonly resolution: ModelResolutionService) {}
 
   /** 灰度开关：关闭时执行层完全不触发解析服务（零行为变化） */
   isEnabled(): boolean {

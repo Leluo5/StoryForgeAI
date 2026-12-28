@@ -3,6 +3,7 @@ import { DataSource, IsNull } from 'typeorm';
 import { HttpException, HttpStatus } from '@nestjs/common';
 import type {
   EffectiveModelResponse,
+  ModelConnectionType,
   ModelFallbackReason,
   ModelFunctionKey,
   ModelProvider,
@@ -10,6 +11,7 @@ import type {
 } from '@storyforge/contracts';
 import { modelBuiltInFunctionKeys, modelInstanceFunctionKeys, modelProviderSchema } from '@storyforge/contracts';
 import { ModelBindingEntity } from '../database/model-binding.entity';
+import { ModelConnectionEntity } from '../database/model-connection.entity';
 import { ModelEntity } from '../database/model.entity';
 import { AgentEntity } from '../database/agent.entity';
 import { WorkflowEntity } from '../database/workflow.entity';
@@ -112,7 +114,7 @@ export class ModelResolutionService {
       });
       if (ka) {
         const hit = await this.resolveBinding(ka);
-        if (hit) return this.effective(hit, 'knowledge_agent', null, fallbackReasons);
+        if (hit) return await this.effective(hit, 'knowledge_agent', null, fallbackReasons);
         fallbackReasons.push({ scope: 'knowledge_agent', reason: hitReason(ka) });
       }
       const global = await this.dataSource.getRepository(ModelBindingEntity).findOneBy({
@@ -121,7 +123,7 @@ export class ModelResolutionService {
       });
       if (global) {
         const hit = await this.resolveBinding(global);
-        if (hit) return this.effective(hit, 'global', null, fallbackReasons);
+        if (hit) return await this.effective(hit, 'global', null, fallbackReasons);
         fallbackReasons.push({ scope: 'global', reason: hitReason(global) });
       }
       const legacyGlobal = await this.resolveLegacyGlobal(authorId);
@@ -138,7 +140,7 @@ export class ModelResolutionService {
     const fn = bindings.function;
     if (fn) {
       const hit = await this.resolveBinding(fn);
-      if (hit) return this.effective(hit, 'function', ctx.agentId ?? ctx.workflowId ?? ctx.functionKey ?? null, fallbackReasons);
+      if (hit) return await this.effective(hit, 'function', ctx.agentId ?? ctx.workflowId ?? ctx.functionKey ?? null, fallbackReasons);
       fallbackReasons.push({ scope: 'function', reason: hitReason(fn) });
     }
 
@@ -153,7 +155,7 @@ export class ModelResolutionService {
       const work = bindings.work;
       if (work) {
         const hit = await this.resolveBinding(work);
-        if (hit) return this.effective(hit, 'work', ctx.workId, fallbackReasons);
+        if (hit) return await this.effective(hit, 'work', ctx.workId, fallbackReasons);
         fallbackReasons.push({ scope: 'work', reason: hitReason(work) });
       }
     }
@@ -162,7 +164,7 @@ export class ModelResolutionService {
     const global = bindings.global;
     if (global) {
       const hit = await this.resolveBinding(global);
-      if (hit) return this.effective(hit, 'global', null, fallbackReasons);
+      if (hit) return await this.effective(hit, 'global', null, fallbackReasons);
       fallbackReasons.push({ scope: 'global', reason: hitReason(global) });
     }
 
@@ -259,23 +261,36 @@ export class ModelResolutionService {
     return 'other';
   }
 
-  /** 构造绑定命中结果 */
-  private effective(
+  /**
+   * 构造解析结果。connection_type 由连接表补充：普通 Provider 条目为 'provider'，
+   * 关联 ai_model_connections 的 cURL 条目为 'curl_openai_chat'（供执行层 cURL 运行时适配分支）。
+   */
+  private async effective(
     model: ModelEntity,
     sourceScope: ModelResolutionSourceScope,
     sourceRef: string | null,
     fallbackReasons: ModelFallbackReason[]
-  ): EffectiveModelResponse {
+  ): Promise<EffectiveModelResponse> {
     const provider = modelProviderSchema.safeParse(model.provider);
+    const connectionType = await this.loadConnectionType(model.id);
     return {
       model_catalog_id: model.id,
       provider: provider.success ? provider.data : 'other',
       model_id: model.model_id,
-      connection_type: 'provider',
+      connection_type: connectionType,
       source_scope: sourceScope,
       source_ref: sourceRef,
       fallback_reasons: fallbackReasons
     };
+  }
+
+  /** 读取连接类型：关联 cURL 连接行时返回其 connection_type，否则 'provider' */
+  private async loadConnectionType(modelCatalogId: string): Promise<ModelConnectionType> {
+    const conn = await this.dataSource.getRepository(ModelConnectionEntity).findOneBy({
+      model_catalog_id: modelCatalogId
+    });
+    if (conn && conn.connection_type === 'curl_openai_chat') return 'curl_openai_chat';
+    return 'provider';
   }
 
   /** 构造旧配置兜底结果（无目录 ID，provider 为推断值） */

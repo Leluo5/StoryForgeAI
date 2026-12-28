@@ -6,6 +6,7 @@ import { createWritingFixture, destroyWritingFixture, type WritingFixture } from
 import { AgentEntity } from '../database/agent.entity';
 import { WorkflowEntity } from '../database/workflow.entity';
 import { SiteConfigEntity } from '../database/site-config.entity';
+import { ModelConnectionEntity } from '../database/model-connection.entity';
 import { AuditService } from '../revision/audit.service';
 import { ModelService } from './model.service';
 import { ModelBindingService } from './model-binding.service';
@@ -228,5 +229,45 @@ describe('ModelResolutionService', () => {
   it('legacy unmatched records fallback_reason and throws MODEL_NOT_CONFIGURED', async () => {
     await expect(resolution.resolveBuiltIn(fixture.authorId, fixture.workId, 'chapter'))
       .rejects.toMatchObject({ response: { code: 'MODEL_NOT_CONFIGURED' } });
+  });
+
+  // ── connection_type 补充（cURL 条目 → curl_openai_chat，普通条目 → provider） ──
+
+  async function attachCurlConnection(modelCatalogId: string): Promise<void> {
+    const repo = fixture.dataSource.getRepository(ModelConnectionEntity);
+    const conn = repo.create();
+    conn.id = randomUUID();
+    conn.model_catalog_id = modelCatalogId;
+    conn.connection_type = 'curl_openai_chat';
+    conn.template_ciphertext = 'test-ciphertext';
+    conn.key_version = 1;
+    conn.summary = {
+      method: 'POST',
+      host: 'api.example.com',
+      path: '/chat/completions',
+      headers: ['authorization', 'content-type'],
+      body_fields: ['model', 'messages'],
+      model: 'curl-model',
+      auth: 'bearer',
+      has_credential: true
+    };
+    await repo.save(conn);
+  }
+
+  it('returns curl_openai_chat connection_type when the resolved model has a cURL connection', async () => {
+    await setGlobal(gpt4o);
+    await attachCurlConnection(gpt4o);
+
+    const result = await resolution.resolveBuiltIn(fixture.authorId, fixture.workId, 'chapter');
+    expect(result.model_id).toBe('gpt-4o');
+    expect(result.connection_type).toBe('curl_openai_chat');
+  });
+
+  it('returns provider connection_type for a plain provider model entry', async () => {
+    await setGlobal(deepseek);
+
+    const result = await resolution.resolveBuiltIn(fixture.authorId, fixture.workId, 'chapter');
+    expect(result.model_id).toBe('deepseek-chat');
+    expect(result.connection_type).toBe('provider');
   });
 });
