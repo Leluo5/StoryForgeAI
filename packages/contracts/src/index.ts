@@ -5,6 +5,8 @@ export * from './chapter-navigation';
 export * from './workbench-import';
 export * from './revision';
 export * from './ai-task';
+// Agent 任务浮窗 P0：会话 / 消息 / 候选 / 事件契约
+export * from './agent-task';
 export * from './agent-config';
 export * from './workflow';
 export * from './model';

@@ -55,6 +55,10 @@ import { CollabSettingEntity } from './collab-setting.entity';
 import { RoleProfileWritebackEntity } from './role-profile-writeback.entity';
 import { RoleProfileWritebackFieldEntity } from './role-profile-writeback-field.entity';
 import { AgentTaskCitationEntity } from './agent-task-citation.entity';
+import { AgentTaskSessionEntity } from './agent-task-session.entity';
+import { AgentTaskMessageEntity } from './agent-task-message.entity';
+import { AgentTaskCandidateEntity } from './agent-task-candidate.entity';
+import { AgentTaskEventEntity } from './agent-task-event.entity';
 import { AgentArchiveOutboxEntity } from './agent-archive-outbox.entity';
 import { KnowledgeEntryEntity } from './knowledge-entry.entity';
 import { WorkflowEntity } from './workflow.entity';
@@ -189,6 +193,7 @@ import { AiTaskRetentionIndexes1762800004100 } from './migrations/1762800004100-
 import { AiModelBindings1762800004200 } from './migrations/1762800004200-ai-model-bindings';
 import { ModelConnectionEntity } from './model-connection.entity';
 import { AiModelConnections1762800004300 } from './migrations/1762800004300-ai-model-connections';
+import { AgentTaskWindow1762800004400 } from './migrations/1762800004400-agent-task-window';
 
 export function createDataSource(
   // 优先读 process.env：env 单例在模块 import 时求值并缓存，测试进程（singleFork）里
@@ -263,6 +268,10 @@ export function createDataSource(
       RoleProfileWritebackEntity,
       RoleProfileWritebackFieldEntity,
       AgentTaskCitationEntity,
+      AgentTaskSessionEntity,
+      AgentTaskMessageEntity,
+      AgentTaskCandidateEntity,
+      AgentTaskEventEntity,
       AgentArchiveOutboxEntity,
       KnowledgeEntryEntity,
       WorkflowEntity,
@@ -389,7 +398,8 @@ export function createDataSource(
       AiTaskUsage1762800004000,
       AiTaskRetentionIndexes1762800004100,
       AiModelBindings1762800004200,
-      AiModelConnections1762800004300
+      AiModelConnections1762800004300,
+      AgentTaskWindow1762800004400
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

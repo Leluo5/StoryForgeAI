@@ -7,6 +7,7 @@ import { assertKnowledgeVectorExtension } from './database/data-source';
 import { AiTaskProcessor } from './ai/ai-task.processor';
 import { CollabArchiveProcessor } from './collab/collab-archive.processor';
 import { KnowledgeJobWorker } from './knowledge/knowledge-job.worker';
+import { AgentTaskTurnProcessor } from './agent-task/agent-task-turn.processor';
 
 // M6 T01/T02 · 独立队列消费进程（与 api 同镜像、不同命令：node dist/worker.js）
 // 口径：
@@ -27,7 +28,8 @@ export async function bootstrapWorker(): Promise<void> {
   const workers = [
     app.get(AiTaskProcessor).createWorker(),
     app.get(CollabArchiveProcessor).createWorker(),
-    app.get(KnowledgeJobWorker).createWorker()
+    app.get(KnowledgeJobWorker).createWorker(),
+    app.get(AgentTaskTurnProcessor).createWorker()
   ];
 
   const heartbeat = (): void => {

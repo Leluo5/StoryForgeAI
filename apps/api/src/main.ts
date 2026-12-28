@@ -8,6 +8,7 @@ import { assertKnowledgeVectorExtension } from './database/data-source';
 import { AiTaskProcessor } from './ai/ai-task.processor';
 import { CollabArchiveProcessor } from './collab/collab-archive.processor';
 import { KnowledgeJobWorker } from './knowledge/knowledge-job.worker';
+import { AgentTaskTurnProcessor } from './agent-task/agent-task-turn.processor';
 
 export async function bootstrap(): Promise<void> {
   // 关闭 Nest 默认 bodyParser（默认 json 100kb），由 configureApp 显式配置更大的 limit。
@@ -28,7 +29,9 @@ export async function bootstrap(): Promise<void> {
         // F11 归档投递使用独立队列，不拉起消费者 outbox 会停留 pending（F2 §5.5）
         app.get(CollabArchiveProcessor).createWorker(),
         // T27 知识库作业 Worker（M3c-3 F2 §5.3）
-        app.get(KnowledgeJobWorker).createWorker()
+        app.get(KnowledgeJobWorker).createWorker(),
+        // Agent 任务浮窗轮次 Worker（P1-5）：独立于客户端连接执行
+        app.get(AgentTaskTurnProcessor).createWorker()
       ]
     : [];
 

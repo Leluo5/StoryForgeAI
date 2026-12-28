@@ -206,9 +206,42 @@ export interface AgentChannelResult {
   latencyMs: number;
 }
 
+// ───────────────────────────── 多轮会话端口（Agent 任务浮窗 P1-1） ─────────────────────────────
+// 在既有单次任务端口上扩展多轮会话标识与上下文摘要；不另起平台客户端。
+// 平台会话标识由调用方持久化到 agent_task_sessions.platform_session_ref。
+
+export interface AgentChannelTurnRequest {
+  /** 作者 ID：通道按 author_id 读取站点平台凭据（作者级接管） */
+  author_id: string;
+  /** 会话 ID：用于日志追踪与平台会话标识缺省生成 */
+  sessionId: string;
+  workId?: string;
+  chatflowId?: string;
+  /** Coze Bot 标识覆盖（来自 ai_agents.platform_config.bot_id，非敏感标识） */
+  botId?: string;
+  /** 已持久化的平台会话标识；为空表示新建平台会话 */
+  platformSessionRef?: Record<string, unknown>;
+  /** 本轮用户消息 */
+  instruction: string;
+  /** 会话可见上下文快照（不含凭据） */
+  context?: Record<string, unknown>;
+  /** 从模型通道切回平台时的本地对话摘要（仅新建平台会话首轮带入，不伪造平台历史） */
+  contextSummary?: string;
+}
+
+export interface AgentChannelTurnResult {
+  rawText: string;
+  model: string;
+  latencyMs: number;
+  /** 平台会话标识（Coze conversation_id / Flowise session_id），需写回会话记录 */
+  platformSessionRef?: Record<string, unknown>;
+}
+
 export interface AgentChannel {
   readonly name: AgentChannelName;
   invoke(request: AgentChannelRequest): Promise<AgentChannelResult>;
+  /** 多轮会话调用（Agent 任务浮窗使用）；未实现时调用方按平台不支持处理 */
+  invokeTurn?(request: AgentChannelTurnRequest): Promise<AgentChannelTurnResult>;
 }
 
 // ───────────────────────────── 错误码（F2 §8.1） ─────────────────────────────

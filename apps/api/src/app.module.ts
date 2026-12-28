@@ -29,9 +29,11 @@ import { WorkBackupModule } from './backup/work-backup.module';
 import { RuntimeFlagsModule } from './runtime-flags/runtime-flags.module';
 // M6 上线发布：就绪探针与四类观测指标数据来源（不改业务链路）
 import { OpsModule } from './ops/ops.module';
+// Agent 任务浮窗 P0：会话与事件服务骨架（P1 起接入通道路由与控制器）
+import { AgentTaskModule } from './agent-task/agent-task.module';
 
 @Module({
-  imports: [TypeOrmModule.forRoot({ ...AppDataSource.options }), AuthModule, WritingModule, RevisionModule, AiTaskModule, AgentModule, PlotModule, SelectionModule, CharacterModule, AnnotationModule, ArkClawModule, CollabModule, KnowledgeModule, RecommendationModule, WorkflowModule, ModelModule, SiteConfigModule, ChatRoomModule, SelectionTaskModule, FeatureSettingsModule, WorkBackupModule, RuntimeFlagsModule, OpsModule],
+  imports: [TypeOrmModule.forRoot({ ...AppDataSource.options }), AuthModule, WritingModule, RevisionModule, AiTaskModule, AgentModule, PlotModule, SelectionModule, CharacterModule, AnnotationModule, ArkClawModule, CollabModule, KnowledgeModule, RecommendationModule, WorkflowModule, ModelModule, SiteConfigModule, ChatRoomModule, SelectionTaskModule, FeatureSettingsModule, WorkBackupModule, RuntimeFlagsModule, OpsModule, AgentTaskModule],
   controllers: [HealthController]
 })
 export class AppModule implements NestModule {
