@@ -46,7 +46,7 @@
 .editor-selection-bar__cost {
   margin-left: 3px;
   color: var(--text-tertiary);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 /* W22 可发现性：首次使用一次性轻提示（可关闭，不重复） */

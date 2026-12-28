@@ -37,7 +37,7 @@
 .character-hover-card__aliases {
   margin: 2px 0 0;
   color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .character-hover-card__status {
@@ -45,7 +45,7 @@
   padding: 1px 8px;
   border-radius: 999px;
   background: var(--border-color);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .character-hover-card__status.is-archived,

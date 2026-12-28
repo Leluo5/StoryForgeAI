@@ -33,7 +33,7 @@
 .character-consistency__severity {
   margin-left: 4px;
   color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .character-consistency__findings {
@@ -64,7 +64,7 @@
   gap: 8px;
   margin: 0 0 4px;
   color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .character-consistency__excerpt {

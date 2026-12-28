@@ -118,7 +118,7 @@
 }
 
 .tree-health-badge {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
   padding: 0 4px;
   border: 0;
@@ -149,7 +149,7 @@
   border: 1px dashed var(--border, #d0d0d0);
   background: none;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
   padding: 0 4px;
   cursor: pointer;

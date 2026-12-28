@@ -96,7 +96,7 @@
 }
 
 .character-arc-stage__head button {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .character-arc-stage__events {
@@ -125,7 +125,7 @@
 
 .character-arc-event__meta,
 .character-arc-event__move {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-text-muted, #6b7280) /* 批次A：有意独立色板，保留未映射 */;
 }
 

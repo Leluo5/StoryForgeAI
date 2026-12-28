@@ -181,7 +181,7 @@
 }
 
 .collab-tag {
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 8px;
   border-radius: var(--radius-md2);
   background: var(--accent-soft, #e6f0ff) /* 批次A：有意独立色板，保留未映射 */;

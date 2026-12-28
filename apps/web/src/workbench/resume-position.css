@@ -20,7 +20,7 @@
 
 .resume-write-card__label {
   color: var(--success-600);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -30,5 +30,5 @@
 
 .resume-write-card__meta {
   color: var(--color-text-muted, #64748b) /* 批次A：有意独立色板，保留未映射 */;
-  font-size: 11px;
+  font-size: 12px;
 }

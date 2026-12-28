@@ -184,7 +184,7 @@
   border-radius: var(--radius-sm);
   background: var(--bg-chip, #f3f4f6) /* 批次A：有意独立色板，保留未映射 */;
   color: var(--text-muted, #6b7280) /* 批次A：有意独立色板，保留未映射 */;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 .recommend-card__title {
@@ -232,7 +232,7 @@
 .recommend-card__chevron {
   flex-shrink: 0;
   color: var(--text-muted, #6b7280) /* 批次A：有意独立色板，保留未映射 */;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* 理由详情：主理由 + ≤3 条次要信号 */
@@ -262,7 +262,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted, #6b7280) /* 批次A：有意独立色板，保留未映射 */;
 }
 .recommend-card__signal-label {
@@ -282,7 +282,7 @@
 /* W20 T03：三档负反馈与降权说明 */
 .recommend-card__downranked {
   margin: 4px 0 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
 }
 .recommend-card__feedback {
@@ -297,7 +297,7 @@
   border: 1px solid var(--border-color);
   border-radius: 999px;
   padding: 1px 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
   cursor: pointer;
 }

@@ -155,12 +155,12 @@
 .plot-version-no { font-weight: var(--fw-semibold); }
 .plot-version-badge {
   padding: 0 8px; border: 1px solid var(--border-color); border-radius: 999px;
-  color: var(--text-secondary); font-size: 11px;
+  color: var(--text-secondary); font-size: 12px;
 }
 .plot-version-badge.is-manual { border-color: var(--brand-500); color: var(--brand-600); }
 .plot-version-badge.is-rollback { border-color: var(--danger-600, #dc2626); color: var(--danger-600, #dc2626); }
 [data-theme='dark'] .plot-version-badge.is-manual { color: var(--brand-400); }
-.plot-version-time, .plot-version-author { color: var(--text-secondary); font-size: 11px; }
+.plot-version-time, .plot-version-author { color: var(--text-secondary); font-size: 12px; }
 .plot-version-note, .plot-version-summary { margin: 0; font-size: var(--fs-caption); }
 .plot-version-summary { color: var(--text-secondary); }
 .plot-version-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
@@ -202,7 +202,7 @@
   stroke: var(--text-secondary); stroke-width: 2; stroke-dasharray: 6 5; opacity: 0.9;
 }
 .plot-edge-archive-label {
-  fill: var(--text-secondary); font-size: 11px; pointer-events: none;
+  fill: var(--text-secondary); font-size: 12px; pointer-events: none;
   paint-order: stroke; stroke: var(--bg-primary); stroke-width: 3px;
 }
 .plot-arrow-head { fill: var(--brand-500); }
@@ -220,15 +220,15 @@
 .plot-canvas .plot-node:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; }
 .plot-node-title { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .plot-node-summary { color: var(--text-secondary); font-size: var(--fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.plot-node-meta { margin-top: auto; color: var(--text-secondary); font-size: 11px; }
+.plot-node-meta { margin-top: auto; color: var(--text-secondary); font-size: 12px; }
 /* W17 T06：落笔状态徽标（四态，手改加后缀；不只靠颜色区分） */
-.plot-node-status { align-self: flex-start; color: var(--text-secondary); font-size: 11px; border: 1px solid var(--border-color); border-radius: 999px; padding: 0 8px; }
+.plot-node-status { align-self: flex-start; color: var(--text-secondary); font-size: 12px; border: 1px solid var(--border-color); border-radius: 999px; padding: 0 8px; }
 .plot-node-status[data-status='writing'] { border-color: var(--warning-500, #f59e0b); color: var(--warning-600, #d97706); }
 .plot-node-status[data-status='written'] { border-color: var(--brand-500); color: var(--brand-600, var(--brand-500)); }
 .plot-node-status[data-status='finalized'] { border-color: var(--success-600, #16a34a); color: var(--success-600, #16a34a); }
 /* 父节点属于归档角色剧情：文字提示（不只靠颜色/线型） */
 .plot-node.has-archived-parent { border-style: dashed; }
-.plot-node-archived-hint { color: var(--text-secondary); font-size: 11px; font-style: italic; }
+.plot-node-archived-hint { color: var(--text-secondary); font-size: 12px; font-style: italic; }
 .plot-node-archived-hint::before { content: '⤴ '; }
 
 .plot-group-box {
@@ -292,7 +292,7 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 }
 .plot-link-list li.is-selected { outline: 2px solid var(--danger-600, #dc2626); }
 .plot-group-list li input { flex: 1 1 80px; }
-.plot-link-type { color: var(--text-secondary); font-size: 11px; }
+.plot-link-type { color: var(--text-secondary); font-size: 12px; }
 /* 归属角色多选：每行「角色 + 专属」两个复选 */
 .plot-owner-list {
   margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1);
@@ -314,9 +314,9 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
   border: 1px solid var(--border-color); border-radius: 999px; font-size: var(--fs-caption);
 }
 .plot-character-chip-name { font-weight: var(--fw-medium); }
-.plot-character-source { color: var(--text-secondary); font-size: 11px; }
+.plot-character-source { color: var(--text-secondary); font-size: 12px; }
 .plot-character-chip button, .plot-character-results button {
-  min-height: 24px; padding: 0 var(--sp-1); font-size: 11px;
+  min-height: 24px; padding: 0 var(--sp-1); font-size: 12px;
 }
 .plot-character-search { display: flex; gap: var(--sp-1); align-items: center; }
 .plot-character-search input { flex: 1 1 auto; }

@@ -20,7 +20,7 @@
 
 .character-relation-title {
   margin: 0;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
 }
 
@@ -103,7 +103,7 @@
 .character-relation-direction,
 .character-relation-color-text,
 .character-relation-line {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary, #666);
 }
 
@@ -117,7 +117,7 @@
 
 .character-relation-tag {
   padding: 1px 8px;
-  font-size: 11px;
+  font-size: 12px;
   border-radius: var(--radius-sm);
   background: var(--tag-bg, #f3f4f6);
   color: var(--tag-text, #4b5563);
@@ -136,7 +136,7 @@
 .character-relation-chapter-hint,
 .character-relation-chapter-note {
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary, #666);
 }
 
@@ -159,7 +159,7 @@
 }
 
 .character-relation-range {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary, #666);
 }
 

@@ -19,7 +19,7 @@
   position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px;
   display: inline-flex; align-items: center; justify-content: center;
   color: var(--text-inverse); background: var(--danger-600, #dc2626); border-radius: 999px;
-  font-size: 10px; line-height: 1; font-weight: var(--fw-semibold, 600);
+  font-size: 12px; line-height: 1; font-weight: var(--fw-semibold, 600);
 }
 /* 全局通知中心弹窗：顶部固定，窄卡片，复用设计令牌 */
 .app-notice-dialog {

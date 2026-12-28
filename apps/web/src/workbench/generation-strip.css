@@ -45,7 +45,7 @@
   border-radius: 50%;
   background: var(--danger-color, #c0392b) /* 批次A：有意独立色板，保留未映射 */;
   color: var(--text-inverse);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1;
 }
 

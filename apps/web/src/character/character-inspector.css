@@ -19,7 +19,7 @@
 
 .character-inspector-title {
   margin: 0;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
 }
 
@@ -98,7 +98,7 @@
 
 .character-inspector-badge {
   padding: 1px 8px;
-  font-size: 11px;
+  font-size: 12px;
   border-radius: var(--radius-sm);
   background: var(--tag-bg, #f3f4f6);
   color: var(--text-secondary, #666);
@@ -260,7 +260,7 @@
 .character-inspector-avatar-pending button {
   min-height: 22px;
   padding: 0 8px;
-  font-size: 11px;
+  font-size: 12px;
   border-radius: 999px;
 }
 
