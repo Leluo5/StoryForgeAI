@@ -690,13 +690,24 @@ function EntryCard({ item, selected, checked, density, previewEnabled, onSelect,
   // 故不参与勾选；引用行的取消引用走「引用」页签。
   const selectable = item.kind !== 'reference';
   return (
-    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- 卡片级点击为鼠标便捷路径；键盘路径由卡内勾选框承担（Tab 可达）
+    // role 无法升级为 button（卡内含 checkbox，嵌套交互违反 ARIA）；键盘选择已补全：
+    // Enter/Space 选中（target 守卫不干扰卡内 checkbox），勾选走卡内 checkbox（Tab 可达）
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- 同上：受 role 限制保留豁免，键盘路径已提供
     <article
       id={`kb-entry-${item.id}`}
       className={`kb-mgr__card${selected ? ' kb-mgr__card--selected' : ''}${checked ? ' kb-mgr__card--checked' : ''}`}
       data-entry-id={item.id}
       data-density={density}
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- 同上：卡片需可聚焦作为键盘选择入口，受 role 限制无法成为交互元素
+      tabIndex={0}
       onClick={onSelect}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onSelect();
+        }
+      }}
       aria-current={selected ? 'true' : undefined}
     >
       <div className="kb-mgr__card-top">

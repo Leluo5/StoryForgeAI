@@ -49,6 +49,23 @@ beforeEach(() => {
 });
 
 describe('ExperiencePage', () => {
+  // W3 择期项：ZodError / 网络层 JSON 不直接暴露给访客
+  it('加载失败显示友好文案：机器格式错误消息不外露', async () => {
+    vi.mocked(listPublicWorks).mockRejectedValue(
+      new Error('[{"code":"invalid_type","expected":"string","path":["works"]}]')
+    );
+    renderList();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('公开作品加载失败，请稍后重试');
+    expect(alert.textContent).not.toContain('invalid_type');
+  });
+
+  it('服务端普通错误消息原样展示（不回退）', async () => {
+    vi.mocked(listPublicWorks).mockRejectedValue(new Error('公开作品暂不可用'));
+    renderList();
+    expect(await screen.findByRole('alert')).toHaveTextContent('公开作品暂不可用');
+  });
+
   it('renders public works and marks access-code works with a lock badge', async () => {
     const free = work({ name: '公开作品' });
     const locked = work({ name: '受限作品', requires_access_code: true });

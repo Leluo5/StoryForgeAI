@@ -328,7 +328,7 @@ export function CharacterList({ onOpen, onRequestArchive }: CharacterListProps):
                 {characters.map((character, index) => {
                   const selected = store.selectedCharacterId === character.id;
                   return (
-                    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- 网格键盘路径在 cell（roving tabindex + 方向键/Enter），行级 onClick 仅为鼠标便捷，row 不设 tab 停留点
+                    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- 网格键盘路径在 cell（roving tabindex + 方向键/Enter），行级 onClick 仅为鼠标便捷，row 不设 tab 停留点；键盘路径由 character-list.test.tsx 方向键/Enter 用例覆盖
                     <div
                       key={character.id}
                       role="row"

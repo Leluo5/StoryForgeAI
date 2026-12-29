@@ -21,6 +21,26 @@ function visitorId(): string {
 }
 
 /**
+ * 用户可读错误（W3 择期项）：ZodError / 网络层抛出的 JSON 与技术消息不直接暴露给访客，
+ * 回退为友好文案并把原始错误保留到控制台诊断；普通服务端消息（如访问码错误）原样展示。
+ */
+function friendlyError(cause: unknown, fallback: string): string {
+  if (!(cause instanceof Error)) return fallback;
+  const message = cause.message.trim();
+  const machineLike =
+    message === '' ||
+    message.startsWith('{') ||
+    message.startsWith('[') ||
+    message.length > 200 ||
+    /failed to fetch|networkerror|load failed/i.test(message);
+  if (machineLike) {
+    console.warn('[experience] 原始错误（仅诊断）:', cause);
+    return fallback;
+  }
+  return message;
+}
+
+/**
  * F3 在线体验入口页（/experience）：公开作品列表。
  * 访客无需登录，点击作品进入聊天页；设了访问码的作品在聊天页先验证。
  */
@@ -36,7 +56,7 @@ export function ExperiencePage(): JSX.Element {
       setWorks(res.works);
       setError('');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '公开作品加载失败');
+      setError(friendlyError(cause, '公开作品加载失败，请稍后重试'));
     } finally {
       setLoading(false);
     }
@@ -108,7 +128,7 @@ export function ExperienceChatPage(): JSX.Element {
       if (!detail.requires_access_code) setVerified(true);
       setPageError('');
     } catch (cause) {
-      setPageError(cause instanceof Error ? cause.message : '作品加载失败');
+      setPageError(friendlyError(cause, '作品加载失败，请稍后重试'));
     }
   }, [workId]);
 
@@ -130,7 +150,7 @@ export function ExperienceChatPage(): JSX.Element {
       }
       setVerified(true);
     } catch (cause) {
-      setVerifyError(cause instanceof Error ? cause.message : '验证失败');
+      setVerifyError(friendlyError(cause, '访问码验证失败，请检查后重试'));
     }
   }
 

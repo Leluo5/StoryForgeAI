@@ -200,6 +200,15 @@ describe('KnowledgeManager · R14 方案 C 补强', () => {
     expect(screen.getAllByText('1').length).toBeGreaterThan(0);
   });
 
+  // W3 择期项：条目卡键盘选择路径（Enter/Space 选中，target 守卫不干扰卡内 checkbox）
+  it('条目卡 Enter 触发选中并拉取详情', async () => {
+    renderManager();
+    const card = (await screen.findByText('第一条')).closest('article')!;
+    card.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(fetchEntry).toHaveBeenCalled();
+  });
+
   // RA-4 T05：小说详情「角色」块为未建档角色提供提升入口，已建档不显示入口
   it('小说详情角色块：未建档显示「提升为档案」，已建档只显示徽标', async () => {
     listEntries.mockResolvedValue(listResponse([summary('n1', '拆文小说', 'novel')]));

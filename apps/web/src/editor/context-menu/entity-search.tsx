@@ -173,7 +173,7 @@ export function EntitySearchSurface({
         ref={listRef}
       >
         {matches.map((option, index) => (
-          /* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- aria-activedescendant 模式：焦点常驻搜索框，↑↓/Enter 由搜索框统一处理 */
+          /* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- aria-activedescendant 模式：焦点常驻搜索框，↑↓/Enter 由搜索框统一处理；键盘路径由 entity-search.test.tsx 键盘用例覆盖 */
           <div
             key={option.id}
             id={activeOptionId(option.id)}
