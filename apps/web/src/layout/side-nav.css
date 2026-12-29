@@ -17,7 +17,7 @@
   align-items: stretch;
   background: var(--bg-secondary, #ffffff);
   border-right: 1px solid var(--border-color, #e2e8f0);
-  transition: width 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+  /* W1 baseline-ui：NEVER animate layout properties，折叠改为瞬时 */
   overflow: hidden;
 }
 

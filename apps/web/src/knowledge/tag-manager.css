@@ -84,7 +84,7 @@
 .kb-tagmgr__state-text {
   margin: 0;
   color: var(--text-tertiary, #94a3b8);
-  font: var(--fs-body, 14px) / 1.4 var(--font-sans, sans-serif);
+  font: var(--fw-regular, 400) var(--fs-body, 14px) / 1.4 var(--font-sans, sans-serif);
 }
 
 /* ───────── 标签表格 ───────── */
@@ -100,7 +100,7 @@
   text-align: left;
   padding: var(--sp-2, 8px) var(--sp-3, 12px);
   border-bottom: 1px solid var(--border-light, #f1f5f9);
-  font: var(--fs-body, 14px) / 1.4 var(--font-sans, sans-serif);
+  font: var(--fw-regular, 400) var(--fs-body, 14px) / 1.4 var(--font-sans, sans-serif);
 }
 .kb-tagmgr__table th {
   color: var(--text-tertiary, #94a3b8);
@@ -136,7 +136,7 @@
 }
 .kb-tagmgr__pager-count {
   color: var(--text-tertiary, #94a3b8);
-  font: var(--fs-caption, 12px) / 1.4 var(--font-sans, sans-serif);
+  font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1.4 var(--font-sans, sans-serif);
 }
 
 /* ───────── 合并 / 禁用 对话框 ───────── */
@@ -152,14 +152,14 @@
 .kb-tagmgr__dialog-text {
   margin: 0;
   color: var(--text-primary, #1a1a2e);
-  font: var(--fs-body, 14px) / 1.6 var(--font-sans, sans-serif);
+  font: var(--fw-regular, 400) var(--fs-body, 14px) / 1.6 var(--font-sans, sans-serif);
 }
 .kb-tagmgr__field {
   display: flex;
   align-items: center;
   gap: var(--sp-3, 12px);
   color: var(--text-secondary, #475569);
-  font: var(--fs-caption, 12px) / 1.4 var(--font-sans, sans-serif);
+  font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1.4 var(--font-sans, sans-serif);
 }
 .kb-tagmgr__select {
   min-width: 220px;

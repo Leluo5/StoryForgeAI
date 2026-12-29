@@ -22,6 +22,7 @@
 .agent-task-window {
   width: min(400px, calc(100vw - 32px));
   max-height: min(640px, calc(100vh - 96px));
+  max-height: min(640px, calc(100dvh - 96px)); /* W1：dvh 防视口跳变 */
   display: flex;
   flex-direction: column;
   overflow: hidden;

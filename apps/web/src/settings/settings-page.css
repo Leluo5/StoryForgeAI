@@ -5,7 +5,8 @@
  */
 
 .settings-page {
-  min-height: 100vh;
+  min-height: 100vh; /* W1 fallback */
+  min-height: 100dvh;
   max-width: 1200px;
   margin: 0 auto;
   padding: var(--sp-6, 32px) var(--sp-7, 48px) var(--sp-8, 64px);

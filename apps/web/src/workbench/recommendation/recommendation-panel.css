@@ -39,7 +39,7 @@
   background: var(--accent-strong, #3b82f6) /* 批次A：有意独立色板，保留未映射 */;
   color: var(--text-inverse);
   font-size: 12px;
-  line-height: 20px;
+  line-height: 1.67; /* W1：px 行高换算为无单位（20px @ 12px） */
   text-align: center;
   font-variant-numeric: tabular-nums;
 }

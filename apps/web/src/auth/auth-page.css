@@ -5,7 +5,8 @@
  */
 
 .auth-layout {
-  min-height: 100vh;
+  min-height: 100vh; /* W1 fallback */
+  min-height: 100dvh; /* W1 baseline-ui：dvh 防移动端地址栏收展跳变 */
   display: flex;
   align-items: stretch;
   background: var(--bg-primary, #f0f2f5);

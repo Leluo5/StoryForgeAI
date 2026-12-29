@@ -4,7 +4,8 @@
  */
 
 .workflows-page {
-  min-height: 100vh;
+  min-height: 100vh; /* W1 fallback */
+  min-height: 100dvh;
   background: var(--bg-primary, #f0f2f5);
   padding: var(--sp-6, 32px) var(--sp-7, 48px);
   max-width: 1080px;

@@ -119,7 +119,7 @@
 
 .tree-health-badge {
   font-size: 12px;
-  line-height: 16px;
+  line-height: 1.33; /* W1：px 行高换算为无单位（16px @ 12px） */
   padding: 0 4px;
   border: 0;
   cursor: pointer;
@@ -150,7 +150,7 @@
   background: none;
   border-radius: 999px;
   font-size: 12px;
-  line-height: 16px;
+  line-height: 1.33; /* W1：px 行高换算为无单位（16px @ 12px） */
   padding: 0 4px;
   cursor: pointer;
 }

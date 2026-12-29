@@ -38,7 +38,7 @@
 /* 进度条 */
 .ai-task-progress { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-1) 0; }
 .ai-task-progress-track { flex: 1 1 auto; height: 6px; border-radius: var(--radius-sm); background: var(--bg-tertiary); overflow: hidden; }
-.ai-task-progress-bar { height: 100%; background: var(--brand-500, #6366f1); transition: width 0.2s ease; }
+.ai-task-progress-bar { height: 100%; background: var(--brand-500, #6366f1); transition: width 0.2s ease; /* W1 登记：进度条 width 动画，W2 候选 */ }
 .ai-task-progress-text { font-size: var(--fs-small); color: var(--text-secondary); min-width: 3em; text-align: right; }
 
 /* 进度事件流 */

@@ -173,7 +173,7 @@
 .plot-version-diff ul { margin: 4px 0; padding-left: var(--sp-4); font-size: var(--fs-caption); }
 .plot-version-node-title { margin: var(--sp-1) 0 0; font-size: var(--fs-caption); }
 
-.plot-viewport { position: relative; min-height: 420px; height: calc(100vh - 260px); }
+.plot-viewport { position: relative; min-height: 420px; height: calc(100vh - 260px); height: calc(100dvh - 260px); /* W1：dvh 防视口跳变 */ }
 
 /* ── 画布 ── */
 .plot-canvas {
@@ -346,7 +346,7 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 
 /* ── 响应式：375 / 768 / 1024 / 1440 ── */
 @media (max-width: 1023px) {
-  .plot-viewport { height: calc(100vh - 320px); }
+  .plot-viewport { height: calc(100vh - 320px); height: calc(100dvh - 320px); /* W1：dvh */ }
   .plot-search { flex-basis: 100%; }
 }
 @media (max-width: 767px) {

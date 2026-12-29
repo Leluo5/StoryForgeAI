@@ -147,7 +147,7 @@
   background: var(--accent-100, #e0e7ff);
   color: var(--brand-600);
   font-size: 12px;
-  line-height: 16px;
+  line-height: 1.33; /* W1：px 行高换算为无单位（16px @ 12px） */
 }
 
 .editor-menu-item-cost {

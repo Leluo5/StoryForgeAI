@@ -185,8 +185,8 @@
   border-radius: 999px;
   background: var(--accent, #4F46E5);
   color: var(--text-inverse);
-  font-size: 11px;
-  line-height: 16px;
+  font-size: 11px; /* W1 登记：徽标计数 11px 低于 12px 建议下限，属 UI 辅助文本豁免，W2 决策项 */
+  line-height: 1.45; /* W1：px 行高换算为无单位（16px @ 11px） */
   text-align: center;
 }
 .sf-tabs__panel {

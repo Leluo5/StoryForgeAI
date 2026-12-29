@@ -40,7 +40,7 @@
   height: 100%;
   border-radius: 999px;
   background: var(--accent-500);
-  transition: width 200ms ease;
+  transition: width 200ms ease; /* W1 登记：进度条 width 动画，改 scaleX 需组件配合，W2 候选 */
 }
 
 .status-right {
