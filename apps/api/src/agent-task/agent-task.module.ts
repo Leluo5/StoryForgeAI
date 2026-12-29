@@ -9,6 +9,7 @@ import { AgentEntity } from '../database/agent.entity';
 import { CollabModule } from '../collab/collab.module';
 import { ModelModule } from '../model/model.module';
 import { AuditService } from '../revision/audit.service';
+import { AuthModule } from '../auth/auth.module';
 import { RuntimeFlagsModule } from '../runtime-flags/runtime-flags.module';
 import { AgentTaskController } from './agent-task.controller';
 import { AgentTaskEventsSseService } from './agent-task-events.sse';
@@ -43,6 +44,8 @@ import { AgentTaskCandidateService } from './agent-task-candidate.service';
       AgentTaskEventEntity,
       AgentEntity
     ]),
+    // 控制器 SessionGuard / CsrfGuard 的依赖解析（与 model / workflow / collab 模块同一模式）
+    AuthModule,
     // 平台通道适配复用 collab/channel 既有 Coze / Flowise 适配器与注册表
     CollabModule,
     // 模型通道调用模型配置中心解析链与 cURL 连接服务
