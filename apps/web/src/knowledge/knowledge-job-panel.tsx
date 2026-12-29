@@ -664,7 +664,7 @@ export function KnowledgeJobPanel({
                 aria-valuemax={100}
                 aria-valuenow={jobProgressPercent(job)}
               >
-                <span className="kb-job__progress-fill" style={{ width: `${jobProgressPercent(job)}%` }} />
+                <span className="kb-job__progress-fill" style={{ transform: `scaleX(${jobProgressPercent(job) / 100})` }} />
               </div>
               <p className="kb-job__muted">
                 {jobProgressText(job)} · {job.progress.stage}

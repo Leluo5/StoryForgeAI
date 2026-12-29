@@ -200,7 +200,7 @@ export function EditorStatusBar(props: EditorStatusBarProps): React.ReactElement
       {goal !== null && goal > 0 && (
         <div className="status-goal" title={`目标 ${formatCount(goal)} · 已完成 ${percent}%`}>
           <div className="status-goal-bar" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
-            <div className="status-goal-fill" style={{ width: `${percent}%` }} />
+            <div className="status-goal-fill" style={{ transform: `scaleX(${percent / 100})` }} />
           </div>
           <span className="status-goal-remain">剩 {Math.max(0, goal - chars)}</span>
         </div>

@@ -150,6 +150,7 @@ describe('KnowledgeJobPanel · 进度', () => {
 
     const bar = await screen.findByRole('progressbar', { name: '任务进度' });
     expect(bar).toHaveAttribute('aria-valuenow', '25');
+    expect(bar.querySelector('.kb-job__progress-fill')).toHaveStyle({ transform: 'scaleX(0.25)' });
     expect(screen.getByText('1/4 · 25% · kb.auto_tag')).toBeInTheDocument();
     expect(subscribeJobEvents).toHaveBeenCalledWith('job-1', expect.objectContaining({ onEvent: expect.any(Function) }));
 

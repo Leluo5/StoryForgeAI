@@ -219,7 +219,7 @@ export function AiTaskPanel({ workId, chapterId }: AiTaskPanelProps): JSX.Elemen
         <div className="ai-task-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100}
           aria-valuenow={progress ?? 0} aria-label="任务进度">
           <div className="ai-task-progress-track">
-            <div className="ai-task-progress-bar" style={{ width: `${progress ?? 0}%` }} />
+            <div className="ai-task-progress-bar" style={{ transform: `scaleX(${(progress ?? 0) / 100})` }} />
           </div>
           <span className="ai-task-progress-text">
             {progress === null ? (streamState === 'open' ? '进行中' : '连接中') : `${Math.round(progress)}%`}

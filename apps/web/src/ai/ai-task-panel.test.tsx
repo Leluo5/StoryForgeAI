@@ -107,6 +107,7 @@ describe('AiTaskPanel', () => {
 
     const bar = await screen.findByRole('progressbar', { name: '任务进度' });
     expect(bar).toHaveAttribute('aria-valuenow', '40');
+    expect(bar.querySelector('.ai-task-progress-bar')).toHaveStyle({ transform: 'scaleX(0.4)' });
     expect(await screen.findByText('40%')).toBeVisible();
     expect(screen.getByText('进度更新')).toBeVisible();
     expect(screen.getByText('改写中·第 2/5 段')).toBeVisible();

@@ -37,10 +37,12 @@
 }
 
 .status-goal-fill {
+  width: 100%;
   height: 100%;
   border-radius: 999px;
   background: var(--accent-500);
-  transition: width var(--duration-slow) var(--ease-standard); /* W1 登记：进度条 width 动画，改 scaleX 需组件配合，W2 候选 */
+  transform-origin: left center;
+  transition: transform var(--duration-slow) var(--ease-standard);
 }
 
 .status-right {

@@ -35,6 +35,7 @@ describe('EditorStatusBar（§3.11 字数/目标）', () => {
     fireEvent.change(input, { target: { value: '3000' } });
     fireEvent.click(screen.getByRole('button', { name: '确定' }));
     expect(container.querySelector('.status-goal')).toBeTruthy();
+    expect(container.querySelector('.status-goal-fill')).toHaveStyle({ transform: 'scaleX(0.5)' });
     expect(localStorage.getItem(GOAL_STORAGE_KEY)).toBe('3000');
   });
 
