@@ -1,6 +1,6 @@
 :root {
   color-scheme: light;
-  --brand-50: #F5F7FF; --brand-100: #EEF2FF; --brand-400: #818CF8;
+  --brand-50: #F5F7FF; --brand-100: #EEF2FF; --brand-200: #C7D2FE; --brand-400: #818CF8;
   --brand-500: #4F46E5; --brand-600: #4338CA; --brand-700: #3730A3;
   --violet-500: #7C3AED; --magenta-500: #DB2777; --cyan-500: #0891B2; --emerald-500: #059669;
   --success-500: #22C55E; --success-100: #F0FDF4; --warning-500: #F59E0B; --warning-100: #FEF3C7;
@@ -42,12 +42,12 @@
   --surface: var(--bg-secondary); --surface-subtle: var(--bg-tertiary); --border: var(--border-color);
   --grid-line: rgb(15 23 42 / 6%); --accent: var(--brand-500); --accent-glow: rgb(79 70 229 / 20%);
   --tag-bg: var(--bg-hover); --tag-text: var(--text-secondary);
-  --danger-50: #FEF2F2; --danger-600: #DC2626; --warning-600: #B45309; --warning-700: #92400E;
+  --danger-50: #FEF2F2; --danger-600: #B91C1C; --warning-600: #B45309; --warning-700: #92400E;
   --success-600: #047857; --success-700: #047857;
 }
 [data-theme="dark"] {
   color-scheme: dark;
-  --brand-50: #17143B; --brand-100: #1E1B4B; --brand-400: #A5B4FC;
+  --brand-50: #17143B; --brand-100: #1E1B4B; --brand-200: #C7D2FE; --brand-400: #A5B4FC;
   --brand-500: #6366F1; --brand-600: #4F46E5; --brand-700: #4338CA;
   --success-500: #4ADE80; --success-100: #14532D; --warning-500: #FBBF24; --warning-100: #451A03;
   --danger-500: #F87171; --danger-100: #450A0A; --info-500: #22D3EE; --info-100: #164E63;

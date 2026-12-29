@@ -37,7 +37,8 @@
   padding: var(--sp-2, 8px) var(--sp-4, 16px);
   border: none;
   border-radius: var(--radius-md, 8px);
-  background: var(--accent, #2563eb);
+  /* W3 T1：深色走 --btn-primary-bg（brand-600）保白字 ≥4.5:1 */
+  background: var(--btn-primary-bg, var(--accent, #2563eb));
   color: var(--text-inverse);
   font-size: var(--fs-body, 14px);
   font-weight: var(--fw-medium, 500);
@@ -150,7 +151,8 @@
 
 .workflows-page__primary {
   border: none;
-  background: var(--accent, #2563eb);
+  /* W3 T1：深色走 --btn-primary-bg（brand-600）保白字 ≥4.5:1 */
+  background: var(--btn-primary-bg, var(--accent, #2563eb));
   color: var(--text-inverse);
 }
 .workflows-page__primary:disabled { opacity: 0.6; cursor: not-allowed; }

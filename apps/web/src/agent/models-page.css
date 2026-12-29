@@ -42,7 +42,7 @@
   padding: var(--sp-2, 8px) var(--sp-4, 16px);
   border: none;
   border-radius: var(--radius-md, 8px);
-  background: var(--accent, #2563eb);
+  background: var(--btn-primary-bg, var(--accent, #2563eb));
   color: var(--text-inverse);
   font-size: var(--fs-body, 14px);
   font-weight: var(--fw-medium, 500);
@@ -58,6 +58,13 @@
   border: 1px solid var(--accent, #2563eb);
 }
 .models-page__create--secondary:hover { background: var(--bg-primary, #f8fafc); }
+
+/* W3 T1：深色下 --accent(=brand-500 #6366F1) 文字对 bg-secondary(#1E293B) 仅 3.27:1；
+   主按钮走 --btn-primary-bg（深色为 brand-600 #4F46E5，白字 6.3:1），次按钮文字用 brand-200 */
+[data-theme='dark'] .models-page__create--secondary {
+  color: var(--brand-200, #c7d2fe);
+  border-color: var(--brand-400, #a5b4fc);
+}
 
 /* 筛选工具栏 */
 .models-page__toolbar {
@@ -178,7 +185,8 @@
 
 .models-page__primary {
   border: none;
-  background: var(--accent, #2563eb);
+  /* W3 T1：深色走 --btn-primary-bg（brand-600）保白字 ≥4.5:1 */
+  background: var(--btn-primary-bg, var(--accent, #2563eb));
   color: var(--text-inverse);
 }
 .models-page__primary:disabled { opacity: 0.6; cursor: not-allowed; }

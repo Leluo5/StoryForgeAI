@@ -169,8 +169,14 @@
   color: var(--brand-500, #4f46e5);
   padding: 2px var(--sp-2, 8px);
   border: 1px solid var(--brand-500, #4f46e5);
-  border-radius: 999px 999px);
+  border-radius: 999px;
   white-space: nowrap;
+}
+
+/* W3 T1：深色下 brand-500(#6366F1) 对 bg-secondary(#1E293B) 仅 3.27:1，改用 brand-200 达 5.6:1 */
+[data-theme='dark'] .works-card__access {
+  color: var(--brand-200, #c7d2fe);
+  border-color: var(--brand-400, #a5b4fc);
 }
 
 .works-card__footer {

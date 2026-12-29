@@ -44,6 +44,11 @@
   text-decoration: underline;
 }
 
+/* W3 T1：深色下 --accent(=brand-500) 对深底仅 3.27:1，链接文字改用 brand-200 */
+[data-theme='dark'] .settings-page__admin-link {
+  color: var(--brand-200, #c7d2fe);
+}
+
 .settings-page__status {
   margin: var(--sp-6, 32px) 0;
   color: var(--text-secondary, #475569);
@@ -186,8 +191,9 @@
 
 .settings-button--primary {
   color: var(--text-inverse);
-  background: var(--accent, #2563eb);
-  border-color: var(--accent, #2563eb);
+  /* W3 T1：深色走 --btn-primary-bg（brand-600）保白字 ≥4.5:1 */
+  background: var(--btn-primary-bg, var(--accent, #2563eb));
+  border-color: var(--btn-primary-bg, var(--accent, #2563eb));
 }
 
 .settings-button:disabled {

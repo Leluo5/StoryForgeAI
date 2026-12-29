@@ -85,7 +85,8 @@
   padding: 8px 12px;
   border: none;
   border-radius: var(--radius-sm2);
-  background: var(--accent, #1f6feb);
+  /* W3 T1：深色走 --btn-primary-bg（brand-600）保白字 ≥4.5:1 */
+  background: var(--btn-primary-bg, var(--accent, #1f6feb));
   color: var(--text-inverse);
   font-size: 13px;
   cursor: pointer;
