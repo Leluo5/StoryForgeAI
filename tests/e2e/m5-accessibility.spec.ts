@@ -2,13 +2,21 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { login, loginAndOpenChapter } from './m1-helpers';
 
-// M5 T05：全页面无障碍扫描。serious/critical 必须为 0，moderate 记录在报告。
-// W3 T1 扩展：
-// 1. 新增 M5 之后交付的页面：在线体验 / 智能体管理 / 工作流管理 / 模型管理；
-// 2. 登录后页面全部补充深色主题扫描（此前仅工作台覆盖深色，见 m1-accessibility.spec.ts）；
-// 3. 新增模型页 cURL 导入弹窗态（浅色 + 深色）；
-// 4. moderate/minor 不阻断，逐页打印「[W3 债务清单]」摘要，供 W3 T3 收敛（完整 JSON 见附件）。
+// M5 T05：全页面无障碍扫描。W3 T3 起阈值收紧为 violations = []（对齐 m1-accessibility 口径）：
+// 浅色 12 页面状态 + 深色 11 页面状态 + cURL 弹窗双主题，任何 impact 的违规一律阻断。
+// 确需保留的例外必须登记在 A11Y_ALLOWLIST（规则 id + 理由），命中时打印 [W3 allowlist] 供审计；
+// 未登记的违规会打印 [W3 阻断明细]（选择器 + HTML + axe 修复摘要）并使用例失败。
+// T3 收敛结论：W1 视觉基线 / T1 双主题对比度 / T4 语义修复累计清零后，23 个页面状态实测债务为空，
+// 因此 allowlist 初始为空——若未来出现新违规，先修复；确属合理例外才登记并附理由。
+// W3 T1 扩展：新增 M5 之后交付的页面（在线体验 / 智能体 / 工作流 / 模型）与 cURL 弹窗双主题。
 // 暂缓：/agents/:agentId 详情页需先经接口创建真实角色再建 Agent（外键约束），待补种子助手后纳入。
+
+interface A11yAllowEntry {
+  id: string;
+  reason: string;
+}
+
+const A11Y_ALLOWLIST: A11yAllowEntry[] = [];
 
 async function audit(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   const result = await new AxeBuilder({ page })
@@ -18,9 +26,18 @@ async function audit(page: Page, testInfo: TestInfo, name: string): Promise<void
     body: JSON.stringify(result.violations, null, 2),
     contentType: 'application/json'
   });
-  const blocking = result.violations.filter(
-    (violation) => violation.impact === 'serious' || violation.impact === 'critical'
-  );
+  const allowIds = new Set(A11Y_ALLOWLIST.map((entry) => entry.id));
+  const blocking = result.violations.filter((violation) => !allowIds.has(violation.id));
+  const allowHits = result.violations.filter((violation) => allowIds.has(violation.id));
+  if (allowHits.length > 0) {
+    const summary = allowHits
+      .map((violation) => {
+        const entry = A11Y_ALLOWLIST.find((item) => item.id === violation.id);
+        return `${violation.id}(${violation.impact})x${violation.nodes.length}：${entry?.reason ?? ''}`;
+      })
+      .join('; ');
+    console.warn(`[W3 allowlist] ${name}: ${summary}`);
+  }
   if (blocking.length > 0) {
     // 阻断明细：目标选择器 + 节点 HTML + axe 修复摘要（含实测前景/背景色），供 CSS 定位
     const detail = blocking
@@ -38,17 +55,8 @@ async function audit(page: Page, testInfo: TestInfo, name: string): Promise<void
   }
   expect(
     blocking.map((violation) => `${violation.id}(${violation.impact}): ${violation.help}`),
-    `${name} 存在 serious/critical 无障碍问题`
+    `${name} 存在无障碍违规（W3 T3 起全 impact 阻断；确需保留的例外登记 A11Y_ALLOWLIST 并附理由）`
   ).toEqual([]);
-  const debt = result.violations.filter(
-    (violation) => violation.impact !== 'serious' && violation.impact !== 'critical'
-  );
-  if (debt.length > 0) {
-    const summary = debt
-      .map((violation) => `${violation.id}(${violation.impact})x${violation.nodes.length}`)
-      .join(', ');
-    console.warn(`[W3 债务清单] ${name}: ${summary}`);
-  }
 }
 
 // 直接写 html[data-theme]（与 App 主题状态同一属性、同一生效通道），避免依赖各页面是否存在
@@ -69,7 +77,7 @@ async function darkAudit(page: Page, testInfo: TestInfo, name: string): Promise<
   await audit(page, testInfo, name);
 }
 
-test('M5+W3 全页面 axe（浅色）：12 个页面状态无 serious/critical', async ({ page }, testInfo) => {
+test('M5+W3 全页面 axe（浅色）：12 个页面状态无违规', async ({ page }, testInfo) => {
   test.setTimeout(300_000);
 
   await page.goto('/login');
@@ -120,7 +128,7 @@ test('M5+W3 全页面 axe（浅色）：12 个页面状态无 serious/critical',
   await audit(page, testInfo, 'models');
 });
 
-test('W3 全页面 axe（深色）：登录后 11 个页面状态无 serious/critical', async ({ page }, testInfo) => {
+test('W3 全页面 axe（深色）：登录后 11 个页面状态无违规', async ({ page }, testInfo) => {
   test.setTimeout(420_000);
 
   const location = await loginAndOpenChapter(page, `W3 深色无障碍 ${Date.now()}`);
@@ -167,7 +175,7 @@ test('W3 全页面 axe（深色）：登录后 11 个页面状态无 serious/cri
   await darkAudit(page, testInfo, 'dark-models');
 });
 
-test('W3 模型页 cURL 导入弹窗 axe：浅色/深色无 serious/critical', async ({ page }, testInfo) => {
+test('W3 模型页 cURL 导入弹窗 axe：浅色/深色无违规', async ({ page }, testInfo) => {
   test.setTimeout(120_000);
 
   await login(page);
