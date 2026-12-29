@@ -224,7 +224,7 @@ export function WorkReplaceDialog(props: WorkReplaceDialogProps) {
     && reviewed;
 
   return (
-    <div className="work-replace-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !applying) onClose(); }}>
+    <div className="work-replace-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget && !applying) onClose(); }}>
       <div className="work-replace" role="dialog" aria-modal="true" aria-label="全书替换">
         <header className="work-replace__head">
           <h2>全书替换 · {workTitle}</h2>

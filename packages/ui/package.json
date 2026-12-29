@@ -10,7 +10,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "tsc -p tsconfig.json --noEmit && eslint src --suppress-all",
+    "lint": "tsc -p tsconfig.json --noEmit && eslint src",
     "test": "vitest run"
   },
   "peerDependencies": {

@@ -93,7 +93,7 @@ export function Modal({
   return (
     <div
       className="sf-modal-overlay"
-      onClick={maskClosable ? onClose : undefined}
+      onClick={maskClosable ? ((e) => { if (e.target === e.currentTarget) onClose(); }) : undefined}
       role="presentation"
     >
       <div
@@ -102,7 +102,6 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={typeof title === 'string' ? title : undefined}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="sf-modal__header">
           <h3 className="sf-modal__title">{title}</h3>

@@ -40,6 +40,12 @@ export function CharacterArchiveView(props: Props): JSX.Element {
   const [detail, setDetail] = useState<ArchiveDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<Character | null>(null);
+  const restoreCancelRef = useRef<HTMLButtonElement>(null);
+
+  // 确认弹层打开时初始焦点置于「取消」（替代 autoFocus 属性；jsx-a11y/no-autofocus）
+  useEffect(() => {
+    if (pendingRestore) restoreCancelRef.current?.focus();
+  }, [pendingRestore]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [duplicateNames, setDuplicateNames] = useState<string[]>([]);
@@ -203,20 +209,23 @@ export function CharacterArchiveView(props: Props): JSX.Element {
       ) : null}
 
       {pendingRestore ? (
-        <div className="character-archive-view__confirm">
+        <div
+          className="character-archive-view__confirm"
+          role="presentation"
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            setPendingRestore(null);
+          }}
+        >
           <div
             className="character-archive-view__confirm-card"
             role="alertdialog"
             aria-label="确认恢复角色"
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape') return;
-              event.preventDefault();
-              setPendingRestore(null);
-            }}
           >
             <p>恢复「{pendingRestore.name}」后，该角色会回到使用中列表。</p>
             <div className="character-archive-view__confirm-actions">
-              <button type="button" autoFocus onClick={() => setPendingRestore(null)}>取消</button>
+              <button ref={restoreCancelRef} type="button" onClick={() => setPendingRestore(null)}>取消</button>
               <button type="button" onClick={() => { void confirmRestore(); }}>确认恢复</button>
             </div>
           </div>

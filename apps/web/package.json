@@ -8,7 +8,7 @@
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "tsc -p tsconfig.json --noEmit && eslint src --suppress-all",
+    "lint": "tsc -p tsconfig.json --noEmit && eslint src",
     "test": "vitest run"
   },
   "dependencies": {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type FormEvent, type JSX } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type JSX } from 'react';
 import type { CharacterArc, CharacterGrowthEvent } from '@storyforge/contracts';
 import { characterClient, type CharacterClient } from './character-client';
 import { characterArcClient, type CharacterArcClient } from './character-arc-client';
@@ -77,6 +77,12 @@ export function CharacterGrowthPanel(props: CharacterGrowthPanelProps): JSX.Elem
   const [form, setForm] = useState<GrowthFormState>(EMPTY_FORM);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<CharacterGrowthEvent | null>(null);
+  const deleteCancelRef = useRef<HTMLButtonElement>(null);
+
+  // 确认弹层打开时初始焦点置于「取消」（替代 autoFocus 属性；jsx-a11y/no-autofocus）
+  useEffect(() => {
+    if (pendingDelete) deleteCancelRef.current?.focus();
+  }, [pendingDelete]);
   const [activeArc, setActiveArc] = useState<CharacterArc | null>(null);
 
   // M3c-6 T16：弧光阶段下拉（只列当前角色 active 弧光的阶段；开关关闭或未建弧光时不渲染）
@@ -397,21 +403,24 @@ export function CharacterGrowthPanel(props: CharacterGrowthPanelProps): JSX.Elem
       </form>
 
       {pendingDelete ? (
-        <div className="character-growth-confirm">
+        <div
+          className="character-growth-confirm"
+          role="presentation"
+          onKeyDown={(keyEvent) => {
+            if (keyEvent.key !== 'Escape') return;
+            keyEvent.preventDefault();
+            setPendingDelete(null);
+          }}
+        >
           <div
             className="character-growth-confirm__card"
             role="alertdialog"
             aria-label="确认删除成长事件"
             aria-describedby={deleteTextId}
-            onKeyDown={(keyEvent) => {
-              if (keyEvent.key !== 'Escape') return;
-              keyEvent.preventDefault();
-              setPendingDelete(null);
-            }}
           >
             <p id={deleteTextId}>删除「{pendingDelete.title}」后不可恢复，确认删除吗？</p>
             <div className="character-growth-confirm__actions">
-              <button type="button" autoFocus onClick={() => setPendingDelete(null)}>
+              <button ref={deleteCancelRef} type="button" onClick={() => setPendingDelete(null)}>
                 取消
               </button>
               <button type="button" onClick={() => void confirmDelete()}>

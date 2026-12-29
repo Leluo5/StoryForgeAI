@@ -47,8 +47,8 @@ export function CollabRevertDialog({ workId, writebackId, field, client, onClose
   const alreadyReverted = field.status === 'reverted';
 
   return (
-    <div className="collab-modal-backdrop" role="presentation" onClick={onClose}>
-      <div className="collab-modal" role="dialog" aria-modal="true" aria-label={`撤销 ${FIELD_LABEL[field.field_key]}`} onClick={(e) => e.stopPropagation()}>
+    <div className="collab-modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="collab-modal" role="dialog" aria-modal="true" aria-label={`撤销 ${FIELD_LABEL[field.field_key]}`}>
         <div className="collab-card-title">撤销「{FIELD_LABEL[field.field_key]}」</div>
 
         <div className="collab-block">

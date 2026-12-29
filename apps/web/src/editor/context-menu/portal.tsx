@@ -296,7 +296,7 @@ export function EditorContextMenuPortal({
                   onEscape={closeSubmenu}
                   onBack={closeSubmenu}
                   onInvoke={handleInvoke}
-                  autoFocus={submenuFocus}
+                  initialFocus={submenuFocus}
                 />
               )}
             </div>

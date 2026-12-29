@@ -179,6 +179,7 @@ export function KnowledgeSearchBar({
         </Button>
       )}
       {showRecents && (
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- onMouseDown preventDefault 维持输入框焦点（下拉浮层惯例），非交互语义
         <div
           className="knowledge-search-bar__recent"
           role="group"

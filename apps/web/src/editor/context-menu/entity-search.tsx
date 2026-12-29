@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type {
   CommandId,
   EntitySearchModel,
@@ -73,6 +73,12 @@ export function EntitySearchSurface({
   const listRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const countId = `${listId}-count`;
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // 挂载时聚焦搜索框（替代 autoFocus 属性；jsx-a11y/no-autofocus）
+  useEffect(() => {
+    if (autoFocus) searchInputRef.current?.focus();
+  }, [autoFocus]);
   const activeOptionId = (id: string): string => `${listId}-option-${id}`;
 
   const matches = useMemo(() => filterEntitySearchOptions(model.options, query), [model.options, query]);
@@ -89,7 +95,7 @@ export function EntitySearchSurface({
     element?.scrollIntoView?.({ block: 'nearest' });
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     // 输入法组合中（中文拼音上屏）不拦截按键
     if (event.nativeEvent.isComposing) return;
     switch (event.key) {
@@ -131,9 +137,9 @@ export function EntitySearchSurface({
       className="editor-entity-search"
       role="group"
       aria-label={model.label}
-      onKeyDown={handleKeyDown}
     >
       <input
+        ref={searchInputRef}
         className="editor-menu-search"
         role="searchbox"
         type="search"
@@ -143,7 +149,7 @@ export function EntitySearchSurface({
         aria-activedescendant={active ? activeOptionId(active.id) : undefined}
         placeholder={`${model.label}（名字 / 别名 / 身份）`}
         value={query}
-        autoFocus={autoFocus}
+        onKeyDown={handleKeyDown}
         onChange={(event) => {
           setQuery(event.target.value);
           // 输入即从首个命中重新开始，避免高亮停在上一次过滤的残留下标
@@ -167,6 +173,7 @@ export function EntitySearchSurface({
         ref={listRef}
       >
         {matches.map((option, index) => (
+          /* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- aria-activedescendant 模式：焦点常驻搜索框，↑↓/Enter 由搜索框统一处理 */
           <div
             key={option.id}
             id={activeOptionId(option.id)}

@@ -37,7 +37,7 @@ export interface MenuSurfaceProps {
   /** ← 回到上级（子菜单实例传入） */
   onBack?: () => void;
   /** 挂载时是否聚焦激活项（鼠标悬停打开的子菜单不抢焦点，C-08） */
-  autoFocus?: boolean;
+  initialFocus?: boolean;
 }
 
 /** 扁平化当前可见命令（保持五组顺序），供 roving 遍历 */
@@ -75,7 +75,7 @@ export function MenuSurface({
   expandedItemId = null,
   onEscape,
   onBack,
-  autoFocus = true,
+  initialFocus = true,
 }: MenuSurfaceProps) {
   const [activeIndex, setActiveIndex] = useState(() => firstAvailableIndex(flattenVisible(groups)));
   const listRef = useRef<HTMLDivElement>(null);
@@ -98,10 +98,17 @@ export function MenuSurface({
 
   // 移动焦点到当前激活项（roving tabindex 聚焦）；鼠标悬停打开的子菜单不抢焦点（C-08）
   useEffect(() => {
-    if (!autoFocus) return;
+    if (!initialFocus) return;
     const el = listRef.current?.querySelector<HTMLElement>(`[data-menu-item="${activeItem?.id ?? ''}"]`);
     if (el && activeItem) el.focus();
-  }, [activeItem?.id, autoFocus]);
+  }, [activeItem?.id, initialFocus]);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // 搜索框出现时聚焦（替代 autoFocus 属性；jsx-a11y/no-autofocus）
+  useEffect(() => {
+    if (searchActive) searchInputRef.current?.focus();
+  }, [searchActive]);
 
   // 监听可打印字符（D27）；由父层控制 searchActive，这里只上报内容
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -200,7 +207,7 @@ export function MenuSurface({
           role="searchbox"
           aria-label="搜索命令"
           value={query}
-          autoFocus
+          ref={searchInputRef}
           onChange={(e) => onQueryChange(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {

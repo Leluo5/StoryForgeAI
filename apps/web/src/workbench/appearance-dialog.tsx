@@ -12,7 +12,7 @@ export interface AppearanceDialogProps {
 
 export function AppearanceDialog({ theme, onChange, onClose }: AppearanceDialogProps) {
   return (
-    <div className="appearance-backdrop" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="appearance-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div className="appearance-dialog" role="dialog" aria-modal="true" aria-label="外观设置">
         <header className="appearance-dialog__head">
           <h2>外观</h2>

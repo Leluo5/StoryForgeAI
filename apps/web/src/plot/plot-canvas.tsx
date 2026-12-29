@@ -165,6 +165,7 @@ export function PlotCanvas(props: Props): JSX.Element {
       className="plot-canvas"
       role="application"
       aria-label="剧情画布，可拖拽节点调整位置"
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- 画布拖拽容器 role=application：tabIndex 提供键盘/读屏焦点入口
       tabIndex={0}
     >
       <div

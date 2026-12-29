@@ -690,6 +690,7 @@ function EntryCard({ item, selected, checked, density, previewEnabled, onSelect,
   // 故不参与勾选；引用行的取消引用走「引用」页签。
   const selectable = item.kind !== 'reference';
   return (
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- 卡片级点击为鼠标便捷路径；键盘路径由卡内勾选框承担（Tab 可达）
     <article
       id={`kb-entry-${item.id}`}
       className={`kb-mgr__card${selected ? ' kb-mgr__card--selected' : ''}${checked ? ' kb-mgr__card--checked' : ''}`}
@@ -2221,10 +2222,12 @@ export function KnowledgeManager(): JSX.Element {
                   onScroll={handleListScroll}
                   style={virtualEnabled ? ({ '--kb-row-height': `${cardRowHeight}px` } as CSSProperties) : undefined}
                 >
+                  {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- 虚拟滚动列表的键盘导航容器：方向键滚动入口由该 group 承载 */}
                   <div
                     className="kb-mgr__listbox"
                     role="group"
                     aria-label="知识条目列表"
+                    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- 同上：group 容器需可聚焦作为键盘导航入口
                     tabIndex={0}
                     onKeyDown={handleListKeyDown}
                   >

@@ -54,6 +54,7 @@ export function CommentComposer({ workId, chapterId, payload, onClose, onCreated
   }
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- 对话框容器级 Esc/Ctrl+Enter：事件自面板内焦点元素冒泡（APG 弹窗模式）
     <div
       className="comment-composer"
       role="dialog"

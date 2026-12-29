@@ -723,8 +723,17 @@ function WorkbenchChapterView(props: WorkbenchChapterViewProps) {
       )}
       {/* 需求4：正文区章节信息模块 —— 章名（视觉强调，双击重命名）+ 本章字数，左对齐 */}
       <div className="chapter-info-bar" aria-label="章节信息">
-        <h2 className="chapter-info-bar__title" title={currentChapter?.title ?? ''}
-          onDoubleClick={renameCurrentChapter}>{currentChapter?.title ?? '正在读取章节'}</h2>
+        <h2 className="chapter-info-bar__title" title={currentChapter?.title ?? ''}>
+          {/* 标题重命名：鼠标双击 / 键盘 Enter·F2 均可触发；h2 保留标题语义 */}
+          <button
+            type="button"
+            className="chapter-info-bar__title-button"
+            onDoubleClick={renameCurrentChapter}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === 'F2') { event.preventDefault(); renameCurrentChapter(); }
+            }}
+          >{currentChapter?.title ?? '正在读取章节'}</button>
+        </h2>
         <span className="chapter-info-bar__words">本章 {currentChapter?.word_count ?? 0} 字</span>
         {chapterConsistencyEnabled ? (
           <button type="button" className="chapter-info-bar__check" onClick={onCheckChapter}>
@@ -2652,6 +2661,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     {rightOverlayVisible ? (
       <>
         <div className="workbench-overlay-scrim" data-testid="right-overlay-scrim" aria-hidden="true" />
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- 非模态浮层容器：Esc 在容器层监听，事件来自面板内焦点元素冒泡 */}
         <aside
           className="workbench-right is-overlay-panel"
           role="dialog"

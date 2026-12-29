@@ -204,14 +204,15 @@ export function CommandPalette({
   return (
     <div
       className="command-palette-overlay"
+      role="presentation"
       onMouseDown={(event) => { if (event.target === event.currentTarget) close('outside'); }}
+      onKeyDown={handleKeyDown}
     >
       <div
         className="command-palette"
         role="dialog"
         aria-modal="true"
         aria-label="命令面板"
-        onKeyDown={handleKeyDown}
       >
         <div className="command-palette-search">
           <input

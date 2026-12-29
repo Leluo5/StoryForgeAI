@@ -25,6 +25,7 @@ export function MenuItem({ item, active, submenuOpen = false, onActivate, onInvo
   const hasChildren = !!item.children?.length;
 
   return (
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- 键盘模型由容器层统一处理（↑↓/Enter/Esc，APG menu 模式），菜单项不设独立键处理器
     <div
       role="menuitem"
       data-menu-item={item.id}

@@ -73,6 +73,7 @@ function TreeNodeItem({
 
   return (
     <li className="sf-tree__node" role="treeitem" aria-selected={isActive} aria-expanded={hasChildren ? isExpanded : undefined}>
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- 树键盘导航（方向键/Enter）按 APG 于 W3 T5 落地；行级点击暂为鼠标便捷路径 */}
       <div
         className={['sf-tree__row', isActive ? 'sf-tree__row--active' : ''].filter(Boolean).join(' ')}
         style={depth > 0 ? { paddingLeft: 8 + depth * 16 } : undefined}

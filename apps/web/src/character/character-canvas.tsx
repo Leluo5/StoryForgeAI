@@ -276,6 +276,7 @@ export function CharacterCanvas(props: Props): JSX.Element {
       className="character-canvas"
       role="application"
       aria-label="角色版图画布，可拖拽角色卡调整位置"
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- 画布拖拽容器 role=application：tabIndex 提供键盘/读屏焦点入口
       tabIndex={0}
       onPointerDown={handleBackgroundPointerDown}
       onPointerMove={handleBackgroundPointerMove}

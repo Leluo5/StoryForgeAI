@@ -328,6 +328,7 @@ export function CharacterList({ onOpen, onRequestArchive }: CharacterListProps):
                 {characters.map((character, index) => {
                   const selected = store.selectedCharacterId === character.id;
                   return (
+                    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- 网格键盘路径在 cell（roving tabindex + 方向键/Enter），行级 onClick 仅为鼠标便捷，row 不设 tab 停留点
                     <div
                       key={character.id}
                       role="row"
@@ -465,6 +466,7 @@ export function CharacterList({ onOpen, onRequestArchive }: CharacterListProps):
 
       {compact ? (
         drawerOpen && selectedCharacter ? (
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- 焦点置入的抽屉对话框容器：Esc 在容器层监听（事件自面板内焦点元素冒泡）
           <div
             className="character-list-drawer"
             role="dialog"
@@ -509,18 +511,21 @@ export function CharacterList({ onOpen, onRequestArchive }: CharacterListProps):
       )}
 
       {pendingArchive ? (
-        <div className="character-list-confirm">
+        <div
+          className="character-list-confirm"
+          role="presentation"
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            closeConfirm();
+          }}
+        >
           <div
             role="alertdialog"
             aria-modal="true"
             aria-labelledby={confirmTitleId}
             aria-describedby={confirmTextId}
             className="character-list-confirm-card"
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape') return;
-              event.preventDefault();
-              closeConfirm();
-            }}
           >
             <p id={confirmTitleId} className="character-list-confirm-title">
               确认归档「{pendingArchive.name}」？

@@ -130,6 +130,15 @@
 .chapter-info-bar__title:hover { text-decoration: underline dotted; color: var(--brand-500); }
 [data-theme='dark'] .chapter-info-bar__title { color: var(--brand-400); }
 [data-theme='dark'] .chapter-info-bar__title:hover { color: var(--brand-400); }
+/* W3 T4：标题重命名改为原生按钮（h2>button，双击 + 键盘 Enter/F2） */
+.chapter-info-bar__title-button {
+  display: block; max-width: 100%; font: inherit; color: inherit;
+  background: none; border: 0; padding: 0; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chapter-info-bar__title-button:hover { text-decoration: underline dotted; color: var(--brand-500); }
+.chapter-info-bar__title-button:focus-visible { outline: 2px solid var(--accent, #4F46E5); outline-offset: 2px; }
+[data-theme='dark'] .chapter-info-bar__title-button:hover { color: var(--brand-400); }
 .chapter-info-bar__words { font-size: var(--fs-small); color: var(--text-tertiary); white-space: nowrap; }
 /* W2 5c：章信息条「检查本章」入口（开关关闭时不渲染） */
 .chapter-info-bar__check {

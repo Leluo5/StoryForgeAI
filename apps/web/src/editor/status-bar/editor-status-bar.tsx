@@ -106,6 +106,12 @@ export function EditorStatusBar(props: EditorStatusBarProps): React.ReactElement
   const [goalOpen, setGoalOpen] = useState(false);
   const [sessionOpen, setSessionOpen] = useState(false);
   const [goalInput, setGoalInput] = useState('');
+  const goalInputRef = useRef<HTMLInputElement>(null);
+
+  // 目标弹层打开时聚焦输入框（替代 autoFocus 属性；jsx-a11y/no-autofocus）
+  useEffect(() => {
+    if (goalOpen) goalInputRef.current?.focus();
+  }, [goalOpen]);
   // §4.4 reached：达标只提示一次，字数回落再超时才再次提示
   const reachedRef = useRef(false);
   const prevCharsRef = useRef(chars);
@@ -253,12 +259,12 @@ export function EditorStatusBar(props: EditorStatusBarProps): React.ReactElement
           <label htmlFor="goal-input">章节目标（字）</label>
           <input
             id="goal-input"
+            ref={goalInputRef}
             type="number"
             min={1}
             value={goalInput}
             onChange={(event) => setGoalInput(event.target.value)}
             placeholder="如 3000"
-            autoFocus
           />
           <div className="status-goal-actions">
             <button type="button" onClick={clearGoal}>清除</button>

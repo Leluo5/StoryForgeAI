@@ -47,6 +47,12 @@
 
 .command-palette-input::placeholder { color: var(--text-tertiary); }
 
+/* W3 T4：outline:none 的可见焦点替代（与全站 focus-visible 口径一致） */
+.command-palette-input:focus-visible {
+  outline: 2px solid var(--accent, #4F46E5);
+  outline-offset: 2px;
+}
+
 .command-palette-key,
 .command-palette-item-shortcut {
   flex: none;

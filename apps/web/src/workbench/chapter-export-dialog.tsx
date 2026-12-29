@@ -113,7 +113,7 @@ export function ChapterExportDialog(props: ChapterExportDialogProps) {
   }
 
   return (
-    <div className="chapter-export-backdrop" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="chapter-export-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div className="chapter-export" role="dialog" aria-modal="true" aria-label="导出章节">
         <header className="chapter-export__head">
           <h2>导出章节</h2>
@@ -144,6 +144,8 @@ export function ChapterExportDialog(props: ChapterExportDialogProps) {
         {loading ? <p className="chapter-export__hint" role="status">正在读取章节…</p> : null}
         {dataError ? <p className="chapter-export__error" role="alert">{dataError}</p> : null}
 
+        {/* 可滚动预览需保持键盘可达（WCAG 2.1.1；与 axe scrollable-region-focusable 同要求） */}
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
         <pre className="chapter-export__preview" aria-label="导出预览" tabIndex={0}>{preview || '（本章暂无正文）'}</pre>
         {content.length > PREVIEW_LIMIT ? (
           <p className="chapter-export__hint">预览已截断，导出文件包含全文。</p>
