@@ -224,3 +224,32 @@ test('M5 键盘导航：章节树方向键/折叠与焦点可见', async ({ page
   const focused = page.locator(':focus-visible');
   await expect(focused).toBeVisible();
 });
+
+// W3 T6：T1 新增页面的键盘走查——Tab 进入即聚焦可见可交互元素，且焦点环可见。
+// 页面若完全键盘不可达（首个 Tab 无落点）或焦点环缺失，均在此用例失败。
+test('W3 键盘走查：新页面 Tab 落点可见且焦点环可见', async ({ page }) => {
+  test.setTimeout(180_000);
+  await login(page);
+  const targets = [
+    { path: '/models', heading: '模型管理' },
+    { path: '/agents', heading: '智能体管理' },
+    { path: '/workflows', heading: '工作流管理' },
+    { path: '/experience', heading: '在线体验' },
+  ];
+  for (const target of targets) {
+    await page.goto(target.path);
+    await expect(page.getByRole('heading', { name: target.heading, exact: true })).toBeVisible({ timeout: 20_000 });
+    await page.keyboard.press('Tab');
+    const focused = page.locator(':focus-visible');
+    await expect(focused).toBeVisible();
+    // 焦点环可见性：outline 或 box-shadow 至少一项非 none（与全站 focus-visible 口径一致）
+    const ring = await focused.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { outline: style.outlineStyle, shadow: style.boxShadow };
+    });
+    expect(
+      ring.outline !== 'none' || (ring.shadow !== '' && ring.shadow !== 'none'),
+      `${target.path} 首个 Tab 焦点缺少可见焦点环（outline=${ring.outline} shadow=${ring.shadow}）`
+    ).toBe(true);
+  }
+});
