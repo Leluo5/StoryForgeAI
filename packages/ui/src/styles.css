@@ -27,8 +27,16 @@
   min-height: 36px;
   cursor: pointer;
   user-select: none;
-  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
+  /* W4 T4：颜色/位移走过渡；box-shadow（焦点环）不参与过渡——焦点环即时出现即离场 */
+  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
   white-space: nowrap;
+}
+/* W4 T4 三态成套：hover 上浮 1px，active 按压 0.97（与业务侧 agent-task 样板一致） */
+.sf-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+.sf-btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 .sf-btn:focus-visible {
   outline: none;
@@ -133,7 +141,7 @@
   border-radius: var(--card-radius, 12px);
   box-shadow: var(--card-shadow, 0 1px 2px rgb(15 23 42 / 8%));
   overflow: hidden;
-  transition: box-shadow var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) ease;
+  transition: box-shadow var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
 }
 .sf-card--interactive {
   cursor: pointer;
@@ -141,6 +149,11 @@
 .sf-card--interactive:hover {
   box-shadow: var(--shadow-md, 0 8px 24px rgb(15 23 42 / 12%));
   border-color: var(--brand-400, #818CF8);
+  /* W4 T4：补齐 DESIGN.md 卡片口径的上浮 2px，active 按压回落 */
+  transform: translateY(-2px);
+}
+.sf-card--interactive:active {
+  transform: translateY(0);
 }
 .sf-card__body {
   padding: var(--sp-4, 16px);
@@ -206,7 +219,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1, 4px);
-  border-radius: 999px 999px);
+  border-radius: 999px; /* W4 T4：修复「999px 999px)」语法错误 */
   padding: 2px var(--sp-2, 8px);
   font: var(--fw-medium, 500) var(--fs-caption, 12px) / 1.4 var(--font-sans, sans-serif);
   border: 1px solid transparent;
@@ -314,6 +327,12 @@
 .sf-modal__close:hover {
   color: var(--text-primary, #1A1A2E);
 }
+/* W4 T4：弹窗关闭按钮补焦点环 */
+.sf-modal__close:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring, 0 0 0 3px rgb(79 70 229 / 20%));
+  border-radius: var(--radius-sm, 4px);
+}
 .sf-modal__body {
   padding: var(--sp-4, 16px);
   overflow: auto;
@@ -353,6 +372,11 @@
 .sf-toolbar__btn:hover:not(:disabled) {
   background: var(--bg-hover, #EEF2F7);
   color: var(--text-primary, #1A1A2E);
+}
+/* W4 T4：工具栏按钮补焦点环（transition 无 box-shadow，即时出现） */
+.sf-toolbar__btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring, 0 0 0 3px rgb(79 70 229 / 20%));
 }
 .sf-toolbar__btn--active {
   background: var(--brand-100, #EEF2FF);

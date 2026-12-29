@@ -144,7 +144,8 @@
   display: block;
   width: 100%;
   height: 100%;
-  border-radius: 999px;
+  /* W4 T4：自身圆角删除——轨道 999px 圆角 + overflow:hidden 统一裁剪两端，
+     低进度 scaleX 压缩时右端圆角不再被水平压扁 */
   background: var(--kb-job-accent);
   transform-origin: left center;
   transition: transform var(--duration-slow) var(--ease-standard);

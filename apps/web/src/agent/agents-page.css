@@ -92,7 +92,7 @@
   cursor: pointer;
   font: inherit;
   color: inherit;
-  transition: border-color var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) var(--ease-standard), transform var(--duration-base) ease;
+  transition: border-color var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard);
 }
 .agent-overview-card:hover {
   border-color: var(--brand-500);
