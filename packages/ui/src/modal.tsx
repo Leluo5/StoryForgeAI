@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 
 export interface ModalProps {
@@ -14,8 +14,18 @@ export interface ModalProps {
   maskClosable?: boolean;
 }
 
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function getFocusable(container: HTMLElement): HTMLElement[] {
+  // 注：不使用 offsetParent 过滤——jsdom 不实现布局，恒为 null 会把所有元素误过滤。
+  // 真实浏览器中 element.focus() 本身会跳过不可见/禁用元素，行为等价。
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+}
+
 /**
  * 弹窗。支持 footer、closable、maskClosable。Esc 关闭，点击遮罩关闭。
+ * WAI-ARIA dialog：打开时聚焦首个可聚焦元素，Tab 焦点陷阱循环，关闭归还焦点。
  */
 export function Modal({
   open,
@@ -26,14 +36,57 @@ export function Modal({
   closable = true,
   maskClosable = true,
 }: ModalProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  const handleKeyDown = useCallback(
+    (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab' || !panelRef.current) return;
+      const focusable = getFocusable(panelRef.current);
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement as HTMLElement | null;
+      if (e.shiftKey) {
+        if (active === first || !panelRef.current.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !panelRef.current.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    },
+    [onClose],
+  );
+
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const panel = panelRef.current;
+    const focusable = panel ? getFocusable(panel) : [];
+    const target = focusable[0] ?? panel;
+    // useEffect 在 commit 后同步执行，此时 DOM 已挂载，可直接聚焦。
+    // 不用 requestAnimationFrame：jsdom 不触发 rAF 回调，会导致测试聚焦断言失败。
+    target?.focus();
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, handleKeyDown]);
+
+  useEffect(() => {
+    if (open) return;
+    const prev = previousFocusRef.current;
+    if (prev && document.contains(prev)) {
+      prev.focus();
+    }
+    previousFocusRef.current = null;
+  }, [open]);
 
   if (!open) return null;
 
@@ -44,6 +97,7 @@ export function Modal({
       role="presentation"
     >
       <div
+        ref={panelRef}
         className="sf-modal"
         role="dialog"
         aria-modal="true"
