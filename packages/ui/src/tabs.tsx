@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useId, useRef } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 
 export interface TabItem {
   key: string;
@@ -25,9 +26,42 @@ export interface TabsProps {
 
 /**
  * 页签容器。受控组件：activeKey + onChange。
+ * W3 T5 APG tabs：roving tabindex（激活页签 0，其余 -1）；←/→ 循环移动并自动激活
+ * （跳过禁用项）；Home/End 首尾。tab 与 panel 经 aria-controls / aria-labelledby 关联。
  */
 export function Tabs({ items, activeKey, onChange, children, className, label }: TabsProps) {
   const classes = ['sf-tabs', className ?? ''].filter(Boolean).join(' ');
+  const baseId = useId();
+  const tabRefs = useRef(new Map<string, HTMLButtonElement>());
+
+  const enabledKeys = items.filter((item) => !item.disabled).map((item) => item.key);
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentKey: string): void => {
+    if (enabledKeys.length === 0) return;
+    const currentIdx = enabledKeys.indexOf(currentKey);
+    let nextIdx: number;
+    switch (event.key) {
+      case 'ArrowRight':
+        nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % enabledKeys.length;
+        break;
+      case 'ArrowLeft':
+        nextIdx = currentIdx < 0 ? enabledKeys.length - 1 : (currentIdx - 1 + enabledKeys.length) % enabledKeys.length;
+        break;
+      case 'Home':
+        nextIdx = 0;
+        break;
+      case 'End':
+        nextIdx = enabledKeys.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    const nextKey = enabledKeys[nextIdx]!;
+    onChange(nextKey);
+    tabRefs.current.get(nextKey)?.focus();
+  };
+
   return (
     <div className={classes}>
       <div className="sf-tabs__list" role="tablist" aria-label={label}>
@@ -36,14 +70,22 @@ export function Tabs({ items, activeKey, onChange, children, className, label }:
           return (
             <button
               key={item.key}
+              ref={(el) => {
+                if (el) tabRefs.current.set(item.key, el);
+                else tabRefs.current.delete(item.key);
+              }}
+              id={`${baseId}-tab-${item.key}`}
               type="button"
               role="tab"
               aria-selected={active}
+              aria-controls={`${baseId}-panel`}
+              tabIndex={active ? 0 : -1}
               disabled={item.disabled}
               className={['sf-tabs__tab', active ? 'sf-tabs__tab--active' : '']
                 .filter(Boolean)
                 .join(' ')}
               onClick={() => onChange(item.key)}
+              onKeyDown={(event) => handleTabKeyDown(event, item.key)}
             >
               {item.label}
               {typeof item.badge === 'number' && item.badge > 0 ? (
@@ -55,7 +97,12 @@ export function Tabs({ items, activeKey, onChange, children, className, label }:
           );
         })}
       </div>
-      <div className="sf-tabs__panel" role="tabpanel">
+      <div
+        id={`${baseId}-panel`}
+        className="sf-tabs__panel"
+        role="tabpanel"
+        aria-labelledby={`${baseId}-tab-${activeKey}`}
+      >
         {children}
       </div>
     </div>

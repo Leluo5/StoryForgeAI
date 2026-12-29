@@ -177,6 +177,12 @@
   color: var(--tab-active-text, #4338CA);
   border-bottom-color: var(--tab-active-border, #4F46E5);
 }
+/* W3 T5 APG tabs：roving tabindex 后激活页签是唯一 Tab 入口，需可见焦点环 */
+.sf-tabs__tab:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring, 0 0 0 3px rgb(79 70 229 / 20%));
+  border-radius: var(--radius-sm, 4px);
+}
 .sf-tabs__badge {
   display: inline-block;
   min-width: 16px;
@@ -376,6 +382,12 @@
 }
 .sf-tree__node {
   margin: 0;
+}
+/* W3 T5 APG tree：treeitem 可聚焦，焦点环作用于行内（负偏移贴合行圆角） */
+.sf-tree__node:focus-visible {
+  outline: 2px solid var(--accent, #4F46E5);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm, 4px);
 }
 .sf-tree__row {
   display: flex;

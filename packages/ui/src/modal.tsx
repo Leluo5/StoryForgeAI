@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
 
 export interface ModalProps {
@@ -38,6 +38,7 @@ export function Modal({
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const titleId = useId();
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
@@ -101,10 +102,10 @@ export function Modal({
         className="sf-modal"
         role="dialog"
         aria-modal="true"
-        aria-label={typeof title === 'string' ? title : undefined}
+        aria-labelledby={titleId}
       >
         <div className="sf-modal__header">
-          <h3 className="sf-modal__title">{title}</h3>
+          <h3 id={titleId} className="sf-modal__title">{title}</h3>
           {closable ? (
             <button type="button" className="sf-modal__close" onClick={onClose} aria-label="关闭">
               ×

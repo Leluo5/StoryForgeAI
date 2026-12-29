@@ -14,8 +14,17 @@ describe('Modal', () => {
     render(<Modal open onClose={() => undefined} title="删除确认">确定要删除吗？</Modal>);
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
-    expect(dialog).toHaveAttribute('aria-label', '删除确认');
+    // W3 T5：可访问名统一经 aria-labelledby 关联标题（string 与 ReactNode 标题一致）
+    expect(dialog).toHaveAttribute('aria-labelledby');
+    expect(screen.getByRole('dialog', { name: '删除确认' })).toBe(dialog);
     expect(screen.getByText('确定要删除吗？')).toBeInTheDocument();
+  });
+
+  it('title 为 ReactNode 时同样有可访问名（aria-labelledby 关联）', () => {
+    render(
+      <Modal open onClose={() => undefined} title={<span>编辑 <b>角色</b></span>}>内容</Modal>,
+    );
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('编辑 角色');
   });
 
   it('Esc 键触发 onClose', async () => {

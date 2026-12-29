@@ -54,4 +54,52 @@ describe('Tabs', () => {
     expect(screen.getByRole('tablist')).toHaveAttribute('aria-label', '功能页签');
     expect(screen.getByRole('tabpanel')).toHaveTextContent('内容');
   });
+
+  // ---- W3 T5 APG tabs 键盘 ----
+
+  it('APG 键盘：→/← 循环移动并自动激活（跳过禁用项）', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <Tabs
+        items={[{ key: 'a', label: 'A' }, { key: 'b', label: 'B', disabled: true }, { key: 'c', label: 'C' }]}
+        activeKey="a"
+        onChange={onChange}
+      />,
+    );
+    const tabA = screen.getByRole('tab', { name: 'A' });
+    tabA.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(onChange).toHaveBeenLastCalledWith('c'); // B 禁用，跳到 C
+    expect(screen.getByRole('tab', { name: 'C' })).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(onChange).toHaveBeenLastCalledWith('a'); // 末尾循环回首项
+    await user.keyboard('{ArrowLeft}');
+    expect(onChange).toHaveBeenLastCalledWith('c');
+    expect(screen.getByRole('tab', { name: 'C' })).toHaveFocus();
+  });
+
+  it('APG 键盘：Home/End 移动到首/末可用页签', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Tabs items={items} activeKey="b" onChange={onChange} />);
+    screen.getByRole('tab', { name: '页签B' }).focus();
+    await user.keyboard('{Home}');
+    expect(onChange).toHaveBeenLastCalledWith('a');
+    expect(screen.getByRole('tab', { name: '页签A' })).toHaveFocus();
+    await user.keyboard('{End}');
+    expect(onChange).toHaveBeenLastCalledWith('b');
+    expect(screen.getByRole('tab', { name: '页签B' })).toHaveFocus();
+  });
+
+  it('roving tabindex：仅激活页签可 Tab 进入；tab/panel 经 aria-controls 与 aria-labelledby 关联', () => {
+    render(<Tabs items={items} activeKey="b" onChange={() => undefined} label="功能页签">内容</Tabs>);
+    const tabA = screen.getByRole('tab', { name: '页签A' });
+    const tabB = screen.getByRole('tab', { name: '页签B' });
+    expect(tabB).toHaveAttribute('tabindex', '0');
+    expect(tabA).toHaveAttribute('tabindex', '-1');
+    const panel = screen.getByRole('tabpanel');
+    expect(tabB).toHaveAttribute('aria-controls', panel.id);
+    expect(panel).toHaveAttribute('aria-labelledby', tabB.id);
+  });
 });
