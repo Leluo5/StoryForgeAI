@@ -122,7 +122,7 @@ export function PlotNodeList(props: Props): JSX.Element {
       onScroll={virtualized ? (event) => setScrollTop(event.currentTarget.scrollTop) : undefined}
     >
       {virtualized && start > 0 ? (
-        <div role="none" aria-hidden="true" style={{ height: start * PLOT_LIST_ROW_HEIGHT }} />
+        <div aria-hidden="true" style={{ height: start * PLOT_LIST_ROW_HEIGHT }} />
       ) : null}
       {rows.slice(start, end).map(({ node, depth }, offset) => {
         const index = start + offset;
@@ -172,7 +172,7 @@ export function PlotNodeList(props: Props): JSX.Element {
         );
       })}
       {virtualized && end < rows.length ? (
-        <div role="none" aria-hidden="true" style={{ height: (rows.length - end) * PLOT_LIST_ROW_HEIGHT }} />
+        <div aria-hidden="true" style={{ height: (rows.length - end) * PLOT_LIST_ROW_HEIGHT }} />
       ) : null}
     </div>
   );

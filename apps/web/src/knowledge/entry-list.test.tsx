@@ -29,7 +29,7 @@ describe('EntryList', () => {
       <EntryList items={[item('a'), item('b')]} total={2} loading={false} selectedEntryId={null}
         hasMore={false} onSelect={() => {}} onLoadMore={() => {}} />
     );
-    expect(screen.getByRole('list', { name: '素材列表' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '素材列表' })).toBeInTheDocument();
     expect(screen.getByText('标题 a')).toBeInTheDocument();
     expect(screen.getByText('共 2 条')).toBeInTheDocument();
   });

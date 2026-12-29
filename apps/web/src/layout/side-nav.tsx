@@ -44,7 +44,6 @@ export function SideNav({ expanded, onToggle }: SideNavProps): JSX.Element {
     <aside
       className={`side-nav${expanded ? ' side-nav--expanded' : ''}`}
       aria-label="功能导航"
-      aria-expanded={expanded}
     >
       <nav className="side-nav__list">
         {NAV_ITEMS.map((item) => (

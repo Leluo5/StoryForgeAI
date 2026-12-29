@@ -20,22 +20,22 @@ export function AppearanceDialog({ theme, onChange, onClose }: AppearanceDialogP
         </header>
         <fieldset className="appearance-dialog__options">
           <legend>正文主题</legend>
-          <label>
-            <input type="radio" name="editor-theme" checked={theme === 'default'} onChange={() => onChange('default')} />
+          <label htmlFor="appearance-theme-default">
+            <input id="appearance-theme-default" type="radio" name="editor-theme" checked={theme === 'default'} onChange={() => onChange('default')} />
             <span>
               <strong>默认</strong>
               <small>与工作台一致的浅色正文</small>
             </span>
           </label>
-          <label>
-            <input type="radio" name="editor-theme" checked={theme === 'paper'} onChange={() => onChange('paper')} />
+          <label htmlFor="appearance-theme-paper">
+            <input id="appearance-theme-paper" type="radio" name="editor-theme" checked={theme === 'paper'} onChange={() => onChange('paper')} />
             <span>
               <strong>米黄</strong>
               <small>暖白纸底、深墨字，仅影响正文</small>
             </span>
           </label>
-          <label>
-            <input type="radio" name="editor-theme" checked={theme === 'night'} onChange={() => onChange('night')} />
+          <label htmlFor="appearance-theme-night">
+            <input id="appearance-theme-night" type="radio" name="editor-theme" checked={theme === 'night'} onChange={() => onChange('night')} />
             <span>
               <strong>墨夜</strong>
               <small>深灰蓝底、低对比暖白字，适合夜间</small>

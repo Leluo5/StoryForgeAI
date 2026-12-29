@@ -86,7 +86,7 @@ export function ChapterOutlineList(props: ChapterOutlineListProps) {
         {tooMany ? <span role="status" className="chapter-outline__warn">本章结构过多，建议拆分章节</span> : null}
         {onClose ? <button type="button" onClick={onClose} aria-label="关闭本章大纲">✕</button> : null}
       </div>
-      <ul ref={listRef} className="chapter-outline__list" role="list" aria-label="本章大纲">
+      <ul ref={listRef} className="chapter-outline__list" aria-label="本章大纲">
         {items.map((item) => {
           const current = item.id === currentId;
           const indent = item.kind === 'heading' ? Math.max(0, item.level - 1) : 0;

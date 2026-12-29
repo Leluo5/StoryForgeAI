@@ -36,12 +36,11 @@ export function EntryList({ items, total, loading, selectedEntryId, hasMore, onS
   }, [hasMore, onLoadMore]);
 
   return (
-    <div className="entry-list" role="list" aria-label="素材列表" aria-busy={loading}>
+    <div className="entry-list" role="group" aria-label="素材列表" aria-busy={loading}>
       {items.map((item) => (
         <button
           key={item.id}
           type="button"
-          role="listitem"
           className={`entry-card${selectedEntryId === item.id ? ' is-selected' : ''}`}
           onClick={() => onSelect(item.id)}
         >

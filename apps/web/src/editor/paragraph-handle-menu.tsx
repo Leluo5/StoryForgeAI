@@ -24,6 +24,7 @@ export function ParagraphHandleMenu({ items, left, top, onClose }: Props): JSX.E
       className="paragraph-handle-menu"
       role="menu"
       aria-label="段落操作"
+      tabIndex={-1}
       style={{ left, top }}
       onMouseDown={(event) => event.preventDefault()}
     >

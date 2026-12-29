@@ -24,17 +24,17 @@ describe('SideNav', () => {
     expect(links[6]).toHaveAttribute('href', '/admin');
   });
 
-  it('reflects collapsed state with aria-expanded false and no visible labels', () => {
+  it('reflects collapsed state with no visible labels', () => {
     render(<MemoryRouter><SideNav expanded={false} onToggle={() => {}} /></MemoryRouter>);
     const aside = screen.getByRole('complementary', { name: '功能导航' });
-    expect(aside).toHaveAttribute('aria-expanded', 'false');
+    // W3 T2：aside 是 landmark 非交互控件，不携带 aria-expanded；折叠态由 class 与按钮文案表达
     expect(aside.classList.contains('side-nav--expanded')).toBe(false);
   });
 
   it('reflects expanded state and shows labels', () => {
     render(<MemoryRouter><SideNav expanded={true} onToggle={() => {}} /></MemoryRouter>);
     const aside = screen.getByRole('complementary', { name: '功能导航' });
-    expect(aside).toHaveAttribute('aria-expanded', 'true');
+    // W3 T2：aside 是 landmark 非交互控件，不携带 aria-expanded；展开态由 class 与可见 label 表达
     expect(aside.classList.contains('side-nav--expanded')).toBe(true);
     EXPECTED_LABELS.forEach((label) => expect(screen.getAllByText(label).length).toBeGreaterThan(0));
   });

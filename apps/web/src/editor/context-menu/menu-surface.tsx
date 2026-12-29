@@ -189,6 +189,7 @@ export function MenuSurface({
     <div
       role="menu"
       aria-orientation="vertical"
+      tabIndex={-1}
       className="editor-menu-surface"
       onKeyDown={handleKeyDown}
       ref={listRef}

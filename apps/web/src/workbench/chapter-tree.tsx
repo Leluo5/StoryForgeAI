@@ -486,7 +486,7 @@ export function ChapterTree({
         const isExpanded = expanded.has(row.volume.id);
         if (row.kind === 'volume') {
           const navVolume = navigation?.volumes.find((volume) => volume.id === row.volume.id);
-          return <li role="treeitem" aria-level={1} aria-expanded={isExpanded} className="volume-item"
+          return <li role="treeitem" aria-level={1} aria-expanded={isExpanded} aria-selected={false} className="volume-item"
             data-tree-row={index} key={row.key}
             onDragOver={(event) => {
               if (!dragEnabled) return;
@@ -629,7 +629,7 @@ export function ChapterTree({
       })}
       {windowed && slice.paddingBottom > 0 && <li aria-hidden="true" className="tree-spacer" style={{ height: slice.paddingBottom }} />}
     </ul>
-    {menu && <div className="tree-menu" role="menu" aria-label="章节操作"
+    {menu && <div className="tree-menu" role="menu" aria-label="章节操作" tabIndex={-1}
       style={{ left: menu.left, top: menu.top }}
       onMouseDown={(event) => event.preventDefault()}
       onBlur={() => setMenu(undefined)}>

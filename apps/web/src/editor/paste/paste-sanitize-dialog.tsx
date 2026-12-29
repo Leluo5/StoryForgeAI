@@ -27,8 +27,9 @@ export function PasteSanitizeDialog({ onChoose, onCancel }: PasteSanitizeDialogP
         <fieldset className="paste-dialog__options">
           <legend>粘贴方式</legend>
           {OPTIONS.map((option) => (
-            <label key={option.mode} className="paste-dialog__option">
+            <label key={option.mode} className="paste-dialog__option" htmlFor={`paste-mode-${option.mode}`}>
               <input
+                id={`paste-mode-${option.mode}`}
                 type="radio"
                 name="paste-mode"
                 value={option.mode}

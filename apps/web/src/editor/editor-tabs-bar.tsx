@@ -135,18 +135,25 @@ export function EditorTabsBar(props: EditorTabsBarProps) {
         {tabs.map((tab) => {
           const active = tab.id === activeId;
           const dirty = dirtyTabs.has(tab.id);
+          const activate = () => {
+            if (active) return;
+            void Promise.resolve(onActivate(tab.chapterId)).then((ok) => { if (!ok) flushFailed('activate'); });
+          };
           return (
             <div
               key={tab.id}
               role="tab"
               aria-selected={active}
+              tabIndex={active ? 0 : -1}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                activate();
+              }}
               className={['editor-tabs-bar__tab', active ? 'editor-tabs-bar__tab--active' : '']
                 .filter(Boolean)
                 .join(' ')}
-              onClick={() => {
-                if (active) return;
-                void Promise.resolve(onActivate(tab.chapterId)).then((ok) => { if (!ok) flushFailed('activate'); });
-              }}
+              onClick={activate}
               onContextMenu={(e) => {
                 e.preventDefault();
                 setMenu({ x: e.clientX, y: e.clientY, tabId: tab.id });
