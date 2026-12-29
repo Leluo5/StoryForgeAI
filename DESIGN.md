@@ -229,6 +229,26 @@ StoryForgeAI 是面向网络小说创作者的专业 AI 写作工具。核心是
 
 基础组件由 `packages/ui` 提供（button/card/input/textarea/tabs/badge/spinner/modal/toolbar/tree），统一前缀 `sf-`，状态机为 default/hover/active/focus/disabled/loading/selected，焦点可见性为 `outline: 2px solid var(--brand-500); outline-offset: 2px`（禁止 `outline: none` 无替代）。按钮变体 primary/secondary/ghost/danger/text，尺寸 sm/md/lg（高 32/40/48px），默认圆角 8px，一个区域只放一个 primary。输入框默认 8px 圆角、内边距 `8px 12px`，禁止高度 <36px、禁止无 label 裸输入框。卡片内边距 16px（宽松 24px），不嵌套卡片（≤1 层）。标签/徽标高 20px、字号 12px、圆角 4px，同一行 ≤3 个。弹窗宽 480px（默认）/640px（宽），必须带标题，破坏性弹窗必须有取消 + 确认（danger）。图标线性描边 1.5px、圆角端点，尺寸 16/20/24/32/48px，功能图标必须配 aria-label、装饰性图标 `aria-hidden="true"`，禁止 emoji 代替系统图标。
 
+## Accessibility
+
+无障碍基线为 WCAG 2.2 AA，由三层门禁保障（真源：[M5-无障碍验收报告 §6](docs/05-测试与验收报告/M5-无障碍验收报告.md)）：
+
+- **axe 全量门禁**：`tests/e2e/m5-accessibility.spec.ts` 覆盖 23 个页面状态（浅色 12 + 深色 11 + cURL 弹窗双主题），阈值 `violations = []` 全 impact 阻断；确需保留的例外登记 `A11Y_ALLOWLIST`（规则 id + 理由），命中打印 `[W3 allowlist]` 供审计。
+- **静态门禁**：`eslint-plugin-jsx-a11y`（recommended）作用于 `apps/web` 与 `packages/ui`，0 error 且无 suppressions 旁路；规则语义与 APG 冲突时用带理由的 `eslint-disable-next-line` inline 豁免（画布 tabIndex、grid 行级点击、activedescendant 选项等），禁止无理由豁免。
+- **键盘走查**：新页面 Tab 落点可见 + 焦点环可见断言（m5 用例），章节树方向键/折叠脚本常驻。
+
+关键实现口径：
+
+| 主题 | 口径 |
+| --- | --- |
+| 焦点可见 | 全站 `:focus-visible` + `outline: 2px solid var(--accent)`（offset 2px）或 `--focus-ring` box-shadow；禁止 `outline: none` 无可见替代 |
+| 对话框命名 | 标题经 `aria-labelledby` 关联（Modal 内置，string 与 ReactNode 一致）；`aria-label` 仅用于无可见标题的轻量容器 |
+| 弹层遮罩 | `role="presentation"` + `target === currentTarget` 判定点击关闭；Esc 监听放 presentation 包装层或交互输入框，确需容器级 keydown 时带理由豁免 |
+| 初始焦点 | 弹层打开聚焦首个可聚焦元素/取消按钮：用 ref + `useEffect` 实现，禁止 `autoFocus` 属性 |
+| 组件键盘 | `packages/ui` Tabs/Tree 按 APG 落地 roving tabindex + 方向键/Home/End/Enter；新增原语必须同步 APG 键盘与组件测试 |
+| 动效 | 全局 `prefers-reduced-motion: reduce` 兜底（tokens.css），装饰性动效一律可关闭 |
+| 命中区 | 可点区 ≥ 24×24px（WCAG 2.2 target-size）；不足时用伪元素扩大命中区而不改视觉 |
+
 ## Do's and Don'ts
 
 - **Do**：所有间距/尺寸/颜色/圆角/阴影/字号取自 `packages/design-tokens` 的 CSS 变量，禁止散落字面量（999px 胶囊值除外）。
