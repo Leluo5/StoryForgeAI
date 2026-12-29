@@ -6,6 +6,7 @@ colors:
   brand-50: "#F5F7FF"
   brand-100: "#EEF2FF"
   brand-400: "#818CF8"
+  brand-200: "#C7D2FE"
   brand-500: "#4F46E5"
   brand-600: "#4338CA"
   brand-700: "#3730A3"
@@ -39,6 +40,7 @@ colors:
     brand-50: "#F5F7FF"
     brand-100: "#EEF2FF"
     brand-400: "#818CF8"
+    brand-200: "#C7D2FE"
     brand-500: "#4F46E5"
     brand-600: "#4338CA"
     brand-700: "#3730A3"
@@ -72,6 +74,7 @@ colors:
     brand-50: "#17143B"
     brand-100: "#1E1B4B"
     brand-400: "#A5B4FC"
+    brand-200: "#C7D2FE"
     brand-500: "#6366F1"
     brand-600: "#4F46E5"
     brand-700: "#4338CA"
@@ -181,7 +184,7 @@ StoryForgeAI 是面向网络小说创作者的专业 AI 写作工具。核心是
 
 ## Themes
 
-浅/深双主题在 `packages/design-tokens/src/tokens.css` 中由 `:root` 与 `[data-theme="dark"]` 成对维护。同一语义色在双主题下均须达标，禁止只改一主题；深色下主色提亮（`brand-500` → `#6366F1`）仅用于深底前景，深色主按钮底色改用 `brand-600`（`#4F46E5`），白字对比度 6.3:1。**组件级令牌**（`btn-*`/`input-*`/`card-*`/`panel-*`/`tab-*`/`focus-ring`/`surface`/`tag-*` 等）随主题成对维护，见下表。
+浅/深双主题在 `packages/design-tokens/src/tokens.css` 中由 `:root` 与 `[data-theme="dark"]` 成对维护。同一语义色在双主题下均须达标，禁止只改一主题；深色下主色提亮（`brand-500` → `#6366F1`）仅用于深底前景，深色主按钮底色改用 `brand-600`（`#4F46E5`），白字对比度 6.3:1。**深色下以 brand-500/accent 作小号文字（链接、次按钮文字、徽标描边）仅 3.27:1，必须改用 `brand-200`（`#C7D2FE`，5.6:1）**；`danger-600` 文字档位为 `#B91C1C`（浅色 ≥5.8:1）。知识库域的青色派生变量（`--kb-cyan-strong` 文字 / `--kb-cyan-fill` 白字底）按同规则成对维护。**组件级令牌**（`btn-*`/`input-*`/`card-*`/`panel-*`/`tab-*`/`focus-ring`/`surface`/`tag-*` 等）随主题成对维护，见下表。
 
 ## Component Tokens
 
