@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Work } from '@storyforge/contracts';
-import { Button, Card, Input, Modal, Spinner, Textarea } from '@storyforge/ui';
+import { Button, Card, Input, Modal, Textarea } from '@storyforge/ui';
 import { createWork, getTree, listWorks, updateWork } from './writing-client';
 import { readFeatureFlag } from '../editor/feature-flags';
 import { readServiceOnlyFlag } from '../editor/runtime-flags-client';
@@ -144,8 +144,25 @@ export function WorksPage() {
       {error ? <p className="works-error" role="alert">{error}</p> : null}
 
       {loading ? (
-        <div className="works-empty">
-          <Spinner size="lg" label="加载中…" />
+        // W4 T5：首载骨架屏替代居中大 spinner——与最终 works-grid 同构，读屏语义由容器 role=status 提供
+        <div className="works-loading" role="status" aria-label="正在加载作品…">
+          <ul className="works-grid" aria-hidden="true">
+            {Array.from({ length: 4 }, (_, index) => (
+              <li key={index}>
+                <div className="works-card works-card--skeleton">
+                  <div className="works-card__cover works-skeleton-shimmer" />
+                  <div className="works-card__body">
+                    <span className="works-skeleton-line works-skeleton-shimmer works-skeleton-line--title" />
+                    <span className="works-skeleton-line works-skeleton-shimmer" />
+                    <div className="works-card__meta">
+                      <span className="works-skeleton-line works-skeleton-shimmer works-skeleton-line--short" />
+                      <span className="works-skeleton-line works-skeleton-shimmer works-skeleton-line--short" />
+                    </div>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       ) : (
         <ul className="works-grid" aria-label="作品列表">

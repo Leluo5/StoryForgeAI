@@ -194,6 +194,43 @@
   font: var(--fw-regular, 400) var(--fs-body, 14px) / 1.6 var(--font-sans, sans-serif);
 }
 
+/* W4 T5 首载骨架屏：与 works-grid 同构的占位卡（aria-hidden 装饰层，读屏语义在容器 role=status）。
+   shimmer 用 background-position 动画（paint 属性），面积小、仅首载低频场景；1.2s 周期字面量为循环动画合法例外 */
+.works-skeleton-shimmer {
+  background: linear-gradient(90deg, var(--bg-hover, #eef2f7) 25%, var(--bg-tertiary, #f8f9fa) 50%, var(--bg-hover, #eef2f7) 75%);
+  background-size: 200% 100%;
+  animation: works-skeleton-shimmer 1.2s var(--ease-standard) infinite;
+}
+
+.works-card--skeleton .works-card__cover {
+  background: var(--bg-hover, #eef2f7);
+  box-shadow: none;
+}
+
+.works-card--skeleton .works-card__meta {
+  border-top-color: var(--border-light, #f1f5f9);
+}
+
+.works-skeleton-line {
+  display: block;
+  height: 12px;
+  border-radius: var(--radius-sm, 4px);
+}
+
+.works-skeleton-line--title {
+  width: 60%;
+  height: 14px;
+}
+
+.works-skeleton-line--short {
+  width: 40%;
+}
+
+@keyframes works-skeleton-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
 .works-error {
   font: var(--fw-regular, 400) var(--fs-small, 12px) / 1.5 var(--font-sans, sans-serif);
   color: var(--danger-500, #ef4444);

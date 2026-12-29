@@ -239,6 +239,8 @@ StoryForgeAI 是面向网络小说创作者的专业 AI 写作工具。核心是
 
 **交互三态成套**：可点元素（按钮/可点卡片）的 hover / active / focus-visible 必须配套出现，只用 `transform` 与颜色过渡。按钮：hover 背景加深 + 上浮 1px（`translateY(-1px)`），active 按压 `scale(0.97)`（图标小按钮同值），focus-visible 显示 `--focus-ring` 焦点环。可点击卡片：hover 上浮 2px + `shadow-md` + 描边主色，active 回落 `translateY(0)`。**焦点环永不过渡**：`box-shadow` 焦点环不得进入 `transition` 属性列表——按下/悬停可以有过渡，焦点环必须即时出现、即时消失（键盘用户的可用性优先于动效顺滑）。进度条等被容器 `overflow: hidden` + 圆角裁剪的填充层**不再自带圆角**，避免 `scaleX` 压缩时端部形变。
 
+**loading 动效分层**：按加载区域大小与频率选择指示器——① 大区块（页面/卡片流/长列表）**首载用骨架屏**：与最终布局同构的占位卡 + shimmer（`background-position` 1.2s 循环，周期字面量合法），容器 `role="status"` + `aria-label` 提供读屏语义、骨架层 `aria-hidden`；② 行内刷新、弹窗内读取、按钮异步等**小区域用 Spinner**（必须带中文 label 或邻近 `role="status"` 文案；按钮内统一走 `Button loading` prop，spinner + `aria-busy` + 禁用一体）；③ **AI 生成/处理中用脉冲**（如 `generation-strip` 的 opacity 呼吸），脉冲与旋转不得挪作普通加载指示。spinner 旋转周期全站统一 600ms；骨架 shimmer 与脉冲周期 1.2s。reduced-motion 下循环动画由 tokens.css 全局块压制为静止首帧（骨架仍保留静态占位形状）。
+
 ## Components
 
 基础组件由 `packages/ui` 提供（button/card/input/textarea/tabs/badge/spinner/modal/toolbar/tree），统一前缀 `sf-`，状态机为 default/hover/active/focus/disabled/loading/selected（hover/active 位移口径见 Motion「交互三态成套」）。焦点可见性按控件形态分两种：内嵌圆角控件（按钮/输入框/页签/工具栏按钮）用 `outline: none + box-shadow: var(--focus-ring)` 焦点环（不参与过渡）；大画布/行列表（画布、树节点、行）用 `outline: 2px solid` + 负/正偏移贴合轮廓（禁止 `outline: none` 无替代）。按钮变体 primary/secondary/ghost/danger/text，尺寸 sm/md/lg（高 32/40/48px），默认圆角 8px，一个区域只放一个 primary。输入框默认 8px 圆角、内边距 `8px 12px`，禁止高度 <36px、禁止无 label 裸输入框。卡片内边距 16px（宽松 24px），不嵌套卡片（≤1 层）。标签/徽标高 20px、字号 12px、圆角 4px，同一行 ≤3 个。弹窗宽 480px（默认）/640px（宽），必须带标题，破坏性弹窗必须有取消 + 确认（danger）。图标线性描边 1.5px、圆角端点，尺寸 16/20/24/32/48px，功能图标必须配 aria-label、装饰性图标 `aria-hidden="true"`，禁止 emoji 代替系统图标。
