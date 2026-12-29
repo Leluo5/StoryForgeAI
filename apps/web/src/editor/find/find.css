@@ -1,4 +1,4 @@
-/* W1 · 5b 章内查找高亮：浅色命中 + 强调色当前命中 */
+﻿/* W1 · 5b 章内查找高亮：浅色命中 + 强调色当前命中 */
 .editor-find-match {
   background: var(--color-find-match-bg, rgba(255, 214, 102, 0.35)) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: var(--radius-2xs);
@@ -11,6 +11,6 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .editor-find-match--active {
-    transition: background-color 120ms ease-out;
+    transition: background-color var(--duration-fast) var(--ease-out);
   }
 }

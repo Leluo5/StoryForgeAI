@@ -1,4 +1,4 @@
-/*
+﻿/*
  * 接口契约 §5.7.2 / §5.7.4 / §5.7.5 库务任务面板样式
  * 颜色取自 design-tokens CSS 变量，间距按 8px 栅格；建议态与已落库态用虚线 / 实线区分。
  */
@@ -145,7 +145,7 @@
   height: 100%;
   border-radius: 999px;
   background: var(--kb-job-accent);
-  transition: width 0.2s ease; /* W1 登记：进度条 width 动画，改 scaleX 需组件配合，W2 候选 */
+  transition: width var(--duration-slow) var(--ease-standard); /* W1 登记：进度条 width 动画，改 scaleX 需组件配合，W2 候选 */
 }
 
 /* ── 结果 ── */
@@ -312,7 +312,7 @@
   border-radius: 999px;
   background: var(--bg-tertiary, #eef2f7);
   border: 1px solid var(--border-color, #e2e8f0);
-  transition: background 0.15s ease;
+  transition: background var(--duration-base) var(--ease-standard);
 }
 
 .kb-job__switch-thumb {
@@ -323,7 +323,7 @@
   height: 12px;
   border-radius: 50%;
   background: var(--text-tertiary, #94a3b8);
-  transition: transform 0.15s ease;
+  transition: transform var(--duration-base) var(--ease-standard);
 }
 
 .kb-job__switch--on .kb-job__switch-track {

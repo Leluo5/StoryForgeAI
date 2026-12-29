@@ -1,4 +1,4 @@
-/* ============================================================================
+﻿/* ============================================================================
    M3c-3 知识库 · 写作工作台抽屉（方案 D）
    依据：docs/01-产品与设计/知识库工作台抽屉设计-方案D.md §2/§3/§5
    定位：工作台左侧 380px 滑出抽屉，服务「边写边查、快速引用」；深度管理跳转方案 C。
@@ -26,7 +26,7 @@ dialog.kb-drawer {
   border: 0;
   border-right: 1px solid var(--border-color);
   box-shadow: 10px 0 28px rgb(15 23 42 / 16%);
-  animation: kb-drawer-in 220ms ease-out;
+  animation: kb-drawer-in var(--duration-slow) var(--ease-out);
 }
 
 @keyframes kb-drawer-in {
@@ -277,7 +277,7 @@ dialog.kb-drawer:not([open]) {
   border: 1px solid var(--card-border);
   border-radius: var(--radius-md);
   background: var(--card-bg);
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
 }
 
 /* 选中态（正在抽屉内预览该条目） */
@@ -387,7 +387,7 @@ dialog.kb-drawer:not([open]) {
   font-size: var(--fs-small);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
 .kb-drawer__card:hover .kb-drawer__card-ref,
@@ -467,7 +467,7 @@ dialog.kb-drawer:not([open]) {
   color: #0e7490;
   font-size: var(--fs-small);
   box-shadow: var(--shadow-sm);
-  animation: kb-drawer-toast-in 180ms ease-out;
+  animation: kb-drawer-toast-in var(--duration-base) var(--ease-out);
 }
 
 @keyframes kb-drawer-toast-in {

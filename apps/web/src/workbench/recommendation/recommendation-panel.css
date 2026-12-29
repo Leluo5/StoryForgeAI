@@ -1,4 +1,4 @@
-/* ============================================================================
+﻿/* ============================================================================
  * M-Rec-1 T05 · 推荐面板与卡片样式
  * 依据：docs/01-产品与设计/工作台推荐候选集与面板状态机.md §五 组件树 §六 状态机
  * 视觉：与工作台右侧栏一致的密度；角标用强调色；卡片操作态用弱化/标记色。
@@ -20,7 +20,7 @@
   cursor: pointer;
   font: inherit;
   color: var(--text, #1f2937) /* 批次A：有意独立色板，保留未映射 */;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard);
 }
 .recommend-panel__trigger:hover {
   border-color: var(--accent-strong, #3b82f6) /* 批次A：有意独立色板，保留未映射 */;
@@ -100,7 +100,7 @@
   border-radius: var(--radius-sm);
   background: linear-gradient(90deg, #eef0f3 25%, #f5f6f8 50%, #eef0f3 75%);
   background-size: 200% 100%;
-  animation: recommend-skeleton 1.2s ease-in-out infinite;
+  animation: recommend-skeleton 1.2s var(--ease-standard) infinite;
 }
 .recommend-panel__skeleton-line--title {
   width: 60%;
@@ -156,7 +156,7 @@
   border: 1px solid var(--border-weak, #e2e5ea) /* 批次A：有意独立色板，保留未映射 */;
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
-  transition: border-color 0.15s ease;
+  transition: border-color var(--duration-base) var(--ease-standard);
 }
 .recommend-card:hover {
   border-color: var(--accent-strong, #3b82f6) /* 批次A：有意独立色板，保留未映射 */;

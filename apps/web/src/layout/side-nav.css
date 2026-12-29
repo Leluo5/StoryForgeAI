@@ -1,4 +1,4 @@
-/*
+﻿/*
  * 共享左侧导航工具栏样式
  * 收起：64px 窄条（仅图标），fixed 固定于左缘，不占文档流。
  * 展开：224px 浮层覆盖在内容区左缘，宽度平滑过渡；右侧内容区由布局壳预留 64px 安全边距，
@@ -50,7 +50,7 @@
   text-decoration: none;
   font: var(--fw-medium, 500) var(--fs-body, 14px) / 1.4 var(--font-sans, sans-serif);
   white-space: nowrap;
-  transition: background 0.18s ease, color 0.18s ease;
+  transition: background var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard);
 }
 
 .side-nav__item:hover {
@@ -73,7 +73,7 @@
 .side-nav__label {
   opacity: 0;
   transform: translateX(-6px);
-  transition: opacity 0.18s ease, transform 0.18s ease;
+  transition: opacity var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard);
   pointer-events: none;
 }
 
@@ -97,7 +97,7 @@
   cursor: pointer;
   font: var(--fw-medium, 500) var(--fs-body, 14px) / 1.4 var(--font-sans, sans-serif);
   white-space: nowrap;
-  transition: background 0.18s ease, color 0.18s ease;
+  transition: background var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard);
 }
 
 .side-nav__toggle:hover {

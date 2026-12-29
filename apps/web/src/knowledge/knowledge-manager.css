@@ -1,4 +1,4 @@
-/*
+﻿/*
  * 知识库全局管理页（方案 C）三栏布局样式
  * 左导航(240px 可折叠) + 中间列表(flex-1) + 右侧详情(400-480px 可折叠)
  * 颜色全部取自 design-tokens CSS 变量；间距遵循 8px 栅格。
@@ -56,7 +56,7 @@
   font: var(--fw-medium, 500) var(--fs-body, 14px) / 1 var(--font-sans, sans-serif);
   padding: 8px 12px;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard);
 }
 .kb-mgr__scope-btn--active {
   /* W3 T1：填充型选中态走独立变量——浅色=加深 cyan 配白字，深色=cyan-600 派生配白字（≥4.5:1） */
@@ -121,7 +121,7 @@
   color: var(--text-secondary, #475569);
   cursor: pointer;
   text-align: left;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard);
 }
 .kb-mgr__type-item:hover { background: var(--bg-hover, #f8fafc); }
 .kb-mgr__type-item--active {
@@ -148,7 +148,7 @@
   font: var(--fw-regular, 400) var(--fs-caption, 12px) / 1.2 var(--font-sans, sans-serif);
   color: var(--text-secondary, #475569);
   cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease; /* W1：禁 transition: all */
+  transition: border-color var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard); /* W1：禁 transition: all */
 }
 .kb-mgr__tag-chip:hover { border-color: var(--kb-cyan); color: var(--kb-cyan-strong); }
 .kb-mgr__tag-chip--active { background: var(--kb-cyan-fill, var(--kb-cyan-strong)); border-color: var(--kb-cyan-fill, var(--kb-cyan-strong)); color: var(--text-inverse, #fff); }
@@ -335,7 +335,7 @@
   border-radius: var(--card-radius, 8px);
   box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.05));
   cursor: pointer;
-  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: transform var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) ease;
 }
 .kb-mgr__card:hover {
   transform: translateY(-1px);
@@ -422,7 +422,7 @@
   z-index: 1;
   box-sizing: border-box;
   min-height: 72px;
-  transition: box-shadow 0.18s ease-out; /* W1：仅保留 paint 属性动画，min-height/padding 不再动画 */
+  transition: box-shadow var(--duration-base) var(--ease-out); /* W1：仅保留 paint 属性动画，min-height/padding 不再动画 */
 }
 /* P1-14 压缩态：滚动超过阈值后收为单行，仍在右栏内，不越界遮挡列表工具栏与筛选 */
 .kb-mgr__detail-head--compressed {

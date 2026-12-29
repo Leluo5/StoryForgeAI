@@ -1,4 +1,4 @@
-/* Agent 任务浮窗（P3-3）：非模态悬浮层，仅使用语义令牌与可中断过渡。
+﻿/* Agent 任务浮窗（P3-3）：非模态悬浮层，仅使用语义令牌与可中断过渡。
    交互与动效原则：不用 keyframes 做可打断交互；按下反馈不依赖 hover；
    进入从 opacity 0 + 轻微位移/缩放（非 scale(0)）；hover 仅作用于精确指针设备。 */
 
@@ -34,8 +34,8 @@
   opacity: 1;
   transform: translateY(0) scale(1);
   transition:
-    opacity 180ms var(--atw-ease-out),
-    transform 220ms var(--atw-ease-out);
+    opacity var(--duration-base) var(--atw-var(--ease-out)),
+    transform var(--duration-slow) var(--atw-ease-out);
   @starting-style {
     opacity: 0;
     transform: translateY(10px) scale(0.98);
@@ -89,7 +89,7 @@
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease, transform 100ms ease;
+  transition: background-color var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard), transform var(--duration-fast) ease;
 }
 
 .agent-task-icon-button:active {
@@ -154,7 +154,7 @@
   background: var(--input-bg);
   color: var(--text-primary);
   font-size: var(--fs-body);
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+  transition: border-color var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) var(--ease-standard);
 }
 
 .agent-task-select:focus-visible,
@@ -221,7 +221,7 @@
   font-size: var(--fs-body);
   line-height: 1.5;
   resize: vertical;
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+  transition: border-color var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) var(--ease-standard);
 }
 
 .agent-task-textarea::placeholder {
@@ -361,7 +361,7 @@
   color: var(--brand-600);
   cursor: pointer;
   border-radius: var(--radius-sm);
-  transition: color 150ms ease, transform 100ms ease;
+  transition: color var(--duration-base) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
 }
 
 .agent-task-link-button:active:not(:disabled) {
@@ -389,7 +389,7 @@
   font-size: var(--fs-small);
   font-weight: var(--fw-medium);
   cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease, transform 100ms ease;
+  transition: background-color var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard), transform var(--duration-fast) ease;
 }
 
 .agent-task-primary-button {
@@ -456,7 +456,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: background-color 150ms ease, transform 100ms ease;
+  transition: background-color var(--duration-base) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
 }
 
 .agent-task-window-chip:active {

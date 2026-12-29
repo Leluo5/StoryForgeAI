@@ -1,4 +1,4 @@
-/*
+﻿/*
  * 智能体管理独立页样式
  * 页头（标题 + 返回作品库）+ 内容区。颜色全部取自 design-tokens CSS 变量。
  */
@@ -92,7 +92,7 @@
   cursor: pointer;
   font: inherit;
   color: inherit;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  transition: border-color var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) var(--ease-standard), transform var(--duration-base) ease;
 }
 .agent-overview-card:hover {
   border-color: var(--brand-500);

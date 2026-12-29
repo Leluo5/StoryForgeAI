@@ -1,4 +1,4 @@
-/*
+﻿/*
  * 标签管理面板（M3c-5 T08 · 方案 C 管理页「标签」分栏）
  * 颜色取自 design-tokens CSS 变量，间距遵循 8px 栅格，与 knowledge-manager.css 视觉语言一致。
  */
@@ -48,7 +48,7 @@
   font: var(--fw-medium, 500) var(--fs-caption, 12px) / 1 var(--font-sans, sans-serif);
   padding: 8px 8px;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard);
 }
 .kb-tagmgr__cat:hover {
   background: var(--bg-primary, #f0f2f5);

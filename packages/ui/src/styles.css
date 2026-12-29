@@ -1,4 +1,4 @@
-/*
+﻿/*
  * StoryForge UI 组件库基础样式
  * 依赖 @storyforge/design-tokens 的 tokens.css 已加载（提供 CSS 变量）。
  * 组件类命名空间：sf-
@@ -27,7 +27,7 @@
   min-height: 36px;
   cursor: pointer;
   user-select: none;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
   white-space: nowrap;
 }
 .sf-btn:focus-visible {
@@ -91,7 +91,7 @@
   font: var(--fw-regular, 400) var(--fs-body, 14px) / 1.4 var(--font-sans, sans-serif);
   padding: var(--sp-2, 8px) var(--sp-3, 12px);
   min-height: 38px;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
 }
 .sf-input::placeholder,
 .sf-textarea::placeholder {
@@ -133,7 +133,7 @@
   border-radius: var(--card-radius, 12px);
   box-shadow: var(--card-shadow, 0 1px 2px rgb(15 23 42 / 8%));
   overflow: hidden;
-  transition: box-shadow 120ms ease, transform 120ms ease, border-color 120ms ease;
+  transition: box-shadow var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) ease;
 }
 .sf-card--interactive {
   cursor: pointer;
@@ -167,7 +167,7 @@
   font: var(--fw-medium, 500) var(--fs-body, 14px) / 1.4 var(--font-sans, sans-serif);
   color: var(--tab-inactive-text, #475569);
   cursor: pointer;
-  transition: color 120ms ease, border-color 120ms ease;
+  transition: color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
   white-space: nowrap;
 }
 .sf-tabs__tab:hover {
@@ -348,7 +348,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1, 4px);
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 .sf-toolbar__btn:hover:not(:disabled) {
   background: var(--bg-hover, #EEF2F7);
@@ -397,7 +397,7 @@
   border-radius: var(--radius-sm, 4px);
   cursor: pointer;
   color: var(--text-secondary, #475569);
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 .sf-tree__row:hover {
   background: var(--bg-hover, #EEF2F7);

@@ -1,4 +1,4 @@
-/* 底栏状态栏（T13）：字数 / 今日新增 / 目标进度（§3.11 + D10） */
+﻿/* 底栏状态栏（T13）：字数 / 今日新增 / 目标进度（§3.11 + D10） */
 .editor-status-bar {
   position: relative;
   display: flex;
@@ -40,7 +40,7 @@
   height: 100%;
   border-radius: 999px;
   background: var(--accent-500);
-  transition: width 200ms ease; /* W1 登记：进度条 width 动画，改 scaleX 需组件配合，W2 候选 */
+  transition: width var(--duration-slow) var(--ease-standard); /* W1 登记：进度条 width 动画，改 scaleX 需组件配合，W2 候选 */
 }
 
 .status-right {

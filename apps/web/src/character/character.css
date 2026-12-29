@@ -1,4 +1,4 @@
-/* M3c-2 角色版图基础样式（T32 骨架） */
+﻿/* M3c-2 角色版图基础样式（T32 骨架） */
 
 .character-workspace {
   display: flex;
@@ -81,7 +81,7 @@
   padding: 8px 12px;
   cursor: grab;
   user-select: none;
-  transition: box-shadow 0.15s ease, transform 0.15s ease;
+  transition: box-shadow var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard);
 }
 
 .character-card:hover {
@@ -349,7 +349,7 @@
 }
 
 .character-edge-group {
-  transition: opacity 0.15s ease;
+  transition: opacity var(--duration-base) var(--ease-standard);
 }
 
 .character-edge-count {

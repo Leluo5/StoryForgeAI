@@ -168,6 +168,12 @@ spacing:
 shadow:
   sm: "0 1px 2px rgb(15 23 42 / 8%)"
   md: "0 8px 24px rgb(15 23 42 / 12%)"
+motion:
+  duration-fast: 120ms
+  duration-base: 150ms
+  duration-slow: 220ms
+  ease-standard: ease
+  ease-out: ease-out
 ---
 
 ## Overview
@@ -176,7 +182,7 @@ StoryForgeAI 是面向网络小说创作者的专业 AI 写作工具。核心是
 
 ## Token 体系
 
-`packages/design-tokens/src/tokens.css` 是唯一令牌源，共 **120 个令牌**，分 9 组：语义色（41）、组件级（45）、字号（9）、圆角（9）、间距（8）、字重（6）、阴影（2）、字体（2）、其它（5）。所有业务 CSS 一律引用 `var(--*)`，禁止散落字面量。本文件 frontmatter 是 tokens.css 的**精确镜像**（light/dark 双主题），正文补充各组语义说明。
+`packages/design-tokens/src/tokens.css` 是唯一令牌源，共 **125 个令牌**，分 10 组：语义色（41）、组件级（45）、动效（5）、字号（9）、圆角（9）、间距（8）、字重（6）、阴影（2）、字体（2）、其它（5）。所有业务 CSS 一律引用 `var(--*)`，禁止散落字面量。本文件 frontmatter 是 tokens.css 的**精确镜像**（light/dark 双主题），正文补充各组语义说明。
 
 ## Colors
 
@@ -224,6 +230,10 @@ StoryForgeAI 是面向网络小说创作者的专业 AI 写作工具。核心是
 ## Shapes
 
 圆角 9 档，取自 `--radius-*` 令牌：`2xs 2px`（行内高亮）、`xs 3px`（细线条）、`sm 4px`（工具栏按钮、树节点）、`5px 5px`、`sm2 6px`（输入框、小控件）、`md 8px`（按钮、输入框、面板）、`9px 9px`、`md2 10px`（卡片、弹窗）、`lg 12px`（卡片、弹窗）；徽标/胶囊用 `999px`。**6 个非栅格档位**（`2xs/xs/5px/sm2/9px/md2`）是既有组件的有意设计值（零视觉变化令牌化），新组件优先用栅格档位（sm/md/lg）。圆角一律引用 CSS 变量，禁止散落字面量（999px 胶囊值除外）。
+
+## Motion
+
+动效令牌五枚（`--duration-fast: 120ms` / `--duration-base: 150ms` / `--duration-slow: 220ms` / `--ease-standard` / `--ease-out`），所有 `transition` / `animation` 的时长与曲线一律引用令牌，禁止散落字面量。时长语义：fast = 颜色/边框/阴影等即时反馈；base = 按钮/行 hover、浮层入场、toast；slow = 抽屉/大面板入场。**例外仅两类**：循环动画的旋转/脉冲周期（如 spinner `600ms linear infinite`、骨架屏 `1.2s infinite`）按节奏需要保留字面量；`prefers-reduced-motion` 压制块的 `0.01ms !important`。禁止 `transition: all`；只过渡 paint/合成属性（`transform` / `opacity` / 颜色），**禁止过渡 layout 属性**（`width` / `height` / `top` / `left`）。reduced-motion 下 `animation` 与 `transition` 同口径压制（tokens.css 全局块）。
 
 ## Components
 

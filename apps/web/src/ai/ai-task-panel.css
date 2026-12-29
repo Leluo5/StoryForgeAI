@@ -1,4 +1,4 @@
-.ai-task-panel h2 { margin: 0 0 var(--sp-3); font-size: var(--fs-h3); font-weight: var(--fw-semibold); }
+﻿.ai-task-panel h2 { margin: 0 0 var(--sp-3); font-size: var(--fs-h3); font-weight: var(--fw-semibold); }
 .ai-task-panel h3 { margin: var(--sp-4); font-size: var(--fs-body-lg); font-weight: var(--fw-semibold); }
 
 /* 任务发起表单 */
@@ -38,7 +38,7 @@
 /* 进度条 */
 .ai-task-progress { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-1) 0; }
 .ai-task-progress-track { flex: 1 1 auto; height: 6px; border-radius: var(--radius-sm); background: var(--bg-tertiary); overflow: hidden; }
-.ai-task-progress-bar { height: 100%; background: var(--brand-500, #6366f1); transition: width 0.2s ease; /* W1 登记：进度条 width 动画，W2 候选 */ }
+.ai-task-progress-bar { height: 100%; background: var(--brand-500, #6366f1); transition: width var(--duration-slow) var(--ease-standard); /* W1 登记：进度条 width 动画，W2 候选 */ }
 .ai-task-progress-text { font-size: var(--fs-small); color: var(--text-secondary); min-width: 3em; text-align: right; }
 
 /* 进度事件流 */

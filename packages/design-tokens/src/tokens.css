@@ -44,6 +44,9 @@
   --tag-bg: var(--bg-hover); --tag-text: var(--text-secondary);
   --danger-50: #FEF2F2; --danger-600: #B91C1C; --warning-600: #B45309; --warning-700: #92400E;
   --success-600: #047857; --success-700: #047857;
+  /* 动效令牌（W4 T1）：时长三档 + 曲线两档；所有 transition/animation 禁止散落字面量 */
+  --duration-fast: 120ms; --duration-base: 150ms; --duration-slow: 220ms;
+  --ease-standard: ease; --ease-out: ease-out;
 }
 [data-theme="dark"] {
   color-scheme: dark;
@@ -86,6 +89,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    /* W4 T1：transition 与 animation 同口径压制（此前仅压制 animation） */
+    transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
 }
