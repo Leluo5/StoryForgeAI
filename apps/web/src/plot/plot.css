@@ -380,13 +380,13 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
   background: var(--bg-secondary); border: 1px solid var(--border-color);
   border-radius: var(--radius-md); overflow-y: auto;
 }
-.plot-generation h3 { margin: 0; font-size: 1rem; color: var(--text-primary); }
+.plot-generation h3 { margin: 0; font-size: 16px; color: var(--text-primary); }
 .plot-generation-nodes { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding-left: var(--sp-4); }
 .plot-generation-nodes li {
   display: grid; gap: var(--sp-1); padding: var(--sp-2);
   background: var(--bg-tertiary); border-radius: var(--radius-sm);
 }
-.plot-generation-nodes label { display: flex; flex-direction: column; gap: 4px; font-size: 0.875rem; }
+.plot-generation-nodes label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .plot-generation-nodes input, .plot-generation-nodes select { min-height: 32px; }
 
 /* ── 自动建树草稿抽屉（D-4=A / T3.2）：倒序列表 + 加载更多 + 只读重开 ── */
@@ -397,7 +397,7 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
   border-radius: var(--radius-md);
 }
 .plot-drafts-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.plot-drafts-head h3 { margin: 0; font-size: 1rem; color: var(--text-primary); }
+.plot-drafts-head h3 { margin: 0; font-size: 16px; color: var(--text-primary); }
 .plot-drafts-error { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
 .plot-drafts-list { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
 .plot-drafts-item {
@@ -421,7 +421,7 @@ legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--fs-capti
 .plot-drafts-nodes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding-left: var(--sp-2); list-style: none; }
 .plot-drafts-node {
   display: flex; flex-direction: column; gap: 2px; padding: var(--sp-1);
-  background: var(--bg-secondary); border-radius: var(--radius-sm); font-size: 0.875rem;
+  background: var(--bg-secondary); border-radius: var(--radius-sm); font-size: 14px;
 }
 .plot-drafts-node-title { font-weight: 600; color: var(--text-primary); }
 .plot-drafts-node-summary { color: var(--text-secondary); font-size: var(--fs-caption); }
