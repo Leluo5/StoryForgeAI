@@ -235,6 +235,8 @@ StoryForgeAI 是面向网络小说创作者的专业 AI 写作工具。核心是
 
 动效令牌五枚（`--duration-fast: 120ms` / `--duration-base: 150ms` / `--duration-slow: 220ms` / `--ease-standard` / `--ease-out`），所有 `transition` / `animation` 的时长与曲线一律引用令牌，禁止散落字面量。时长语义：fast = 颜色/边框/阴影等即时反馈；base = 按钮/行 hover、浮层入场、toast；slow = 抽屉/大面板入场。**例外仅两类**：循环动画的旋转/脉冲周期（如 spinner `600ms linear infinite`、骨架屏 `1.2s infinite`）按节奏需要保留字面量；`prefers-reduced-motion` 压制块的 `0.01ms !important`。禁止 `transition: all`；只过渡 paint/合成属性（`transform` / `opacity` / 颜色），**禁止过渡 layout 属性**（`width` / `height` / `top` / `left`）。reduced-motion 下 `animation` 与 `transition` 同口径压制（tokens.css 全局块）。
 
+**出入场对称**：有入场的浮层必须有退场，退场时长 ≤ 入场时长。原生 `<dialog>` 用 `@starting-style` 提供入场起始值 + `transition-behavior: allow-discrete` 让 `display` / `overlay` 参与过渡（零 JS，不支持的浏览器降级为直接显隐）；React 条件渲染的浮层用 closing 态保留 DOM 播退场，**以定时器而非 `animationend` 卸载**（jsdom 不派发动画事件），退场过程中重新打开必须取消退场。
+
 ## Components
 
 基础组件由 `packages/ui` 提供（button/card/input/textarea/tabs/badge/spinner/modal/toolbar/tree），统一前缀 `sf-`，状态机为 default/hover/active/focus/disabled/loading/selected，焦点可见性为 `outline: 2px solid var(--brand-500); outline-offset: 2px`（禁止 `outline: none` 无替代）。按钮变体 primary/secondary/ghost/danger/text，尺寸 sm/md/lg（高 32/40/48px），默认圆角 8px，一个区域只放一个 primary。输入框默认 8px 圆角、内边距 `8px 12px`，禁止高度 <36px、禁止无 label 裸输入框。卡片内边距 16px（宽松 24px），不嵌套卡片（≤1 层）。标签/徽标高 20px、字号 12px、圆角 4px，同一行 ≤3 个。弹窗宽 480px（默认）/640px（宽），必须带标题，破坏性弹窗必须有取消 + 确认（danger）。图标线性描边 1.5px、圆角端点，尺寸 16/20/24/32/48px，功能图标必须配 aria-label、装饰性图标 `aria-hidden="true"`，禁止 emoji 代替系统图标。

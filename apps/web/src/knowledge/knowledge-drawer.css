@@ -26,20 +26,36 @@ dialog.kb-drawer {
   border: 0;
   border-right: 1px solid var(--border-color);
   box-shadow: 10px 0 28px rgb(15 23 42 / 16%);
-  animation: kb-drawer-in var(--duration-slow) var(--ease-out);
+  /* W4 T3 出入场对称：关闭态为基准、[open] 态覆盖，出入场共用同一组过渡；
+     display/overlay 以 allow-discrete 参与，使 .close() 后过渡期间仍可见、结束后回归 display:none。
+     不支持 @starting-style 的浏览器降级为直接显隐（无过渡）。用 longhand 避免压缩器改写 shorthand。 */
+  opacity: 0;
+  transform: translateX(-100%);
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--duration-slow);
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
 }
 
-@keyframes kb-drawer-in {
-  from { transform: translateX(-100%); opacity: 0.4; }
-  to { transform: translateX(0); opacity: 1; }
+dialog.kb-drawer[open] {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+@starting-style {
+  dialog.kb-drawer[open] {
+    opacity: 0;
+    transform: translateX(-100%);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  dialog.kb-drawer { animation: none; }
+  dialog.kb-drawer { transition: none; }
 }
 
 /* 关闭态必须回归 display:none：作者规则 display:flex 会覆盖 UA 的 dialog:not([open]){display:none}，
-   导致 .close() 后抽屉仍渲染可见（T38 浏览器 E2E 捕获的真实缺陷）。 */
+   导致 .close() 后抽屉仍渲染可见（T38 浏览器 E2E 捕获的真实缺陷）。
+   W4 T3 起 .close() 后 display 过渡期间（slow 220ms）短暂保持可见属有意退场，过渡结束即命中此规则。 */
 dialog.kb-drawer:not([open]) {
   display: none;
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { parseDocument, schema } from '@storyforge/editor-schema';
@@ -64,6 +64,41 @@ describe('UndoBar 视图（§3.13 + TC-ED-MENU-10）', () => {
 
     expect(view.dom.querySelector('strong')).not.toBeNull();
     expect(view.dom.textContent).toContain('追加');
+    view.destroy();
+  });
+
+  it('关闭后保留文案播退场，定时后卸载（W4 T3 出入场对称）', async () => {
+    const view = createView();
+    const token = applyBold(view);
+
+    render(<UndoBar view={view} />);
+    act(() => showUndoBar(token));
+    expect(screen.getByRole('status', { name: '撤销提示' })).toHaveTextContent('撤销加粗');
+
+    act(() => dismissUndoBar());
+    // 退场态：仍在 DOM、带 is-closing、文案保留（store 侧 token 已清空）
+    const bar = screen.getByRole('status', { name: '撤销提示' });
+    expect(bar.classList.contains('is-closing')).toBe(true);
+    expect(bar).toHaveTextContent('撤销加粗');
+
+    // 定时器兜底卸载（jsdom 不派发 animationend，不能依赖事件）
+    await waitFor(() => expect(screen.queryByRole('status', { name: '撤销提示' })).toBeNull());
+    view.destroy();
+  });
+
+  it('退场中再来新条：取消退场并以新文案入场', () => {
+    const view = createView();
+    const token = applyBold(view);
+
+    render(<UndoBar view={view} />);
+    act(() => showUndoBar(token));
+    act(() => dismissUndoBar());
+    expect(screen.getByRole('status', { name: '撤销提示' }).classList.contains('is-closing')).toBe(true);
+
+    act(() => showUndoBar({ ...token, label: '撤销倾斜' }));
+    const bar = screen.getByRole('status', { name: '撤销提示' });
+    expect(bar.classList.contains('is-closing')).toBe(false);
+    expect(bar).toHaveTextContent('撤销倾斜');
     view.destroy();
   });
 });
