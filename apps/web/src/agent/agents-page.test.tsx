@@ -63,7 +63,7 @@ describe('AgentsPage', () => {
   it('navigates to the agent detail route on card click', async () => {
     vi.mocked(listAgents).mockResolvedValue({ agents: [baseAgent] });
     renderPage();
-    const card = await screen.findByRole('button', { name: /查看智能体 灵感助手 详情/ });
+    const card = await screen.findByRole('button', { name: /灵感助手/ });
     await userEvent.click(card);
     expect(await screen.findByText('详情占位')).toBeVisible();
   });

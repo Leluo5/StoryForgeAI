@@ -256,7 +256,9 @@
 }
 .sf-badge--accent {
   background: var(--accent-100, #F3E8FF);
-  color: var(--accent-600, #6D28D9);
+  /* 双主题对比度实测（axe color-contrast，深色知识库条目徽章实证）：
+     accent-600 深色(#8B5CF6 on #2E1065)仅 3.59:1；accent-500 浅色 4.86:1 / 深色 5.59:1 均 ≥4.5 */
+  color: var(--accent-500, #7C3AED);
   border-color: var(--accent-100, #F3E8FF);
 }
 

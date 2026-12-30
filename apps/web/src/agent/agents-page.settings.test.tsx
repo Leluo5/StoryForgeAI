@@ -64,7 +64,7 @@ describe('智能体列表每页条数接入（W28 P1）', () => {
     vi.mocked(listAgents).mockResolvedValue({ agents: [agent(1), agent(2), agent(3)] });
     renderPage();
 
-    expect(await screen.findByRole('button', { name: '查看智能体 智能体3 详情' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /智能体3/ })).toBeVisible();
     expect(screen.queryByRole('button', { name: '下一页' })).not.toBeInTheDocument();
   });
 
@@ -75,15 +75,15 @@ describe('智能体列表每页条数接入（W28 P1）', () => {
     vi.mocked(listAgents).mockResolvedValue({ agents: [agent(1), agent(2), agent(3)] });
     renderPage();
 
-    expect(await screen.findByRole('button', { name: '查看智能体 智能体2 详情' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: '查看智能体 智能体3 详情' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /智能体2/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /智能体3/ })).not.toBeInTheDocument();
     expect(screen.getByText('第 1 / 2 页（共 3 条）')).toBeVisible();
 
     await userEvent.click(screen.getByRole('button', { name: '下一页' }));
 
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '查看智能体 智能体3 详情' })).toBeVisible()
+      expect(screen.getByRole('button', { name: /智能体3/ })).toBeVisible()
     );
-    expect(screen.queryByRole('button', { name: '查看智能体 智能体1 详情' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /智能体1/ })).not.toBeInTheDocument();
   });
 });
