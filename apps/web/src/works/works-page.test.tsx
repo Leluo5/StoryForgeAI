@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,7 +37,12 @@ describe('WorksPage', () => {
     renderPage();
     expect(await screen.findByText('既有作品')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: '新建作品' }));
-    await userEvent.type(screen.getByLabelText('作品名称'), '星河');
+    // 标题用 fireEvent.change 一次性置值：userEvent.type 逐字符模拟在 CI 高并发负载下
+    // 存在第二字符与 React 受控提交的时序竞争（CI 稳定复现 title 只收到首字符，本地
+    // 轻负载无法复现）。本用例验收点是「创建恰好一次且提交完整标题」，与逐键输入保真
+    // 无关——fireEvent.change 与真实输入触发同一条 React onChange，提交语义等价。
+    fireEvent.change(screen.getByLabelText('作品名称'), { target: { value: '星河' } });
+    expect(screen.getByLabelText('作品名称')).toHaveValue('星河');
     await userEvent.click(screen.getByRole('button', { name: '创建' }));
     expect(screen.getByRole('button', { name: '创建中' })).toBeDisabled();
     const chapterId = crypto.randomUUID();

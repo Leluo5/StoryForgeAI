@@ -20,6 +20,13 @@ describe('Spinner', () => {
     expect(container.querySelector('.sf-spinner')).toHaveClass('sf-spinner--sm');
   });
 
+  it('decorative 渲染 aria-hidden 且不产生独立 status（状态文案由邻近元素播报）', () => {
+    const { container } = render(<Spinner size="sm" decorative />);
+    const ring = container.querySelector('.sf-spinner');
+    expect(ring).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('合并 className 到包裹层', () => {
     const { container } = render(<Spinner className="inline" />);
     expect(container.querySelector('.sf-spinner-wrap')).toHaveClass('sf-spinner-wrap', 'inline');

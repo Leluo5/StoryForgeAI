@@ -7,6 +7,7 @@ import {
   type CharacterMapTaskSummary
 } from '@storyforge/contracts';
 import { retryAiTask } from '../ai/ai-client';
+import { Spinner } from '@storyforge/ui';
 import type { CharacterClient } from './character-client';
 import { characterErrorMessage } from './character-state';
 import { describeEntryLaunchFailure, launchAgentTaskEntry } from '../agent-task/agent-task-entry-adapter';
@@ -285,7 +286,8 @@ export function CharacterMapAi(props: Props): JSX.Element | null {
           aria-label="建图进度"
           aria-valuetext={`${statusText}，已等待 ${elapsed} 秒`}
         >
-          <span className="character-map-ai__spinner" aria-hidden="true" />
+          {/* W4：自建 spinner 收编 ui Spinner（decorative——状态文案由右侧 role=status 播报） */}
+          <Spinner size="sm" decorative />
           <span role="status">{statusText}，已等待 {elapsed} 秒</span>
           {checks > 0 ? <span className="character-map-ai__check">第 {checks} 次状态检查</span> : null}
         </div>
