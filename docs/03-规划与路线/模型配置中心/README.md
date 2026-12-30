@@ -1,6 +1,6 @@
 # 模型配置中心 · 文档索引
 
-> 版本：v1.7 · 状态：P2 已实施（2026-12-27；P2 前端四个配置入口与共享绑定选择器落地）
+> 版本：v1.8 · 状态：P0–P4 已全部达成，全链路收敛完成（2026-12-28；以 [02-技术方案](./02-技术方案.md) v2.6 头注与 §十 回写记录为准；v1.8 为 2026-12-30 索引回写）
 > 基线：`main` @ `8327438`（2026-12-24）
 > 类型：规划与路线
 > 关联：[文档中心](../../README.md)、[Agent 任务浮窗总览](../Agent任务浮窗/README.md)、[角色图谱规格闭环规划方案](../角色图谱规格闭环规划方案.md)、[图谱渲染与布局技术路线规划方案](../图谱渲染与布局技术路线规划方案.md)
@@ -18,7 +18,7 @@ v1.2 按 [Agent 任务浮窗需求澄清](../Agent任务浮窗/01-需求澄清.m
 | 文档 | 内容 | 状态 |
 | --- | --- | --- |
 | [01-需求澄清](./01-需求澄清.md) | 定位、层级、解析规则、功能需求、非目标与验收标准（含 cURL） | 已确认 |
-| [02-技术方案](./02-技术方案.md) | 数据模型、解析服务、接口、cURL 模板与密钥、Provider 接入、前端与迁移 | P2 已实施（v1.7） |
+| [02-技术方案](./02-技术方案.md) | 数据模型、解析服务、接口、cURL 模板与密钥、Provider 接入、前端与迁移 | P0–P4 已实施（v2.6，含 P3 cURL 建图链路 e2e 补齐与 resolver 注入修复） |
 
 ## 三、已确认决策摘要
 
@@ -38,8 +38,8 @@ v1.2 按 [Agent 任务浮窗需求澄清](../Agent任务浮窗/01-需求澄清.m
 ## 四、阅读路径
 
 - 需求与验收：先读 [01-需求澄清](./01-需求澄清.md)，再看 [02-技术方案](./02-技术方案.md) 的解析优先级与风险。
-- 实施顺序：技术方案 P0（模型目录响应契约、列表校验、审计）→ P1（绑定与解析，已实施）与 P1b（cURL 解析、加密与导入接口，已实施）→ P2（前端配置入口）与 P2b（cURL 导入界面）→ P3（执行层接入）与 P3b（cURL 运行时适配）→ P4（旧配置迁移与回滚）。
-- 相关现状：模型目录 CRUD 与绑定/解析服务已落地（`ai_model_bindings` + `ModelBindingService` + `ModelResolutionService` + effective 预览）；cURL 解析器、模板加密与 `ai_model_connections` 导入/替换接口已落地（`curl-parser.ts` + `ModelSecretService` + `ModelConnectionService` + `POST/PUT ai-models/curl*`）；前端四个配置入口与共享绑定选择器已落地（`model-binding-client.ts` + `model-binding-select.tsx` + 模型页默认与覆盖 + 作品级弹窗 + Agent/工作流实例级 + 知识库库务，门控 `MODEL_CONFIG_CENTER`）；Agent/工作流模型字段尚未接入执行层，cURL 运行时调用模板与前端导入界面未实现；详见技术方案第一节。
+- 实施顺序（全部已实施，2026-12-28 收敛）：技术方案 P0（模型目录响应契约、列表校验、审计）→ P1（绑定与解析）与 P1b（cURL 解析、加密与导入接口）→ P2（前端配置入口）与 P2b（cURL 导入界面）→ P3（执行层接入，含知识库库务收敛子项）与 P3b（cURL 运行时适配）→ P4（旧配置迁移报告与迁移确认入口）。
+- 相关现状：模型目录 CRUD 与绑定/解析服务已落地（`ai_model_bindings` + `ModelBindingService` + `ModelResolutionService` + effective 预览）；cURL 解析器、模板加密与 `ai_model_connections` 导入/替换接口已落地（`curl-parser.ts` + `ModelSecretService` + `ModelConnectionService` + `POST/PUT ai-models/curl*`）；前端四个配置入口与共享绑定选择器已落地（`model-binding-client.ts` + `model-binding-select.tsx` + 模型页默认与覆盖 + 作品级弹窗 + Agent/工作流实例级 + 知识库库务，门控 `MODEL_CONFIG_CENTER`）；cURL 导入界面（P2b）、执行层接入（P3：章节 / 剧情 / 选区 / 角色建图 / 聊天室 + 知识库库务）、cURL 运行时适配（P3b）与旧配置迁移报告（P4）均已落地；Agent / 工作流 / role_profile 三 scope 为平台通道、无文本 LLM 消费点，按技术方案 §7.1 维持未适配（不伪造覆盖）；详见技术方案第一节与 §十。
 
 ## 五、评审记录
 
@@ -52,3 +52,5 @@ v1.2 按 [Agent 任务浮窗需求澄清](../Agent任务浮窗/01-需求澄清.m
 | 2026-12-27 | 维护人（自评） | P1 实施完成：`ai_model_bindings` 绑定表（5 部分唯一索引）、绑定服务（归属校验 + 审计）、四级解析服务（内置功能/Agent/工作流/知识库 + legacy 兜底 + fallback_reasons）、绑定接口（GET/PUT/DELETE/effective）；契约 23 / 服务 24 / e2e 8 / 迁移基线 4 全过，typecheck/lint/build 全绿 | P1 达成，进入 P1b（cURL）与 P2（前端）规划 |
 | 2026-12-27 | 维护人（自评） | P1b 实施完成：`curl-parser` 纯函数解析器（词法/引号/续行/SSRF 判断/脱敏摘要）、`ModelSecretService`（AES-256-GCM + AAD 绑定 + fail-closed + 密钥环）、`ai_model_connections` 迁移与实体、`ModelConnectionService`（preview/import/replace + 归属校验 + 冲突 409 + 审计）、`ModelCurlController`（POST preview/curl、PUT :modelId/curl）；契约 16 / CurlParser 16 / 密钥 8 / 连接 9 / e2e 10 / 迁移基线 4 全过，typecheck/lint/build 全绿 | P1b 达成，进入 P2（前端）与 P2b（cURL 导入界面）规划 |
 | 2026-12-27 | 维护人（自评） | P2 实施完成：前端绑定客户端（listBindings/upsertBinding/deleteBinding/getEffective + 契约解析 + 单测 10）、共享选择器（只列启用模型、继承选项、生效来源与回退原因 + 测试 8）、模型页「默认与覆盖」（全局默认/知识库库务/按作品功能级覆盖 + 测试 4）、作品级默认模型设置弹窗（走 `work` scope + 测试 4）、Agent/工作流实例级绑定选择器、知识库库务 Agent 模型入口；`MODEL_CONFIG_CENTER` 灰度键（service-only 默认关）门控全部入口；后端新增 `resolveWork`（作品级→全局→旧配置，不经过功能级）与 `?work_id=` 分支；组件测试 26 + 服务端解析 73 全绿，typecheck/lint 全绿 | P2 达成，进入 P2b（cURL 导入界面）与 P3（执行层接入）规划 |
+| 2026-12-28 | 维护人（自评） | （2026-12-30 补登记）P2b、P3（含知识库库务收敛子项）、P3b 与 P4 陆续实施完成，逐项证据见技术方案 §十三 | P0–P4 全部达成，全链路收敛完成；本索引当时未同步 |
+| 2026-12-30 | 维护人（自评） | 索引滞后回写：状态行、文档导航与阅读路径仍停在 P2，「Agent/工作流模型字段尚未接入执行层、cURL 未实现」与技术方案 v2.4 边界结论相反 | 升 v1.8；技术方案头注补 v2.6 与对应评审记录行 |
