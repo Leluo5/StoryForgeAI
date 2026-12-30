@@ -223,6 +223,8 @@ StoryForgeAI 是面向网络小说创作者的专业 AI 写作工具。核心是
 
 采用 8px 栅格间距基准（核心档位 4/8/12/16/24/32/48/64），所有间距、内边距、组件尺寸均落在网格上。12 列栅格系统，gutter 16px（页面）/24px（宽屏）。断点 `<640`（单列堆叠）/ `≥640`（2 列）/ `≥1024`（3 列）/ `≥1280`（4 列）；移动端以 `max-width: 639px` 判定，桌面以 `min-width` 判定。页面级布局：顶部导航 64px + 左侧边栏 240px（折叠 64px）+ 内容自适应 + 可选右面板 320px；阅读容器最大 720px。
 
+**视口单位与响应式字号（批D 裁决）**：`font-size` 禁止 `vw`/`vh` 及 `clamp(...vw...)`（随视口缩放破坏字号档位与可读性下限），响应式字号一律用断点媒体查询下调档位——范例 `.auth-brand__title`：桌面 `var(--fs-display)`（32px）、移动端断点内固定 24px（h1 档）。视口单位仅限**布局尺寸**：全屏容器 `min-height: 100vh + 100dvh` 成对（fallback + 防移动端地址栏跳变）、浮层宽度/高度视口钳制（如 `min(92vw, 420px)`、`max-height: 80vh`）——此类正当响应式手法保留，不列入清理范围。
+
 ## Elevation & Depth
 
 卡片最多一层阴影，浮层用更强的 `shadow-md`，禁止多层叠加。卡片默认 `shadow-sm`（`0 1px 2px rgb(15 23 42 / 8%)`），可点击卡片 hover 时升级 `shadow-md`（`0 8px 24px rgb(15 23 42 / 12%)`）+ 上浮 2px + 描边主色。弹窗遮罩 `rgba(15 23 42 / 48%)`，容器 `shadow-md`，淡入 + 上移 8px、200ms。深色主题阴影改用 `rgb(0 0 0 / 24%)` / `rgb(0 0 0 / 32%)`。
@@ -239,7 +241,7 @@ StoryForgeAI 是面向网络小说创作者的专业 AI 写作工具。核心是
 
 **交互三态成套**：可点元素（按钮/可点卡片）的 hover / active / focus-visible 必须配套出现，只用 `transform` 与颜色过渡。按钮：hover 背景加深 + 上浮 1px（`translateY(-1px)`），active 按压 `scale(0.97)`（图标小按钮同值），focus-visible 显示 `--focus-ring` 焦点环。可点击卡片：hover 上浮 2px + `shadow-md` + 描边主色，active 回落 `translateY(0)`。**hover 位移/阴影必须 gated**：改变 `transform` / `box-shadow` / `animation` 的 `:hover` 规则必须包 `@media (hover: hover) and (pointer: fine)`（触屏 tap 后 sticky-hover 不残留上浮/阴影）；纯颜色 hover 豁免；`:active` 按压触屏同有，不 gating。**焦点环永不过渡**：`box-shadow` 焦点环不得进入 `transition` 属性列表——按下/悬停可以有过渡，焦点环必须即时出现、即时消失（键盘用户的可用性优先于动效顺滑）。进度条等被容器 `overflow: hidden` + 圆角裁剪的填充层**不再自带圆角**，避免 `scaleX` 压缩时端部形变。
 
-**loading 动效分层**：按加载区域大小与频率选择指示器——① 大区块（页面/卡片流/长列表）**首载用骨架屏**：与最终布局同构的占位卡 + shimmer（`background-position` 1.2s 循环，周期字面量合法），容器 `role="status"` + `aria-label` 提供读屏语义、骨架层 `aria-hidden`；② 行内刷新、弹窗内读取、按钮异步等**小区域用 Spinner**（必须带中文 label 或邻近 `role="status"` 文案；按钮内统一走 `Button loading` prop，spinner + `aria-busy` + 禁用一体）；③ **AI 生成/处理中用脉冲**（如 `generation-strip` 的 opacity 呼吸），脉冲与旋转不得挪作普通加载指示。spinner 旋转周期全站统一 600ms；骨架 shimmer 与脉冲周期 1.2s。reduced-motion 下循环动画由 tokens.css 全局块压制为静止首帧（骨架仍保留静态占位形状）。
+**loading 动效分层**：按加载区域大小与频率选择指示器——① 大区块（页面/卡片流/长列表）**首载用骨架屏**：与最终布局同构的占位卡 + shimmer（`background-position` 1.2s 循环，周期字面量合法），容器 `role="status"` + `aria-label` 提供读屏语义、骨架层 `aria-hidden`；② 行内刷新、弹窗内读取、按钮异步等**小区域用 Spinner**（必须带中文 label 或邻近 `role="status"` 文案；按钮内统一走 `Button loading` prop，spinner + `aria-busy` + 禁用一体；**禁止业务自建 spinner**，行内装饰场景（邻近已有 status 文案）用 `Spinner decorative`，渲染 `aria-hidden` 不重复播报）；③ **AI 生成/处理中用脉冲**（如 `generation-strip` 的 opacity 呼吸），脉冲与旋转不得挪作普通加载指示。spinner 旋转周期全站统一 600ms；骨架 shimmer 与脉冲周期 1.2s。reduced-motion 下循环动画由 tokens.css 全局块压制为静止首帧（骨架仍保留静态占位形状）。
 
 ## Components
 
