@@ -65,6 +65,13 @@ export function Modal({
     [onClose],
   );
 
+  // 经 ref 读取最新回调：父组件常见写法是内联 onClose（每次渲染新引用），
+  // 若下方 effect 依赖它，则输入触发 setState 重渲染时 effect 会重跑并把焦点
+  // 抢回首个可聚焦元素（真实场景：弹窗输入框每敲一个字焦点跳走、丢失字符）。
+  const handleKeyDownRef = useRef(handleKeyDown);
+  handleKeyDownRef.current = handleKeyDown;
+
+  // 仅随 open 切换执行：初始聚焦 + keydown 监听（handler 经 ref 取最新）。
   useEffect(() => {
     if (!open) return;
     previousFocusRef.current = document.activeElement as HTMLElement | null;
@@ -74,11 +81,12 @@ export function Modal({
     // useEffect 在 commit 后同步执行，此时 DOM 已挂载，可直接聚焦。
     // 不用 requestAnimationFrame：jsdom 不触发 rAF 回调，会导致测试聚焦断言失败。
     target?.focus();
-    document.addEventListener('keydown', handleKeyDown);
+    const onKeyDown = (e: KeyboardEvent) => handleKeyDownRef.current(e);
+    document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, handleKeyDown]);
+  }, [open]);
 
   useEffect(() => {
     if (open) return;
