@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { CreateAgentTaskSessionRequest } from '@storyforge/contracts';
@@ -25,7 +26,8 @@ afterEach(async () => {
 
 async function createAgent(authorId: string, name = '浮窗 Agent'): Promise<string> {
   const repo = fixture.dataSource.getRepository(AgentEntity);
-  const saved = await repo.save(repo.create({ author_id: authorId, name, platform: 'mock', model_id: 'mock-model' }));
+  // ai_agents.id 无数据库默认值（迁移 1760200000000），与全仓口径一致显式生成
+  const saved = await repo.save(repo.create({ id: randomUUID(), author_id: authorId, name, platform: 'mock', model_id: 'mock-model' }));
   return saved.id;
 }
 
