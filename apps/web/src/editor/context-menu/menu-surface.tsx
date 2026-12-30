@@ -178,6 +178,9 @@ export function MenuSurface({
       default: {
         // 可打印字符 → 进入搜索态（D27）；IME 组合期间不过滤
         if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          // 阻止浏览器默认字符插入：本分支渲染聚焦搜索框后，同一按键的默认插入
+          // 会落进搜索框再触发一次 onChange，query 被写成重复字符（如 'b' → 'bb'）
+          event.preventDefault();
           onQueryChange(query + event.key);
         }
       }
