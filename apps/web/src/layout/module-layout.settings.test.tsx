@@ -38,7 +38,8 @@ describe('ModuleLayout 侧栏默认展开（W28 T06）', () => {
     renderLayout();
 
     await waitFor(() => {
-      expect(screen.getByRole('complementary', { name: '功能导航' })).toHaveAttribute('aria-expanded', 'true');
+      // W3 T2：aria-expanded 由 disclosure 按钮携带（landmark 上的已移除）
+      expect(screen.getByRole('button', { name: /工具栏/ })).toHaveAttribute('aria-expanded', 'true');
     });
   });
 
@@ -47,6 +48,6 @@ describe('ModuleLayout 侧栏默认展开（W28 T06）', () => {
     renderLayout();
 
     await waitFor(() => expect(getFeatureSettings).toHaveBeenCalled());
-    expect(screen.getByRole('complementary', { name: '功能导航' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: /工具栏/ })).toHaveAttribute('aria-expanded', 'false');
   });
 });
