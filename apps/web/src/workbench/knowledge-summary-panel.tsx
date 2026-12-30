@@ -23,7 +23,9 @@ export function KnowledgeSummaryPanel({ workId, onOpenDrawer, fetchSummary }: Pr
   }, [fetchSummary, workId]);
 
   return (
-    <section role="tabpanel" aria-label="知识" className="knowledge-summary-panel">
+    /* role/aria-label 移除：本组件只作为右侧面板 Tabs（sf-tabs）的 panel 内容渲染，
+       tabpanel 语义由外层 sf-tabs__panel 容器提供，自再声明会嵌套出同名 tabpanel（a11y 重复） */
+    <section className="knowledge-summary-panel">
       {error ? <p role="alert">{error}</p> : null}
       {summary ? (
         <dl className="knowledge-summary-panel__stats">

@@ -2135,7 +2135,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     />;
     let body: JSX.Element;
     if (currentPanel === 'recommend') {
-      body = <section role="tabpanel" aria-label="推荐">
+      body = <section>
         {recommendEnabled
           ? <RecommendationPanel
             workId={workId}
@@ -2150,7 +2150,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           : <p className="panel-hint">智能推荐未开启；可在设置里按作者开启灰度。</p>}
       </section>;
     } else if (currentPanel === 'ai') {
-      body = <section role="tabpanel" aria-label="生成">
+      body = <section>
         <AgentTaskEntrySwitch workId={workId} chapterId={chapterId} />
       </section>;
     } else if (currentPanel === 'pending') {
@@ -2164,7 +2164,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
     } else if (currentPanel === 'knowledge') {
       body = <KnowledgeSummaryPanel workId={workId} onOpenDrawer={() => openKnowledgeDrawer()} />;
     } else if (currentPanel === 'foreshadow') {
-      body = <section role="tabpanel" aria-label="伏笔台账" className="plot-side">
+      body = <section className="plot-side">
         {foreshadowEnabled
           ? <ForeshadowPanel
             workId={workId}
@@ -2177,7 +2177,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           : <p className="panel-hint">伏笔台账未开启；可在设置里按作者开启灰度。</p>}
       </section>;
     } else if (currentPanel === 'timeline') {
-      body = <section role="tabpanel" aria-label="时间线" className="plot-side">
+      body = <section className="plot-side">
         {timelineEnabled
           ? <TimelinePanel
             workId={workId}
@@ -2198,7 +2198,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           : <p className="panel-hint">时间线未开启；可在设置里按作者开启灰度。</p>}
       </section>;
     } else if (currentPanel === 'consistency') {
-      body = <section role="tabpanel" aria-label="一致性检查" className="plot-side">
+      body = <section className="plot-side">
         {consistencyEnabled
           ? <ConsistencyPanel
             workId={workId}
@@ -2224,17 +2224,17 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           : <p className="panel-hint">一致性检查未开启；可在设置里按作者开启灰度。</p>}
       </section>;
     } else if (currentPanel === 'chatroom') {
-      body = <section role="tabpanel" aria-label="聊天室" className="plot-side">
+      body = <section className="plot-side">
         {chatRoomEnabled
           ? <ChatRoomPanel workId={workId} client={client.chatRooms ?? chatRoomClient} />
           : <p className="panel-hint">聊天室未开启；可在设置里按作者开启灰度。</p>}
       </section>;
     } else if (currentPanel === 'plot-version') {
-      body = <section role="tabpanel" aria-label="剧情版本" className="plot-side">
+      body = <section className="plot-side">
         <PlotVersionPanel />
       </section>;
     } else if (currentPanel === 'hooks') {
-      body = <section role="tabpanel" aria-label="章末钩子" className="plot-side">
+      body = <section className="plot-side">
         <PlotHooksPanel
           workId={workId}
           client={client.plotHooks ?? plotHooksClient}
@@ -2252,7 +2252,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         />
       </section>;
     } else if (currentPanel === 'annotation') {
-      body = <section role="tabpanel" aria-label="批注" className="annotation-panel-host">
+      body = <section className="annotation-panel-host">
         {annotationLayerEnabled
           ? <AnnotationPanel
             annotations={annotationState.response?.annotations ?? []}
@@ -2269,7 +2269,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           : <p className="muted">批注功能未开启。</p>}
       </section>
     } else if (currentPanel === 'facts') {
-      body = <section role="tabpanel" aria-label="信息差" className="plot-side">
+      body = <section className="plot-side">
         <PlotFactsPanel
           workId={workId}
           client={client.plotFacts ?? plotFactsClient}
@@ -2288,7 +2288,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         />
       </section>;
     } else if (currentPanel === 'causal') {
-      body = <section role="tabpanel" aria-label="因果体检" className="plot-side">
+      body = <section className="plot-side">
         <PlotCausalPanel
           workId={workId}
           client={client.plot ?? plotClient}
@@ -2296,7 +2296,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         />
       </section>;
     } else if (currentPanel === 'health' && healthPanelEnabled) {
-      body = <section role="tabpanel" aria-label="剧情体检" className="plot-side">
+      body = <section className="plot-side">
         {/* W25a：工作台「体检」入口 → 同一一致性页面（与剧情面板共用） */}
         {consistencyEnabled ? (
           <div className="plot-extra-entries" aria-label="一致性入口">
@@ -2311,7 +2311,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         />
       </section>;
     } else if (currentPanel === 'template' && templatePanelEnabled) {
-      body = <section role="tabpanel" aria-label="节拍模板" className="plot-side">
+      body = <section className="plot-side">
         <PlotTemplatePanel
           workId={workId}
           client={client.plot ?? plotClient}
@@ -2325,7 +2325,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
         />
       </section>;
     } else if (currentPanel === 'feedback' && readerFeedbackEnabled) {
-      body = <section role="tabpanel" aria-label="读者反馈" className="plot-side">
+      body = <section className="plot-side">
         <ReaderFeedbackPanel
           workId={workId}
           chapters={factChapters}
@@ -2697,6 +2697,8 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
           className={`workbench-right is-overlay-panel${rightOverlayClosing ? ' is-closing' : ''}`}
           role="dialog"
           aria-label={PANEL_LABELS[currentPanel]}
+          // W4：退场中的浮层对可访问性树隐藏——与文档流 rail 的同名 tabpanel 不构成重复，读屏不应感知正在消失的面板
+          aria-hidden={rightOverlayClosing || undefined}
           style={{ width: `${Math.min(panels.rightWidth, Math.round(viewportWidth * 0.88))}px` }}
           onKeyDown={(event) => { if (event.key === 'Escape') closeRightOverlay(); }}
         >

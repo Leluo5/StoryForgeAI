@@ -132,12 +132,14 @@ describe('工作台布局引擎接入', () => {
     await userEvent.click(screen.getByRole('button', { name: '打开推荐' }));
     await screen.findByRole('dialog', { name: '推荐' });
     await userEvent.click(screen.getByRole('button', { name: '关闭右侧面板' }));
-    // 退场态：面板与遮罩同步带 is-closing、仍在 DOM（文案/内容保留）
-    const closing = screen.getByRole('dialog', { name: '推荐' });
+    // 退场态：面板与遮罩同步带 is-closing、仍在 DOM（aria-hidden 隐藏于可访问性树，用容器查询断言）
+    const closing = view.container.querySelector<HTMLElement>('.workbench-right.is-overlay-panel');
+    if (!closing) throw new Error('退场中的浮层未保留');
     expect(closing.classList.contains('is-closing')).toBe(true);
     expect(screen.getByTestId('right-overlay-scrim').classList.contains('is-closing')).toBe(true);
+    expect(closing.getAttribute('aria-hidden')).toBe('true');
     // 定时器兜底卸载（jsdom 不派发 animationend，不能依赖事件）
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '推荐' })).toBeNull());
+    await waitFor(() => expect(view.container.querySelector('.workbench-right.is-overlay-panel')).toBeNull());
     expect(screen.queryByTestId('right-overlay-scrim')).toBeNull();
     expect(view.container.querySelector('.ProseMirror')).not.toBeNull();
   });
@@ -150,11 +152,15 @@ describe('工作台布局引擎接入', () => {
     await userEvent.click(screen.getByRole('button', { name: '打开推荐' }));
     await screen.findByRole('dialog', { name: '推荐' });
     await userEvent.click(screen.getByRole('button', { name: '关闭右侧面板' }));
-    expect(screen.getByRole('dialog', { name: '推荐' }).classList.contains('is-closing')).toBe(true);
-    // 退场窗口（150ms）内重开：取消退场、复位 is-closing
+    // closing 态对可访问性树隐藏，用容器查询断言 is-closing
+    const closing = view.container.querySelector<HTMLElement>('.workbench-right.is-overlay-panel');
+    if (!closing) throw new Error('退场中的浮层未保留');
+    expect(closing.classList.contains('is-closing')).toBe(true);
+    // 退场窗口（150ms）内重开：取消退场、复位 is-closing（aria-hidden 同步移除，role 查询恢复可用）
     await userEvent.click(screen.getByRole('button', { name: '打开推荐' }));
     const reopened = screen.getByRole('dialog', { name: '推荐' });
     expect(reopened.classList.contains('is-closing')).toBe(false);
+    expect(reopened.getAttribute('aria-hidden')).toBeNull();
     // 越过原定时器时点后浮层仍在（退场定时器已被取消）
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(screen.getByRole('dialog', { name: '推荐' })).toBeVisible();
