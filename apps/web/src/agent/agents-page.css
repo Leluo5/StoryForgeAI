@@ -165,7 +165,8 @@
   font-size: var(--fs-caption);
   font-weight: var(--fw-medium);
   background: var(--accent-100);
-  color: var(--accent-600);
+  /* 同 BUG-2026-1230-08：accent-600 深色对比度 3.59:1 不达标，accent-500 双主题实测达标 */
+  color: var(--accent-500);
 }
 
 /* 分页（条数来自设置面板 interface.agent_page_size，超出一页才出现） */
