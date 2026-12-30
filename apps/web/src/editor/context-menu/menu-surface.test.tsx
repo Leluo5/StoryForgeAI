@@ -131,6 +131,9 @@ describe('MenuSurface', () => {
     screen.getByRole('menuitem', { name: /添加评论/ }).focus();
     await user.keyboard('复');
     expect(onQueryChange).toHaveBeenCalledWith('复');
+    // 防回归（BUG-2026-1230-05）：keydown 未 preventDefault 时，同一字符会插入到
+    // 随后聚焦的搜索框再触发一次 onChange，query 双写（'复' → '复复'）
+    expect(onQueryChange).toHaveBeenCalledTimes(1);
   });
 
   it('does not trigger search on modifier-key shortcuts (D27 IME/修饰键排除)', async () => {
