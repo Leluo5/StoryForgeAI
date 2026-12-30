@@ -45,7 +45,7 @@ export function SideNav({ expanded, onToggle }: SideNavProps): JSX.Element {
       className={`side-nav${expanded ? ' side-nav--expanded' : ''}`}
       aria-label="功能导航"
     >
-      <nav className="side-nav__list">
+      <nav id="side-nav-list" className="side-nav__list">
         {NAV_ITEMS.map((item) => (
           <NavLink
             key={item.key}
@@ -67,6 +67,9 @@ export function SideNav({ expanded, onToggle }: SideNavProps): JSX.Element {
         className="side-nav__toggle"
         onClick={onToggle}
         aria-label={expanded ? '收起工具栏' : '展开工具栏'}
+        // W3 T2：aria-expanded 由交互控件（disclosure 按钮）携带，landmark 上的已移除
+        aria-expanded={expanded}
+        aria-controls="side-nav-list"
       >
         <svg className="side-nav__icon" viewBox="0 0 24 24" width="20" height="20" fill="none"
           stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

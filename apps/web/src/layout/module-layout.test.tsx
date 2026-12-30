@@ -20,19 +20,21 @@ describe('ModuleLayout', () => {
 
   it('expands the toolbar when the toggle is clicked and collapses on content click', () => {
     renderLayout();
+    // W3 T2：aria-expanded 由 disclosure 按钮携带（landmark 上的已移除）
     const toggle = screen.getByRole('button', { name: '展开工具栏' });
     fireEvent.click(toggle);
-    expect(screen.getByRole('complementary', { name: '功能导航' })).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     // 用户在右侧内容区点击 → 自动收缩
     fireEvent.click(screen.getByText('模块内容'));
-    expect(screen.getByRole('complementary', { name: '功能导航' })).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('collapses on content input focus while expanded', () => {
     renderLayout();
-    fireEvent.click(screen.getByRole('button', { name: '展开工具栏' }));
-    expect(screen.getByRole('complementary', { name: '功能导航' })).toHaveAttribute('aria-expanded', 'true');
+    const toggle = screen.getByRole('button', { name: '展开工具栏' });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     fireEvent.focus(screen.getByText('模块内容'));
-    expect(screen.getByRole('complementary', { name: '功能导航' })).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 });
