@@ -84,8 +84,11 @@
   transition: box-shadow var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard);
 }
 
-.character-card:hover {
-  box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+/* W4：hover 阴影升级仅悬停指针设备生效（触屏 sticky-hover 防残留） */
+@media (hover: hover) and (pointer: fine) {
+  .character-card:hover {
+    box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+  }
 }
 
 .character-card.is-selected {

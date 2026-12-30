@@ -229,10 +229,13 @@
 }
 /* 引用卡片只读展示 + 取消引用，不参与勾选与列表详情（引用行 id 不是条目 id） */
 .kb-mgr__card--reference { cursor: default; }
-.kb-mgr__card--reference:hover {
-  transform: none;
-  border-color: var(--card-border, #e2e8f0);
-  box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.05));
+/* W4：hover 位移/阴影仅悬停指针设备生效（触屏 sticky-hover 防残留），与 .kb-mgr__card:hover 同块 gating */
+@media (hover: hover) and (pointer: fine) {
+  .kb-mgr__card--reference:hover {
+    transform: none;
+    border-color: var(--card-border, #e2e8f0);
+    box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.05));
+  }
 }
 .kb-mgr__card-source { display: inline-flex; flex-shrink: 0; }
 .kb-mgr__card-actions { display: flex; justify-content: flex-end; }
@@ -337,12 +340,14 @@
   cursor: pointer;
   transition: transform var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) var(--ease-standard);
 }
-.kb-mgr__card:hover {
-  transform: translateY(-1px);
-  border-color: var(--brand-400, #93c5fd);
-  box-shadow: var(--shadow-md, 0 4px 12px rgba(0, 0, 0, 0.08));
+/* W4：hover 上浮/阴影升级仅悬停指针设备生效（触屏 sticky-hover 防残留）；按压回落触屏同有，不 gating */
+@media (hover: hover) and (pointer: fine) {
+  .kb-mgr__card:hover {
+    transform: translateY(-1px);
+    border-color: var(--brand-400, #93c5fd);
+    box-shadow: var(--shadow-md, 0 4px 12px rgba(0, 0, 0, 0.08));
+  }
 }
-/* W4 T4：可点击卡片按压回落 */
 .kb-mgr__card:active {
   transform: translateY(0);
 }

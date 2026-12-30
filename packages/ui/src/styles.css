@@ -31,9 +31,11 @@
   transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
   white-space: nowrap;
 }
-/* W4 T4 三态成套：hover 上浮 1px，active 按压 0.97（与业务侧 agent-task 样板一致） */
-.sf-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
+/* W4：hover 位移仅在支持悬停的指针设备生效，避免触屏 tap 后 sticky-hover 残留上浮；active 按压触屏同有，不 gating */
+@media (hover: hover) and (pointer: fine) {
+  .sf-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
 }
 .sf-btn:active:not(:disabled) {
   transform: scale(0.97);
@@ -146,11 +148,14 @@
 .sf-card--interactive {
   cursor: pointer;
 }
-.sf-card--interactive:hover {
-  box-shadow: var(--shadow-md, 0 8px 24px rgb(15 23 42 / 12%));
-  border-color: var(--brand-400, #818CF8);
-  /* W4 T4：补齐 DESIGN.md 卡片口径的上浮 2px，active 按压回落 */
-  transform: translateY(-2px);
+/* W4：hover 上浮/阴影升级仅悬停指针设备生效（触屏 sticky-hover 防残留）；按压回落触屏同有 */
+@media (hover: hover) and (pointer: fine) {
+  .sf-card--interactive:hover {
+    box-shadow: var(--shadow-md, 0 8px 24px rgb(15 23 42 / 12%));
+    border-color: var(--brand-400, #818CF8);
+    /* W4 T4：补齐 DESIGN.md 卡片口径的上浮 2px，active 按压回落 */
+    transform: translateY(-2px);
+  }
 }
 .sf-card--interactive:active {
   transform: translateY(0);

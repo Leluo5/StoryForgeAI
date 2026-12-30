@@ -94,10 +94,13 @@
   color: inherit;
   transition: border-color var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard);
 }
-.agent-overview-card:hover {
-  border-color: var(--brand-500);
-  box-shadow: var(--shadow-md);
-  transform: translateY(-2px);
+/* W4：hover 上浮/阴影仅悬停指针设备生效（触屏 sticky-hover 防残留）；按压回落触屏同有 */
+@media (hover: hover) and (pointer: fine) {
+  .agent-overview-card:hover {
+    border-color: var(--brand-500);
+    box-shadow: var(--shadow-md);
+    transform: translateY(-2px);
+  }
 }
 .agent-overview-card:active {
   transform: translateY(0);

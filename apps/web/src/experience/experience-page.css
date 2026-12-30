@@ -40,9 +40,12 @@
   cursor: pointer;
   transition: border-color var(--duration-base), box-shadow var(--duration-base);
 }
-.experience-card:hover {
-  border-color: var(--brand-500, #4f46e5);
-  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.12);
+/* W4：hover 阴影升级仅悬停指针设备生效（触屏 sticky-hover 防残留） */
+@media (hover: hover) and (pointer: fine) {
+  .experience-card:hover {
+    border-color: var(--brand-500, #4f46e5);
+    box-shadow: 0 2px 8px rgba(79, 70, 229, 0.12);
+  }
 }
 .experience-card__icon {
   width: 48px;
