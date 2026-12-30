@@ -75,7 +75,9 @@ export function AgentsPage(): JSX.Element {
                   type="button"
                   className="agent-overview-card"
                   onClick={() => navigate(`/agents/${agent.id}`)}
-                  aria-label={`查看智能体 ${agent.name} 详情`}
+                  // 可访问名由卡片内容生成（名称为首读项）：显式 aria-label 覆盖后，
+                  // 卡片其余可见文本不在 name 中会触发 axe label-content-name-mismatch
+                  // （W3 T3 起全 impact 阻断，CI agents 页扫描实证）
                 >
                   <div className="agent-overview-card__head">
                     <span className="agent-overview-card__name">{agent.name}</span>
