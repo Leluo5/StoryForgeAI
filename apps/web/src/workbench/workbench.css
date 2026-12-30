@@ -254,16 +254,44 @@
 .workbench-right-strip:hover { background: var(--bg-hover); color: var(--text-primary); }
 .workbench-right-strip:focus-visible { box-shadow: 0 0 0 2px var(--brand-100); outline: none; }
 /* 窄屏右栏浮层（TC-LAY-002）：非模态 + 0.3 遮罩，不占文档流；Esc / 关闭按钮关闭。
-   遮罩只做视觉压暗（pointer-events: none），不拦截正文点击 —— 验收要求「编辑器仍可聚焦输入」 */
+   遮罩只做视觉压暗（pointer-events: none），不拦截正文点击 —— 验收要求「编辑器仍可聚焦输入」。
+   W4 出入场对称（T3 口径）：入场 slow（220ms ease-out）滑入 + 遮罩淡入；退场 base（150ms ≤ 入场）
+   反向滑出，is-closing 由组件 closing 态驱动、定时器卸载；forwards 冻结退场终态避免卸载前闪回基态。
+   reduced-motion 下由 tokens.css 全局块压制为瞬时完成。 */
 .workbench-overlay-scrim {
   position: fixed; inset: 0; z-index: 44; pointer-events: none;
   background: rgb(15 23 42 / 30%);
+  animation: wb-overlay-scrim-in var(--duration-slow) var(--ease-standard);
+}
+.workbench-overlay-scrim.is-closing {
+  animation: wb-overlay-scrim-out var(--duration-base) var(--ease-standard) forwards;
 }
 .workbench-right.is-overlay-panel {
   position: fixed; inset: 0 0 0 auto; z-index: 45;
   max-width: 88vw; padding: var(--sp-3); overflow: auto;
   background: var(--bg-secondary); border-left: 1px solid var(--border-color);
   box-shadow: -8px 0 24px rgb(15 23 42 / 18%);
+  animation: wb-overlay-panel-in var(--duration-slow) var(--ease-out);
+}
+.workbench-right.is-overlay-panel.is-closing {
+  pointer-events: none;
+  animation: wb-overlay-panel-out var(--duration-base) var(--ease-standard) forwards;
+}
+@keyframes wb-overlay-panel-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+@keyframes wb-overlay-panel-out {
+  from { transform: translateX(0); }
+  to { transform: translateX(100%); }
+}
+@keyframes wb-overlay-scrim-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes wb-overlay-scrim-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 .workbench-overlay-title { margin: 0; font-size: var(--fs-h3); font-weight: var(--fw-semibold); }
 /* layoutMode 可选配置（布局避让 §3.2）：自动 / 并排 / 浮层，本机记忆 */

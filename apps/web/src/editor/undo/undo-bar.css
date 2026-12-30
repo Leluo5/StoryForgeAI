@@ -60,10 +60,11 @@
   to { opacity: 1; transform: translate(-50%, 0); }
 }
 
-/* W4 T3 退场：store 转 idle/expired 后组件保留 DOM 播退场，定时器兜底卸载（jsdom 不派发 animationend） */
+/* W4 T3 退场：store 转 idle/expired 后组件保留 DOM 播退场，定时器兜底卸载（jsdom 不派发 animationend）；
+   forwards 冻结退场终态，避免动画结束（150ms）到卸载（160ms）之间闪回基态一帧 */
 .editor-undo-bar.is-closing {
   pointer-events: none;
-  animation: editor-undo-bar-out var(--duration-base) var(--ease-standard);
+  animation: editor-undo-bar-out var(--duration-base) var(--ease-standard) forwards;
 }
 
 @keyframes editor-undo-bar-out {

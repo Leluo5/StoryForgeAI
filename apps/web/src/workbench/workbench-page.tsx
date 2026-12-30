@@ -857,6 +857,10 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   // 窄屏右栏浮层是否由用户显式打开（会话态，不持久化；避免窄屏首屏自动弹浮层）
   const [rightOverlayOpen, setRightOverlayOpen] = useState(false);
+  // W4 出入场对称：浮层关闭后保留 DOM 播退场（is-closing），定时器卸载（jsdom 不派发 animationend）；
+  // 退场中重新打开必须取消退场。时长与 workbench.css 退场动画（--duration-base）一致。
+  const [rightOverlayClosing, setRightOverlayClosing] = useState(false);
+  const rightOverlayCloseTimerRef = useRef<number | null>(null);
   // 用户显式展开右栏后钉住右侧，由左栏承担退让（跨面协议 §八 开放问题 1）
   const [rightPinned, setRightPinned] = useState(false);
   // 生成态条带（五级优先级 ①）由 GenerationStrip 上报，供右栏槽位排序使用
@@ -1415,9 +1419,30 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   function closeRightOverlay(): void {
     setRightOverlayOpen(false);
     updatePanels({ rightCollapsed: true });
+    // W4 出入场对称：状态机立即复位，closing 态保留 DOM 播退场，150ms（= --duration-base）定时器卸载
+    if (rightOverlayCloseTimerRef.current !== null) window.clearTimeout(rightOverlayCloseTimerRef.current);
+    setRightOverlayClosing(true);
+    rightOverlayCloseTimerRef.current = window.setTimeout(() => {
+      rightOverlayCloseTimerRef.current = null;
+      setRightOverlayClosing(false);
+    }, 150);
     const trigger = window.document.querySelector<HTMLElement>('.right-trigger');
     trigger?.focus();
   }
+
+  // 退场动画未完成时重新打开：取消退场（清定时器 + 复位 closing），避免退场/入场叠加
+  function cancelRightOverlayExit(): void {
+    if (!rightOverlayClosing) return;
+    if (rightOverlayCloseTimerRef.current !== null) {
+      window.clearTimeout(rightOverlayCloseTimerRef.current);
+      rightOverlayCloseTimerRef.current = null;
+    }
+    setRightOverlayClosing(false);
+  }
+  // 组件卸载时清理退场定时器，避免卸载后 setState
+  useEffect(() => () => {
+    if (rightOverlayCloseTimerRef.current !== null) window.clearTimeout(rightOverlayCloseTimerRef.current);
+  }, []);
   // 浮层 Esc：焦点通常在编辑器，需在 window 层消费（面板/浮层优先级高于编辑器）
   useEffect(() => {
     if (!rightOverlayVisible) return undefined;
@@ -1432,6 +1457,7 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
   }, [rightOverlayVisible]);
   // 用户显式展开右栏：宽/常规断点直接并排（钉住右侧），窄屏打开非模态浮层
   function openRightPanel(): void {
+    cancelRightOverlayExit();
     updatePanels({ rightCollapsed: false });
     setRightPinned(true);
     if (band === 'narrow') setRightOverlayOpen(true);
@@ -2657,13 +2683,18 @@ export function WorkbenchPage({ client = defaultClient }: Props) {
       {navigationPanel}
     </dialog>
     {/* 窄屏右栏浮层（布局避让 §3.3 / TC-LAY-002）：非模态 + 0.3 遮罩，不占文档流，
-        编辑器保持可输入（打开时不抢焦点）；Esc 或点遮罩关闭并把焦点归还触发按钮 */}
-    {rightOverlayVisible ? (
+        编辑器保持可输入（打开时不抢焦点）；Esc 或点遮罩关闭并把焦点归还触发按钮。
+        W4 出入场对称：closing 态保留 DOM 播退场（is-closing），定时器卸载（见 closeRightOverlay） */}
+    {rightOverlayVisible || rightOverlayClosing ? (
       <>
-        <div className="workbench-overlay-scrim" data-testid="right-overlay-scrim" aria-hidden="true" />
+        <div
+          className={`workbench-overlay-scrim${rightOverlayClosing ? ' is-closing' : ''}`}
+          data-testid="right-overlay-scrim"
+          aria-hidden="true"
+        />
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- 非模态浮层容器：Esc 在容器层监听，事件来自面板内焦点元素冒泡 */}
         <aside
-          className="workbench-right is-overlay-panel"
+          className={`workbench-right is-overlay-panel${rightOverlayClosing ? ' is-closing' : ''}`}
           role="dialog"
           aria-label={PANEL_LABELS[currentPanel]}
           style={{ width: `${Math.min(panels.rightWidth, Math.round(viewportWidth * 0.88))}px` }}

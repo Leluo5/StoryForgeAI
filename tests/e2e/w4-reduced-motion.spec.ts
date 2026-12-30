@@ -42,6 +42,21 @@ test('W4 reduced-motion：动效压制 + 骨架屏静止占位 + 抽屉立即可
   const location = await loginAndOpenChapter(page, `W4 reduced ${Date.now()}`);
   await auditReduced(page, 'reduced-workbench');
 
+  // 窄屏右栏浮层（W4 出入场对称）：打开立即停在入场终态（无滑入中间态），关闭后定时器卸载
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.getByRole('button', { name: '打开推荐' }).click();
+  const overlayPanel = page.locator('.workbench-right.is-overlay-panel');
+  await expect(overlayPanel).toBeVisible();
+  const overlayTransform = await overlayPanel.evaluate((element) => getComputedStyle(element).transform);
+  expect(
+    overlayTransform === 'none' || overlayTransform.includes('(1, 0, 0, 1, 0, 0)'),
+    `reduced-motion 下浮层应立即停留在入场终态（无位移中间态），实际 transform=${overlayTransform}`
+  ).toBe(true);
+  await overlayPanel.getByRole('button', { name: '关闭右侧面板' }).click();
+  // 退场（0.01ms）即时完成，150ms 定时器兜底卸载
+  await expect(overlayPanel).toHaveCount(0, { timeout: 2000 });
+  await page.setViewportSize({ width: 1280, height: 800 });
+
   await page.getByRole('button', { name: '知识库', exact: true }).click();
   const drawer = page.locator('dialog.kb-drawer');
   await expect(drawer).toBeVisible();

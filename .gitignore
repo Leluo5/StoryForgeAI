@@ -70,3 +70,6 @@ infra/release.env
 
 # 基础设施配置备份（改动前保留，禁止提交）
 infra/docker-compose.yml.bak-project
+
+# e2e/hook 本地状态快照（Mimosa 工具产物，禁止入库）
+.mimosa/

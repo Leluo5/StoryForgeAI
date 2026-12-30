@@ -124,6 +124,43 @@ describe('工作台布局引擎接入', () => {
     expect(view.container.querySelector('.ProseMirror')).not.toBeNull();
   });
 
+  // W4 出入场对称：关闭后 closing 态保留 DOM 播退场（is-closing），150ms 定时器兜底卸载
+  it('右栏浮层关闭后保留 DOM 播退场，定时后卸载', async () => {
+    setViewport(1100);
+    const view = renderPage(client());
+    await screen.findByRole('heading', { name: '布局作品' });
+    await userEvent.click(screen.getByRole('button', { name: '打开推荐' }));
+    await screen.findByRole('dialog', { name: '推荐' });
+    await userEvent.click(screen.getByRole('button', { name: '关闭右侧面板' }));
+    // 退场态：面板与遮罩同步带 is-closing、仍在 DOM（文案/内容保留）
+    const closing = screen.getByRole('dialog', { name: '推荐' });
+    expect(closing.classList.contains('is-closing')).toBe(true);
+    expect(screen.getByTestId('right-overlay-scrim').classList.contains('is-closing')).toBe(true);
+    // 定时器兜底卸载（jsdom 不派发 animationend，不能依赖事件）
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '推荐' })).toBeNull());
+    expect(screen.queryByTestId('right-overlay-scrim')).toBeNull();
+    expect(view.container.querySelector('.ProseMirror')).not.toBeNull();
+  });
+
+  // W4 出入场对称：退场中重新打开必须取消退场，浮层恢复且 150ms 后不卸载
+  it('退场中重新打开右栏浮层：取消退场并保持可见', async () => {
+    setViewport(1100);
+    const view = renderPage(client());
+    await screen.findByRole('heading', { name: '布局作品' });
+    await userEvent.click(screen.getByRole('button', { name: '打开推荐' }));
+    await screen.findByRole('dialog', { name: '推荐' });
+    await userEvent.click(screen.getByRole('button', { name: '关闭右侧面板' }));
+    expect(screen.getByRole('dialog', { name: '推荐' }).classList.contains('is-closing')).toBe(true);
+    // 退场窗口（150ms）内重开：取消退场、复位 is-closing
+    await userEvent.click(screen.getByRole('button', { name: '打开推荐' }));
+    const reopened = screen.getByRole('dialog', { name: '推荐' });
+    expect(reopened.classList.contains('is-closing')).toBe(false);
+    // 越过原定时器时点后浮层仍在（退场定时器已被取消）
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(screen.getByRole('dialog', { name: '推荐' })).toBeVisible();
+    expect(view.container.querySelector('.ProseMirror')).not.toBeNull();
+  });
+
   it('任意断点下编辑器实宽不低于 480（含 768 收左栏仅图标）', async () => {
     const view = renderPage(client());
     await screen.findByRole('heading', { name: '布局作品' });
