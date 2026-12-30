@@ -100,7 +100,8 @@ describe('SettingsPage', () => {
     const input = document.getElementById('setting-input-writing.continue_before_limit');
     expect(input).toBeInstanceOf(HTMLInputElement);
     fireEvent.change(input as HTMLInputElement, { target: { value: '1500' } });
-    expect(screen.getByText('1 项未保存')).toBeVisible();
+    // 先等脏标记：确认快照已就绪，避免 getFeatureSettings 尚未 resolve 时变更被丢弃、保存被 early-return（TS-04）
+    await waitFor(() => expect(screen.getByText('1 项未保存')).toBeVisible());
 
     await userEvent.click(screen.getByRole('button', { name: '保存更改' }));
     await waitFor(() => expect(updateFeatureSettings).toHaveBeenCalledTimes(1));
@@ -119,7 +120,8 @@ describe('SettingsPage', () => {
 
     const input = document.getElementById('setting-input-writing.autosave_delay_ms') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '500' } });
-    expect(screen.getByText('1 项未保存')).toBeVisible();
+    // 先等脏标记：确认快照已就绪，避免 getFeatureSettings 尚未 resolve 时变更被丢弃、保存被 early-return（TS-04）
+    await waitFor(() => expect(screen.getByText('1 项未保存')).toBeVisible());
 
     await userEvent.click(screen.getByRole('button', { name: '保存更改' }));
     await waitFor(() => expect(updateFeatureSettings).toHaveBeenCalledTimes(1));
