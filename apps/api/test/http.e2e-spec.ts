@@ -4,6 +4,12 @@ import { requestIdSchema } from '@storyforge/contracts';
 import request from 'supertest';
 import { configureApp } from '../src/app.setup';
 import { AppModule } from '../src/app.module';
+import { testDatabaseUrl } from './test-database';
+
+// TS-06：顶层显式钉住测试库连接串——release-env.test 的 afterEach 会还原（可能删除）
+// DATABASE_URL，singleFork + isolate:false 下无保护的文件会继承空值、AppModule 回落开发默认库。
+process.env.NODE_ENV = 'test';
+process.env.DATABASE_URL = testDatabaseUrl();
 
 describe('HTTP envelope', () => {
   let app: INestApplication;
