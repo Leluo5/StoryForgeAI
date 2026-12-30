@@ -30,14 +30,16 @@ export function verifyWorkAccess(workId: string, input: VerifyWorkAccessRequest)
 
 /**
  * SSE 流式聊天：手动 fetch 读 text/event-stream，逐帧解析为统一契约事件回调。
- * 访问码作品需传 accessToken（verify 颁发）。
+ * 访问控制走 verify 颁发的 HttpOnly Cookie（D-3=C，credentials: 'include' 自动携带）；
+ * accessToken 仅作过渡期 `X-Access-Token` 请求头兼容，可空。
+ * 返回 HTTP 状态码：403 表示 Cookie 失效或被其他作品覆盖，页面据此回落访问码表单。
  */
 export async function chatStream(
   workId: string,
   input: { user_id: string; conversation_id: string | null; message: string },
   accessToken: string | null,
   onEvent: (event: ChatExperienceEvent) => void
-): Promise<void> {
+): Promise<number> {
   const response = await fetch(`/api/v1/experience/works/${workId}/chat`, {
     method: 'POST',
     credentials: 'include',
@@ -54,11 +56,11 @@ export async function chatStream(
       message = json.error?.message ?? message;
     } catch { /* 保持默认 */ }
     onEvent({ type: 'error', message });
-    return;
+    return response.status;
   }
   if (!response.body) {
     onEvent({ type: 'error', message: '无响应流' });
-    return;
+    return response.status;
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -82,4 +84,5 @@ export async function chatStream(
       if (parsed.success) onEvent(parsed.data);
     }
   }
+  return response.status;
 }
