@@ -55,7 +55,7 @@
   background: var(--btn-mode-active-bg-active);
 }
 .workbench-grid {
-  display: grid; grid-template-columns: var(--left-width) var(--right-width) /* 批次A：有意独立色板，保留未映射 */;
+  display: grid; grid-template-columns: var(--left-width) minmax(0, 1fr) var(--right-width);
   flex: 1; min-height: 480px; overflow: hidden;
 }
 .workbench-left, .workbench-right { min-width: 0; padding: var(--sp-3); overflow: auto; background: var(--bg-secondary); }
