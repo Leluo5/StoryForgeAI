@@ -114,7 +114,9 @@ test.describe('M3c-5 T13 知识库引用展示与删除确认', () => {
 
     // 确认软删除：条目退出活跃列表（软删响应与预检一致）
     await page.getByRole('button', { name: '确认删除' }).click();
-    await expect(page.getByRole('status')).toContainText(/删除完成/);
+    // 定位收敛到「删除完成」status：删除后列表刷新的加载态（kb-mgr__state / sf-spinner）
+    // 也是 role=status，CI 较慢时两者短暂并存会触发 strict mode 歧义
+    await expect(page.getByRole('status').filter({ hasText: /删除完成/ })).toBeVisible();
     expect(await findEntry(page, entryId)).toBeUndefined();
 
     // 从回收站恢复（幂等），引用计数复原为 2

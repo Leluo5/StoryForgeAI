@@ -363,3 +363,9 @@
     align-items: stretch;
   }
 }
+
+/* ── 深色对比度修正（axe color-contrast CI 实证，BUG-2026-1230-08 后续批次）──
+   深色卡片底 --bg-secondary(#1e293b) 上：danger 文字 #b91c1c = 2.26:1、--accent #6366f1 = 3.27:1，
+   均低于 4.5:1；换深色档令牌实测 5.25:1 / 7.3:1 达标。浅色主题不受影响。 */
+[data-theme='dark'] .workflow-card__action--danger { color: var(--danger-500); }
+[data-theme='dark'] .workflow-card__versions-toggle { color: var(--brand-400); }
