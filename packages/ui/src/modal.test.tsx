@@ -98,6 +98,28 @@ describe('Modal', () => {
     expect(document.activeElement).toBe(input);
   });
 
+  it('重渲染不重复抢焦点：内联 onClose + 输入 setState 后焦点保持在输入框，多字符不丢', async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const [v, setV] = React.useState('');
+      return (
+        <Modal open onClose={() => undefined} title="新建作品" footer={<button>创建</button>}>
+          <label htmlFor="work-title">作品名称</label>
+          <input id="work-title" value={v} onChange={(e) => setV(e.target.value)} />
+        </Modal>
+      );
+    }
+    render(<Harness />);
+    const input = screen.getByLabelText('作品名称');
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+    input.focus();
+    // 每个字符触发 setState 重渲染；内联 onClose（每渲染新引用）不得把焦点
+    // 抢回首个可聚焦元素，否则真实场景下第二个字符起全部丢失
+    await user.type(input, '星河');
+    expect(input).toHaveValue('星河');
+    expect(document.activeElement).toBe(input);
+  });
+
   it('关闭后焦点归还到触发元素', async () => {
     const user = userEvent.setup();
     function Harness() {
