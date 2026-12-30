@@ -32,10 +32,13 @@ async function openDrawer(page: Page): Promise<Locator> {
 
 /** 在「快速录入知识」弹窗内用原生 setter + input 事件填值，强制触发 React 受控状态更新。 */
 async function fillCreateField(page: Page, placeholder: string, value: string): Promise<void> {
+  // W3 T5 起 Modal 可访问名经 aria-labelledby 关联（不再是 aria-label 属性），
+  // 定位统一走 role + accessible name；evaluate 需要真实 DOM 节点，经 elementHandle 传入。
+  const modal = page.getByRole('dialog', { name: '快速录入知识' });
+  const modalEl = await modal.elementHandle();
+  if (!modalEl) throw new Error('create modal not found');
   await page.evaluate(
-    ({ placeholder, value }) => {
-      const modal = document.querySelector('.sf-modal[aria-label="快速录入知识"]');
-      if (!modal) throw new Error('create modal not found');
+    ({ modal, placeholder, value }) => {
       const el = modal.querySelector<HTMLInputElement | HTMLTextAreaElement>(
         `input[placeholder="${placeholder}"], textarea[placeholder="${placeholder}"]`
       );
@@ -48,14 +51,14 @@ async function fillCreateField(page: Page, placeholder: string, value: string): 
       el.dispatchEvent(new Event('change', { bubbles: true }));
       el.blur();
     },
-    { placeholder, value }
+    { modal: modalEl, placeholder, value }
   );
 }
 
 /** 通过抽屉「快速录入」落一条作品库条目，并断言其出现在列表中。调用前抽屉须已打开。 */
 async function createEntryInDrawer(page: Page, title: string, text: string): Promise<void> {
   await page.getByRole('button', { name: '+ 快速录入' }).click();
-  const modal = page.locator('.sf-modal[aria-label="快速录入知识"]');
+  const modal = page.getByRole('dialog', { name: '快速录入知识' });
   await expect(modal).toBeVisible();
   // getByLabel/getByPlaceholder 的可操作性判定在该弹窗下不稳定（click 等不到 stable、
   // fill 可能未真正写入 React state），故用 evaluate 显式作用域填值，再用「按钮启用」反证状态已更新。
@@ -64,35 +67,37 @@ async function createEntryInDrawer(page: Page, title: string, text: string): Pro
   await expect(modal.getByRole('button', { name: '录入素材' })).toBeEnabled({ timeout: 10_000 });
   // 弹窗内元素的 Playwright click 一直等不到 stable（该 Modal 下的可操作性判定异常，
   // 但按钮确已启用），故用 DOM 原生 click 触发 React 提交处理。
-  await page.evaluate(() => {
-    const m = document.querySelector('.sf-modal[aria-label="快速录入知识"]');
-    if (!m) throw new Error('create modal not found');
-    const btn = Array.from(m.querySelectorAll('button')).find((b) =>
-      (b.textContent ?? '').includes('录入素材')
-    );
-    if (!btn) throw new Error('submit button not found');
-    btn.click();
-  });
+  {
+    const modalEl = await modal.elementHandle();
+    if (!modalEl) throw new Error('create modal not found');
+    await page.evaluate((m) => {
+      const btn = Array.from(m.querySelectorAll('button')).find((b) =>
+        (b.textContent ?? '').includes('录入素材')
+      );
+      if (!btn) throw new Error('submit button not found');
+      btn.click();
+    }, modalEl);
+  }
   // R13 类型判定重构：无 LLM 凭据时走规则兜底（classify.ts），单段短文本（含测试正文）
   // 判定为 medium（confidence=0.6），落入确认框区间（0.5~0.75）→ 弹「自动判定待确认」。
   // 高置信（≥0.75）直接创建、弹窗关闭，无确认框。两类场景并行等待：
   // 确认框出现（medium）→ 点击「接受」（auto 创建）；弹窗关闭（high）→ 直接继续。
-  const confirmModal = page.locator('.sf-modal[aria-label="自动判定待确认"]');
+  const confirmModal = page.getByRole('dialog', { name: '自动判定待确认' });
   await Promise.race([
     confirmModal.waitFor({ state: 'visible', timeout: 20_000 }),
     modal.waitFor({ state: 'detached', timeout: 20_000 })
   ]);
   if (await confirmModal.isVisible().catch(() => false)) {
     // 确认框内元素的可操作性判定在该 Modal 下同样不稳定，用 DOM 原生 click 触发接受
-    await page.evaluate(() => {
-      const m = document.querySelector('.sf-modal[aria-label="自动判定待确认"]');
-      if (!m) throw new Error('confirm modal not found');
+    const confirmEl = await confirmModal.elementHandle();
+    if (!confirmEl) throw new Error('confirm modal not found');
+    await page.evaluate((m) => {
       const btn = Array.from(m.querySelectorAll('button')).find((b) =>
         (b.textContent ?? '').includes('接受')
       );
       if (!btn) throw new Error('accept button not found');
       btn.click();
-    });
+    }, confirmEl);
   }
   // 提交成功：面板关闭 + 列表刷新出现该条目
   await expect(modal).not.toBeVisible({ timeout: 20_000 });
