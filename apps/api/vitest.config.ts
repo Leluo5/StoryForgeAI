@@ -5,6 +5,8 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     globalSetup: ['./test/global-setup.ts'],
+    // env 前置：在测试文件加载 AppModule 前固化默认测试密钥（详见 test/env-setup.ts 头注释）
+    setupFiles: ['./test/env-setup.ts'],
     include: ['src/**/*.test.ts', 'test/**/*.e2e-spec.ts'],
     testTimeout: 30_000,
     // hookTimeout 必须覆盖「等待数据库锁」的场景：多个分片 job（独立进程）并行的
