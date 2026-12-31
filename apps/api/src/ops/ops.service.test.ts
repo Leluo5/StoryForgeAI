@@ -1,6 +1,7 @@
 // M6 T05 就绪探针与四类观测指标（真实 PostgreSQL + Redis）
 // 覆盖：readiness（DB+Redis）、Redis 不可达 → 503、失败率/P95/队列计数/SSE 计数。
 import { ServiceUnavailableException } from '@nestjs/common';
+import type { DataSource } from 'typeorm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { createWritingFixture, destroyWritingFixture, type WritingFixture } from '../../test/writing-fixture';
@@ -63,7 +64,7 @@ describe('OpsService（真实 PostgreSQL + Redis）', () => {
     }
   });
 
-  it('metrics：失败率、生成 P95、三队列计数与 SSE 计数', async () => {
+  it('metrics：失败率、生成 P95、四队列计数与 SSE 计数', async () => {
     const now = new Date();
     const startedAt = new Date(now.getTime() - 3_600_000).toISOString();
     const finishedAt = new Date(now.getTime() - 3_600_000 + 2_000).toISOString();
@@ -91,9 +92,39 @@ describe('OpsService（真实 PostgreSQL + Redis）', () => {
     expect(metrics.tasks.generation_p95_ms).toBeGreaterThanOrEqual(1_999);
     expect(metrics.tasks.generation_p95_ms).toBeLessThanOrEqual(2_001);
 
-    for (const queue of ['ai-task', 'knowledge-jobs', 'collab-archive']) {
+    // R-1：agent-task-turn 队列纳入观测（队列深度 3 类 → 4 类）
+    expect(Object.keys(metrics.queue).sort()).toEqual([
+      'agent-task-turn',
+      'ai-task',
+      'collab-archive',
+      'knowledge-jobs'
+    ]);
+    expect(metrics.sse).toEqual({ open: 2, opened: 5, closed: 3 });
+  });
+
+  // R-1：任务统计读取失败不再静默为 0，带 error 供 Prometheus 端点标记来源错误
+  it('metrics：任务统计读取失败 → tasks.error 为错误信息且 failure_rate / P95 为 null；队列仍可读', async () => {
+    const broken = new OpsService(
+      {
+        query: async () => {
+          throw new Error('relation "ai_tasks" does not exist');
+        }
+      } as unknown as DataSource,
+      SSE_STUB as never
+    );
+    const metrics = await broken.metrics();
+    expect(metrics.tasks).toEqual({
+      window_hours: 24,
+      finished: 0,
+      failed: 0,
+      failure_rate: null,
+      generation_p95_ms: null,
+      generation_samples: 0,
+      error: 'relation "ai_tasks" does not exist'
+    });
+    expect(metrics.tasks.error).toBe('relation "ai_tasks" does not exist');
+    for (const queue of ['ai-task', 'agent-task-turn', 'knowledge-jobs', 'collab-archive']) {
       expect(metrics.queue[queue]).toBeDefined();
     }
-    expect(metrics.sse).toEqual({ open: 2, opened: 5, closed: 3 });
   });
 });
