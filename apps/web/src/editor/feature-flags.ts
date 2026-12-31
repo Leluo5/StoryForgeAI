@@ -13,6 +13,7 @@
 //   plot.nodeDraft      关 —— 节点右键「起草本章」（与后端 PLOT_NODE_DRAFT dual）：关时不注册该命令、零请求
 //   plot.deriveFork     关 —— 分叉推衍入口（与后端 PLOT_DERIVE_FORK dual）：关时不渲染入口、零请求
 //   plot.diffMerge      关 —— 增量建树差异合并入口（与后端 PLOT_DIFF_MERGE dual）：关时不渲染入口、零请求
+//   plot.chatRoom      关 —— F6 剧情推衍聊天室（与后端 PLOT_CHAT_ROOM dual，剧情 T1.3 服务端门禁）：关时不渲染入口、零请求
 //   plot.generationDrafts 关 —— D-4=A 自动建树草稿抽屉（纯前端键，列表端点无服务端开关）：
 //                          关时不渲染工具栏「建树草稿」入口、不请求 generations 列表
 // 本文件为纯函数 + 常量，不依赖 React；storage 可注入以便测试。
@@ -39,7 +40,8 @@ export type FeatureFlagKey =
   | 'knowledge.recommend'
   // M3c-6 T03：章末钩子（默认关闭，按作者开启；关闭时三入口不渲染、API 404 优雅降级）
   | 'plot.hooks'
-  // F6：剧情推衍聊天室（默认关闭；关闭时剧情工作区入口与聊天室面板不渲染，不请求 chat-rooms）
+  // F6：剧情推衍聊天室（默认关闭；与后端 PLOT_CHAT_ROOM dual——剧情 T1.3 服务端门禁，关闭时 chat-rooms 七端点 404；
+  // 关闭时剧情工作区入口与聊天室面板不渲染，不请求 chat-rooms；服务端快照优先于本机值）
   | 'plot.chatRoom'
   // M3c-6 T08：读者信息差（默认关闭，按作者开启；关闭时作品级「信息差」视图与编辑器侧栏不渲染）
   | 'plot.infoGap'

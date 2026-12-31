@@ -134,6 +134,10 @@ export const RUNTIME_FLAG_BINDINGS = [
   { envKey: 'PLOT_NODE_DRAFT', webFlag: 'plot.nodeDraft', kind: 'dual' },
   { envKey: 'PLOT_ANCHOR_LIFECYCLE', webFlag: 'plot.anchorLifecycle', kind: 'dual' },
   { envKey: 'PLOT_DRAFT_TRACE', webFlag: 'plot.draftTrace', kind: 'dual' },
+  // 剧情 T1.3（F-06，D-1=A 开关成对）：聊天室补齐同名后端键。关闭态 chat-rooms 七端点 404（CHAT_ROOM_DISABLED），
+  // 前端 plot.chatRoom 同名对齐（服务端快照优先，关闭即无入口、零请求）；开启后房间 CRUD / step / continue / SSE 可用。
+  // 不进敏感名单：同 AI_GENERATION，开启不自动触发模型调用，需作者逐步发起。
+  { envKey: 'PLOT_CHAT_ROOM', webFlag: 'plot.chatRoom', kind: 'dual' },
   { envKey: 'WORK_BACKUP', webFlag: 'work.backup', kind: 'dual' },
   // ── 智能推荐 ──
   { envKey: 'RECOMMENDATION_V1', webFlag: 'knowledge.recommend', kind: 'dual' },
@@ -168,7 +172,6 @@ export const RUNTIME_FLAG_BINDINGS = [
   { envKey: null, webFlag: 'editor.multiTab', kind: 'web-only' },
   { envKey: null, webFlag: 'palette.enabled', kind: 'web-only' },
   { envKey: null, webFlag: 'knowledge-refs', kind: 'web-only' },
-  { envKey: null, webFlag: 'plot.chatRoom', kind: 'web-only' },
   { envKey: null, webFlag: 'nav.health', kind: 'web-only' },
   { envKey: null, webFlag: 'nav.panels', kind: 'web-only' },
   { envKey: null, webFlag: 'nav.meta', kind: 'web-only' },

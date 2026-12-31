@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  NotFoundException,
   Param,
   Post,
   Query,
@@ -28,21 +29,36 @@ import { SessionGuard } from '../auth/session.guard';
 import { CsrfGuard } from '../auth/csrf.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ok, type AuthenticatedRequest } from '../common/http';
-import { ChatRoomService } from './chat-room.service';
+import { RuntimeFlagsService } from '../runtime-flags/runtime-flags.service';
+import { CHAT_ROOM_DISABLED, ChatRoomService } from './chat-room.service';
 import { ChatRoomSseService } from './chat-room.sse';
 
 /**
  * F6 聊天室房间模型（M4-T2）HTTP 入口。
  * 7 端点：rooms CRUD（4）+ step（一步一断）+ continue（续跑）+ SSE 事件流。
  * 写操作经 SessionGuard + CsrfGuard；输入经 ZodValidationPipe。
+ * 开关 PLOT_CHAT_ROOM 默认关（剧情规格闭环 T1.3 / F-06，与前端 plot.chatRoom 成对）：
+ * 关闭时七端点一律 404 CHAT_ROOM_DISABLED（与资源不存在同口径，不泄露存在性），既有剧情树与 sync-room 不受影响。
  */
 @Controller('works/:workId/chat-rooms')
 @UseGuards(SessionGuard)
 export class ChatRoomController {
   constructor(
     @Inject(ChatRoomService) private readonly chatRoomService: ChatRoomService,
-    @Inject(ChatRoomSseService) private readonly chatRoomSseService: ChatRoomSseService
+    @Inject(ChatRoomSseService) private readonly chatRoomSseService: ChatRoomSseService,
+    @Inject(RuntimeFlagsService) private readonly runtimeFlags: RuntimeFlagsService
   ) {}
+
+  /** 服务端门禁：开关关闭时七端点一律 404（先于存在性校验，口径与 plot-diff 的 PLOT_DIFF_DISABLED 一致） */
+  private async assertEnabled(request: AuthenticatedRequest, workId: string): Promise<void> {
+    const enabled = await this.runtimeFlags.isEnabled('PLOT_CHAT_ROOM', {
+      authorId: request.author.id,
+      workId
+    });
+    if (!enabled) {
+      throw new NotFoundException({ code: CHAT_ROOM_DISABLED, message: '聊天室功能未开启' });
+    }
+  }
 
   @Post()
   @HttpCode(HttpStatus.OK)
@@ -52,12 +68,14 @@ export class ChatRoomController {
     @Param('workId') workId: string,
     @Body(new ZodValidationPipe(createChatRoomRequestSchema)) dto: CreateChatRoomRequest
   ) {
+    await this.assertEnabled(request, workId);
     const room = await this.chatRoomService.createRoom(request.author.id, workId, dto);
     return ok(request, { room });
   }
 
   @Get()
   async listRooms(@Req() request: AuthenticatedRequest, @Param('workId') workId: string) {
+    await this.assertEnabled(request, workId);
     const { rooms, total } = await this.chatRoomService.listRooms(request.author.id, workId);
     return ok(request, { rooms, total });
   }
@@ -68,6 +86,7 @@ export class ChatRoomController {
     @Param('workId') workId: string,
     @Param('roomId') roomId: string
   ) {
+    await this.assertEnabled(request, workId);
     const room = await this.chatRoomService.getRoom(request.author.id, workId, roomId);
     return ok(request, { room });
   }
@@ -80,6 +99,7 @@ export class ChatRoomController {
     @Param('workId') workId: string,
     @Param('roomId') roomId: string
   ) {
+    await this.assertEnabled(request, workId);
     await this.chatRoomService.deleteRoom(request.author.id, workId, roomId);
     return ok(request, { id: roomId, deleted: true });
   }
@@ -94,6 +114,7 @@ export class ChatRoomController {
     @Param('roomId') roomId: string,
     @Body(new ZodValidationPipe(chatRoomStepRequestSchema)) dto: ChatRoomStepRequest
   ) {
+    await this.assertEnabled(request, workId);
     const result = await this.chatRoomService.step(request.author.id, workId, roomId, dto);
     return ok(request, result);
   }
@@ -108,6 +129,7 @@ export class ChatRoomController {
     @Param('roomId') roomId: string,
     @Body(new ZodValidationPipe(chatRoomContinueRequestSchema)) dto: ChatRoomContinueRequest
   ) {
+    await this.assertEnabled(request, workId);
     const result = await this.chatRoomService.continueRoom(request.author.id, workId, roomId, dto);
     return ok(request, result);
   }
@@ -121,6 +143,7 @@ export class ChatRoomController {
     @Query(new ZodValidationPipe(chatRoomEventQuerySchema)) query: ChatRoomEventQuery,
     @Res() response: Response
   ): Promise<void> {
+    await this.assertEnabled(request, workId);
     const lastEventId = (request.headers['last-event-id'] as string | undefined) ?? null;
     await this.chatRoomSseService.handleEvents({
       authorId: request.author.id,
