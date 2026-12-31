@@ -17,6 +17,7 @@ import {
   FEATURE_SETTINGS_PANEL_DISABLED,
   useFeatureSettings
 } from './feature-settings-context';
+import { ExperimentalFeaturesSection } from './experimental-features-section';
 import { resolveSettingsKey } from './open-settings';
 import './settings-page.css';
 
@@ -26,7 +27,8 @@ import './settings-page.css';
 //   其余高级项需二次确认后只读展示（pending_wire，P1 生效）；
 // - 锁定 32 项只读展示当前值、来源与锁定原因（security/contract/cost/geometry）；
 // - 搜索按中文名/键/分类/注解/来源；恢复默认走 DELETE；未保存离开提示；
-// - `?key=` 深链定位并高亮，未知键回落到设置首页（open_settings 迁移口径）。
+// - `?key=` 深链定位并高亮，未知键回落到设置首页（open_settings 迁移口径）；
+// - 「实验功能」分组（R-2）只在 settings.experimental 开启时渲染，改动即时写本机、不走保存流程。
 
 type DraftValue = FeatureSettingValue | '';
 type Draft = Record<string, DraftValue>;
@@ -606,6 +608,8 @@ export function SettingsPage(): JSX.Element {
             <p className="settings-section__hint">锁定项只读：显示当前值、来源与锁定原因。</p>
             {visibleLocked.length > 0 ? renderGroups(visibleLocked) : <p className="settings-empty">没有匹配的锁定项</p>}
           </section>
+
+          <ExperimentalFeaturesSection />
         </>
       )}
     </main>

@@ -479,6 +479,13 @@
   border-radius: var(--radius-lg, 12px);
 }
 
+/* 实验功能分组（R-2）：卡片复用 settings-card 系列，这里只补分组级动作行 */
+.settings-experimental__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--sp-3, 12px);
+}
+
 @media (max-width: 640px) {
   .settings-page {
     padding: var(--sp-4, 16px);
