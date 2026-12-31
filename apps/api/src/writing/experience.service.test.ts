@@ -9,7 +9,8 @@ import { WorkEntity } from '../database/work.entity';
 import {
   accessCodeMatches,
   ExperienceService,
-  resolveExperienceTokenSecret
+  resolveExperienceTokenSecret,
+  STREAM_HEARTBEAT_MS
 } from './experience.service';
 
 let fixture: WritingFixture;
@@ -332,6 +333,9 @@ describe('ExperienceService', () => {
         })
       } as unknown as globalThis.Response);
 
+      // 心跳安装在真实 DB 往返之后，假时钟不驱动 I/O：以「setInterval 已被调用」为同步点，
+      // 再推进一个心跳周期；不按固定次数推进假时钟去和真实 I/O 赛跑
+      const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
       const { response, writes } = mockResponse();
       const pending = service.chatStream({
         workId: work.id,
@@ -340,12 +344,10 @@ describe('ExperienceService', () => {
         response
       });
 
-      // 心跳安装在 DB 往返之后，轮询推进假定时器直到首个 ping 出现
-      let guard = 0;
-      while (!writes.some((chunk) => chunk === ': ping\n\n') && guard < 10) {
-        await vi.advanceTimersByTimeAsync(15_000);
-        guard += 1;
-      }
+      await vi.waitFor(() => {
+        expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), STREAM_HEARTBEAT_MS);
+      });
+      await vi.advanceTimersByTimeAsync(STREAM_HEARTBEAT_MS);
       expect(writes.filter((chunk) => chunk === ': ping\n\n').length).toBeGreaterThanOrEqual(1);
 
       // 上游收尾 → done + end，心跳随 finally 清除，不再新增
@@ -359,8 +361,9 @@ describe('ExperienceService', () => {
       const pingsAtEnd = writes.filter((chunk) => chunk === ': ping\n\n').length;
       await vi.advanceTimersByTimeAsync(60_000);
       expect(writes.filter((chunk) => chunk === ': ping\n\n').length).toBe(pingsAtEnd);
-      vi.restoreAllMocks();
     } finally {
+      // 断言失败时也必须还原 fetch / setInterval 的 spy，避免泄漏到后续用例
+      vi.restoreAllMocks();
       vi.useRealTimers();
     }
   });
