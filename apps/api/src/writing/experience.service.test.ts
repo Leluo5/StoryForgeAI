@@ -43,7 +43,9 @@ function mockResponse(): { response: Response; writes: string[] } {
   const response = {
     setHeader: vi.fn(),
     flushHeaders: vi.fn(),
-    write: vi.fn((chunk: string) => { writes.push(chunk); return true; })
+    write: vi.fn((chunk: string) => { writes.push(chunk); return true; }),
+    end: vi.fn(() => {}),
+    writableEnded: false
   } as unknown as Response;
   return { response, writes };
 }
@@ -166,6 +168,202 @@ describe('ExperienceService', () => {
     expect(writes.join('')).toContain('conv-cookie');
     vi.restoreAllMocks();
   });
+
+  // ── T2.1：SSE 收尾与降级回执 ──
+
+  it('T2.1：终态 done 只发一次并调用 response.end（上游帧终态与收尾不重复）', async () => {
+    const work = await insertWork({ coze_bot_id: 'bot-1', pat_token: 'pat-1' });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      headers: { get: () => 'text/event-stream' },
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(
+            'event: conversation.chat.completed\ndata: {"data":{"conversation_id":"conv-end"}}\n\n'
+          ));
+          controller.close();
+        }
+      })
+    } as unknown as globalThis.Response);
+
+    const { response, writes } = mockResponse();
+    await service.chatStream({
+      workId: work.id,
+      input: { user_id: 'visitor_1', message: 'hi', conversation_id: null },
+      accessToken: null,
+      response
+    });
+
+    const all = writes.join('');
+    expect(all.match(/event: done/g)).toHaveLength(1);
+    expect(all).toContain('conv-end');
+    expect(response.end).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it('T2.1：上游截断（无终态帧）时补发 done 并 end', async () => {
+    const work = await insertWork({ coze_bot_id: 'bot-1', pat_token: 'pat-1' });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      headers: { get: () => 'text/event-stream' },
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(
+            'event: conversation.message.delta\ndata: {"data":{"content":"半句话"}}\n\n'
+          ));
+          controller.close();
+        }
+      })
+    } as unknown as globalThis.Response);
+
+    const { response, writes } = mockResponse();
+    await service.chatStream({
+      workId: work.id,
+      input: { user_id: 'visitor_1', message: 'hi', conversation_id: null },
+      accessToken: null,
+      response
+    });
+
+    const all = writes.join('');
+    expect(all).toContain('event: delta');
+    expect(all.match(/event: done/g)).toHaveLength(1);
+    expect(response.end).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it('T2.1：上游 非2xx 分型映射可读文案并 end（401 → 凭据无效）', async () => {
+    const work = await insertWork({ coze_bot_id: 'bot-1', pat_token: 'pat-1' });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      headers: { get: () => 'application/json' }
+    } as unknown as globalThis.Response);
+
+    const { response, writes } = mockResponse();
+    await service.chatStream({
+      workId: work.id,
+      input: { user_id: 'visitor_1', message: 'hi', conversation_id: null },
+      accessToken: null,
+      response
+    });
+
+    const all = writes.join('');
+    expect(all).toContain('event: error');
+    expect(all).toContain('上游凭据无效或已过期，请联系维护人');
+    expect(all).not.toContain('Coze 返回');
+    expect(response.end).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it('T2.1：非 SSE 响应体（HTTP200 + JSON）透出上游 msg 并 end', async () => {
+    const work = await insertWork({ coze_bot_id: 'bot-1', pat_token: 'pat-1' });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify({ msg: '-bot 不可用-' })
+    } as unknown as globalThis.Response);
+
+    const { response, writes } = mockResponse();
+    await service.chatStream({
+      workId: work.id,
+      input: { user_id: 'visitor_1', message: 'hi', conversation_id: null },
+      accessToken: null,
+      response
+    });
+
+    const all = writes.join('');
+    expect(all).toContain('event: error');
+    expect(all).toContain('-bot 不可用-');
+    expect(response.end).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it('T2.1：上游超时（TimeoutError）映射超时文案并 end', async () => {
+    const work = await insertWork({ coze_bot_id: 'bot-1', pat_token: 'pat-1' });
+    const timeoutError = Object.assign(new Error('The operation timed out.'), { name: 'TimeoutError' });
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(timeoutError);
+
+    const { response, writes } = mockResponse();
+    await service.chatStream({
+      workId: work.id,
+      input: { user_id: 'visitor_1', message: 'hi', conversation_id: null },
+      accessToken: null,
+      response
+    });
+
+    const all = writes.join('');
+    expect(all).toContain('event: error');
+    expect(all).toContain('上游响应超时，请稍后重试');
+    expect(response.end).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it('T2.1：网络异常映射网络文案并 end', async () => {
+    const work = await insertWork({ coze_bot_id: 'bot-1', pat_token: 'pat-1' });
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('getaddrinfo EAI_AGAIN'));
+
+    const { response, writes } = mockResponse();
+    await service.chatStream({
+      workId: work.id,
+      input: { user_id: 'visitor_1', message: 'hi', conversation_id: null },
+      accessToken: null,
+      response
+    });
+
+    const all = writes.join('');
+    expect(all).toContain('event: error');
+    expect(all).toContain('网络异常，无法连接上游服务，请稍后重试');
+    expect(response.end).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it('T2.1：空闲期发心跳注释帧，连接结束后心跳停止', async () => {
+    vi.useFakeTimers();
+    try {
+      const work = await insertWork({ coze_bot_id: 'bot-1', pat_token: 'pat-1' });
+      let upstreamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+        ok: true,
+        headers: { get: () => 'text/event-stream' },
+        body: new ReadableStream({
+          start(controller) {
+            upstreamController = controller;
+          }
+        })
+      } as unknown as globalThis.Response);
+
+      const { response, writes } = mockResponse();
+      const pending = service.chatStream({
+        workId: work.id,
+        input: { user_id: 'visitor_1', message: 'hi', conversation_id: null },
+        accessToken: null,
+        response
+      });
+
+      // 心跳安装在 DB 往返之后，轮询推进假定时器直到首个 ping 出现
+      let guard = 0;
+      while (!writes.some((chunk) => chunk === ': ping\n\n') && guard < 10) {
+        await vi.advanceTimersByTimeAsync(15_000);
+        guard += 1;
+      }
+      expect(writes.filter((chunk) => chunk === ': ping\n\n').length).toBeGreaterThanOrEqual(1);
+
+      // 上游收尾 → done + end，心跳随 finally 清除，不再新增
+      upstreamController!.enqueue(new TextEncoder().encode(
+        'event: conversation.chat.completed\ndata: {"data":{"conversation_id":"conv-hb"}}\n\n'
+      ));
+      upstreamController!.close();
+      await vi.advanceTimersByTimeAsync(0);
+      await pending;
+      expect(response.end).toHaveBeenCalledTimes(1);
+      const pingsAtEnd = writes.filter((chunk) => chunk === ': ping\n\n').length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(writes.filter((chunk) => chunk === ': ping\n\n').length).toBe(pingsAtEnd);
+      vi.restoreAllMocks();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('访问码恒时比较（T1.3 / F-06）', () => {
@@ -264,5 +462,30 @@ describe('显式配置 EXPERIENCE_TOKEN_SECRET 时（T1.1 / D-4=A）', () => {
     }
     expect(status).toBe(403);
     expect(message).toBe('需要验证访问码');
+  });
+});
+
+describe('EXPERIENCE_STREAM_TIMEOUT_MS（T2.1）', () => {
+  afterEach(() => {
+    delete process.env.EXPERIENCE_STREAM_TIMEOUT_MS;
+    vi.resetModules();
+  });
+
+  /** env 在解析时读取，resetModules 后动态导入验证默认值与覆盖 */
+  it('默认 120000，显式值覆盖生效', async () => {
+    vi.resetModules();
+    const defaults = await import('../config/env');
+    expect(defaults.env.EXPERIENCE_STREAM_TIMEOUT_MS).toBe(120_000);
+
+    process.env.EXPERIENCE_STREAM_TIMEOUT_MS = '45000';
+    vi.resetModules();
+    const overridden = await import('../config/env');
+    expect(overridden.env.EXPERIENCE_STREAM_TIMEOUT_MS).toBe(45_000);
+  });
+
+  it('非正整数拒绝（越界启动失败口径）', async () => {
+    process.env.EXPERIENCE_STREAM_TIMEOUT_MS = '0';
+    vi.resetModules();
+    await expect(import('../config/env')).rejects.toThrow();
   });
 });
