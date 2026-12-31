@@ -1,17 +1,21 @@
 # M6 T01/T02/T03/T04 · 单机发布拓扑（默认形态，O1 不采用 K8s）
 #
-# 构成：web（静态 + /api 同源反代）、api、worker、postgres（pgvector）、redis、migrate（一次性 job）
-# 启动顺序：postgres/redis 健康 → migrate 成功退出 → api/worker → api 就绪 → web
+# 构成：web（静态 + /api 同源反代）、api、worker、postgres（pgvector）、redis、migrate（一次性 job）、
+#       prometheus（R-1 观测：抓取 api 指标并评估告警规则）+ prometheus-init（一次性 job，生成抓取令牌文件）
+# 启动顺序：postgres/redis 健康 → migrate 成功退出 → api/worker → api 就绪 → web；
+#           prometheus-init 成功退出 → prometheus（与主链路并行，不阻塞发布）
 # 用法：
 #   cp infra/release.env.example infra/release.env   # 填密钥（release.env 不入库）
 #   docker compose -f infra/docker-compose.release.yml --env-file infra/release.env up -d --build
 #   docker compose -f infra/docker-compose.release.yml --env-file infra/release.env run --rm migrate
 # 说明：
-#   - 只暴露 web 的 ${HTTP_PORT}；api/worker 不发布端口，TLS 由外层反代终结（P-02）；
+#   - 只暴露 web 的 ${HTTP_PORT}（对外）；prometheus UI / API 仅绑宿主机回环 127.0.0.1:${PROMETHEUS_PORT}，
+#     经 SSH 隧道访问（部署手册「发布栈指标与告警」）；api/worker 不发布端口，TLS 由外层反代终结（P-02）；
 #   - 镜像标签用 git sha：IMAGE_TAG=$(git rev-parse --short HEAD)；
 #   - 迁移不在 api 启动流程里执行（O2），失败即停发布、保留备份；
+#   - 抓取令牌 OPS_METRICS_TOKEN 写在 release.env，由 prometheus-init 落成凭据文件（Prometheus 配置不展开 env）；
 #   - 数据保存目录可选：STORYFORGE_PG_DATA_DIR / STORYFORGE_REDIS_DATA_DIR /
-#     STORYFORGE_DATA_DIR / STORYFORGE_WAL_ARCHIVE_DIR 在 release.env 中配置后以 bind mount
+#     STORYFORGE_DATA_DIR / STORYFORGE_WAL_ARCHIVE_DIR / STORYFORGE_PROMETHEUS_DATA_DIR 在 release.env 中配置后以 bind mount
 #     落盘到宿主机目录；留空或未配置则回退同名 Docker 命名卷（默认行为不变）。
 name: storyforge-release
 
@@ -194,8 +198,65 @@ services:
       timeout: 3s
       retries: 6
 
+  # ── R-1 观测（ADR-0008 §3.2）─────────────────────────────────────────────────
+  # prometheus-init：把 OPS_METRICS_TOKEN 写成凭据文件交给 Prometheus（prometheus.yml 不展开 env，
+  # 只认 authorization.credentials_file）。未配置令牌时写占位值并打警告——Prometheus 照常启动，
+  # 但 api 靶标 404、由 StoryforgeApiMetricsDown 告警提示；不以放开鉴权换取可抓取。
+  prometheus-init:
+    image: prom/prometheus:v3.17.0
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        chown 65534:65534 /etc/prometheus/secrets
+        chmod 700 /etc/prometheus/secrets
+        if [ -n "$${OPS_METRICS_TOKEN:-}" ]; then
+          printf '%s' "$$OPS_METRICS_TOKEN" > /etc/prometheus/secrets/ops_metrics_token
+        else
+          printf '%s' disabled > /etc/prometheus/secrets/ops_metrics_token
+          echo 'WARN: OPS_METRICS_TOKEN 未配置，Prometheus 将以占位令牌启动，api 指标靶标会返回 404' >&2
+        fi
+        chown 65534:65534 /etc/prometheus/secrets/ops_metrics_token
+        chmod 400 /etc/prometheus/secrets/ops_metrics_token
+    environment:
+      OPS_METRICS_TOKEN: ${OPS_METRICS_TOKEN:-}
+    volumes:
+      - storyforge_release_prometheus_secrets:/etc/prometheus/secrets
+    restart: "no"
+
+  # Prometheus：抓取 api:3002 的 /api/v1/ops/metrics/prometheus（30s）并评估 rules/storyforge.yml；
+  # 数据保留 15 天；UI / API 仅绑宿主机回环地址，经 SSH 隧道访问（部署手册「发布栈指标与告警」）
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - storyforge_release_prometheus_secrets:/etc/prometheus/secrets
+      - ${STORYFORGE_PROMETHEUS_DATA_DIR:-storyforge_release_prometheus}:/prometheus
+    depends_on:
+      prometheus-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
 volumes:
   storyforge_release_pg:
   storyforge_release_redis:
   storyforge_release_data:
   storyforge_release_wal_archive:
+  # 抓取令牌文件（prometheus-init 生成；每次 up 以 release.env 当前值为准）
+  storyforge_release_prometheus_secrets:
+  # Prometheus 时序数据（保留 15 天）
+  storyforge_release_prometheus:

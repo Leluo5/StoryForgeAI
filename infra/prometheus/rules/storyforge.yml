@@ -1,0 +1,120 @@
+# StoryForgeAI · Prometheus 告警与录制规则（R-1，ADR-0008 §3.2 第 4 项）
+#
+# 阈值唯一口径：docs/07-上线与运维/灰度放量计划-2026-12-20.md §五「告警阈值」。本文件不另起一套数值；
+# 改阈值先改 §五，再同步到这里。标注「补充判断」的条目不是 §五 原文，是落地时的实施取舍，可按需调整或删除。
+#
+# 覆盖 §五 六条阈值中的四条：5xx 率、读 / 写 / 一致性检查 P95、任务失败率（5 条告警），
+# 另加 2 条不在 §五 的可用性告警（指标端点不可抓取、指标来源读取失败）。
+# 本批不落规则：
+#   - 版本冲突率、审计完整性：等协作治理规划 T5.1 的 collab 段指标；
+#   - 灰度台账完整率：流程指标，不由 Prometheus 采集。
+#
+# 指标来源：GET /api/v1/ops/metrics/prometheus（storyforge_*），字段见接口契约 §十·附二。
+# 严重级别（severity）为补充判断：不可抓取 / 5xx 率为 critical，其余为 warning。
+# 不接 Alertmanager（ADR-0008 §3.3）：告警只在 Prometheus UI 的 /alerts 可见。
+# 校验：docker run --rm --entrypoint promtool -v <infra/prometheus>:/etc/prometheus prom/prometheus:v3.17.0 check rules /etc/prometheus/rules/storyforge.yml
+
+groups:
+  - name: storyforge-recording
+    interval: 30s
+    rules:
+      # 补充判断：就绪探针与指标端点自身不计入 5xx 率——它们恒为 2xx，低流量时会稀释比率
+      - record: storyforge:api_requests:rate5m
+        expr: sum(rate(storyforge_http_requests_total{route!~"/api/v1/health.*|/api/v1/ops/metrics.*"}[5m]))
+
+      - record: storyforge:api_5xx:ratio_rate5m
+        expr: |
+          sum(rate(storyforge_http_requests_total{status=~"5..", route!~"/api/v1/health.*|/api/v1/ops/metrics.*"}[5m]))
+            /
+          sum(rate(storyforge_http_requests_total{route!~"/api/v1/health.*|/api/v1/ops/metrics.*"}[5m]))
+
+      # 按 method / route 的 P95（秒）。直方图本身已排除 SSE 响应、探针与指标端点
+      - record: storyforge:http_request_duration_seconds:p95_5m
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (method, route, le) (rate(storyforge_http_request_duration_seconds_bucket[5m]))
+          )
+
+  - name: storyforge-alerts
+    rules:
+      # 可观测性前提：抓不到指标时 §五 其余阈值全部失明，优先处置
+      - alert: StoryforgeApiMetricsDown
+        expr: up{job="storyforge-api"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: API 指标端点不可抓取
+          description: 已持续 5 分钟抓取失败：api 未就绪、OPS_METRICS_TOKEN 两端不一致，或 release.env 未配置令牌（prometheus-init 会以占位值启动）。此时其余阈值告警全部失明。
+
+      # §五：5xx 率 > 0.5% 连续 10 分钟
+      # 补充判断：窗口取 [5m]、持续 10m 近似「连续 10 分钟」；总请求率 > 0.5 req/s 才评估（防小样本）
+      - alert: StoryforgeApi5xxRateHigh
+        expr: |
+          storyforge:api_5xx:ratio_rate5m > 0.005
+            and
+          storyforge:api_requests:rate5m > 0.5
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: 5xx 率超过 0.5%（已持续 10 分钟）
+          description: "近 5 分钟 5xx 占比 {{ $value }}（不含探针）；§五：5xx 率 > 0.5% 连续 10 分钟。"
+
+      # §五：读 P95 > 800ms
+      # 补充判断：窗口取 [5m]、持续 10m；仅 GET / HEAD
+      - alert: StoryforgeApiReadP95High
+        expr: storyforge:http_request_duration_seconds:p95_5m{method=~"GET|HEAD"} > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "读接口 P95 超过 800ms：{{ $labels.method }} {{ $labels.route }}"
+          description: "近 5 分钟 P95 = {{ $value }}s；§五：读 P95 > 800ms。"
+
+      # §五：写 P95 > 1.5s
+      # 补充判断：一致性检查在 §五 单列阈值（3s），不计入通用写阈值，避免同一问题双告警
+      - alert: StoryforgeApiWriteP95High
+        expr: |
+          storyforge:http_request_duration_seconds:p95_5m{method!~"GET|HEAD", route!="/api/v1/works/:workId/consistency/check"} > 1.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "写接口 P95 超过 1.5s：{{ $labels.method }} {{ $labels.route }}"
+          description: "近 5 分钟 P95 = {{ $value }}s；§五：写 P95 > 1.5s。"
+
+      # §五：一致性检查 P95 > 3s
+      - alert: StoryforgeConsistencyCheckP95High
+        expr: storyforge:http_request_duration_seconds:p95_5m{route="/api/v1/works/:workId/consistency/check"} > 3
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 一致性检查 P95 超过 3s
+          description: "近 5 分钟 P95 = {{ $value }}s；§五：一致性检查 P95 > 3s。"
+
+      # §五：任务失败率 > 5%（近 24h 窗口）
+      # 补充判断：窗口内结束任务数 ≥ 20 才评估（防小样本——4 个任务失败 1 个就是 25%）
+      - alert: StoryforgeAiTaskFailureRateHigh
+        expr: |
+          storyforge_ai_task_failure_rate > 0.05
+            and
+          storyforge_ai_tasks_finished >= 20
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: AI 任务失败率超过 5%
+          description: "近 24h 失败率 {{ $value }}；§五：任务失败率 > 5%。"
+
+      # 不在 §五：指标来源（Redis 队列 / ai_tasks 查询）读取失败时序列被省略而非置 0，需显式提示
+      - alert: StoryforgeMetricsSourceError
+        expr: storyforge_metrics_source_error == 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "指标来源读取失败：{{ $labels.source }}"
+          description: 该来源的序列已整体省略（不是 0）；持续 10 分钟通常意味着 Redis 队列或 ai_tasks 查询异常，相关告警在此期间不可信。

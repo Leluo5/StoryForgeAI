@@ -1,0 +1,32 @@
+# StoryForgeAI · 发布栈 Prometheus 抓取配置（R-1，ADR-0008 §3.2 第 3 项）
+#
+# - 抓取 api:3002 的 /api/v1/ops/metrics/prometheus（文本格式，storyforge_*；见接口契约 §十·附二）
+# - 令牌：Prometheus 不会展开本文件里的 env，只认 authorization.credentials_file；
+#   该文件由 compose 的 prometheus-init 用 OPS_METRICS_TOKEN 生成（见 docker-compose.release.yml）
+# - 告警与录制规则在 rules/storyforge.yml；阈值唯一口径为灰度放量计划 §五
+# - 不接 Alertmanager（ADR-0008 §3.3）：告警只在 Prometheus UI 的 /alerts 可见，通知渠道另行立项
+# - 校验（栈起来前）：docker run --rm --entrypoint promtool -v <infra/prometheus>:/etc/prometheus:ro prom/prometheus:v3.17.0 check rules /etc/prometheus/rules/storyforge.yml
+#   check config 会读取凭据文件，须在发布栈起来后于容器内执行：
+#   docker compose -f infra/docker-compose.release.yml --env-file infra/release.env exec prometheus promtool check config /etc/prometheus/prometheus.yml
+
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+scrape_configs:
+  # 自抓取：确认 Prometheus 自身抓取循环正常（与 api 靶标是否 up 相互独立）
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: storyforge-api
+    metrics_path: /api/v1/ops/metrics/prometheus
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/ops_metrics_token
+    static_configs:
+      - targets: ["api:3002"]
