@@ -24,6 +24,24 @@ export const EXPERIENCE_TOKEN_COOKIE = 'storyforge_experience_token';
 /** 访问令牌有效期 12h（对齐旧 C-001 过期语义） */
 export const EXPERIENCE_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 
+/** SSE 心跳注释帧间隔：只防网关空闲超时掐断连接，不携带语义（T2.1） */
+export const STREAM_HEARTBEAT_MS = 15_000;
+
+/** 非 2xx 状态 → 可读降级文案（T2.1；不再透出原始 `Coze 返回 <status>`） */
+export function upstreamStatusMessage(status: number): string {
+  if (status === 401 || status === 403) return '上游凭据无效或已过期，请联系维护人';
+  if (status === 429) return '上游限流，请稍后重试';
+  if (status >= 500) return '上游服务异常，请稍后重试';
+  return `上游返回 ${status}，请稍后重试`;
+}
+
+/** 流式链路异常 → 可读降级文案（T2.1）：上游超时 / 网络异常 / 其他分型 */
+export function streamErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.name === 'TimeoutError') return '上游响应超时，请稍后重试';
+  if (error instanceof Error) return '网络异常，无法连接上游服务，请稍后重试';
+  return '对话失败，请稍后重试';
+}
+
 const secretLogger = new Logger('ExperienceTokenSecret');
 let cachedSecret: string | null = null;
 
@@ -192,15 +210,29 @@ export class ExperienceService {
     response.flushHeaders();
 
     let conversationId: string | null = input.conversation_id ?? null;
+    // T2.1：终态只发一次（done / error 二选一），随后 response.end() 关闭连接
+    let terminalSent = false;
+    const emitTerminal = (event: ChatExperienceEvent): void => {
+      if (terminalSent) return;
+      terminalSent = true;
+      this.emitEvent(response, event);
+      response.end();
+    };
+    // T2.1：网关心跳注释帧，防空闲超时掐断长回复
+    const heartbeat = setInterval(() => {
+      if (!response.writableEnded) response.write(': ping\n\n');
+    }, STREAM_HEARTBEAT_MS);
+
     try {
       const upstream = await fetch(url, {
         method: 'POST',
         headers,
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(120_000)
+        signal: AbortSignal.timeout(env.EXPERIENCE_STREAM_TIMEOUT_MS)
       });
       if (!upstream.ok) {
-        throw new Error(`Coze 返回 ${upstream.status}`);
+        emitTerminal({ type: 'error', message: upstreamStatusMessage(upstream.status) });
+        return;
       }
       const contentType = upstream.headers.get('content-type') ?? '';
       if (!contentType.includes('text/event-stream')) {
@@ -211,12 +243,15 @@ export class ExperienceService {
           const errObj = JSON.parse(errText) as { msg?: string; message?: string };
           message = errObj.msg ?? errObj.message ?? message;
         } catch { /* 保持 text 截断 */ }
-        this.emitEvent(response, { type: 'error', message });
+        emitTerminal({ type: 'error', message });
         return;
       }
 
       const reader = upstream.body?.getReader();
-      if (!reader) throw new Error('Coze 无响应体');
+      if (!reader) {
+        emitTerminal({ type: 'error', message: '上游无响应体，请稍后重试' });
+        return;
+      }
       const decoder = new TextDecoder();
       let buffer = '';
       let currentEvent = '';
@@ -232,14 +267,17 @@ export class ExperienceService {
           buffer = buffer.slice(idx + 2);
           this.handleFrame(frame, (evt) => {
             if (evt.type === 'done' && evt.conversation_id) conversationId = evt.conversation_id;
-            this.emitEvent(response, evt);
+            if (evt.type === 'done' || evt.type === 'error') emitTerminal(evt);
+            else this.emitEvent(response, evt);
           });
         }
       }
-      this.emitEvent(response, { type: 'done', conversation_id: conversationId });
+      // 上游正常结束：若未收到 completed / failed 帧（如流被截断），补发终态
+      if (!terminalSent) emitTerminal({ type: 'done', conversation_id: conversationId });
     } catch (error) {
-      const message = error instanceof Error ? error.message : '对话失败，请稍后重试';
-      this.emitEvent(response, { type: 'error', message });
+      emitTerminal({ type: 'error', message: streamErrorMessage(error) });
+    } finally {
+      clearInterval(heartbeat);
     }
   }
 

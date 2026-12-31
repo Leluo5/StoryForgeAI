@@ -83,6 +83,8 @@ const envSchema = z.object({
     (value) => (value === '' ? undefined : value),
     z.coerce.number().int().nonnegative().max(6000).default(process.env.NODE_ENV === 'test' ? 0 : 10)
   ),
+  // ── 账号与安全批次 2（T2.1）：体验 SSE 上游（Coze）超时（毫秒，默认 120s；之前硬编码 120_000）──
+  EXPERIENCE_STREAM_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
   ARKCLAW_A2A_ENDPOINT: z.preprocess(
     (value) => value === '' ? undefined : value,
     z.string().url().optional()
