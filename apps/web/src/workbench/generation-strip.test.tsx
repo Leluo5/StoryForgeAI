@@ -97,7 +97,10 @@ describe('GenerationStrip', () => {
     expect(strip).toHaveTextContent('生成中');
     expect(strip).toHaveTextContent('续写');
     expect(strip).toHaveTextContent('0 秒');
-    expect(subscribeTaskEvents).toHaveBeenCalledWith(WORK_ID, task().id, expect.anything());
+    // 订阅在 passive effect 里挂上，可能晚于条带首帧出现：等可观测的订阅调用，再断言参数
+    await waitFor(() =>
+      expect(subscribeTaskEvents).toHaveBeenCalledWith(WORK_ID, task().id, expect.anything())
+    );
   });
 
   it('进度事件更新条带百分比', async () => {
