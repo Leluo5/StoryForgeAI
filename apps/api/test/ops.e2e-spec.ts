@@ -68,6 +68,56 @@ describe('ops endpoints (M6 T01/T05, real PostgreSQL + Redis)', () => {
         .expect(200);
       expect(res.body.data.tasks.window_hours).toBe(24);
       expect(res.body.data.sse).toMatchObject({ open: 0, opened: 0, closed: 0 });
+      // R-1：JSON 端点同样接受 Authorization: Bearer
+      const viaBearer = await request(app.getHttpServer())
+        .get('/api/v1/ops/metrics')
+        .set('Authorization', 'Bearer test-ops-token-0123456789')
+        .expect(200);
+      expect(viaBearer.body.data.tasks.window_hours).toBe(24);
+    } finally {
+      env.OPS_METRICS_TOKEN = original;
+    }
+  });
+
+  // R-1 · Prometheus 抓取端点（ADR-0008 §3.2）：鉴权口径与 JSON 端点一致，正文为文本格式 0.0.4
+  it('GET /api/v1/ops/metrics/prometheus：未配置 404；错令牌 404；Bearer / x-ops-token 均 200', async () => {
+    const [{ env }, { PROMETHEUS_CONTENT_TYPE }] = await Promise.all([
+      import('../src/config/env'),
+      import('../src/ops/ops.controller')
+    ]);
+    const original = env.OPS_METRICS_TOKEN;
+    try {
+      env.OPS_METRICS_TOKEN = undefined;
+      await request(app.getHttpServer()).get('/api/v1/ops/metrics/prometheus').expect(404);
+
+      env.OPS_METRICS_TOKEN = 'test-ops-token-0123456789';
+      await request(app.getHttpServer())
+        .get('/api/v1/ops/metrics/prometheus')
+        .set('Authorization', 'Bearer wrong-token')
+        .expect(404);
+      await request(app.getHttpServer()).get('/api/v1/ops/metrics/prometheus').expect(404);
+
+      const viaBearer = await request(app.getHttpServer())
+        .get('/api/v1/ops/metrics/prometheus')
+        .set('Authorization', 'Bearer test-ops-token-0123456789')
+        .expect(200)
+        .expect('Content-Type', PROMETHEUS_CONTENT_TYPE)
+        .expect('Cache-Control', 'no-store');
+      expect(viaBearer.text).toContain('storyforge_up 1\n');
+      expect(viaBearer.text).toContain('# TYPE storyforge_http_request_duration_seconds histogram\n');
+      expect(viaBearer.text).toContain('# TYPE storyforge_sse_connections_opened_total counter\n');
+      // 上一用例已请求过就绪探针：计数器有该路由，但只计数的路由不进直方图
+      expect(viaBearer.text).toMatch(/storyforge_http_requests_total\{method="GET",route="\/api\/v1\/health\/ready",status="200"\} [1-9]\d*\n/);
+      expect(viaBearer.text).not.toContain('route="/api/v1/health/ready",le=');
+      expect(viaBearer.text).toContain('storyforge_queue_jobs{queue="agent-task-turn",state="waiting"}');
+      expect(viaBearer.text).not.toContain('storyforge_metrics_source_error');
+
+      const viaHeader = await request(app.getHttpServer())
+        .get('/api/v1/ops/metrics/prometheus')
+        .set('x-ops-token', 'test-ops-token-0123456789')
+        .expect(200)
+        .expect('Content-Type', PROMETHEUS_CONTENT_TYPE);
+      expect(viaHeader.text).toContain('storyforge_up 1\n');
     } finally {
       env.OPS_METRICS_TOKEN = original;
     }

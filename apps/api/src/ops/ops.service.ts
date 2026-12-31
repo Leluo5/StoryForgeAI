@@ -7,9 +7,10 @@ import { AiTaskSseService } from '../ai/ai-task.sse';
 import { AI_TASK_QUEUE_NAME } from '../ai/ai-task.queue';
 import { KNOWLEDGE_JOBS_QUEUE_NAME } from '../knowledge/jobs.queue';
 import { COLLAB_ARCHIVE_QUEUE_NAME } from '../collab/collab-archive.queue';
+import { AGENT_TASK_TURN_QUEUE_NAME } from '../agent-task/agent-task-turn.queue';
 
-// M6 T05 · 上线观测四类指标的数据来源（设计 02 §三）
-//   1. 队列积压   BullMQ getJobCounts（ai-task / knowledge-jobs / collab-archive）
+// M6 T05 · 上线观测四类指标的数据来源（设计 02 §三）；R-1 起另经 /ops/metrics/prometheus 以文本格式暴露
+//   1. 队列积压   BullMQ getJobCounts（ai-task / agent-task-turn / knowledge-jobs / collab-archive）
 //   2. 任务失败率 ai_tasks 近 24h failed / (succeeded + failed)
 //   3. 生成 P95   ai_task_events 中 running→succeeded 的端到端耗时（近 24h）
 //   4. SSE 断连   AiTaskSseService 进程内计数（并打 sse_disconnect 日志派生）
@@ -24,12 +25,19 @@ export interface OpsMetrics {
     failure_rate: number | null;
     generation_p95_ms: number | null;
     generation_samples: number;
+    /** 任务统计读取失败时为错误信息（此时各计数为 0、failure_rate / p95 为 null）；正常时省略 */
+    error?: string;
   };
   sse: { open: number; opened: number; closed: number };
 }
 
 const WINDOW_HOURS = 24;
-const OBSERVED_QUEUES = [AI_TASK_QUEUE_NAME, KNOWLEDGE_JOBS_QUEUE_NAME, COLLAB_ARCHIVE_QUEUE_NAME] as const;
+const OBSERVED_QUEUES = [
+  AI_TASK_QUEUE_NAME,
+  AGENT_TASK_TURN_QUEUE_NAME,
+  KNOWLEDGE_JOBS_QUEUE_NAME,
+  COLLAB_ARCHIVE_QUEUE_NAME
+] as const;
 
 @Injectable()
 export class OpsService {
@@ -161,8 +169,8 @@ export class OpsService {
         generation_p95_ms: p95 === null || p95 === undefined ? null : Math.round(Number(p95)),
         generation_samples: Number(spanRows[0]?.samples ?? 0)
       };
-    } catch {
-      return empty;
+    } catch (error) {
+      return { ...empty, error: error instanceof Error ? error.message : String(error) };
     }
   }
 }
