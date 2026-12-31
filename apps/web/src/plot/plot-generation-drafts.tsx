@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type JSX } from 'react';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import type {
   PlotGenerationDraft,
   PlotGenerationDraftSummary,
@@ -11,14 +11,23 @@ import {
   plotClient,
   type PlotClient
 } from './plot-client';
+import { useFeatureSettingNumber } from '../settings/feature-settings-context';
 import { plotErrorMessage } from './plot-state';
 
 // D-4=A（剧情规格闭环 T3.2）：自动建树草稿只读抽屉。
 // 只列可变草稿（pending / succeeded），committed / discarded 不进列表；
 // 重开只发 GET 读草稿内容，不 PATCH、不 commit，剧情树零写入；丢弃复用既有 discard 端点。
+// T3.5：pending 草稿重开后自动续轮询至终态（关闭预览或卸载即停，上限读设置项）。
 
 /** 列表只请求可变状态，已采纳 / 已丢弃的草稿不作为可操作项出现 */
 const LIST_STATUSES: PlotGenerationStatus[] = ['pending', 'succeeded'];
+
+/** 重开轮询上限：注册表 plot.generation_preview_poll_limit 的默认值，作者覆盖优先（与生成预览同键） */
+const REOPEN_MAX_POLLS = 30;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 const SOURCE_LABEL: Record<PlotGenerationSource, string> = {
   outline: '大纲文本',
@@ -60,14 +69,17 @@ interface Props {
   onClose: () => void;
   /** 每页条数：契约默认 20、上限 100 */
   pageSize?: number;
+  /** pending 草稿重开后的轮询间隔（测试可注入；默认 1500ms，与生成预览一致） */
+  pollIntervalMs?: number;
 }
 
-/** 草稿抽屉：倒序列表 + 加载更多 + 只读重开 + 丢弃，含加载中 / 空态 / 失败重试三态 */
+/** 草稿抽屉：倒序列表 + 加载更多 + 只读重开（pending 自动续轮询）+ 丢弃，含加载中 / 空态 / 失败重试三态 */
 export function PlotGenerationDrafts({
   workId,
   client = plotClient,
   onClose,
-  pageSize = PLOT_GENERATION_LIST_PAGE_SIZE
+  pageSize = PLOT_GENERATION_LIST_PAGE_SIZE,
+  pollIntervalMs = 1500
 }: Props): JSX.Element {
   const [drafts, setDrafts] = useState<PlotGenerationDraftSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -79,6 +91,24 @@ export function PlotGenerationDrafts({
   const [reopened, setReopened] = useState<PlotGenerationDraft | null>(null);
   const [reopeningId, setReopeningId] = useState('');
   const [discardingId, setDiscardingId] = useState('');
+  const [pollingId, setPollingId] = useState('');
+  // W28 P1：轮询上限读运行时生效值（作者覆盖优先，未覆盖用注册表默认 30 次），与生成预览同键
+  const maxPolls = useFeatureSettingNumber('plot.generation_preview_poll_limit', REOPEN_MAX_POLLS);
+  const stoppedRef = useRef(false);
+  const reopenedRef = useRef<PlotGenerationDraft | null>(null);
+
+  useEffect(() => {
+    stoppedRef.current = false;
+    return () => {
+      stoppedRef.current = true;
+    };
+  }, []);
+
+  /** 同步 ref 与 state：轮询循环靠 ref 判断「预览是否仍打开在该草稿上」 */
+  const applyReopened = useCallback((draft: PlotGenerationDraft | null): void => {
+    reopenedRef.current = draft;
+    setReopened(draft);
+  }, []);
 
   const load = useCallback(async (nextPage: number): Promise<void> => {
     const initial = nextPage === 1;
@@ -117,11 +147,35 @@ export function PlotGenerationDrafts({
     try {
       // 只读：仅 GET 草稿内容，不触发任何写接口
       const { draft } = await client.getGeneration(workId, draftId);
-      setReopened(draft);
+      applyReopened(draft);
+      // T3.5：pending 草稿重开后自动续轮询至终态
+      if (draft.status === 'pending') void pollDraft(draft.id);
     } catch (cause) {
       setError(plotErrorMessage(cause));
     } finally {
       setReopeningId('');
+    }
+  }
+
+  /** 续轮询：终态即停；关闭预览、切换重开目标或抽屉卸载即停；达上限提示稍后重开 */
+  async function pollDraft(draftId: string): Promise<void> {
+    setPollingId(draftId);
+    try {
+      for (let attempt = 0; attempt < maxPolls; attempt += 1) {
+        await sleep(pollIntervalMs);
+        if (stoppedRef.current || reopenedRef.current?.id !== draftId) return;
+        const { draft: next } = await client.getGeneration(workId, draftId);
+        if (stoppedRef.current || reopenedRef.current?.id !== draftId) return;
+        applyReopened(next);
+        // 列表行状态同步（该草稿仍在可变列表时）
+        setDrafts((prev) => prev.map((item) => (item.id === next.id ? { ...item, status: next.status } : item)));
+        if (next.status !== 'pending') return;
+      }
+      setNotice('草稿仍在生成，可稍后重新打开查看。');
+    } catch (cause) {
+      setError(plotErrorMessage(cause));
+    } finally {
+      setPollingId((current) => (current === draftId ? '' : current));
     }
   }
 
@@ -132,7 +186,7 @@ export function PlotGenerationDrafts({
       await client.discardGeneration(workId, draftId);
       setDrafts((prev) => prev.filter((item) => item.id !== draftId));
       setTotal((prev) => Math.max(0, prev - 1));
-      setReopened((current) => (current?.id === draftId ? null : current));
+      if (reopenedRef.current?.id === draftId) applyReopened(null);
       setNotice('草稿已丢弃，剧情树未改动');
     } catch (cause) {
       setError(plotErrorMessage(cause));
@@ -221,11 +275,15 @@ export function PlotGenerationDrafts({
           ) : (
             <p className="plot-hint">
               {reopened.status === 'pending'
-                ? '草稿仍在生成，暂无可查看内容，可稍后重新打开。'
-                : '该草稿没有可查看的节点内容。'}
+                ? pollingId === reopened.id
+                  ? '草稿仍在生成，正在自动刷新，完成后展示内容。'
+                  : '草稿仍在生成，暂无可查看内容，可稍后重新打开。'
+                : reopened.status === 'failed'
+                  ? '草稿生成失败，可重新发起一次自动建树。'
+                  : '该草稿没有可查看的节点内容。'}
             </p>
           )}
-          <button type="button" onClick={() => setReopened(null)}>关闭预览</button>
+          <button type="button" onClick={() => applyReopened(null)}>关闭预览</button>
         </section>
       ) : null}
     </section>

@@ -6,6 +6,7 @@ import type { PlotClient } from './plot-client';
 import { PlotGenerationDrafts } from './plot-generation-drafts';
 
 // D-4=A（T3.2）：草稿抽屉——倒序与分页、只读重开不写、空态、失败重试、丢弃
+// T3.5：pending 草稿重开后自动续轮询至终态（完成同步行状态 / 失败即停 / 达上限提示 / 关闭预览即停）
 
 const workId = '11111111-1111-4111-8111-111111111111';
 
@@ -49,6 +50,10 @@ function succeededDraft(): PlotGenerationDraft {
     created_at: createdAt,
     updated_at: createdAt
   };
+}
+
+function pendingDraft(): PlotGenerationDraft {
+  return { ...succeededDraft(), status: 'pending', payload: null };
 }
 
 interface Mocks {
@@ -184,5 +189,83 @@ describe('PlotGenerationDrafts', () => {
     expect(screen.getByText('草稿已丢弃，剧情树未改动')).toBeVisible();
     expect(screen.getByText('共 24 条，已显示 19 条。')).toBeVisible();
     expect(mocks.commitGeneration).not.toHaveBeenCalled();
+  });
+
+  it('T3.5：pending 草稿重开后自动续轮询，完成后展示内容并同步列表行状态', async () => {
+    const mocks = makeMocks();
+    mocks.listGenerations.mockResolvedValue({ drafts: [summary(24, { status: 'pending' })], total: 1, page: 1, page_size: 20 });
+    mocks.getGeneration
+      .mockResolvedValueOnce({ draft: pendingDraft() })
+      .mockResolvedValueOnce({ draft: succeededDraft() });
+    render(<PlotGenerationDrafts workId={workId} client={mocks.client} onClose={vi.fn()} pollIntervalMs={1} />);
+    await waitFor(() => expect(draftRowIds()).toHaveLength(1));
+
+    await userEvent.click(screen.getByRole('button', { name: '只读重开' }));
+
+    // 轮询至终态：轮询发生（首读 + 1 次续询）、succeeded 内容出现
+    await waitFor(() => expect(mocks.getGeneration).toHaveBeenCalledTimes(2));
+    const preview = await screen.findByRole('region', { name: '草稿只读预览' });
+    expect(within(preview).getByRole('list', { name: '草稿内容' })).toBeVisible();
+    expect(within(preview).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(preview).getByText('只读预览 · 大纲文本 · 待确认')).toBeVisible();
+    // 列表行状态从「生成中」同步为「待确认」
+    await waitFor(() => expect(screen.getByRole('list', { name: '草稿列表' })).toHaveTextContent('待确认'));
+    // 终态后轮询停止，无写调用
+    expect(mocks.updateGeneration).not.toHaveBeenCalled();
+    expect(mocks.commitGeneration).not.toHaveBeenCalled();
+    expect(mocks.discardGeneration).not.toHaveBeenCalled();
+  });
+
+  it('T3.5：轮询遇到失败终态即停并提示失败', async () => {
+    const mocks = makeMocks();
+    mocks.listGenerations.mockResolvedValue({ drafts: [summary(24, { status: 'pending' })], total: 1, page: 1, page_size: 20 });
+    mocks.getGeneration
+      .mockResolvedValueOnce({ draft: pendingDraft() })
+      .mockResolvedValue({ draft: { ...succeededDraft(), status: 'failed', payload: null } });
+    render(<PlotGenerationDrafts workId={workId} client={mocks.client} onClose={vi.fn()} pollIntervalMs={1} />);
+    await waitFor(() => expect(draftRowIds()).toHaveLength(1));
+
+    await userEvent.click(screen.getByRole('button', { name: '只读重开' }));
+
+    expect(await screen.findByText('草稿生成失败，可重新发起一次自动建树。')).toBeVisible();
+    // 终态后不再继续轮询
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(mocks.getGeneration).toHaveBeenCalledTimes(2);
+  });
+
+  it('T3.5：轮询达到上限后停止并提示稍后重开', async () => {
+    const mocks = makeMocks();
+    mocks.listGenerations.mockResolvedValue({ drafts: [summary(24, { status: 'pending' })], total: 1, page: 1, page_size: 20 });
+    mocks.getGeneration.mockResolvedValue({ draft: pendingDraft() });
+    render(<PlotGenerationDrafts workId={workId} client={mocks.client} onClose={vi.fn()} pollIntervalMs={1} />);
+    await waitFor(() => expect(draftRowIds()).toHaveLength(1));
+
+    await userEvent.click(screen.getByRole('button', { name: '只读重开' }));
+
+    // 轮询期间展示自动刷新文案；达上限后停止并提示稍后重开（默认上限 30 次：首读 + 30 轮）
+    expect(await screen.findByText('草稿仍在生成，正在自动刷新，完成后展示内容。')).toBeVisible();
+    expect(await screen.findByText('草稿仍在生成，可稍后重新打开查看。', undefined, { timeout: 4000 })).toBeVisible();
+    expect(mocks.getGeneration).toHaveBeenCalledTimes(31);
+  });
+
+  it('T3.5：关闭预览即停止轮询', async () => {
+    const mocks = makeMocks();
+    mocks.listGenerations.mockResolvedValue({ drafts: [summary(24, { status: 'pending' })], total: 1, page: 1, page_size: 20 });
+    mocks.getGeneration.mockResolvedValue({ draft: pendingDraft() });
+    render(<PlotGenerationDrafts workId={workId} client={mocks.client} onClose={vi.fn()} pollIntervalMs={25} />);
+    await waitFor(() => expect(draftRowIds()).toHaveLength(1));
+
+    await userEvent.click(screen.getByRole('button', { name: '只读重开' }));
+    expect(await screen.findByRole('region', { name: '草稿只读预览' })).toBeVisible();
+
+    await userEvent.click(within(screen.getByRole('region', { name: '草稿只读预览' })).getByRole('button', { name: '关闭预览' }));
+    expect(screen.queryByRole('region', { name: '草稿只读预览' })).toBeNull();
+
+    // 关闭后轮询最多再完成一次在途请求，随后停止
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const callsAfterClose = mocks.getGeneration.mock.calls.length;
+    expect(callsAfterClose).toBeLessThanOrEqual(2);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(mocks.getGeneration.mock.calls.length).toBe(callsAfterClose);
   });
 });
