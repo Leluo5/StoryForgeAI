@@ -109,7 +109,9 @@ export function ExperienceChatPage(): JSX.Element {
   const { workId = '' } = useParams();
   const [work, setWork] = useState<PublicWork>();
   const [accessCode, setAccessCode] = useState('');
-  const [accessToken, setAccessToken] = useState<string | null>(() => localStorage.getItem(`storyforge_access_${workId}`));
+  // D-3=C：令牌由 verify 响应的 HttpOnly Cookie 承载，前端不再持久化到 localStorage；
+  // 内存副本仅作过渡期 X-Access-Token 请求头兼容，刷新即失（Cookie 仍在）。
+  const [accessToken, setAccessToken] = useState<string | null>(null);
   const [verified, setVerified] = useState(false);
   const [verifyError, setVerifyError] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -145,8 +147,8 @@ export function ExperienceChatPage(): JSX.Element {
         return;
       }
       if (res.token) {
+        // 仅内存保留（过渡期兼容）；持久化由后端 Set-Cookie 承担，禁止写 localStorage
         setAccessToken(res.token);
-        localStorage.setItem(`storyforge_access_${workId}`, res.token);
       }
       setVerified(true);
     } catch (cause) {
@@ -180,11 +182,17 @@ export function ExperienceChatPage(): JSX.Element {
       }
     };
     try {
-      await chatStream(workId, {
+      const status = await chatStream(workId, {
         user_id: visitorId(),
         conversation_id: conversationIdRef.current,
         message: text
       }, accessToken, onEvent);
+      if (status === 403) {
+        // Cookie 失效或被其他作品的验证覆盖（D-3=C 单 Cookie 口径）：回落访问码表单，
+        // 而不是把 403 留在气泡里让访客无路可走
+        setVerified(false);
+        setVerifyError('访问已过期，请重新输入访问码');
+      }
     } catch (cause) {
       updateAssistant(cause instanceof Error ? cause.message : '发送失败');
       setStreaming(false);

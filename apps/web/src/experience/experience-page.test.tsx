@@ -101,12 +101,32 @@ describe('ExperienceChatPage', () => {
     vi.mocked(verifyWorkAccess).mockResolvedValue({ granted: true, token: 'tok-1' });
     renderChat(id);
     expect(await screen.findByLabelText('该作品需要访问码才能体验')).toBeVisible();
+    // D-3=C 存储面：渲染后不读、验证后不写 storyforge_access_*，令牌仅由 HttpOnly Cookie 承载
+    expect(localStorage.getItem(`storyforge_access_${id}`)).toBeNull();
     await userEvent.type(screen.getByLabelText('该作品需要访问码才能体验'), 'SUN-2026');
     await userEvent.click(screen.getByRole('button', { name: '进入' }));
-    // 验证通过后进入聊天输入区，并持久化访问 token
+    // 验证通过后进入聊天输入区
     expect(await screen.findByPlaceholderText('发消息给角色…')).toBeVisible();
     expect(verifyWorkAccess).toHaveBeenCalledWith(id, { access_code: 'SUN-2026' });
-    expect(localStorage.getItem(`storyforge_access_${id}`)).toBe('tok-1');
+    expect(localStorage.getItem(`storyforge_access_${id}`)).toBeNull();
+  });
+
+  it('chat 403 时回落访问码表单并提示重新输入（Cookie 失效恢复路径）', async () => {
+    const id = crypto.randomUUID();
+    vi.mocked(getPublicWork).mockResolvedValue(work({ id, name: '过期作品', requires_access_code: true }));
+    vi.mocked(verifyWorkAccess).mockResolvedValue({ granted: true, token: 'tok-1' });
+    vi.mocked(chatStream).mockImplementation(async (_w, _i, _t, onEvent) => {
+      onEvent({ type: 'error', message: '需要验证访问码' });
+      return 403;
+    });
+    renderChat(id);
+    await userEvent.type(await screen.findByLabelText('该作品需要访问码才能体验'), 'SUN-2026');
+    await userEvent.click(screen.getByRole('button', { name: '进入' }));
+    await userEvent.type(await screen.findByPlaceholderText('发消息给角色…'), '还在吗');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+    // 403 后不留在聊天区，而是回到访问码表单并给出可读提示
+    expect(await screen.findByLabelText('该作品需要访问码才能体验')).toBeVisible();
+    expect(await screen.findByText('访问已过期，请重新输入访问码')).toBeVisible();
   });
 
   it('streams assistant deltas and finishes with the conversation id', async () => {
@@ -119,6 +139,7 @@ describe('ExperienceChatPage', () => {
     ];
     vi.mocked(chatStream).mockImplementation(async (_workId, _input, _token, onEvent) => {
       for (const event of events) onEvent(event);
+      return 200;
     });
     renderChat(id);
     await userEvent.type(await screen.findByPlaceholderText('发消息给角色…'), '在吗');
@@ -135,6 +156,7 @@ describe('ExperienceChatPage', () => {
     vi.mocked(getPublicWork).mockResolvedValue(work({ id, name: '出错作品' }));
     vi.mocked(chatStream).mockImplementation(async (_w, _i, _t, onEvent) => {
       onEvent({ type: 'error', message: '上游超时' });
+      return 502;
     });
     renderChat(id);
     await userEvent.type(await screen.findByPlaceholderText('发消息给角色…'), '测试');
