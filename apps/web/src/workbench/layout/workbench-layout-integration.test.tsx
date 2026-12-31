@@ -2,7 +2,7 @@
 // 真源：跨面协议 §二 §三；布局避让 §三 §五；验收用例 TC-LAY-001~003。
 
 import 'fake-indexeddb/auto';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -131,7 +131,9 @@ describe('工作台布局引擎接入', () => {
     await screen.findByRole('heading', { name: '布局作品' });
     await userEvent.click(screen.getByRole('button', { name: '打开推荐' }));
     await screen.findByRole('dialog', { name: '推荐' });
-    await userEvent.click(screen.getByRole('button', { name: '关闭右侧面板' }));
+    // 退场态只活 150ms，而 userEvent.click 收尾有两次真实 setTimeout(0) 跳转（库尾随 wait + RTL drain），
+    // 高负载下会晚于卸载定时器：关闭改用 act 内同步派发的 fireEvent.click，断言在定时器之前落定（TS-07）
+    fireEvent.click(screen.getByRole('button', { name: '关闭右侧面板' }));
     // 退场态：面板与遮罩同步带 is-closing、仍在 DOM（aria-hidden 隐藏于可访问性树，用容器查询断言）
     const closing = view.container.querySelector<HTMLElement>('.workbench-right.is-overlay-panel');
     if (!closing) throw new Error('退场中的浮层未保留');
@@ -151,18 +153,21 @@ describe('工作台布局引擎接入', () => {
     await screen.findByRole('heading', { name: '布局作品' });
     await userEvent.click(screen.getByRole('button', { name: '打开推荐' }));
     await screen.findByRole('dialog', { name: '推荐' });
-    await userEvent.click(screen.getByRole('button', { name: '关闭右侧面板' }));
+    // 同上：同步派发关闭，退场态断言不与 150ms 卸载定时器赛跑（TS-07）
+    fireEvent.click(screen.getByRole('button', { name: '关闭右侧面板' }));
     // closing 态对可访问性树隐藏，用容器查询断言 is-closing
     const closing = view.container.querySelector<HTMLElement>('.workbench-right.is-overlay-panel');
     if (!closing) throw new Error('退场中的浮层未保留');
     expect(closing.classList.contains('is-closing')).toBe(true);
-    // 退场窗口（150ms）内重开：取消退场、复位 is-closing（aria-hidden 同步移除，role 查询恢复可用）
-    await userEvent.click(screen.getByRole('button', { name: '打开推荐' }));
+    // 退场窗口（150ms）内重开：同步派发保证落在窗口内（userEvent 的跳转可能越窗，退化成全新打开而空过取消路径）；
+    // 取消退场、复位 is-closing（aria-hidden 同步移除，role 查询恢复可用）
+    fireEvent.click(screen.getByRole('button', { name: '打开推荐' }));
     const reopened = screen.getByRole('dialog', { name: '推荐' });
     expect(reopened.classList.contains('is-closing')).toBe(false);
     expect(reopened.getAttribute('aria-hidden')).toBeNull();
-    // 越过原定时器时点后浮层仍在（退场定时器已被取消）
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    // 越过原定时器时点后浮层仍在（退场定时器已被取消）。被测行为本身是「一段时间后仍可见」，属 §4.1 允许的时间断言；
+    // 在 act 内等待：点击排下的 0ms 定时器（持久化 / 编辑器宽度重算）落在等待区间里，统一在 act 退出时冲刷，避免 act 外更新告警
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 250)); });
     expect(screen.getByRole('dialog', { name: '推荐' })).toBeVisible();
     expect(view.container.querySelector('.ProseMirror')).not.toBeNull();
   });
