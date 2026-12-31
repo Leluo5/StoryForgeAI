@@ -3,6 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
+import { getRuntimeFlagBindingByEnvKey } from '@storyforge/contracts';
 import { clearAuthTables, destroyTestDatabase, testDatabaseUrl } from './test-database';
 
 const databaseUrl = testDatabaseUrl();
@@ -691,9 +692,11 @@ describe('runtime-flags batch 3 write-path switches (real PostgreSQL)', () => {
 
   it('范围边界：纯前端（web-only）开关没有后端 env 键，写运行态行被拒（422 RUNTIME_FLAG_UNKNOWN）', async () => {
     // 批次 4 已接线 PLOT_CONSISTENCY_IGNORES 等敏感开关（见 runtime-flags-batch4.e2e-spec.ts），
-    // 本用例收窄为「本阶段之后仍无后端调用点的开关」——7 个纯前端 flag 无 env 键，运行时不可写。
+    // 本用例收窄为「纯前端 flag 无 env 键，运行时不可写」：以 editor.multiTab 对应的 EDITOR_MULTI_TAB 为例。
+    // plot.chatRoom 自剧情 T1.3 起成对为 PLOT_CHAT_ROOM（dual，有服务端门禁），不再是纯前端，见 chat-room-flag.e2e-spec.ts。
+    expect(getRuntimeFlagBindingByEnvKey('EDITOR_MULTI_TAB')).toBeUndefined();
     const webOnly = await putFlag(owner, {
-      flag_key: 'PLOT_CHAT_ROOM',
+      flag_key: 'EDITOR_MULTI_TAB',
       scope_type: 'work',
       scope_id: workId,
       enabled: true,

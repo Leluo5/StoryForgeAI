@@ -54,6 +54,14 @@ describe('RUNTIME_FLAG_BINDINGS 不变量', () => {
     expect(isRuntimeFlagEnvKey('plot.foreshadow')).toBe(false);
   });
 
+  it('PLOT_CHAT_ROOM ↔ plot.chatRoom 按 dual 成对登记且非敏感（剧情 T1.3 / F-06）', () => {
+    const binding = getRuntimeFlagBindingByEnvKey('PLOT_CHAT_ROOM');
+    expect(binding).toMatchObject({ webFlag: 'plot.chatRoom', kind: 'dual' });
+    expect(binding?.sensitive).toBeUndefined();
+    expect(getRuntimeFlagBindingByWebFlag('plot.chatRoom')).toMatchObject({ envKey: 'PLOT_CHAT_ROOM' });
+    expect(isRuntimeFlagEnvKey('PLOT_CHAT_ROOM')).toBe(true);
+  });
+
   it('AGENT_TASK_WINDOW ↔ agent.taskWindow 按 dual 成对登记且非敏感（P4-1）', () => {
     const binding = getRuntimeFlagBindingByEnvKey('AGENT_TASK_WINDOW');
     expect(binding).toMatchObject({ webFlag: 'agent.taskWindow', kind: 'dual' });

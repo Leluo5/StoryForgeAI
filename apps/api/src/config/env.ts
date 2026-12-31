@@ -364,6 +364,15 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // PLOT_CHAT_ROOM：剧情推衍聊天室服务端门禁（剧情规格闭环 T1.3 / F-06，与前端 plot.chatRoom 成对）。
+  // false（默认，生产灰度关闭）：chat-rooms 七端点（房间 CRUD / step / continue / SSE）404 CHAT_ROOM_DISABLED，
+  // 既有剧情树与 sync-room 读写不变；true：房间模型与推衍可用，模型仍按 CHAT_ROOM_LLM_PROVIDER 装配（缺凭据回退 Mock）。
+  // 同 DUET：显式 'true'/'false' 转布尔。
+  PLOT_CHAT_ROOM: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   // KNOWLEDGE_PREVIEW：W18 T04 列表可扫读开关（知识库强化设计-P1P2 §三 / §六 回滚）。
   // false（默认，生产灰度关闭）：列表/详情不输出 preview 与 flags，字段缺省即旧行为；
   // true：服务端按 11 类条目计算 2–3 行预览与状态簇。同 DUET：显式 'true'/'false' 转布尔。

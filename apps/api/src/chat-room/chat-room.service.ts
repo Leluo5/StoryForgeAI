@@ -22,6 +22,9 @@ import { Logger } from '@nestjs/common';
 /** 单作品聊天室容量上限（DoD #10 硬约束） */
 export const CHAT_ROOM_MAX_PER_WORK = 10;
 
+/** 开关 PLOT_CHAT_ROOM 关闭时的业务错误码（HTTP 404，与前端 plot.chatRoom 同名成对；剧情规格闭环 T1.3 / F-06） */
+export const CHAT_ROOM_DISABLED = 'CHAT_ROOM_DISABLED';
+
 type CreateRoomDto = CreateChatRoomInput;
 type StepDto = ChatRoomStepInput;
 type ContinueDto = ChatRoomContinueInput;

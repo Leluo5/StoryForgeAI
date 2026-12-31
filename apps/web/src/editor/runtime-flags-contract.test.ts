@@ -25,6 +25,17 @@ describe('RUNTIME_FLAG_BINDINGS ↔ DEFAULT_FEATURE_FLAGS', () => {
     expect(byWebFlag?.envKey).toBe('PLOT_FORESHADOW');
   });
 
+  // 剧情 T1.3 / F-06（D-1=A 开关成对）：聊天室补齐同名后端键，plot.chatRoom 不再是纯前端 web-only；
+  // 前端键默认关，服务端快照优先（见 chat-room-flag.test.ts）
+  it('PLOT_CHAT_ROOM ↔ plot.chatRoom 按 dual 成对登记，前端键默认关（剧情 T1.3）', () => {
+    expect(RUNTIME_FLAG_BINDINGS.find((binding) => binding.envKey === 'PLOT_CHAT_ROOM')).toMatchObject({
+      webFlag: 'plot.chatRoom',
+      kind: 'dual'
+    });
+    expect(RUNTIME_FLAG_BINDINGS.find((binding) => binding.webFlag === 'plot.chatRoom')?.envKey).toBe('PLOT_CHAT_ROOM');
+    expect(DEFAULT_FEATURE_FLAGS['plot.chatRoom']).toBe(false);
+  });
+
   // T4.3：知识库与推荐域 dual 键前后端成对登记，前端同名键默认关（关闭态与改造前一致）
   it('知识库与推荐 dual 键前后端成对登记，前端键默认关', () => {
     const pairs: Array<[string, string]> = [

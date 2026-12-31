@@ -21,13 +21,19 @@ describe('plot sync-room endpoints (real PostgreSQL)', () => {
   let authorId: string;
   let workId: string;
   let roomId: string;
+  let originalChatRoomFlag: boolean;
 
   beforeAll(async () => {
-    const [{ AppModule }, { configureApp }, { createDataSource }] = await Promise.all([
+    const [{ AppModule }, { configureApp }, { createDataSource }, { env }] = await Promise.all([
       import('../src/app.module'),
       import('../src/app.setup'),
-      import('../src/database/data-source')
+      import('../src/database/data-source'),
+      import('../src/config/env')
     ]);
+    // 剧情规格闭环 T1.3：chat-rooms 七端点受 PLOT_CHAT_ROOM 服务端门禁（默认关 404）；
+    // 本用例建房间走 HTTP、验证的是联动读写，显式开启并在结束后恢复
+    originalChatRoomFlag = env.PLOT_CHAT_ROOM;
+    env.PLOT_CHAT_ROOM = true;
     migrationDataSource = createDataSource(databaseUrl);
     if (!migrationDataSource.isInitialized) await migrationDataSource.initialize();
     await migrationDataSource.runMigrations();
@@ -46,6 +52,8 @@ describe('plot sync-room endpoints (real PostgreSQL)', () => {
   });
 
   afterAll(async () => {
+    const { env } = await import('../src/config/env');
+    env.PLOT_CHAT_ROOM = originalChatRoomFlag;
     await app.close();
     await destroyTestDatabase(migrationDataSource);
   });
