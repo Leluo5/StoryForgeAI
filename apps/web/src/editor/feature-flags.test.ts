@@ -1,12 +1,16 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  clearLocalFeatureFlag,
   DEFAULT_FEATURE_FLAGS,
+  hasLocalFeatureFlag,
   parseFlag,
   readAllFeatureFlags,
   readFeatureFlag,
+  setLocalFeatureFlag,
   setServerFeatureFlagSnapshot,
   type FeatureFlagKey,
   type FlagStorage,
+  type WritableFlagStorage,
 } from './feature-flags';
 
 function storage(entries: Record<string, string>): FlagStorage {
@@ -180,6 +184,8 @@ describe('readAllFeatureFlags', () => {
       'editor.paperTheme': false,
       'editor.workReplace': false,
       // M3c-12 T01：命令面板开关默认关（palette.enabled，G1 前不开）
+      // R-2：实验功能设置入口默认关
+      'settings.experimental': false,
     });
   });
 
@@ -407,5 +413,75 @@ describe('服务端生效快照优先级', () => {
     expect(all['editor.contextMenu']).toBe(false);
     // 未下发的键仍回落到默认关
     expect(all['plot.timeline']).toBe(false);
+  });
+});
+
+// R-2（实验功能设置入口）：设置页「实验功能」分组写本机值的唯一入口；读取优先级（服务端 > 本机 > 默认）不变
+describe('本机开关写入', () => {
+  function memoryStorage(): WritableFlagStorage & { entries: Map<string, string> } {
+    const entries = new Map<string, string>();
+    return {
+      entries,
+      getItem: (key: string): string | null => entries.get(key) ?? null,
+      setItem: (key: string, value: string): void => {
+        entries.set(key, value);
+      },
+      removeItem: (key: string): void => {
+        entries.delete(key);
+      },
+    };
+  }
+
+  it('setLocalFeatureFlag 写入 1 / 0，readFeatureFlag 按同一字面量读回', () => {
+    const store = memoryStorage();
+    // 默认关的键：置开读到开；再置关落显式 0
+    setLocalFeatureFlag('editor.multiTab', true, store);
+    expect(store.entries.get('editor.multiTab')).toBe('1');
+    expect(readFeatureFlag('editor.multiTab', store)).toBe(true);
+    setLocalFeatureFlag('editor.multiTab', false, store);
+    expect(store.entries.get('editor.multiTab')).toBe('0');
+    expect(readFeatureFlag('editor.multiTab', store)).toBe(false);
+    // 默认开的键：置关读到关
+    setLocalFeatureFlag('editor.contextMenu', false, store);
+    expect(readFeatureFlag('editor.contextMenu', store)).toBe(false);
+  });
+
+  it('clearLocalFeatureFlag 清除本机值后回到默认值，hasLocalFeatureFlag 随之为 false', () => {
+    const store = memoryStorage();
+    expect(hasLocalFeatureFlag('editor.multiTab', store)).toBe(false);
+    setLocalFeatureFlag('editor.multiTab', true, store);
+    expect(hasLocalFeatureFlag('editor.multiTab', store)).toBe(true);
+    clearLocalFeatureFlag('editor.multiTab', store);
+    expect(store.entries.has('editor.multiTab')).toBe(false);
+    expect(hasLocalFeatureFlag('editor.multiTab', store)).toBe(false);
+    expect(readFeatureFlag('editor.multiTab', store)).toBe(false);
+    // 默认开的键同理：清除后回到默认开
+    setLocalFeatureFlag('editor.contextMenu', false, store);
+    clearLocalFeatureFlag('editor.contextMenu', store);
+    expect(readFeatureFlag('editor.contextMenu', store)).toBe(true);
+  });
+
+  it('dual 键有服务端快照时本机写入不改变读取结果（服务端 > 本机）', () => {
+    const store = memoryStorage();
+    setServerFeatureFlagSnapshot({ 'settings.experimental': false });
+    setLocalFeatureFlag('settings.experimental', true, store);
+    // 写入本身落在存储里，但读取被服务端快照压过
+    expect(store.entries.get('settings.experimental')).toBe('1');
+    expect(readFeatureFlag('settings.experimental', store)).toBe(false);
+    expect(readAllFeatureFlags(store)['settings.experimental']).toBe(false);
+    // 快照清空后本机值才生效
+    setServerFeatureFlagSnapshot(null);
+    expect(readFeatureFlag('settings.experimental', store)).toBe(true);
+  });
+
+  it('无可用存储时写入 / 清除为空操作且不抛错', () => {
+    vi.stubGlobal('localStorage', undefined);
+    try {
+      expect(() => setLocalFeatureFlag('editor.multiTab', true)).not.toThrow();
+      expect(() => clearLocalFeatureFlag('editor.multiTab')).not.toThrow();
+      expect(hasLocalFeatureFlag('editor.multiTab')).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

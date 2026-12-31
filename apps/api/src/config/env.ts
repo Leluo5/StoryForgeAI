@@ -375,6 +375,15 @@ const envSchema = z.object({
     .optional()
     .default('false')
     .transform((value) => value === 'true'),
+  // SETTINGS_EXPERIMENTAL：实验功能设置入口（R-2，与前端 settings.experimental 成对）。
+  // false（默认，生产灰度关闭）：设置页不渲染「实验功能」分组、零请求；
+  // true：分组内可自助开启纯前端默认关能力（只写本机，不经服务端保存）。
+  // 后端没有调用点，服务端值只经运行态 effective 快照下发（用于运行态放量 / 吊销）。同 DUET：显式 'true'/'false' 转布尔。
+  SETTINGS_EXPERIMENTAL: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
   // KNOWLEDGE_PREVIEW：W18 T04 列表可扫读开关（知识库强化设计-P1P2 §三 / §六 回滚）。
   // false（默认，生产灰度关闭）：列表/详情不输出 preview 与 flags，字段缺省即旧行为；
   // true：服务端按 11 类条目计算 2–3 行预览与状态簇。同 DUET：显式 'true'/'false' 转布尔。

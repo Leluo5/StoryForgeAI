@@ -150,6 +150,10 @@ export const RUNTIME_FLAG_BINDINGS = [
   { envKey: 'WORKBENCH_IMPORT', webFlag: 'workbench.import', kind: 'dual' },
   // ── 功能设置面板（D4：与本表互不替代） ──
   { envKey: 'FEATURE_SETTINGS_PANEL', webFlag: null, kind: 'service-only' },
+  // ── 实验功能设置入口（R-2）：dual 同名配对，默认关闭（env 缺省 false、前端默认 false） ──
+  // 与 PLOT_CHAT_ROOM 不同：后端没有调用点，服务端值只经 effective 快照下发，用于运行态放量 / 吊销入口。
+  // 关闭态：设置页不渲染「实验功能」分组、零请求；开启态：分组内可自助开关联纯前端默认关能力（只写本机）。
+  { envKey: 'SETTINGS_EXPERIMENTAL', webFlag: 'settings.experimental', kind: 'dual' },
   // ── AI 与 Agent 平台（批次 2 · D-4=A）：AI 生成 / 协同 Agent / 工作流运行 / ArkClaw ──
   // AI_GENERATION 与前端 editor.aiMenu 同名 dual；其余 3 键 service-only（无前端同名入口）。
   // 均不进敏感名单：关闭态入口返回 404，不产生真实模型调用，无需敏感开关的到期/reason 约束。

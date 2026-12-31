@@ -16,6 +16,8 @@
 //   plot.chatRoom      关 —— F6 剧情推衍聊天室（与后端 PLOT_CHAT_ROOM dual，剧情 T1.3 服务端门禁）：关时不渲染入口、零请求
 //   plot.generationDrafts 关 —— D-4=A 自动建树草稿抽屉（纯前端键，列表端点无服务端开关）：
 //                          关时不渲染工具栏「建树草稿」入口、不请求 generations 列表
+//   settings.experimental 关 —— R-2 实验功能设置入口（与后端 SETTINGS_EXPERIMENTAL dual，服务端快照优先）：
+//                          关时设置页不渲染「实验功能」分组、零请求；开后可在分组内自助开启纯前端默认关能力
 // 本文件为纯函数 + 常量，不依赖 React；storage 可注入以便测试。
 
 export type FeatureFlagKey =
@@ -107,7 +109,9 @@ export type FeatureFlagKey =
   | 'editor.readingMode'
   | 'editor.chapterExport'
   | 'editor.paperTheme'
-  | 'editor.workReplace';
+  | 'editor.workReplace'
+  // R-2：实验功能设置入口（默认关闭；与后端 SETTINGS_EXPERIMENTAL dual 绑定，服务端快照优先）
+  | 'settings.experimental';
 
 /** 默认值（技术方案 §六）：contextMenu 开、aiMenu 关、selectionBar 关、perfDecorations 开、linkage 开、multiTab 关、knowledge-tag-v2 关、knowledge-injection 关、knowledge-refs 关 */
 export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
@@ -180,6 +184,8 @@ export const DEFAULT_FEATURE_FLAGS: Record<FeatureFlagKey, boolean> = {
   'editor.chapterExport': false,
   'editor.paperTheme': false,
   'editor.workReplace': false,
+  // R-2：实验功能设置入口默认关闭（关闭时设置页无「实验功能」分组）
+  'settings.experimental': false,
 };
 
 /** 字符串到布尔：'1' / 'true' / 'yes' / 'on' 视为开；其余（含缺失）用默认值 */
@@ -281,5 +287,40 @@ export function readAllFeatureFlags(storage?: FlagStorage): Record<FeatureFlagKe
     'editor.chapterExport': readFeatureFlag('editor.chapterExport', storage),
     'editor.paperTheme': readFeatureFlag('editor.paperTheme', storage),
     'editor.workReplace': readFeatureFlag('editor.workReplace', storage),
+    'settings.experimental': readFeatureFlag('settings.experimental', storage),
   };
+}
+
+// ─────────────────── 本机开关写入（R-2 实验功能设置入口） ───────────────────
+// 设置页「实验功能」分组写本机值的唯一入口：只写 localStorage，不碰服务端快照，
+// 因此读取优先级（服务端 > 本机 > 默认）不变；dual 键一旦有服务端快照，本机值仍被服务端压过。
+
+/** 可写存储：在只读 FlagStorage 之上补 setItem / removeItem（localStorage 天然满足） */
+export interface WritableFlagStorage extends FlagStorage {
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+function resolveWritableStorage(storage?: WritableFlagStorage): WritableFlagStorage | undefined {
+  return storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+}
+
+/** 写入本机开关值（'1' 开 / '0' 关，与 parseFlag 识别的字面量一致）；无可用存储时为空操作 */
+export function setLocalFeatureFlag(key: FeatureFlagKey, on: boolean, storage?: WritableFlagStorage): void {
+  const store = resolveWritableStorage(storage);
+  if (!store) return;
+  store.setItem(key, on ? '1' : '0');
+}
+
+/** 清除本机开关值，读取回到默认值（或服务端快照值） */
+export function clearLocalFeatureFlag(key: FeatureFlagKey, storage?: WritableFlagStorage): void {
+  const store = resolveWritableStorage(storage);
+  if (!store) return;
+  store.removeItem(key);
+}
+
+/** 本机是否显式设置过该开关（设置页据此显示「恢复默认」） */
+export function hasLocalFeatureFlag(key: FeatureFlagKey, storage?: FlagStorage): boolean {
+  const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+  return store?.getItem(key) != null;
 }
