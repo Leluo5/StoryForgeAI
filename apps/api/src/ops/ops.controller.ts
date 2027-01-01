@@ -8,7 +8,7 @@ import { OpsService } from './ops.service';
 
 // M6 T01/T05 · 就绪探针与运维指标端点；R-1 增 Prometheus 文本端点（ADR-0008 §3.2）
 //   GET /api/v1/health/ready             就绪（DB + Redis），未就绪 503；供 Compose healthcheck
-//   GET /api/v1/ops/metrics              四类观测指标（JSON）
+//   GET /api/v1/ops/metrics              四类观测指标 + 07 collab 段（JSON）
 //   GET /api/v1/ops/metrics/prometheus   同源数据 + HTTP 指标，Prometheus 文本格式 0.0.4；供 Prometheus 抓取
 //   两个指标端点鉴权相同：Authorization: Bearer <token> 或 x-ops-token；
 //   未配置 OPS_METRICS_TOKEN / 缺失 / 不匹配一律 404。
@@ -62,7 +62,7 @@ export class OpsController {
     @Headers('x-ops-token') headerToken?: string
   ) {
     assertOpsToken(extractOpsToken(authorization, headerToken));
-    return ok(request, await this.ops.metrics());
+    return ok(request, await this.ops.metrics(httpMetrics.snapshot()));
   }
 
   @Get('ops/metrics/prometheus')
@@ -74,7 +74,9 @@ export class OpsController {
     @Headers('x-ops-token') headerToken?: string
   ) {
     assertOpsToken(extractOpsToken(authorization, headerToken));
-    const metrics = await this.ops.metrics();
-    return renderPrometheusText({ metrics, http: httpMetrics.snapshot() });
+    // 同一份 HTTP 快照既算 JSON 段（collab.conflict_409）又渲染文本，避免两次读取之间计数漂移
+    const http = httpMetrics.snapshot();
+    const metrics = await this.ops.metrics(http);
+    return renderPrometheusText({ metrics, http });
   }
 }
