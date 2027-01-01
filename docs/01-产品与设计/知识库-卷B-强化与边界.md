@@ -1,6 +1,7 @@
 # 知识库 · 卷 B · 强化与边界
 
-> 版本：v1.0 · 状态：**N2 合并卷**（2026-12-21）  
+> 版本：v1.1 · 状态：**N2 合并卷**（2026-12-21）；**R-4 交付压缩**（2027-01-01）  
+> 变更：v1.1（2027-01-01）R-4：第二部 / 第三部改为「结论 + 证据链接」——设计结论、字段表、端点、阈值与验收判据逐字保留，交付前基线、任务 / 人日 / 依赖图、风险表与文档关系表改为链接，原稿沿用 `_archive/knowledge-cluster/2026-12-21-n2-B/` 快照、未新建；第一部 §四 状态回写与 §六 的旧 `structured` 迁移表述改为精确口径；第四 / 五 / 六部未动。v1.0（2026-12-21）N2 合并卷首版。  
 > 项目：StoryForgeAI  
 > 类型：产品方向与边界设计（卷 B 单卷权威）  
 > 合并策略：**N2** — 本文件为卷 B 唯一正文；历史六文件改为 stub  
@@ -15,8 +16,8 @@
 | 部 | 锚点 | 原文件 |
 |----|------|--------|
 | 第一部 强化方向 | [#part-b0-direction](#part-b0-direction) | 知识库强化方向.md |
-| 第二部 P0 设计 | [#part-b1-p0](#part-b1-p0) | 知识库强化设计.md |
-| 第三部 P1/P2 设计 | [#part-b2-p1p2](#part-b2-p1p2) | 知识库强化设计-P1P2.md |
+| 第二部 P0 设计（已交付摘要） | [#part-b1-p0](#part-b1-p0) | 知识库强化设计.md（全文见 n2-B 快照） |
+| 第三部 P1/P2 设计（已交付摘要） | [#part-b2-p1p2](#part-b2-p1p2) | 知识库强化设计-P1P2.md（全文见 n2-B 快照） |
 | 第四部 库边界 | [#part-b3-boundary](#part-b3-boundary) | 知识库全局库与作品库边界.md |
 | 第五部 收录交互 | [#part-b4-ref](#part-b4-ref) | 知识库收录与取消引用交互.md |
 | 第六部 引用计数 | [#part-b5-count](#part-b5-count) | 知识库引用计数与协作预留.md |
@@ -157,7 +158,7 @@
 
 **归属建议**：已建 [M3c-5 知识库增强](../04-功能交付档案/M3c-5-知识库增强/README.md) 承接 P0（T01–T14，约 30.5 人日，W11），不并入已交付的 M3c-3，不复活旧一代 `@deprecated` 端点。P1/P2 已补[知识库强化设计-P1P2](./知识库-卷B-强化与边界.md#part-b2-p1p2)，未排期；P0 验收后回写[未开始任务实施顺序](../03-规划与路线/未开始任务实施顺序-2026-11-29.md) W18。
 
-**2026-12-20 状态回写（审计）**：P0-1～P0-3 与 **P1（合并建议、`preview/flags`）**、**P2（作品私有条目可见性）**、**失效引用清理入口**均已交付，经 W18（PR #22，T01–T07）落地：合并建议 `GET /knowledge/merge-suggestions` + `POST /knowledge/merge-suggestions/scan`（`KNOWLEDGE_MERGE_SUGGESTIONS` 默认关）、服务端 `preview`/`flags`（`KNOWLEDGE_PREVIEW` 默认关）、`visibility` + `work_id`（`KNOWLEDGE_WORK_PRIVATE` 默认关）、`POST /knowledge/maintenance/cleanup-refs`（`dry_run` 默认 true，只删引用关系）。「未排期」口径已不成立；唯一未交付项为**旧 `structured` 迁移**（仍按 M3c-3 §5.0 裁决② 不迁移）。
+**2026-12-20 状态回写（审计）**：P0-1～P0-3 与 **P1（合并建议、`preview/flags`）**、**P2（作品私有条目可见性）**、**失效引用清理入口**均已交付，经 W18（PR #22，T01–T07）落地：合并建议 `GET /knowledge/merge-suggestions` + `POST /knowledge/merge-suggestions/scan`（`KNOWLEDGE_MERGE_SUGGESTIONS` 默认关）、服务端 `preview`/`flags`（`KNOWLEDGE_PREVIEW` 默认关）、`visibility` + `work_id`（`KNOWLEDGE_WORK_PRIVATE` 默认关）、`POST /knowledge/maintenance/cleanup-refs`（`dry_run` 默认 true，只删引用关系）。「未排期」口径已不成立。旧 `structured` 迁移（2027-01-01 R-4 改为精确口径）：按 M3c-3 §5.0 裁决② **不做自动迁移**；W18 T03 另交付了手动触发、`dry_run` 默认 true 的 `POST /knowledge/maintenance/migrate-structured`（路线图 v3.0，`KNOWLEDGE_MERGE_SUGGESTIONS` 默认关，失败保留旧结构与原文）。
 
 ---
 
@@ -180,7 +181,7 @@
 
 | 文档 | 关系 |
 | --- | --- |
-| [M3c-3 档案](../04-功能交付档案/M3c-3-知识库/README.md) | 已交付基线；2.3 的 `referenced_by` 已交付，~~列表计数/预检与 §2.2、§2.4–§2.6 未交付~~ → **2026-12-20 复核**：§2.2 标签系统（P0-1）、§2.3 引用账本/删除预检（P0-3）、§2.4 合并建议与清理入口、§2.5 `preview/flags`、§2.6 私有可见性均已交付（W18，PR #22）；仅旧 `structured` 迁移未做（裁决② 不迁移） |
+| [M3c-3 档案](../04-功能交付档案/M3c-3-知识库/README.md) | 已交付基线；2.3 的 `referenced_by` 已交付，~~列表计数/预检与 §2.2、§2.4–§2.6 未交付~~ → **2026-12-20 复核**：§2.2 标签系统（P0-1）、§2.3 引用账本/删除预检（P0-3）、§2.4 合并建议与清理入口、§2.5 `preview/flags`、§2.6 私有可见性均已交付（W18，PR #22）；旧 `structured` 迁移不做自动迁移（裁决②），W18 T03 另交付手动触发的 dry-run 端点 |
 | [知识库体系整合优化总览](./知识库体系整合优化总览.md) §六 | §2.1、§2.2 的来源；本文只给优先级 |
 | [工作台智能推荐 M-Rec-1 详细设计](./知识库-卷F-工作台智能推荐.md#part-f0-mrec1) | §2.1 的候选与打分口径 |
 | [推荐加入生成与子图注入对接](./知识库-卷F-工作台智能推荐.md#part-f4-extras) | §2.1 的 `GenerationExtras` 与注入字段 |
@@ -227,7 +228,18 @@
 
 ## 第二部　强化设计（P0） {#part-b1-p0}
 
-> 源分册：`知识库强化设计.md`（N2 并入；快照 `_archive/knowledge-cluster/2026-12-21-n2-B/`）
+> 源分册：`知识库强化设计.md`（N2 并入；快照 `_archive/knowledge-cluster/2026-12-21-n2-B/知识库强化设计.md`）
+
+> 【已落地】**R-4 交付压缩（2027-01-01）**：本部三项已随 [M3c-5 知识库增强](../04-功能交付档案/M3c-5-知识库增强/README.md) 全部交付（T01–T15，2026-12-08 收口）。正文改为「结论 + 证据链接」——设计决策、字段表、端点、阈值与验收判据逐字保留，交付前基线、任务 / 人日 / 依赖图、风险表与文档关系表改为链接，全文以快照为准。小节编号与标题未变，源码注释中的 § 编号引用仍可定位。
+
+下表为 2027-01-01 对照台账的交付状态；「盘点」指[未完成功能盘点](../03-规划与路线/未完成功能盘点-2026-12-18.md)。
+
+| 设计章节 | 交付状态 | 开关（默认关） | 证据 |
+| --- | --- | --- | --- |
+| §四 标签主数据与自动打标（P0-1） | 已落地：M3c-5 A 组 T01–T08，2026-12-03 至 12-06 | `KNOWLEDGE_TAG_V2` / 前端 `knowledge-tag-v2` | M3c-5 [状态变更](../04-功能交付档案/M3c-5-知识库增强/README.md)；迁移 `1762100000000-knowledge-tag-v2`、`1762100001000-knowledge-tag-suggestion`；[迁移 dry-run 报告](../04-功能交付档案/M3c-5-知识库增强/迁移dry-run报告.md)；盘点 C-8 |
+| §五 生成前供给（P0-2） | 已落地：M3c-5 B 组 T09 / T10，T14 于 2026-12-08 接线 processor；2026-12-22 注入来源改为进程内调 `KnowledgeContextService.resolveForGeneration` 并加作者级 429（盘点 §九「P0-3（本轮新口径）」行，与本部 P0-3 引用账本无关） | `KNOWLEDGE_INJECTION` / 前端 `knowledge-injection` | M3c-5 状态变更 T09 / T10 / T14；[接口契约](../02-技术与架构/接口契约.md) §5.7.1 实现注记；盘点 §九 |
+| §六 引用账本（P0-3） | 已落地：M3c-5 C 组 T11–T13，T15 性能基线 2026-12-08 | 前端 `knowledge-refs`（D18）；后端为只读查询，无开关 | M3c-5 状态变更 T11 / T12 / T13 / T15；[性能基线报告](../04-功能交付档案/M3c-5-知识库增强/性能基线报告.md)（列表 P95 为代码基线的 96.5%） |
+| §十 实施任务（设计内 T01–T14） | 已落地：实际执行为 M3c-5 T01–T15；遗留 A-6（D19 真实模型抽样，缺凭据） | — | [M3c-5 03-任务规划](../04-功能交付档案/M3c-5-知识库增强/03-任务规划.md)；盘点 §九 A 组行 |
 
 ### 一、范围与目标
 
@@ -247,25 +259,15 @@
 
 ### 二、现状基线
 
+本节是 2026-12-01 设计时的交付前核对记录，已随 M3c-5 交付失效，不再维护：现行表结构与端点见 [M3c-5 02-技术方案](../04-功能交付档案/M3c-5-知识库增强/02-技术方案.md) 与[功能域评估 §二 能力现状](../03-规划与路线/功能域评估/05-知识库与智能推荐.md)，原表见快照 §2.1–§2.2。2.3 的五条冲突裁决是设计结论，逐字保留。
+
 #### 2.1 代码事实
 
-| 维度 | 现状 | 位置 |
-| --- | --- | --- |
-| 标签表 | `knowledge_tags` 只有 `owner_id`、`library_scope`、`work_id`、`name`、`name_key`；唯一索引按库隔离 | `apps/api/src/database/knowledge-tag.entity.ts`；迁移 `1760600000000-knowledge-base.ts` |
-| 标签接口 | 列表、新建、重命名、删除四个；无分类、无合并、无建议 | `apps/api/src/knowledge/tags.controller.ts` |
-| 条目摘要 | `knowledgeEntrySummarySchema` 为 `.strict()`，无 `ref_work_count`，无预览状态簇 | `packages/contracts/src/knowledge.ts` §摘要 |
-| 引用表 | `knowledge_work_refs` 唯一索引 `(work_id, entry_id)`，同一作品对同一条目只有一条引用 | 迁移 `1760600000000-knowledge-base.ts` |
-| 删除返回 | 软删与彻底删除均返回 `referenced_by`（`work_id`、`work_title`、`ref_count`） | `entries.service.ts` `softDelete`、`trash.service.ts` `purge` |
-| 打标能力 | 无 `suggest` 端点，无 `tag_suggest` 作业类型；`knowledge_jobs.kind` 仅 7 类 | `tags.controller.ts`；`packages/contracts/src/knowledge-job.ts` |
-| 生成链路 | `ai_tasks.input_summary` 是自由 `record`，processor 不读知识库 | `packages/contracts/src/ai-task.ts`；`ai-task.processor.ts` |
-| 推荐链路 | 后端没有推荐模块，M-Rec 仅为设计稿 | `apps/api/src` 目录 |
+交付前快照：标签表只有 `owner_id`、`library_scope`、`work_id`、`name`、`name_key`，标签接口仅列表、新建、重命名、删除四个，摘要 schema 为 `.strict()` 且无 `ref_work_count`，processor 不读知识库，后端无推荐模块。逐项原表见快照 §2.1。
 
 #### 2.2 设计稿事实
 
-- [知识库标签系统设计](./知识库-卷D-标签与自动打标.md#part-d0-system)定义作者级 `Tag`：`slug`、`category`、`description`、`is_system`、`is_pinned`、`usage_count`，唯一键 `(author_id, slug)`。
-- [知识库自动打标流程与接口](./知识库-卷D-标签与自动打标.md#part-d2-flow)定义规则加 LLM 的建议流水线、`suggest` 接口、建议不超过 8 条、新标签候选不超过 3 条、预填阈值 0.8。
-- [工作台智能推荐 M-Rec-1 详细设计](./知识库-卷F-工作台智能推荐.md#part-f0-mrec1)定义候选、打分与理由，但依赖图谱一跳，代码尚未实现。
-- [知识库引用计数与协作预留](./知识库-卷B-强化与边界.md#part-b5-count)写「接口已有 `409` + `ref_work_ids`」，与当前代码不符。
+交付前对[标签系统设计](./知识库-卷D-标签与自动打标.md#part-d0-system)、[自动打标流程与接口](./知识库-卷D-标签与自动打标.md#part-d2-flow)、[M-Rec-1 详细设计](./知识库-卷F-工作台智能推荐.md#part-f0-mrec1)、[引用计数与协作预留](./知识库-卷B-强化与边界.md#part-b5-count) 四稿的核对，差异已由 2.3 裁决；原条目见快照 §2.2。
 
 #### 2.3 必须先解决的冲突
 
@@ -321,16 +323,11 @@
 
 #### 4.2 迁移步骤
 
-1. 建 `knowledge_tags_new`，含 `scope` 与 `work_id`；旧标签按来源与词表分域。
-2. 分域与去重：旧 `library_scope='global'` 一律进作者域；旧 `work` 标签若 `name_key` 命中系统词表（附录 A）则进作者域并与同名全局标签合并，其余保留作品域与 `work_id`。作者域按 `(owner_id, name_key)` 去重，作品域按 `(work_id, name_key)` 去重。
-3. 记录 `old_id → new_id` 映射，按映射重写 `knowledge_entry_tags.tag_id`，同一 `(entry_id, new_tag_id)` 冲突时保留一条。
-4. 删除旧表并重命名新表；重建两条部分唯一索引，以及 `(owner_id, scope, category, status)` 与 `(work_id, status)` 查询索引。
-5. 在作者域补齐系统预置标签（`is_system=true`），旧库已存在的同名标签只改分类不重复插入。
-6. 迁移前跑 dry-run，输出「旧标签数、作者域数、作品域数、作者域去重数、冲突关联数、系统标签缺口」，六项与迁移后核对。
+已按设计六步执行（M3c-5 T01 dry-run、T02 表重建，2026-12-03）：建 `knowledge_tags_new` → 旧 `global` 标签全部进作者域、命中系统词表的旧 `work` 标签合并进作者域、其余保留作品域，作者域按 `(owner_id, name_key)`、作品域按 `(work_id, name_key)` 去重 → 按 `old_id → new_id` 映射重写 `knowledge_entry_tags` → 重建两条部分唯一索引与查询索引 → 在作者域补齐系统预置标签 → dry-run 六项（旧标签数、作者域数、作品域数、作者域去重数、冲突关联数、系统标签缺口）与迁移后核对。迁移文件 `1762100000000-knowledge-tag-v2`；dry-run 脚本 `apps/api/scripts/knowledge-tag-dry-run.ts`，实测数字见[迁移 dry-run 报告](../04-功能交付档案/M3c-5-知识库增强/迁移dry-run报告.md)；逐步原文见快照 §4.2。
 
 > 【注意】旧作品库中不在系统词表的通用标签会保留在作品域，本期不做「提升到作者域」；该能力列入 P1，避免迁移时猜测语义。
 
-回滚：迁移前把旧表备份为 `knowledge_tags_backup_<date>`，回滚时按映射反向恢复；不回滚条目内容。
+回滚：迁移前把旧表备份为 `knowledge_tags_backup_<date>`，回滚时按映射反向恢复；不回滚条目内容。可执行 SQL 见 M3c-5 附件[迁移回滚脚本](../04-功能交付档案/M3c-5-知识库增强/迁移回滚.sql)。
 
 #### 4.3 合并与禁用
 
@@ -340,14 +337,7 @@
 
 #### 4.4 建议流水线
 
-```text
-触发（入库成功 / 手动重新建议 / 批量建议）
-  → 组装上下文（类型、标题、已有标签、原文截断、结构化摘要、允许词表）
-  → 规则层匹配（词典 + 同义词 + 类型先验）
-  → LLM 建议（可选，超时 8 秒，失败 fail-open）
-  → 解析合并（同名取最大置信度，已有标签剔除，建议 ≤8、候选 ≤3）
-  → 写入建议表（status=pending）或直接返回
-```
+流水线：触发（入库成功 / 手动重新建议 / 批量建议）→ 组装上下文（类型、标题、已有标签、原文截断、结构化摘要、允许词表）→ 规则层匹配（词典 + 同义词 + 类型先验）→ LLM 建议（可选，超时 8 秒，失败 fail-open）→ 解析合并（同名取最大置信度，已有标签剔除，建议 ≤8、候选 ≤3）→ 写入建议表（`status=pending`）或直接返回。
 
 | 触发 | 是否写建议表 | 是否自动写条目 |
 | --- | --- | --- |
@@ -356,6 +346,8 @@
 | 批量建议 | 是，按作业 | 否 |
 
 建议表字段：`id`、`entry_id`、`owner_id`、`name`、`slug`、`category`、`confidence`、`source`（`rule` / `llm` / `both`）、`reason`、`status`（`pending` / `accepted` / `ignored`）、`created_at`、`decided_at`。保留 30 天，过期清理。
+
+> 【已落地】M3c-5 T05–T07 交付（2026-12-03 至 12-05）：表 `knowledge_entry_tag_suggestions`（迁移 `1762100001000-knowledge-tag-suggestion`）；规则层长词优先（基础 0.85 + 分类先验）；LLM 层 8 秒超时 fail-open（`llm_dropped=true`）；`suggest` 与 `decide` 端点同一作者每分钟 10 次限流，超出 429。
 
 #### 4.5 接口增量
 
@@ -372,6 +364,8 @@
 
 契约变更：`knowledgeTagSchema` 增加 `slug`、`category`、`is_system`、`is_pinned`、`status`；`knowledgeEntrySummarySchema` 的 `tags` 仍为展示名数组，避免前端大改；建议接口新增独立 schema。
 
+> 【已落地】上表端点随 M3c-5 T03 / T04 / T07 交付，新字段全部可选；`KNOWLEDGE_TAG_V2` 关闭时旧端点行为不变，`merge`、`suggest`、`decide` 返回 503。T08 另补 `GET /api/v1/knowledge/tags/search`（分类分组 / 模糊搜索 / 使用次数，开关关闭 503），契约新增 `tagSearchQuery` / `TagSearchResult`。
+
 #### 4.6 交互与状态
 
 - **全局管理页**：标签列表按分类分组，支持搜索、置顶、合并（多选两个标签后「合并到…」）、禁用；系统标签带锁定标识。
@@ -379,12 +373,7 @@
 - **入库完成**：Toast 提示「有 N 个标签建议」，点击跳到详情建议区。
 - **批量**：多选条目后「建议标签」，作业完成后在管理页待处理区统一处理。
 
-状态机：
-
-```text
-idle → loading → result → deciding → idle
-                  ↘ error（保留原标签，可重试）
-```
+状态机：`idle → loading → result → deciding → idle`，失败进入 `error` 并保留原标签、可重试（图示见快照 §4.6）。前端 `tag-manager.tsx` 与 `tag-suggestion-panel.tsx` 随 M3c-5 T08 交付，入口受 `knowledge-tag-v2` 控制。
 
 #### 4.7 验收
 
@@ -402,31 +391,11 @@ idle → loading → result → deciding → idle
 
 #### 5.1 两阶段
 
-| 阶段 | 内容 | 依赖 | 归属 |
-| --- | --- | --- | --- |
-| B1（本期） | 手动勾选条目 → 注入包 → 任务上下文 → 【参考素材】 | 无推荐模块 | 知识库、AI 任务、编辑器 |
-| B2（后续） | 推荐候选与理由，采纳后进入同一注入包 | M-Rec-1、图谱一跳 | 工作台推荐 |
-
-B1 已满足方向稿的 P0-2 判据「选中 3 条生成，任务上下文含引用」，B2 只替换候选来源，不改注入契约。
+B1（手动勾选条目 → 注入包 → 任务上下文 → 【参考素材】）已随 M3c-5 T09 / T10 交付；B2（推荐候选与理由，采纳后进入同一注入包）只替换候选来源，不改注入契约，其后由 M-Rec-1 交付（T01–T08，2026-12-14，`RECOMMENDATION_V1` / 前端 `knowledge.recommend` 默认关，盘点 C-9），并于 2026-12-22 接入章节生成（盘点 §九）。阶段表见快照 §5.1。
 
 #### 5.2 注入包契约
 
-```ts
-interface KnowledgeInjectionRef {
-  entry_id: string;
-  title: string;
-  entry_type: string;
-  excerpt: string;      // 创建任务时的快照，≤400 字
-  source: 'manual' | 'recommend';
-  reason?: string;      // 推荐理由，手动为空
-}
-
-interface KnowledgeInjection {
-  refs: KnowledgeInjectionRef[];
-  total_chars: number;
-  dropped_entry_ids: string[];
-}
-```
+`KnowledgeInjectionRef`：`entry_id`、`title`、`entry_type`、`excerpt`（创建任务时的快照，≤400 字）、`source`（`'manual'` / `'recommend'`）、`reason?`（推荐理由，手动为空）；`KnowledgeInjection`：`refs: KnowledgeInjectionRef[]`、`total_chars`、`dropped_entry_ids: string[]`。接口原文见快照 §5.2；已落地契约字段 `knowledge_injection` / `knowledgePack` 见 M3c-5 02-技术方案。
 
 存放位置：`ai_tasks.input_summary.knowledge_injection`。`input_summary` 目前是 `record`，不改顶层契约；服务端在创建任务时校验并写入，processor 读取。
 
@@ -457,6 +426,8 @@ Prompt 中的位置：关系块之后、硬禁止之前。
 | `GET` | `/api/v1/works/:workId/knowledge/injection?entry_ids=a,b,c` | 返回解析后的 `KnowledgeInjection`，供生成前确认条展示 |
 | 无新增写接口 | — | 任务创建时由前端把 `knowledge_injection` 放进 `input_summary`，服务端校验 |
 
+> 【已落地】随 M3c-5 T09 / T10 交付（2026-12-03 / 12-06），T14 于 2026-12-08 补齐 processor 渲染【参考素材】与事件 meta（闭环 KNOWN-01）。`KNOWLEDGE_INJECTION` 关闭时生成链路不调 ContextPort、零查询，见[接口契约](../02-技术与架构/接口契约.md) §5.7.1 实现注记。
+
 #### 5.6 交互
 
 - 全局库列表、作品库列表、抽屉卡片增加「加入生成」；点击后写入本轮会话的已选列表。
@@ -477,6 +448,8 @@ Prompt 中的位置：关系块之后、硬禁止之前。
 ---
 
 ### 六、引用账本
+
+> 【已落地】随 M3c-5 T11–T13 交付（2026-12-03 / 12-06）：摘要 `ref_work_count` 仅在 >0 时输出；`references` 预检端点跨作者 / 不存在 404；前端 `knowledge-refs` 默认关（D18），关时卡片与详情不显示引用、删除不预检。收录与取消引用的交互流程、引用计数口径分别以[第五部](#part-b4-ref)、[第六部](#part-b5-count) 为准。
 
 #### 6.1 计数口径
 
@@ -537,15 +510,7 @@ Prompt 中的位置：关系块之后、硬禁止之前。
 
 #### 8.1 风险
 
-| 风险 | 影响 | 应对 |
-| --- | --- | --- |
-| 系统词表命中的跨库标签被合并 | 检索语义变化 | dry-run 列出将被合并的名字，人工确认后再执行 |
-| 旧作品库通用标签保留作品域 | 跨作品暂时不能共用 | 文档说明；「提升到作者域」列入 P1 |
-| 建议误标 | 脏标签 | 默认只建议不写入；采纳率与撤销率纳入度量 |
-| LLM 延迟或失败 | 打标不可用 | 8 秒超时、fail-open、规则兜底 |
-| 注入包膨胀 | 生成成本上升 | 8 条、4000 字上限；预算不足按来源降级 |
-| 计数查询慢 | 列表卡顿 | 只对当前页批量查询，`knowledge_work_refs(entry_id)` 已有索引 |
-| 契约 `.strict()` 变更 | 旧前端解析失败 | 新字段可选；发布时前后端同版本 |
+设计稿列出的七条风险（系统词表命中的跨库标签被合并、旧作品库通用标签保留作品域、建议误标、LLM 延迟或失败、注入包膨胀、计数查询慢、契约 `.strict()` 变更）的应对措施均已随 M3c-5 落地：dry-run 列出待合并名字、§4.2 注意事项、默认只建议不写入、8 秒超时 fail-open、8 条 / 4000 字上限、按页批量聚合、新字段可选。原表见快照 §8.1。
 
 #### 8.2 开放问题
 
@@ -562,104 +527,16 @@ Prompt 中的位置：关系块之后、硬禁止之前。
 
 ### 九、与现有文档的关系
 
-| 文档 | 关系 |
-| --- | --- |
-| [知识库强化方向](./知识库-卷B-强化与边界.md#part-b0-direction) | 本文承接其 §2.1–§2.3 的 P0 三项 |
-| [知识库标签系统设计](./知识库-卷D-标签与自动打标.md#part-d0-system) | 标签语义与分类的权威来源；本文修正其「库级实现」差异 |
-| [知识库自动打标流程与接口](./知识库-卷D-标签与自动打标.md#part-d2-flow) | 建议流水线与阈值的来源；本文统一到现有前缀与建议表 |
-| [工作台智能推荐 M-Rec-1 详细设计](./知识库-卷F-工作台智能推荐.md#part-f0-mrec1) | B2 的候选与打分来源 |
-| [推荐加入生成与子图注入对接](./知识库-卷F-工作台智能推荐.md#part-f4-extras) | 注入包与预算降级的来源 |
-| [知识库引用计数与协作预留](./知识库-卷B-强化与边界.md#part-b5-count) | 计数口径来源；409 表述以本文 §2.3 为准 |
-| [M3c-3 技术方案](../04-功能交付档案/M3c-3-知识库/02-技术方案.md) | 现行表结构与端点；落地时回写 |
+设计稿的七行文档关系表（承接[强化方向](./知识库-卷B-强化与边界.md#part-b0-direction) §2.1–§2.3；标签语义与打标流水线以[卷 D](./知识库-卷D-标签与自动打标.md#part-d0-system) 为权威；B2 候选来自 [M-Rec-1](./知识库-卷F-工作台智能推荐.md#part-f0-mrec1)；注入包与预算降级来自[推荐加入生成](./知识库-卷F-工作台智能推荐.md#part-f4-extras)；计数口径来自[第六部](./知识库-卷B-强化与边界.md#part-b5-count)；现行表结构与端点以 [M3c-3 技术方案](../04-功能交付档案/M3c-3-知识库/02-技术方案.md) 与 M3c-5 为准）已由本部开头的交付状态表与第一部 §六 取代，原表见快照 §9。
 
 ### 十、实施任务与门禁
 
-#### 10.1 任务总览
-
-```text
-T01 → T02 → { T03, T05, T09, T11 }
-T03 → T04
-T05 → T06 → T07 → T08
-T09 → T10
-T11 → T12 → T13
-{ T04, T08, T10, T13 } → T14
-```
-
-依赖原则：迁移先行；标签、注入、引用三条线在 T02 后可并行；T14 收口。
-
-| 车道 | 任务 | 估时（人日） | 并行说明 |
-| --- | --- | --- | --- |
-| L0 迁移 | T01 → T02 | 4.5 | 串行，T02 完成前不动线上表 |
-| L1 标签 | T03 → T04；T05 → T06 → T07 → T08 | 14 | T03 与 T05 可并行 |
-| L2 注入 | T09 → T10 | 4.5 | 与 L1 并行，只读条目 |
-| L3 引用 | T11 → T12 → T13 | 5 | 与 L1/L2 并行，纯查询 |
-| L4 收口 | T14 | 2.5 | 依赖 L1–L3 |
-
-合计约 **30.5 人日**；关键路径约 15 人日（`T01 → T02 → T03 → T07 → T08 → T14`）。
-
-#### 10.2 任务详情
-
-| 编号 | 任务 | 产出 | 估时 | 依赖 | 完成标准 |
-| --- | --- | --- | --- | --- | --- |
-| T01 | 迁移 dry-run | 统计脚本与报告 | 1 | 无 | 六项指标输出；备份表已建 |
-| T02 | 标签表重建 | 迁移、实体、索引 | 3.5 | T01 | 空库与存量库均可 up/down；两条部分唯一索引；回滚演练通过 |
-| T03 | 标签服务扩展 | 分域、分类、合并、禁用、搜索 | 2.5 | T02 | 作用域校验与合并事务正确；系统标签删除被拒 |
-| T04 | 标签契约与端点 | `knowledge.ts` 扩展、5 个端点 | 2 | T03 | 新字段可选；旧端点行为不变；`scope`/`work_id` 校验完整 |
-| T05 | 建议表与作业类型 | 表、实体、`tag_suggest` 作业 | 1.5 | T02 | 作业可入队、可查询；建议表按条目索引 |
-| T06 | 建议 provider | 规则、LLM、合并 | 2.5 | T05 | 词典长词优先；LLM 超时返回规则结果；建议 ≤8、候选 ≤3 |
-| T07 | 建议服务与端点 | suggest、decide、batch | 2.5 | T06 | 默认不写库；`apply_prefill` 只写 ≥0.8；采纳幂等 |
-| T08 | 标签管理页与建议 UI | 管理页、详情建议区 | 3 | T04、T07 | 分组、合并、禁用可用；建议 Chip 可采纳与忽略；空态可恢复 |
-| T09 | 注入契约与渲染 | 契约、任务校验、Prompt 块 | 2.5 | T02 | 8 条 / 4000 字上限；跨作者 404；预算降级不失败 |
-| T10 | 注入前端 | 加入生成、确认条 | 2 | T09 | 勾选 3 条可见确认条；超限提示；成功后清空 |
-| T11 | 引用计数查询 | 批量计数、摘要字段 | 1.5 | T02 | 与 `GROUP BY` 结果一致；列表无 N+1 |
-| T12 | 引用预检与删除流程 | `references` 端点、确认流程 | 1.5 | T11 | 删除前列出作品名；软删响应兜底一致 |
-| T13 | 引用展示 UI | 卡片、详情、抽屉、删除框 | 2 | T12 | 0 不显示；作品库显示「另有 N-1 处」 |
-| T14 | 集成回归与回写 | 用例、性能、文档 | 2.5 | T04、T08、T10、T13 | DoD K01–K10 通过；CI 全绿；文档回写完成 |
-
-#### 10.3 迁移 dry-run 清单
-
-迁移前必须在备份库执行，输出以下六项并与迁移后核对：
-
-| # | 检查 | 通过标准 |
-| --- | --- | --- |
-| 1 | 旧标签总数 | 与新表总数差异可解释 |
-| 2 | 作者域与作品域数量 | 全局标签全部进作者域；作品标签按词表规则分域，逐条可解释 |
-| 3 | 作者域去重数 | 只合并系统词表命中的同名标签；差异逐条可解释 |
-| 4 | `knowledge_entry_tags` 重写冲突数 | 冲突只来自同名标签合并；无孤立关联 |
-| 5 | 系统标签缺口 | 附录 A 的标签全部存在于作者域且 `is_system=true` |
-| 6 | 备份与回滚 | 备份表行数与旧表一致；回滚脚本可恢复 |
-
-#### 10.4 交付批次与门禁
-
-| 批次 | 内容 | 退出条件 |
-| --- | --- | --- |
-| B0 迁移与标签治理 | T01–T04 | 双域迁移可回滚；同域合并、跨域拒绝；标签分类、禁用通过 |
-| B1 自动打标 | T05–T08 | 建议 fail-open；采纳与忽略可统计；管理页可用 |
-| B2 生成前供给 | T09–T10 | 3 条注入可见【参考素材】；超限与预算降级正确 |
-| B3 引用账本 | T11–T13 | 计数与预检一致；删除与恢复流程闭环 |
-| B4 收口 | T14 | DoD 全通过；性能与契约回归；文档回写 |
-
-#### 10.5 DoD
-
-| 编号 | 验收点 |
-| --- | --- |
-| K01 | 标签迁移 dry-run 五项通过，备份表存在 |
-| K02 | 标签分域、分类、合并、禁用、重命名全部可用，跨域合并被拒，搜索无脏数据 |
-| K03 | 建议接口默认不写库；`apply_prefill` 阈值 0.8；LLM 失败仍返回规则建议 |
-| K04 | 建议采纳与忽略幂等；采纳率、撤销率可统计 |
-| K05 | 管理页可按分类分组、合并后源标签不再出现在选择器 |
-| K06 | 勾选 3 条生成，任务上下文含 3 条，Prompt 出现【参考素材】 |
-| K07 | 勾选超过 8 条有 dropped 提示；预算不足降级后任务仍成功 |
-| K08 | 列表与详情引用计数与数据库一致；0 引用不显示 |
-| K09 | 删除被引用条目时列出全部作品名；软删与恢复后计数正确 |
-| K10 | 契约、迁移记录与本文回写完成；`pnpm run ci` 全绿 |
+本节为设计内编号——任务 T01–T14 与依赖图、车道 L0–L4、约 30.5 人日（关键路径约 15 人日）、任务详情、迁移 dry-run 清单、交付批次 B0–B4、DoD K01–K10——**已整体执行完毕**：实际任务为 M3c-5 T01–T15（多出 T15 性能基线），2026-12-08 收口，逐项结果见 [03-任务规划](../04-功能交付档案/M3c-5-知识库增强/03-任务规划.md) 与 [README 状态变更](../04-功能交付档案/M3c-5-知识库增强/README.md)。依赖原则「迁移先行；标签、注入、引用三条线在 T02 后可并行；收口依赖三条线」原样成立。原表见快照 §10.1–§10.5。
 
 #### 10.6 实施前置
 
-- 评审通过 §三 的 9 条决策，尤其是标签作者级迁移。
-- 迁移前完成数据库备份与 dry-run，迁移与回滚脚本同批评审。
-- 增加开关 `knowledge.tag_v2` 与 `knowledge.injection`，灰度期间可回退；开关关闭时行为与当前一致。
-- 标签迁移与自动打标分开上线，避免一次变更同时影响数据与 AI 质量。
+- 原文要求新增开关 `knowledge.tag_v2` 与 `knowledge.injection`；**已落地形态**为环境变量 `KNOWLEDGE_TAG_V2`（前端 `knowledge-tag-v2`）与 `KNOWLEDGE_INJECTION`（前端 `knowledge-injection`），均默认关，登记在 `apps/api/src/config/env.ts` 与 `packages/contracts/src/runtime-flags.ts`。设计稿写法未采用。
+- 其余三条前置（评审通过 §三 的 9 条决策、迁移前完成备份与 dry-run、标签迁移与自动打标分开上线）已随 M3c-5 执行：评审见 §十一，dry-run 见 §4.2，标签表重建（T02，12-03）先于建议服务与管理页（T05–T08，12-03 至 12-06）落地，交付日期见 M3c-5 状态变更表。
 
 ---
 
@@ -684,7 +561,18 @@ T11 → T12 → T13
 
 ## 第三部　强化设计（P1/P2） {#part-b2-p1p2}
 
-> 源分册：`知识库强化设计-P1P2.md`（N2 并入；2026-12-21 合入 D-1 裁决回写 v0.2；快照 `_archive/knowledge-cluster/2026-12-21-n2-B/`）
+> 源分册：`知识库强化设计-P1P2.md`（N2 并入；2026-12-21 合入 D-1 裁决回写 v0.2；快照 `_archive/knowledge-cluster/2026-12-21-n2-B/知识库强化设计-P1P2.md`）
+
+> 【已落地】**R-4 交付压缩（2027-01-01）**：本部三项已随 W18（[PR #22](https://github.com/Leluo5/StoryForgeAI/pull/22)，T01–T07）于 2026-12-16 至 12-17 交付并收口，三开关默认关。正文改为「结论 + 证据链接」：设计结论、表字段、端点、阈值与验收判据逐字保留（§四 的 D-1 回写 v0.2 只存在于本卷，快照仍为 v0.1），任务估时与风险表改为链接。小节编号与标题未变。
+
+下表为 2027-01-01 对照台账的交付状态；「路线图」指[架构设计到上线-总体实施路线图](../03-规划与路线/架构设计到上线-总体实施路线图.md)，「盘点」指[未完成功能盘点](../03-规划与路线/未完成功能盘点-2026-12-18.md)。
+
+| 设计章节 | 交付状态 | 开关（默认关） | 证据 |
+| --- | --- | --- | --- |
+| §二 条目生命周期治理（W18 T01–T03） | 已落地：2026-12-17。合并建议（T01）、合并 / 撤销 / 失效引用清理（T02）、旧 `structured` 分批迁移（T03，手动触发、`dry_run` 默认 true） | `KNOWLEDGE_MERGE_SUGGESTIONS`（关闭 404） | 路线图 v2.8–v3.0；[数据库迁移记录](../07-上线与运维/数据库迁移记录.md) §4.7–§4.9（`1762800001000` / `1100` / `1200`）；`merge-similarity.ts` Dice ≥0.85、仅同类型 |
+| §三 列表可扫读与 `preview/flags`（W18 T04–T05） | 已落地：2026-12-16；50 条 / 页预览列表 P95 27.08ms（门禁 ≤300ms） | `KNOWLEDGE_PREVIEW` / 前端 `knowledge.preview` | 路线图 v2.7 / v3.2；`apps/api/src/knowledge/knowledge-preview.ts` 与 `knowledge-preview.perf.test.ts` |
+| §四 作品私有条目与可见性（W18 T06） | 已落地：2026-12-17；D-1 裁决 B 的正式模型见[第四部](#part-b3-boundary) | `KNOWLEDGE_WORK_PRIVATE`（关闭 404，入参被忽略） | 路线图 v3.1；迁移 `1762800001300-knowledge-entry-visibility`；D-1 落地 PR #89 / #90 / #93（盘点 §九、E-10） |
+| §五 任务与估时（W18 T01–T07） | 已落地：2026-12-17 收口（T07 三开关独立性与灰度矩阵） | 三开关互相独立 | 路线图 v3.2（`env.switches.test.ts` 4 例、`knowledge-grayscale.e2e-spec.ts` 4 例） |
 
 ### 一、总体约束
 
@@ -729,6 +617,8 @@ T11 → T12 → T13
 | POST | `/knowledge/entries/:id/merge/undo` | 撤销合并（30 天内） |
 | POST | `/knowledge/maintenance/cleanup-refs` | 清理失效引用 |
 
+> 【已落地】交付形态（路线图 v2.8–v3.0）：上表端点另有扫描入口 `POST /knowledge/merge-suggestions/scan`（`dry_run` 只算不写、重复扫描幂等、过期转 `expired`）；全部由 `KNOWLEDGE_MERGE_SUGGESTIONS` 控制，关闭态 404。相似度为标题归一 + 摘要字符二元组 Dice ≥0.85、仅同类型、较早条目为 target；撤销按快照表 `knowledge_merge_snapshots`（迁移 `1762800001200`）恢复来源，只回退本次迁移的行；`knowledge_jobs.kind` 增 `merge_scan`。
+
 #### 2.3 验收
 
 - 相似条目只生成建议，不自动合并；合并后引用与标签不丢。
@@ -762,6 +652,8 @@ visibility?: 'global' | 'work'
 
 `GET /knowledge/entries?scope=&type=&q=&density=` 返回 `items[]`，每项含 `preview` 与 `flags`；`GET /knowledge/entries/:id` 返回完整 `preview`。
 
+> 【已落地】交付形态（路线图 v2.7）：契约 `knowledge.ts` 增 `preview` / `flags` 可选字段、四值状态簇枚举与预览上限常量（单条 `lines` 至多 3 行）；`knowledge-preview.ts` 按 11 类条目计算预览行与状态簇；前端三档密度存本机 `kb.list.density`，切换不重新请求列表；`KNOWLEDGE_PREVIEW` 关闭时不输出新字段、旧行为不变。本节规格是现行口径——[卷 E 第五部](./知识库-卷E-展示与工作台入口.md#part-e3b-preview) 仍是合并前的单行 `preview ≤80 字` 旧稿，尚未回写。
+
 #### 3.4 验收
 
 - 11 类各有一条预览快照；空字段不显示空行。
@@ -783,6 +675,8 @@ visibility?: 'global' | 'work'
 - 索引：`(author_id, visibility)`、`(home_work_id, visibility)`。
 - `GET /knowledge/entries?scope=global|work&work_id=`；引用集走 `GET /works/:workId/knowledge/refs`；越权访问私有条目返回 404。
 
+> 【已落地】交付形态（路线图 v3.1）：`knowledge_entries` 增 `visibility` / `home_work_id` + CHECK + 两条索引，按 `library_scope='work'` 回填；`home_work_id` 外键 `ON DELETE SET NULL`（作品删除不静默丢条目）；切换端点 `PUT /knowledge/entries/:id/visibility`（`confirm` 必填、写 `audit_logs`、被引用时 409、幂等），由 `KNOWLEDGE_WORK_PRIVATE` 控制；创建私有与 `setVisibility`、全局列表 / 检索 / 统计 / 注入 / 引用按 `visibility='global'` 过滤。
+
 #### 4.3 验收
 
 - 私有条目不出现在全局列表与全局推荐；跨作品引用返回 403/404；私有条目不出现在「引用」页签。
@@ -792,27 +686,11 @@ visibility?: 'global' | 'work'
 
 ### 五、任务与估时
 
-| 编号 | 任务 | 切片 | 估时 |
-| --- | --- | --- | --- |
-| T01 | 合并建议表与相似度任务 | 生命周期 | 2 人日 |
-| T02 | 合并/撤销/失效引用清理 | 生命周期 | 2.5 人日 |
-| T03 | 旧 `structured` 分批迁移与 dry-run | 生命周期 | 2 人日 |
-| T04 | `preview/flags` 服务端计算与契约 | 可扫读 | 2.5 人日 |
-| T05 | 列表/详情渲染与三档密度 | 可扫读 | 2 人日 |
-| T06 | 可见性字段、权限与过滤 | 私有条目 | 2.5 人日 |
-| T07 | 测试、性能与灰度 | 全部 | 2 人日 |
-
-合计约 15.5 人日；生命周期与可扫读可并行，私有条目依赖授权链改造。
+设计内编号 T01–T07（生命周期 T01–T03、可扫读 T04–T05、私有条目 T06、测试与灰度 T07，合计约 15.5 人日）与 W18 实际切片一一对应，已全部交付，估时表见快照 §5；实际执行顺序为可扫读（12-16）→ 生命周期（12-17）→ 私有条目（12-17）→ 收口（12-17），见路线图 v2.7–v3.2。
 
 ### 六、风险与回滚
 
-| 风险 | 应对 |
-| --- | --- |
-| 误合并 | 只建议、需确认、30 天可撤销 |
-| 迁移丢字段 | dry-run + 备份 + 失败回退原文 |
-| 预览计算慢 | 服务端批量 + 缓存；P95 门禁 |
-| 私有条目泄漏 | 授权链 + 越权 404 + 推荐过滤 |
-| 回滚 | 三个开关独立关闭；迁移保留原文 |
+五条风险（误合并、迁移丢字段、预览计算慢、私有条目泄漏、回滚）的应对已随交付落地：只建议、需确认、30 天可撤销；`dry_run` + 备份 + 失败回退原文；服务端批量计算 + P95 门禁；授权链 + 越权 404 + 推荐过滤；**三个开关独立关闭**、迁移保留原文（开关独立性由 `env.switches.test.ts` 钉住）。原表见快照 §6。
 
 ---
 
