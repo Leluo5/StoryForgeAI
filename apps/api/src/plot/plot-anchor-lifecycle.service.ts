@@ -7,7 +7,7 @@ import {
   Optional,
   UnprocessableEntityException
 } from '@nestjs/common';
-import type { EntityManager } from 'typeorm';
+import type { EntityManager, QueryDeepPartialEntity } from 'typeorm';
 import { DataSource, In } from 'typeorm';
 import type {
   BatchPlotAnchorRequest,
@@ -69,6 +69,9 @@ function collectPids(node: unknown, out = new Set<string>()): Set<string> {
  *   段落恢复同 pid 自动回 active（写 validate 事件）；手工解除（manual_detach）不自动恢复。
  * - 重挂/解除只改锚点行 + 追加事件，不删行、不动正文。
  * - 章节保存后防抖 2 秒触发；失败只记日志，不回滚保存。
+ * - 不变量（TS-10）：锚点行只由 createAnchor 插入；本服务的所有回写都是 UPDATE——
+ *   校验路径按读到的 status / invalid_reason 条件更新，用户路径只更新仍存在的行；
+ *   不得用 save(anchor) 整实体回写，否则读到之后被硬删的行会被 upsert 复活。
  */
 @Injectable()
 export class PlotAnchorLifecycleService {
@@ -125,14 +128,19 @@ export class PlotAnchorLifecycleService {
     }
 
     const fromPid = anchor.paragraph_pid;
-    anchor.paragraph_pid = input.paragraph_pid;
-    anchor.excerpt = input.excerpt || anchor.excerpt;
-    anchor.status = 'active';
-    anchor.invalid_reason = null;
-    anchor.invalidated_at = null;
-    anchor.last_verified_at = new Date();
-    anchor.verified_chapter_version = chapter.version;
-    await manager.getRepository(PlotNodeTextAnchorEntity).save(anchor);
+    const patch = {
+      paragraph_pid: input.paragraph_pid,
+      excerpt: input.excerpt || anchor.excerpt,
+      status: 'active' as const,
+      invalid_reason: null,
+      invalidated_at: null,
+      last_verified_at: new Date(),
+      verified_chapter_version: chapter.version
+    };
+    if (!(await this.updateExistingAnchor(manager, anchor, patch))) {
+      throw new NotFoundException('关联段落不存在');
+    }
+    Object.assign(anchor, patch);
 
     const event = await this.appendEvent(manager, {
       anchor,
@@ -186,12 +194,17 @@ export class PlotAnchorLifecycleService {
       });
       return { anchor: item!, event: this.mapEvent(repaired) };
     }
-    anchor.status = 'invalid';
-    anchor.invalid_reason = 'manual_detach';
-    anchor.invalidated_at = new Date();
-    anchor.last_verified_at = new Date();
-    anchor.verified_chapter_version = chapter.version;
-    await manager.getRepository(PlotNodeTextAnchorEntity).save(anchor);
+    const patch = {
+      status: 'invalid' as const,
+      invalid_reason: 'manual_detach',
+      invalidated_at: new Date(),
+      last_verified_at: new Date(),
+      verified_chapter_version: chapter.version
+    };
+    if (!(await this.updateExistingAnchor(manager, anchor, patch))) {
+      throw new NotFoundException('关联段落不存在');
+    }
+    Object.assign(anchor, patch);
 
     const event = await this.appendEvent(manager, {
       anchor,
@@ -243,12 +256,18 @@ export class PlotAnchorLifecycleService {
           continue;
         }
         const chapter = await this.requireChapter(manager, workId, anchor.chapter_id);
-        anchor.status = 'invalid';
-        anchor.invalid_reason = 'manual_detach';
-        anchor.invalidated_at = new Date();
-        anchor.last_verified_at = new Date();
-        anchor.verified_chapter_version = chapter.version;
-        await manager.getRepository(PlotNodeTextAnchorEntity).save(anchor);
+        const patch = {
+          status: 'invalid' as const,
+          invalid_reason: 'manual_detach',
+          invalidated_at: new Date(),
+          last_verified_at: new Date(),
+          verified_chapter_version: chapter.version
+        };
+        if (!(await this.updateExistingAnchor(manager, anchor, patch))) {
+          skipped++;
+          continue;
+        }
+        Object.assign(anchor, patch);
         await this.appendEvent(manager, {
           anchor,
           action: 'detach',
@@ -283,14 +302,20 @@ export class PlotAnchorLifecycleService {
         continue;
       }
       const fromPid = anchor.paragraph_pid;
-      anchor.paragraph_pid = input.paragraph_pid;
-      anchor.excerpt = input.excerpt || anchor.excerpt;
-      anchor.status = 'active';
-      anchor.invalid_reason = null;
-      anchor.invalidated_at = null;
-      anchor.last_verified_at = new Date();
-      anchor.verified_chapter_version = chapter.version;
-      await manager.getRepository(PlotNodeTextAnchorEntity).save(anchor);
+      const patch = {
+        paragraph_pid: input.paragraph_pid,
+        excerpt: input.excerpt || anchor.excerpt,
+        status: 'active' as const,
+        invalid_reason: null,
+        invalidated_at: null,
+        last_verified_at: new Date(),
+        verified_chapter_version: chapter.version
+      };
+      if (!(await this.updateExistingAnchor(manager, anchor, patch))) {
+        skipped++;
+        continue;
+      }
+      Object.assign(anchor, patch);
       await this.appendEvent(manager, {
         anchor,
         action: 'rebind',
@@ -376,16 +401,21 @@ export class PlotAnchorLifecycleService {
     let restored = 0;
 
     for (const anchor of anchors) {
+      // 读到时的状态快照：回写只在该行仍是这个状态时生效（TS-10）
+      const expected = { status: anchor.status, invalid_reason: anchor.invalid_reason ?? null };
       const exists = pids.has(anchor.paragraph_pid);
       const isManualDetach = anchor.status === 'invalid' && anchor.invalid_reason === 'manual_detach';
 
       if (!exists && anchor.status === 'active') {
-        anchor.status = 'invalid';
-        anchor.invalid_reason = 'paragraph_missing';
-        anchor.invalidated_at = now;
-        anchor.last_verified_at = now;
-        anchor.verified_chapter_version = chapter.version;
-        await manager.getRepository(PlotNodeTextAnchorEntity).save(anchor);
+        const patch = {
+          status: 'invalid' as const,
+          invalid_reason: 'paragraph_missing',
+          invalidated_at: now,
+          last_verified_at: now,
+          verified_chapter_version: chapter.version
+        };
+        if (!(await this.conditionalUpdateAnchor(manager, anchor, expected, patch))) continue;
+        Object.assign(anchor, patch);
         await this.appendEvent(manager, {
           anchor,
           action: 'invalidate',
@@ -401,12 +431,15 @@ export class PlotAnchorLifecycleService {
       }
 
       if (exists && anchor.status === 'invalid' && !isManualDetach) {
-        anchor.status = 'active';
-        anchor.invalid_reason = null;
-        anchor.invalidated_at = null;
-        anchor.last_verified_at = now;
-        anchor.verified_chapter_version = chapter.version;
-        await manager.getRepository(PlotNodeTextAnchorEntity).save(anchor);
+        const patch = {
+          status: 'active' as const,
+          invalid_reason: null,
+          invalidated_at: null,
+          last_verified_at: now,
+          verified_chapter_version: chapter.version
+        };
+        if (!(await this.conditionalUpdateAnchor(manager, anchor, expected, patch))) continue;
+        Object.assign(anchor, patch);
         await this.appendEvent(manager, {
           anchor,
           action: 'validate',
@@ -422,9 +455,9 @@ export class PlotAnchorLifecycleService {
       }
 
       // 状态不变：仅刷新校验时间与版本（不写事件，避免每次保存刷屏）
-      anchor.last_verified_at = now;
-      anchor.verified_chapter_version = chapter.version;
-      await manager.getRepository(PlotNodeTextAnchorEntity).save(anchor);
+      const patch = { last_verified_at: now, verified_chapter_version: chapter.version };
+      await this.conditionalUpdateAnchor(manager, anchor, expected, patch);
+      Object.assign(anchor, patch);
     }
 
     if (changedNodes.length > 0) {
@@ -439,6 +472,51 @@ export class PlotAnchorLifecycleService {
       await this.health?.recomputeDerivedStatus(manager, workId, Array.from(new Set(changedNodes)));
     }
     return { chapter_id: chapter.id, checked: anchors.length, invalidated, restored };
+  }
+
+  /**
+   * 用户路径（重挂 / 解除 / 批量）：只更新仍存在的行，不做状态 CAS——作者的解除 / 重挂意图
+   * 应胜过并发的后台校验。读到行之后、回写之前若行已被硬删，返回 false（调用方按 404 或 skipped 处理）。
+   */
+  private async updateExistingAnchor(
+    manager: EntityManager,
+    anchor: PlotNodeTextAnchorEntity,
+    patch: QueryDeepPartialEntity<PlotNodeTextAnchorEntity>
+  ): Promise<boolean> {
+    const result = await manager
+      .getRepository(PlotNodeTextAnchorEntity)
+      .update({ id: anchor.id, work_id: anchor.work_id }, patch);
+    return (result.affected ?? 0) > 0;
+  }
+
+  /**
+   * 校验路径的条件更新（TS-10）：校验读到的是某一时刻的快照，回写时该行必须仍是读到的
+   * status / invalid_reason 才生效；行已删除或已被并发改写（手工解除、重挂）则放弃，不写事件。
+   * 只 UPDATE，不像 save 那样 upsert 复活已删除的行。
+   */
+  private async conditionalUpdateAnchor(
+    manager: EntityManager,
+    anchor: Pick<PlotNodeTextAnchorEntity, 'id' | 'work_id'>,
+    expected: Pick<PlotNodeTextAnchorEntity, 'status' | 'invalid_reason'>,
+    patch: QueryDeepPartialEntity<PlotNodeTextAnchorEntity>
+  ): Promise<boolean> {
+    const query = manager
+      .getRepository(PlotNodeTextAnchorEntity)
+      .createQueryBuilder()
+      .update()
+      .set(patch)
+      .where('id = :id AND work_id = :workId AND status = :status', {
+        id: anchor.id,
+        workId: anchor.work_id,
+        status: expected.status
+      });
+    if (expected.invalid_reason === null) {
+      query.andWhere('invalid_reason IS NULL');
+    } else {
+      query.andWhere('invalid_reason = :reason', { reason: expected.invalid_reason });
+    }
+    const result = await query.execute();
+    return (result.affected ?? 0) > 0;
   }
 
   private async appendEvent(
