@@ -26,8 +26,10 @@ import {
   type CharacterViewCreateInput
 } from './character-state';
 import { autoCharacterLayout, characterLayoutBounds, clampCharacterPosition } from './character-layout';
+import { computeCharacterGraphLayout } from './character-graph-layout';
 import {
   DEFAULT_FOCUS_HOPS,
+  groupCharacterRelations,
   resolveEgoIds,
   type CharacterFocusHops
 } from './character-graph';
@@ -981,6 +983,40 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
     void store.saveLayout(updates);
   }, [store]);
 
+  // M2：自动布局——可见节点 + 聚合无向对交给 d3-force，结果走既有布局保存路径
+  // （store.saveLayout 内部钳制坐标并置 arranged；失败时它已 setError，这里只补提示）
+  const [autoLayoutBusy, setAutoLayoutBusy] = useState(false);
+  const [autoLayoutNotice, setAutoLayoutNotice] = useState('');
+
+  const handleAutoLayout = useCallback(async () => {
+    if (!store.board || autoLayoutBusy) return;
+    const visibleIds = filtered.map((character) => character.id);
+    if (visibleIds.length === 0) {
+      setAutoLayoutNotice('当前没有可见角色，无需布局');
+      return;
+    }
+    setAutoLayoutBusy(true);
+    try {
+      const startedAt = performance.now();
+      const layout = computeCharacterGraphLayout({
+        ids: visibleIds,
+        edges: groupCharacterRelations(store.board.relations, new Set<string>(visibleIds))
+      });
+      const updates: CharacterPositionUpdate[] = [...layout.entries()].map(([character_id, point]) => ({
+        character_id,
+        x: point.x,
+        y: point.y
+      }));
+      const saved = await store.saveLayout(updates);
+      const elapsed = Math.max(1, Math.round(performance.now() - startedAt));
+      setAutoLayoutNotice(saved
+        ? `已为 ${updates.length} 个可见角色自动布局并保存（${elapsed} ms）`
+        : '自动布局已生成，但保存失败，请重试');
+    } finally {
+      setAutoLayoutBusy(false);
+    }
+  }, [autoLayoutBusy, filtered, store]);
+
   const handleOpenCharacter = useCallback((characterId: string) => {
     // T34 仅占位：选中由 store 承担，详情面板留给 T35
     handleSelectCharacter(characterId);
@@ -1014,6 +1050,11 @@ function CharacterBoard(props: CharacterBoardProps): JSX.Element {
         onZoomOut={() => handleZoom(-1)}
         onFit={handleFit}
         onReset={handleReset}
+        autoLayout={{
+          busy: autoLayoutBusy,
+          notice: autoLayoutNotice,
+          onRun: () => void handleAutoLayout()
+        }}
         keyword={store.filters.keyword ?? ''}
         onKeyword={handleKeyword}
         filters={store.filters}
