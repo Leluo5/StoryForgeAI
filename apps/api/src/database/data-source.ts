@@ -194,6 +194,7 @@ import { AiModelBindings1762800004200 } from './migrations/1762800004200-ai-mode
 import { ModelConnectionEntity } from './model-connection.entity';
 import { AiModelConnections1762800004300 } from './migrations/1762800004300-ai-model-connections';
 import { AgentTaskWindow1762800004400 } from './migrations/1762800004400-agent-task-window';
+import { CollabRetentionIndexes1762800004500 } from './migrations/1762800004500-collab-retention-indexes';
 
 export function createDataSource(
   // 优先读 process.env：env 单例在模块 import 时求值并缓存，测试进程（singleFork）里
@@ -399,7 +400,8 @@ export function createDataSource(
       AiTaskRetentionIndexes1762800004100,
       AiModelBindings1762800004200,
       AiModelConnections1762800004300,
-      AgentTaskWindow1762800004400
+      AgentTaskWindow1762800004400,
+      CollabRetentionIndexes1762800004500
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

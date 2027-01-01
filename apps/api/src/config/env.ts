@@ -537,6 +537,35 @@ const envSchema = z.object({
   COLLAB_HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
   COLLAB_MAX_CITATIONS: z.coerce.number().int().positive().default(8),
   COLLAB_ARCHIVE_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
+  // ── 协作保留期清理（07 协作与治理批次 4 · T4.2，D-7=A；入口 `pnpm --filter @storyforge/api cleanup:collab`） ──
+  // 三个保留天数：0 = 关闭该类清理（不删，审计仍记录本次未清理）；负数 / 小数启动失败。默认 365 / 90 / 30。
+  // 空字符串回落默认（与 AI_TASK_QUEUE_CONCURRENCY 同写法）：避免 `KEY=` 被 coerce 成 0 而静默关闭清理。
+  COLLAB_AUDIT_RETENTION_DAYS: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().min(0).default(365)
+  ),
+  COLLAB_NOTIFICATION_RETENTION_DAYS: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().min(0).default(90)
+  ),
+  COLLAB_NOTIFICATION_READ_RETENTION_DAYS: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().min(0).default(30)
+  ),
+  // 每章保留的最近版本快照数（手动与回滚快照、当前版本、进行中修订集的快照永不清理，不占此配额）。
+  COLLAB_VERSION_SNAPSHOT_KEEP: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().min(0).default(50)
+  ),
+  // 分批删除的批大小与单次运行上限（与 AI_RETENTION_* 同口径）；单次上限 0 = 本次不删。
+  COLLAB_RETENTION_BATCH_SIZE: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().min(1).default(5000)
+  ),
+  COLLAB_RETENTION_PER_RUN_LIMIT: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().min(0).default(100_000)
+  ),
   // ── 模型配置中心 P1b（cURL 模板凭据加密） ──
   // 只从 env 读取，Base64 编码的 32 字节密钥；缺失时 cURL 导入/调用 fail-closed
   // （普通模型目录/绑定与其他 Provider 不受影响），生产须由部署者显式注入。
