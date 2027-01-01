@@ -67,4 +67,31 @@ test.describe('W28 功能设置页', () => {
     await expect(page).toHaveURL(/\/settings$/);
     await expect(page.getByRole('heading', { name: '基础可调（7）' })).toBeVisible();
   });
+
+  // R-2：实验功能分组由 settings.experimental 门禁（服务端未下发时回落本机值）；
+  // 切换即时写本机 localStorage，不走「保存更改」流程
+  test('实验功能分组：开关开启时可自助切换纯前端能力并恢复默认', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('settings.experimental', '1');
+    });
+    await login(page);
+    await page.goto('/settings');
+
+    const section = page.getByRole('region', { name: '实验功能（23）' });
+    await expect(section).toBeVisible();
+    await expect(section.getByRole('article')).toHaveCount(23);
+
+    const card = section.getByRole('article', { name: '多页签编辑' });
+    const toggle = card.getByRole('checkbox', { name: '多页签编辑' });
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    expect(await page.evaluate(() => window.localStorage.getItem('editor.multiTab'))).toBe('1');
+    // 即时写入：没有产生未保存修改
+    await expect(page.getByRole('button', { name: '保存更改' })).toBeDisabled();
+
+    await card.getByRole('button', { name: '恢复默认' }).click();
+    await expect(toggle).not.toBeChecked();
+    expect(await page.evaluate(() => window.localStorage.getItem('editor.multiTab'))).toBeNull();
+  });
 });
