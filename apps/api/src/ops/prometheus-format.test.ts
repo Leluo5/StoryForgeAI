@@ -22,7 +22,21 @@ const metrics: OpsMetrics = {
     'knowledge-jobs': { waiting: 0, active: 0, delayed: 0, failed: 0, completed: 0 }
   },
   tasks: { window_hours: 24, finished: 4, failed: 1, failure_rate: 0.25, generation_p95_ms: 2000, generation_samples: 3 },
-  sse: { open: 2, opened: 5, closed: 3 }
+  sse: { open: 2, opened: 5, closed: 3 },
+  collab: {
+    window_started_at: '2026-12-30T00:00:00.000Z',
+    conflict_409: 2,
+    saves_since_start: 3,
+    conflict_rate: 0.6667,
+    saves_24h: 4,
+    audit_daily: [
+      { day: '2026-12-30', count: 1 },
+      { day: '2026-12-31', count: 2 }
+    ],
+    notifications_unread: 5,
+    runtime_flag_warnings: 1,
+    errors: []
+  }
 };
 
 /** 逐行断言包含 / 不包含；失败信息带出具体是哪一行 */
@@ -48,9 +62,67 @@ describe('renderPrometheusText', () => {
       '# TYPE storyforge_sse_connections_opened_total counter\n',
       'storyforge_sse_connections_open 2\n',
       'storyforge_sse_connections_opened_total 5\n',
-      'storyforge_sse_connections_closed_total 3\n'
+      'storyforge_sse_connections_closed_total 3\n',
+      '# TYPE storyforge_collab_save_conflicts_total counter\n',
+      'storyforge_collab_save_conflicts_total 2\n',
+      '# TYPE storyforge_collab_saves gauge\n',
+      'storyforge_collab_saves{window="process"} 3\n',
+      'storyforge_collab_saves{window="24h"} 4\n',
+      '# TYPE storyforge_collab_save_conflict_rate gauge\n',
+      'storyforge_collab_save_conflict_rate{window="process"} 0.6667\n',
+      '# TYPE storyforge_collab_audit_events gauge\n',
+      'storyforge_collab_audit_events{day="2026-12-30"} 1\n',
+      'storyforge_collab_audit_events{day="2026-12-31"} 2\n',
+      '# TYPE storyforge_collab_notifications_unread gauge\n',
+      'storyforge_collab_notifications_unread 5\n',
+      'storyforge_collab_runtime_flag_warnings 1\n'
     ], ['storyforge_metrics_source_error']);
     expect(renderPrometheusText({ metrics, http }).endsWith('\n')).toBe(true);
+  });
+
+  // 07 T5.1：同一指标族下 window="process" / window="24h" 两个样本只出一组 HELP / TYPE（重复 HELP 会让抓取失败）
+  it('collab：两个 window 的 saves 共用一组 HELP / TYPE，不重复输出', () => {
+    const text = renderPrometheusText({ metrics, http });
+    expect(text.match(/# HELP storyforge_collab_saves /g)).toHaveLength(1);
+    expect(text.match(/# TYPE storyforge_collab_saves /g)).toHaveLength(1);
+  });
+
+  it('collab 来源错误：失败来源的序列省略并标 metrics_source_error，其余 collab 序列照常；分母缺失时比率一并省略', () => {
+    const text = renderPrometheusText({
+      metrics: {
+        ...metrics,
+        collab: {
+          ...metrics.collab,
+          saves_since_start: null,
+          conflict_rate: null,
+          saves_24h: null,
+          audit_daily: null,
+          errors: ['collab:saves', 'collab:audit_daily']
+        }
+      },
+      http
+    });
+    expectLines(text, [
+      'storyforge_metrics_source_error{source="collab:saves"} 1\n',
+      'storyforge_metrics_source_error{source="collab:audit_daily"} 1\n',
+      'storyforge_collab_save_conflicts_total 2\n',
+      'storyforge_collab_notifications_unread 5\n'
+    ], ['storyforge_collab_saves', 'storyforge_collab_save_conflict_rate', 'storyforge_collab_audit_events']);
+  });
+
+  it('collab 比率：分母为 0 时 conflict_rate 省略，保存数 0 照常输出（0 是观测值，不是缺数据）', () => {
+    const text = renderPrometheusText({
+      metrics: {
+        ...metrics,
+        collab: { ...metrics.collab, conflict_409: 0, saves_since_start: 0, conflict_rate: null, saves_24h: 0 }
+      },
+      http: { requests: [], durations: [] }
+    });
+    expectLines(
+      text,
+      ['storyforge_collab_save_conflicts_total 0\n', 'storyforge_collab_saves{window="process"} 0\n', 'storyforge_collab_saves{window="24h"} 0\n'],
+      ['storyforge_collab_save_conflict_rate']
+    );
   });
 
   it('HTTP：计数器带状态码标签；直方图输出累计桶 / +Inf / _sum / _count；只计数路由不进直方图', () => {

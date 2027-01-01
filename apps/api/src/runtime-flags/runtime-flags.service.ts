@@ -93,35 +93,55 @@ export class RuntimeFlagsService implements OnModuleInit {
 
   /** GET /runtime-flags/effective（§3.3）：当前作者上下文的生效快照 + 告警 */
   async getEffective(authorId: string): Promise<RuntimeFlagsEffective> {
-    const context: RuntimeFlagContext = { authorId };
     const generatedAt = new Date().toISOString();
+    const effective = await this.resolveEffective({ authorId });
+    return {
+      enabled: effective.enabled,
+      version: effective.version,
+      generated_at: generatedAt,
+      forced_env: effective.forcedEnv,
+      flags: effective.built.flags,
+      warnings: effective.built.warnings
+    };
+  }
+
+  /**
+   * 运维指标用（07 T5.1 `collab.runtime_flag_warnings`）：系统视角的 effective 告警数。
+   * 不带作者 / 作品上下文——作者级与作品级覆盖不参与解析，只反映全局覆盖、非法行与 force-env。
+   * 关闭态不查库，与 getEffective 关闭态同值：只剩 env 派生的提示性告警（敏感开关开启、无前端开关的能力键开启）。
+   * 与 getEffective 走同一构建函数，告警口径不另起一套。
+   */
+  async countWarningsForSystem(): Promise<number> {
+    return (await this.resolveEffective({})).built.warnings.length;
+  }
+
+  /** effective 的公共部分：关闭态不查库、不建快照；开启态取当前快照（读失败由快照层降级，不抛到业务） */
+  private async resolveEffective(context: RuntimeFlagContext): Promise<{
+    enabled: boolean;
+    version: number;
+    forcedEnv: boolean;
+    built: ReturnType<typeof buildEffectiveFlags>;
+  }> {
     if (!env.RUNTIME_FLAGS_ENABLED) {
-      // 关闭态与改造前一致：不查库、不建快照，flags 全部等于 env
-      const built = buildEffectiveFlags(this.emptySnapshot(this.version), context, {
-        envReading: (flagKey) => this.readEnvFlag(flagKey),
-        forcedEnv: false
-      });
       return {
         enabled: false,
         version: this.version,
-        generated_at: generatedAt,
-        forced_env: false,
-        flags: built.flags,
-        warnings: built.warnings
+        forcedEnv: false,
+        built: buildEffectiveFlags(this.emptySnapshot(this.version), context, {
+          envReading: (flagKey) => this.readEnvFlag(flagKey),
+          forcedEnv: false
+        })
       };
     }
     const snapshot = await this.currentSnapshot();
-    const built = buildEffectiveFlags(snapshot, context, {
-      envReading: (flagKey) => this.readEnvFlag(flagKey),
-      forcedEnv: this.forcedEnv
-    });
     return {
       enabled: true,
       version: snapshot.version,
-      generated_at: generatedAt,
-      forced_env: this.forcedEnv,
-      flags: built.flags,
-      warnings: built.warnings
+      forcedEnv: this.forcedEnv,
+      built: buildEffectiveFlags(snapshot, context, {
+        envReading: (flagKey) => this.readEnvFlag(flagKey),
+        forcedEnv: this.forcedEnv
+      })
     };
   }
 

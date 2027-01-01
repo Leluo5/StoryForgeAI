@@ -56,6 +56,11 @@ function optionalFamily(
   builder.family(name, type, help, value === null ? [] : [sample(name, pairs, value)]);
 }
 
+/** 单样本：值为 null 时返回空数组——用于同一指标族下多个标签值各自可省略的场景 */
+function optionalSample(name: string, pairs: readonly LabelPair[], value: number | null): string[] {
+  return value === null ? [] : [sample(name, pairs, value)];
+}
+
 function renderQueue(metrics: OpsMetrics, builder: TextBuilder, sourceErrors: string[]): void {
   const samples: string[] = [];
   for (const [queue, value] of Object.entries(metrics.queue)) {
@@ -102,6 +107,61 @@ function renderSse(metrics: OpsMetrics, builder: TextBuilder): void {
   optionalFamily(builder, `${PREFIX}_sse_connections_open`, 'gauge', '当前打开的 SSE 连接数（进程内）。', [], metrics.sse.open);
   optionalFamily(builder, `${PREFIX}_sse_connections_opened_total`, 'counter', '进程启动以来建立的 SSE 连接数。', [], metrics.sse.opened);
   optionalFamily(builder, `${PREFIX}_sse_connections_closed_total`, 'counter', '进程启动以来关闭的 SSE 连接数。', [], metrics.sse.closed);
+}
+
+// 07 T5.1 · 协作治理指标。collab.errors 已是 metrics_source_error 的 source 取值（collab:<指标>），
+// 直接并入来源错误列表；对应的序列按各字段是否为 null 省略。
+function renderCollab(metrics: OpsMetrics, builder: TextBuilder, sourceErrors: string[]): void {
+  const collab = metrics.collab;
+  sourceErrors.push(...collab.errors);
+  const process: LabelPair = ['window', 'process'];
+  builder.family(
+    `${PREFIX}_collab_save_conflicts_total`,
+    'counter',
+    '进程启动以来保存接口返回 409 的次数；重启归零。近 24h 的比率由记录规则 storyforge:collab_conflict_rate_24h 计算。',
+    [sample(`${PREFIX}_collab_save_conflicts_total`, [], collab.conflict_409)]
+  );
+  builder.family(
+    `${PREFIX}_collab_saves`,
+    'gauge',
+    'chapter_changes 新增行数；window="process" 为进程启动至今（与冲突计数同窗），window="24h" 为近 24 小时。',
+    [
+      ...optionalSample(`${PREFIX}_collab_saves`, [['window', 'process']], collab.saves_since_start),
+      ...optionalSample(`${PREFIX}_collab_saves`, [['window', '24h']], collab.saves_24h)
+    ]
+  );
+  optionalFamily(
+    builder,
+    `${PREFIX}_collab_save_conflict_rate`,
+    'gauge',
+    '进程启动至今的保存冲突率（409 / chapter_changes 新增行数）；分母为 0 或读取失败时省略。',
+    [process],
+    collab.conflict_rate
+  );
+  builder.family(
+    `${PREFIX}_collab_audit_events`,
+    'gauge',
+    'audit_logs 近 7 个 UTC 日（含当日）的新增行数，按日补零。',
+    (collab.audit_daily ?? []).map((bucket) =>
+      sample(`${PREFIX}_collab_audit_events`, [['day', bucket.day]], bucket.count)
+    )
+  );
+  optionalFamily(
+    builder,
+    `${PREFIX}_collab_notifications_unread`,
+    'gauge',
+    'notifications 未读总数（read_at 为空）。',
+    [],
+    collab.notifications_unread
+  );
+  optionalFamily(
+    builder,
+    `${PREFIX}_collab_runtime_flag_warnings`,
+    'gauge',
+    '运行态开关系统视角告警数（与 GET /api/v1/runtime-flags/effective 同一构建函数，不带作者上下文）；含 env 派生的提示性告警，总开关关闭时也非零。',
+    [],
+    collab.runtime_flag_warnings
+  );
 }
 
 function renderHttp(http: HttpMetricsSnapshot, builder: TextBuilder): void {
@@ -151,6 +211,7 @@ export function renderPrometheusText(input: PrometheusRenderInput): string {
   renderQueue(input.metrics, builder, sourceErrors);
   renderTasks(input.metrics, builder, sourceErrors);
   renderSse(input.metrics, builder);
+  renderCollab(input.metrics, builder, sourceErrors);
   renderHttp(input.http, builder);
   builder.family(
     `${PREFIX}_metrics_source_error`,

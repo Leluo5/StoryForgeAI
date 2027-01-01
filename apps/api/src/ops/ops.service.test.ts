@@ -9,6 +9,8 @@ import { env } from '../config/env';
 import { OpsService } from './ops.service';
 
 const SSE_STUB = { stats: () => ({ open: 2, opened: 5, closed: 3 }) };
+/** 07 T5.1：collab 段 runtime_flag_warnings 的来源替身；该段的口径与降级用例见同批 test PR */
+const FLAGS_STUB = { countWarningsForSystem: async () => 0 };
 
 describe('OpsService（真实 PostgreSQL + Redis）', () => {
   let fixture: WritingFixture;
@@ -16,7 +18,7 @@ describe('OpsService（真实 PostgreSQL + Redis）', () => {
 
   beforeEach(async () => {
     fixture = await createWritingFixture();
-    service = new OpsService(fixture.dataSource, SSE_STUB as never);
+    service = new OpsService(fixture.dataSource, SSE_STUB as never, FLAGS_STUB as never);
   });
 
   afterEach(async () => {
@@ -110,7 +112,8 @@ describe('OpsService（真实 PostgreSQL + Redis）', () => {
           throw new Error('relation "ai_tasks" does not exist');
         }
       } as unknown as DataSource,
-      SSE_STUB as never
+      SSE_STUB as never,
+      FLAGS_STUB as never
     );
     const metrics = await broken.metrics();
     expect(metrics.tasks).toEqual({
