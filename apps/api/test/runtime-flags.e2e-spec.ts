@@ -154,6 +154,40 @@ describe('runtime-flags endpoints (real PostgreSQL)', () => {
       .expect(403);
   });
 
+  it('会话响应 runtime_flags_owner：owner 为 true、非 owner 为 false、关闭态恒 false（T3.1 / T3.4）', async () => {
+    const { env } = await import('../src/config/env');
+    const sessionOf = (client: Client) =>
+      request(app.getHttpServer()).get('/api/v1/auth/session').set('Cookie', [client.cookie, client.csrf]);
+
+    // 开启态：名单成员 true，其他作者 false
+    const ownerSession = await sessionOf(owner).expect(200);
+    expect(ownerSession.body.data.runtime_flags_owner).toBe(true);
+    const otherSession = await sessionOf(other).expect(200);
+    expect(otherSession.body.data.runtime_flags_owner).toBe(false);
+
+    // 登录 / 登录或注册的响应与 /auth/session 同口径（新账号不在名单内）
+    const registered = await request(app.getHttpServer())
+      .post('/api/v1/auth/login-or-register')
+      .send({ email: `runtime-flags-fresh-${randomUUID()}@example.com`, password: 'correct horse' })
+      .expect(200);
+    expect(registered.body.data.runtime_flags_owner).toBe(false);
+
+    // 关闭态：owner 会话也回 false（前端据此零请求）；
+    // 非 owner 访问受守卫端点先被 Guard 挡成 403（Guard 先于 handler 的 404 判定——记录现状，不改变语义）
+    env.RUNTIME_FLAGS_ENABLED = false;
+    try {
+      const closedOwner = await sessionOf(owner).expect(200);
+      expect(closedOwner.body.data.runtime_flags_owner).toBe(false);
+      const forbidden = await request(app.getHttpServer())
+        .get('/api/v1/runtime-flags/ledger')
+        .set('Cookie', [other.cookie, other.csrf])
+        .expect(403);
+      expect(forbidden.body.error.details.code).toBe('RUNTIME_FLAG_FORBIDDEN');
+    } finally {
+      env.RUNTIME_FLAGS_ENABLED = true;
+    }
+  });
+
   it('试点闭环：PUT 后不重启直接 200，吊销后 404 + PLOT_FORESHADOW_DISABLED', async () => {
     const before = await listForeshadows(owner).expect(404);
     expect(before.body.error.details.code).toBe('PLOT_FORESHADOW_DISABLED');

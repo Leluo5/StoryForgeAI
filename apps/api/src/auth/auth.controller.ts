@@ -1,9 +1,10 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Post, Req, Res, UnprocessableEntityException, UseGuards } from '@nestjs/common';
-import { loginRequestSchema, type SessionResponse } from '@storyforge/contracts';
+import { loginRequestSchema, type Author, type SessionResponse } from '@storyforge/contracts';
 import type { CookieOptions, Response } from 'express';
 import type Redis from 'ioredis';
 import { env } from '../config/env';
 import { ok, type AuthenticatedRequest, type RequestWithId, type SuccessEnvelope } from '../common/http';
+import { canManageRuntimeFlags } from '../runtime-flags/runtime-flags-owner';
 import { CSRF_COOKIE, SESSION_COOKIE } from './auth.constants';
 import {
   AUTH_RATE_LIMIT_CONFIG,
@@ -57,7 +58,7 @@ export class AuthController {
     const maxAge = env.SESSION_TTL_SECONDS * 1000;
     response.cookie(SESSION_COOKIE, result.sessionToken, { ...cookieOptions(true), maxAge });
     response.cookie(CSRF_COOKIE, result.csrfToken, { ...cookieOptions(false), maxAge });
-    return ok(request, { author: result.author, csrf_token: result.csrfToken });
+    return ok(request, this.sessionPayload(result.author, result.csrfToken));
   }
 
   @Post('login-or-register')
@@ -82,7 +83,7 @@ export class AuthController {
     const maxAge = env.SESSION_TTL_SECONDS * 1000;
     response.cookie(SESSION_COOKIE, result.sessionToken, { ...cookieOptions(true), maxAge });
     response.cookie(CSRF_COOKIE, result.csrfToken, { ...cookieOptions(false), maxAge });
-    return ok(request, { author: result.author, csrf_token: result.csrfToken, created: result.created });
+    return ok(request, { ...this.sessionPayload(result.author, result.csrfToken), created: result.created });
   }
 
   @Get('session')
@@ -102,7 +103,7 @@ export class AuthController {
         maxAge: env.SESSION_TTL_SECONDS * 1000
       });
     }
-    return ok(request, { author: request.author, csrf_token: csrfToken });
+    return ok(request, this.sessionPayload(request.author, csrfToken));
   }
 
   @Post('logout')
@@ -119,6 +120,11 @@ export class AuthController {
     response.clearCookie(SESSION_COOKIE, cookieOptions(true));
     response.clearCookie(CSRF_COOKIE, cookieOptions(false));
     return ok(request, { logged_out: true });
+  }
+
+  /** 会话响应统一出口：runtime_flags_owner 供前端判定是否渲染运行态开关台账（关闭态恒 false，非 owner 零请求） */
+  private sessionPayload(author: Author, csrfToken: string): SessionResponse {
+    return { author, csrf_token: csrfToken, runtime_flags_owner: canManageRuntimeFlags(author.id) };
   }
 
   private async limitByIp(
