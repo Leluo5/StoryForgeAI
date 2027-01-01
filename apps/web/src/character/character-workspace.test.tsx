@@ -468,11 +468,14 @@ describe('CharacterWorkspace · 实时更新（卷 S3 前端落地）', () => {
         [jia, yi, bing],
         [makeRelation(1, jia.id, yi.id), makeRelation(2, yi.id, bing.id)]
       ));
-    renderRealtime(makeClient({ getBoard }));
+    const view = renderRealtime(makeClient({ getBoard }));
 
     await userEvent.click(await screen.findByRole('button', { name: /^甲，/ }));
     await userEvent.click(screen.getByRole('button', { name: '以选中为中心' }));
 
+    // online 补齐只在轮询通道已建立时触发（transportRef 非 polling 时 handleOnline 静默跳过）；
+    // 等轮询标记渲染出来再派发，避免 TS-09 式竞态（甲按钮出现 ≠ 建连副作用已 flush）
+    await waitFor(() => expect(view.container.querySelector('[data-realtime-transport="polling"]')).not.toBeNull());
     act(() => { window.dispatchEvent(new Event('online')); });
     await screen.findByRole('button', { name: /^丙，/ });
     expect(screen.getByRole('button', { name: /^丙，/ }).getAttribute('data-character-dimmed')).toBe('true');
@@ -495,6 +498,9 @@ describe('CharacterWorkspace · 实时更新（卷 S3 前端落地）', () => {
     // 单条关系不聚合
     expect(view.container.querySelector('[data-character-edge-group]')).toBeNull();
 
+    // online 补齐只在轮询通道已建立时触发（transportRef 非 polling 时 handleOnline 静默跳过）；
+    // 甲按钮出现 ≠ 建连副作用已 flush，先等轮询标记再派发（TS-09）
+    await waitFor(() => expect(view.container.querySelector('[data-realtime-transport="polling"]')).not.toBeNull());
     act(() => { window.dispatchEvent(new Event('online')); });
     await waitFor(() => {
       expect(view.container.querySelector('[data-character-edge-group]')?.getAttribute('data-edge-count')).toBe('2');
@@ -513,7 +519,7 @@ describe('CharacterWorkspace · 实时更新（卷 S3 前端落地）', () => {
       byCharacter: { [jia.id]: ['主角'], [yi.id]: ['主角'] },
       tags: ['主角']
     }));
-    render(
+    const view = render(
       <CharacterWorkspace workId={workId} client={makeClient({ getBoard })} enabled tagLoader={tagLoader} realtimeIntervalMs={0} />
     );
 
@@ -522,6 +528,9 @@ describe('CharacterWorkspace · 实时更新（卷 S3 前端落地）', () => {
     await userEvent.selectOptions(screen.getByLabelText('添加标签'), '主角');
     await waitFor(() => expect(screen.queryByRole('button', { name: /^丁，/ })).toBeNull());
 
+    // online 补齐只在轮询通道已建立时触发（transportRef 非 polling 时 handleOnline 静默跳过），
+    // 先等轮询标记再派发（TS-09 同机制）
+    await waitFor(() => expect(view.container.querySelector('[data-realtime-transport="polling"]')).not.toBeNull());
     act(() => { window.dispatchEvent(new Event('online')); });
     // 新 board 应用后 tagLoader 会带新成员集合重取，借此确认增量已落地
     await waitFor(() => expect(tagLoader).toHaveBeenCalledTimes(2));
