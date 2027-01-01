@@ -4,7 +4,8 @@ import {
   type FeatureSettingItem,
   type FeatureSettingLockReason,
   type FeatureSettingValue,
-  type FeatureSettingsSnapshot
+  type FeatureSettingsSnapshot,
+  type SessionResponse
 } from '@storyforge/contracts';
 import { ApiError } from '../api/client';
 import {
@@ -19,6 +20,7 @@ import {
 } from './feature-settings-context';
 import { ExperimentalFeaturesSection } from './experimental-features-section';
 import { resolveSettingsKey } from './open-settings';
+import { RuntimeFlagsLedgerSection } from './runtime-flags-ledger-section';
 import './settings-page.css';
 
 // ───────────────────────────── 设置页（W28 T05/T07） ─────────────────────────────
@@ -28,7 +30,9 @@ import './settings-page.css';
 // - 锁定 32 项只读展示当前值、来源与锁定原因（security/contract/cost/geometry）；
 // - 搜索按中文名/键/分类/注解/来源；恢复默认走 DELETE；未保存离开提示；
 // - `?key=` 深链定位并高亮，未知键回落到设置首页（open_settings 迁移口径）；
-// - 「实验功能」分组（R-2）只在 settings.experimental 开启时渲染，改动即时写本机、不走保存流程。
+// - 「实验功能」分组（R-2）只在 settings.experimental 开启时渲染，改动即时写本机、不走保存流程；
+// - 「运行态开关台账」区块（07 协作与治理 T3.1）只在会话 runtime_flags_owner=true 时渲染，
+//   非 owner 不渲染、零请求（07 协作与治理 T3.1）。
 
 type DraftValue = FeatureSettingValue | '';
 type Draft = Record<string, DraftValue>;
@@ -225,9 +229,14 @@ function SettingCard({
   );
 }
 
-export function SettingsPage(): JSX.Element {
+export interface SettingsPageProps {
+  /** 当前会话；只用来取 runtime_flags_owner（owner 才渲染运行态开关台账）。不传 = 非 owner */
+  session?: SessionResponse;
+}
+
+export function SettingsPage({ session }: SettingsPageProps = {}): JSX.Element {
   const { status, snapshot, error, reload, save, reset } = useFeatureSettings();
-  // 运行态开关：这里只做「半边开启」的只读提示与失败重试，不提供写入/管理入口（方案 §八不做管理端 UI）
+  // 运行态开关：这里做「半边开启」的只读提示与失败重试；owner 的台账区块见 RuntimeFlagsLedgerSection（T3.1）
   const runtimeFlags = useSyncExternalStore(subscribeRuntimeFlags, getRuntimeFlagsState, getRuntimeFlagsState);
   const halfOpenWarnings = useMemo(
     () => selectHalfOpenWarnings(runtimeFlags.warnings),
@@ -506,6 +515,9 @@ export function SettingsPage(): JSX.Element {
           </button>
         </section>
       )}
+
+      {/* owner-only 运行态开关台账：不依赖功能设置快照，故挂在 ready 分支之外 */}
+      <RuntimeFlagsLedgerSection owner={session?.runtime_flags_owner === true} />
 
       {status === 'loading' && <p className="settings-page__status" role="status">正在加载设置</p>}
 

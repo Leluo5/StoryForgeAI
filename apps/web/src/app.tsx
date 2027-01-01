@@ -132,7 +132,7 @@ export function App() {
         <Route path="/workflows" element={<Suspense fallback={<p role="status">正在加载工作流管理</p>}><WorkflowsPage /></Suspense>} />
         <Route path="/models" element={<Suspense fallback={<p role="status">正在加载模型</p>}><ModelsPage /></Suspense>} />
         <Route path="/admin" element={<Suspense fallback={<p role="status">正在加载后台</p>}><AdminPage /></Suspense>} />
-        <Route path="/settings" element={<Suspense fallback={<p role="status">正在加载设置</p>}><SettingsPage /></Suspense>} />
+        <Route path="/settings" element={<Suspense fallback={<p role="status">正在加载设置</p>}><SettingsPage session={session} /></Suspense>} />
         {/* 写作工作台：纳入共享壳，常驻左侧侧边栏；「作品库」入口保持高亮（NavLink 子路径自动激活） */}
         <Route path="/works/:workId/write/:chapterId" element={<Suspense fallback={<p role="status">正在加载工作台</p>}><WorkbenchRoute /></Suspense>} />
       </Route>
