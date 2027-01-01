@@ -130,7 +130,8 @@ describe('author session flow', () => {
       .get('/api/v1/auth/session')
       .set('Cookie', [sessionCookie, csrfCookie])
       .expect(200);
-    expect(restored.body.data).toEqual({ author: login.body.data.author, csrf_token: csrfToken });
+    // 07 协作与治理 T3.1：会话响应新增 runtime_flags_owner（测试环境无 owner 名单 → 恒 false）；仍为严格全等比对
+    expect(restored.body.data).toEqual({ author: login.body.data.author, csrf_token: csrfToken, runtime_flags_owner: false });
 
     const forbidden = await request(app.getHttpServer())
       .post('/api/v1/auth/logout')
