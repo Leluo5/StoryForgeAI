@@ -50,9 +50,12 @@ describe('批次 4 T4.2 协作保留期清理索引迁移 1762800004500', () => 
     source = createDataSource(isolatedUrl);
     await source.initialize();
     await source.runMigrations();
-    // 回退到迁移前：本迁移是注册表最后一条，undo 一次即回到迁移前状态
-    await source.undoLastMigration();
+    // 回退到迁移前：1762800004500 之后又新增了迁移（chapter-changes-created-index 等），而 undoLastMigration
+    // 一次只回退一个，故循环回退直到本迁移的三个索引消失，不依赖「本迁移是注册表最后一条」这一脆弱假设。
     qr = source.createQueryRunner();
+    for (let attempt = 0; attempt < 8 && (await existingIndexes()).length > 0; attempt += 1) {
+      await source.undoLastMigration();
+    }
     expect(await existingIndexes()).toEqual([]);
     await migration.up(qr);
   }, 300_000);
