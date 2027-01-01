@@ -486,6 +486,107 @@
   margin-bottom: var(--sp-3, 12px);
 }
 
+/* 运行态开关台账（07 协作与治理 T3.1，owner-only）：与半边开启提示同族容器，表格 + 行内吊销表单 */
+.settings-ledger {
+  padding: var(--sp-4, 16px);
+  margin-bottom: var(--sp-4, 16px);
+  background: var(--bg-secondary, #ffffff);
+  border: 1px solid var(--border-color);
+  border-left: 3px solid var(--btn-accent-bg-active);
+  border-radius: var(--radius-lg, 12px);
+}
+
+.settings-ledger__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2, 8px);
+}
+
+.settings-ledger__head > h2 {
+  margin: 0 0 var(--sp-1, 4px);
+  font-size: var(--fs-h3, 18px);
+}
+
+.settings-ledger__status {
+  margin: 0;
+  color: var(--text-secondary, #475569);
+  font-size: var(--fs-small, 13px);
+}
+
+.settings-ledger__table-wrap {
+  overflow-x: auto;
+}
+
+.settings-ledger__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-small, 13px);
+}
+
+.settings-ledger__table th,
+.settings-ledger__table td {
+  padding: var(--sp-2, 8px) var(--sp-3, 12px);
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.settings-ledger__table th {
+  color: var(--text-secondary, #475569);
+  font-weight: var(--fw-semibold, 600);
+  white-space: nowrap;
+}
+
+.settings-ledger__table td > code,
+.settings-ledger__revoke-title > code {
+  word-break: break-all;
+}
+
+.settings-ledger__revoke-row > td {
+  background: var(--bg-primary, #f0f2f5);
+}
+
+.settings-ledger__revoke {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2, 8px);
+}
+
+.settings-ledger__revoke-title {
+  margin: 0;
+}
+
+.settings-ledger__revoke > label {
+  color: var(--text-secondary, #475569);
+}
+
+.settings-ledger__reason {
+  padding: var(--sp-2, 8px) var(--sp-3, 12px);
+  color: var(--text-primary, #1a1a2e);
+  background: var(--bg-secondary, #ffffff);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 8px);
+  font: inherit;
+  resize: vertical;
+}
+
+.settings-ledger__reason:focus-visible {
+  outline: 2px solid var(--accent, #2563eb);
+  outline-offset: 2px;
+}
+
+.settings-ledger__revoke-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2, 8px);
+}
+
+.settings-ledger .settings-feedback p {
+  margin: 0;
+}
+
 @media (max-width: 640px) {
   .settings-page {
     padding: var(--sp-4, 16px);

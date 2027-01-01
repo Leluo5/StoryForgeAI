@@ -1,8 +1,17 @@
+import { z } from 'zod';
 import {
   runtimeFlagsEffectiveSchema,
+  runtimeFlagsLedgerSchema,
+  runtimeFlagLedgerRowSchema,
+  runtimeFlagRevokeRequestSchema,
+  runtimeFlagReloadRequestSchema,
+  runtimeFlagReloadResponseSchema,
+  type RuntimeFlagLedgerRow,
+  type RuntimeFlagReloadResponse,
+  type RuntimeFlagsEffective,
+  type RuntimeFlagsLedger,
   type RuntimeFlagWarning,
-  type RuntimeFlagWarningCode,
-  type RuntimeFlagsEffective
+  type RuntimeFlagWarningCode
 } from '@storyforge/contracts';
 import { apiRequest } from '../api/client';
 import { setServerFeatureFlagSnapshot } from './feature-flags';
@@ -13,9 +22,11 @@ import { setServerFeatureFlagSnapshot } from './feature-flags';
 //   把服务端生效值写入 feature-flags 的服务端快照层，读取优先级变成 服务端 > 本机 > 默认；
 // - 拉取失败（未启用 404 / 网络错误）**不抛错、不阻塞渲染**：清空快照，回落本机 localStorage 与默认值；
 // - 同一时刻只允许一次在途请求（single-flight），失败后可手动重试；
-// - 本文件不改任何默认值，管理端写入 UI 不在本期范围（方案 §八）。
+// - 本文件不改任何默认值；owner-only 的台账读取 / 吊销 / 重载见文末（07 协作与治理 T3.1），
+//   写覆盖与 force-env 仍只走接口（D-3=B）。
 
 export const RUNTIME_FLAGS_EFFECTIVE_ENDPOINT = '/api/v1/runtime-flags/effective';
+export const RUNTIME_FLAGS_ROOT = '/api/v1/runtime-flags';
 
 /** 半边开启的告警码（§5.1）：服务端/环境开而前端无入口，或反之 */
 export const HALF_OPEN_WARNING_CODES: readonly RuntimeFlagWarningCode[] = [
@@ -160,4 +171,37 @@ export function logHalfOpenWarnings(current: RuntimeFlagsState = state): void {
 export function resetRuntimeFlagsState(): void {
   inflight = null;
   publish(INITIAL_STATE);
+}
+
+// ───────────────────────────── 台账（07 协作与治理 T3.1，owner-only） ─────────────────────────────
+// D-3=B 最小运维面板：只读列表 + 单行吊销 + 重载快照。三个函数都**会抛错**给调用方
+// （与 effective 的「失败回落」不同：这里是 owner 的显式操作，失败必须可见）。
+// 只有会话 runtime_flags_owner=true 时才由组件调用——非 owner 不调用、零请求。
+
+/** 台账（JSON）：含已吊销 / 已到期行，按 created_at 倒序 */
+export function fetchRuntimeFlagsLedger(): Promise<RuntimeFlagsLedger> {
+  return apiRequest(`${RUNTIME_FLAGS_ROOT}/ledger`, runtimeFlagsLedgerSchema);
+}
+
+/** 吊销一条覆盖（已吊销的行服务端幂等返回）；reason 先经契约校验（trim 后 4–200 字） */
+export async function revokeRuntimeFlag(id: string, reason: string): Promise<RuntimeFlagLedgerRow> {
+  const body = runtimeFlagRevokeRequestSchema.parse({ reason });
+  const response = await apiRequest(
+    `${RUNTIME_FLAGS_ROOT}/${encodeURIComponent(id)}`,
+    z.object({ row: runtimeFlagLedgerRowSchema }),
+    { method: 'DELETE', body: JSON.stringify(body) }
+  );
+  return response.row;
+}
+
+/**
+ * 重载进程内快照（只作用于收到请求的实例，多实例需逐个执行）。
+ * 失败不抛错：服务端保留上一份快照并在 error 字段回传摘要，由调用方展示。
+ */
+export function reloadRuntimeFlags(): Promise<RuntimeFlagReloadResponse> {
+  const body = runtimeFlagReloadRequestSchema.parse({});
+  return apiRequest(`${RUNTIME_FLAGS_ROOT}/reload`, runtimeFlagReloadResponseSchema, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
 }
