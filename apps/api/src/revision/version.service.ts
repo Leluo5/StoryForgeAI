@@ -24,6 +24,7 @@ import { VersionSnapshotEntity } from '../database/version-snapshot.entity';
 import { extractPlainText, normalizePlainText } from '../writing/chapter-text';
 import { WorkEntity } from '../database/work.entity';
 import { AuditService } from './audit.service';
+import { ROLLBACK_POST_SNAPSHOT_NOTE, ROLLBACK_PRE_SNAPSHOT_NOTE } from './snapshot-notes';
 
 function toVersionSummary(entity: VersionSnapshotEntity): VersionSummary {
   return {
@@ -302,7 +303,7 @@ export class VersionService {
       if (!target) throw new NotFoundException('Target version snapshot not found');
 
       // 回滚前自动快照当前正文（不关联回滚修订集，记录回滚前状态）
-      await this.ensureAutoSnapshot(manager, chapterId, null, authorId, '回滚前自动快照');
+      await this.ensureAutoSnapshot(manager, chapterId, null, authorId, ROLLBACK_PRE_SNAPSHOT_NOTE);
 
       // 生成 operations：将当前正文变为目标正文（整篇替换）
       const operations = replaceDocumentOperations(chapter.document, target.document);
@@ -423,7 +424,7 @@ export class VersionService {
         snapshot.document = document.toJSON() as unknown as Record<string, unknown>;
         snapshot.content_hash = contentHash;
         snapshot.created_by = authorId;
-        snapshot.note = '回滚后快照';
+        snapshot.note = ROLLBACK_POST_SNAPSHOT_NOTE;
         snapshot.change_type = 'auto';
         snapshot.revision_set_id = revisionSetId;
         await manager.save(snapshot);
