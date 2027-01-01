@@ -48,6 +48,14 @@ export interface CharacterViewControls {
   onOpenManager: () => void;
 }
 
+/** M2：自动布局控件（仅画布视图渲染；点击触发力导向布局并走既有保存路径） */
+export interface CharacterAutoLayoutControls {
+  busy: boolean;
+  /** 上次执行结果提示；空串不渲染 */
+  notice: string;
+  onRun: () => void;
+}
+
 interface Props {
   view: CharacterViewMode;
   onView: (view: CharacterViewMode) => void;
@@ -62,6 +70,8 @@ interface Props {
   onZoomOut: () => void;
   onFit: () => void;
   onReset: () => void;
+  /** 自动布局控件（M2）；缺省不渲染入口按钮 */
+  autoLayout?: CharacterAutoLayoutControls | undefined;
   keyword: string;
   onKeyword: (value: string) => void;
   filters: CharacterFilters;
@@ -327,6 +337,21 @@ export function CharacterToolbar(props: Props): JSX.Element {
         <button type="button" onClick={props.onFit} disabled={props.busy}>适应视图</button>
         <button type="button" onClick={props.onReset} disabled={props.busy}>复位</button>
       </div>
+      {/* M2：自动布局——d3-force 无头计算 + 既有布局保存路径；仅画布视图渲染 */}
+      {props.view === 'canvas' && props.autoLayout ? (
+        <div className="character-toolbar-group" role="group" aria-label="自动布局">
+          <button
+            type="button"
+            onClick={props.autoLayout.onRun}
+            disabled={props.busy || props.autoLayout.busy}
+          >
+            自动布局
+          </button>
+          {props.autoLayout.notice ? (
+            <span className="character-autolayout-notice" role="status">{props.autoLayout.notice}</span>
+          ) : null}
+        </div>
+      ) : null}
       <div className="character-toolbar-group" role="group" aria-label="视图切换">
         <button type="button" aria-pressed={props.view === 'canvas'} onClick={() => props.onView('canvas')}>画布</button>
         <button type="button" aria-pressed={props.view === 'list'} onClick={() => props.onView('list')}>列表</button>

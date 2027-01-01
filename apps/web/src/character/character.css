@@ -183,6 +183,12 @@
   cursor: not-allowed;
 }
 
+/* M2：自动布局结果提示（成功 / 失败同色，语义由 role=status 传达） */
+.character-autolayout-notice {
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+}
+
 .character-toolbar-group select,
 .character-toolbar-group input[type='search'] {
   padding: 4px 8px;
