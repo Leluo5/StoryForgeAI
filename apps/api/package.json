@@ -15,6 +15,7 @@
     "migration:run": "tsx src/database/run-migrations.ts",
     "bootstrap:author": "tsx src/auth/bootstrap-author.ts",
     "reset:password": "tsx src/auth/reset-password.ts",
+    "cleanup:collab": "tsx src/collab/collab-retention.script.ts",
     "test:prepare": "tsx test/prepare-e2e.ts",
     "bench": "tsx bench/knowledge.bench.ts",
     "bench:nav": "tsx bench/chapter-nav.bench.ts",
