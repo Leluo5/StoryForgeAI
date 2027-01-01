@@ -1029,7 +1029,7 @@ Run: `& ".\.venv\Scripts\python.exe" -m pytest -q`；`run_checks.py`。Expected:
 ### Task 10: 验收报告与路线图同步
 
 **Files:**
-- Create: `docs/06-测试与质量/P5-T5b命令面板验收报告.md`
+- Create: `docs/05-测试与验收报告/P5-T5b命令面板验收报告.md`
 - Modify: `docs/03-规划与路线/小说AI写作软件改造实施路线图.md`（§7.2 P5-T5 行与 §7.4 技术要点）
 
 - [ ] **Step 1: 写验收报告**
@@ -1043,7 +1043,7 @@ Run: `& ".\.venv\Scripts\python.exe" -m pytest -q`；`run_checks.py`。Expected:
 - [ ] **Step 3: 提交**
 
 ```powershell
-git add docs/06-测试与质量/P5-T5b命令面板验收报告.md docs/03-规划与路线/小说AI写作软件改造实施路线图.md
+git add docs/05-测试与验收报告/P5-T5b命令面板验收报告.md docs/03-规划与路线/小说AI写作软件改造实施路线图.md
 git commit -m "docs(p5-t5b): 生成命令面板验收报告并同步路线图"
 ```
 
