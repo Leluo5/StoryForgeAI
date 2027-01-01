@@ -69,8 +69,10 @@ describe('批次 1 T1.6 审计 work_id 列化迁移 1762800003800', () => {
     // 1762800003800 之后又新增了 ai-task-usage / ai-task-channel-n8n / ai-task-retention-indexes 等
     // 迁移，而 undoLastMigration 一次只回退一个，故循环回退直到 work_id 列被撤销，
     // 避免测试依赖「1762800003800 是最后一个迁移」这一脆弱假设。
+    // 上限 24 只是防失控护栏，不按当前注册表条数取值——新增迁移不应再改这里
+    // （CI 教训：上限曾为 8，恰好等于当时 3800 之后的迁移数，第 9 条迁移一进来就退不到 3800）。
     qr = source.createQueryRunner();
-    for (let attempt = 0; attempt < 8 && (await columnMeta()) !== undefined; attempt++) {
+    for (let attempt = 0; attempt < 24 && (await columnMeta()) !== undefined; attempt++) {
       await source.undoLastMigration();
     }
     expect(await columnMeta()).toBeUndefined();

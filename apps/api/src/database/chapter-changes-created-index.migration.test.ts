@@ -39,8 +39,9 @@ describe('批次 5 T5.1 chapter_changes(created_at) 索引迁移 1762800004600',
 
     // 回退到迁移前：undoLastMigration 一次只回退一个，循环回退直到本索引消失，
     // 不依赖「1762800004600 是注册表最后一条」这一脆弱假设。
+    // 上限 24 只是防失控护栏，不按当前注册表条数取值——新增迁移不应再改这里。
     qr = source.createQueryRunner();
-    for (let attempt = 0; attempt < 8 && (await indexDef(INDEX_NAME)) !== undefined; attempt += 1) {
+    for (let attempt = 0; attempt < 24 && (await indexDef(INDEX_NAME)) !== undefined; attempt += 1) {
       await source.undoLastMigration();
     }
     expect(await indexDef(INDEX_NAME)).toBeUndefined();
