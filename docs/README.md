@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v6.07 · 状态：生效（2027-01-01）
+> 版本：v6.08 · 状态：生效（2027-01-01）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -108,6 +108,8 @@
 | **测试与质量** | [测试稳定性专项](./04-测试与质量/测试稳定性专项.md) | 抖动定义、复现率门槛与 CI 策略 |
 
 ## 四、最近变更
+
+- v6.08（2027-01-01）07 协作与治理批次 5 T5.2 / T5.3 / T0.3 ② 文档回写完成（纯文档；T5.4 比对脚本待做）：**迁移清单全量回写**——[数据库迁移记录](./07-上线与运维/数据库迁移记录.md) §2 按 `data-source.ts` 注册表重建为 **96 行全量表**（实测注册表 96 条、文档原记载 52 条、差 44 条；规划旧稿「94 / 补登 61 / 差 42」为盘点期快照口径，已在本批更正），每行带模块、说明与新增「down 演练」列：54 条已覆盖（前 25 条 T39 脚本、19 份迁移测试覆盖 23 条、§5 脚本 6 条）、42 条待演练（up 均由 CI `migration-fresh` 全量建库覆盖；`character-avatar-bytes` 的 down 前需清理 >1MB 行已标注），§5 新增「全量 down 演练覆盖范围」行，「共 25 条」口径废止。**锚点多实例口径**——[部署手册](./07-上线与运维/环境与依赖部署手册.md) 升 v1.12 新增 §4.3.11「评论锚点 reconcile 为进程内防抖」（事实核对自 `comment-anchor.service.ts`：2 秒防抖、进程内定时器、失败只记日志、审计 `comment_anchor_reconcile`、幂等、重启丢失待下次保存补跑、多实例重复但幂等、无常驻调度 D-3=B）与 §9.1 风险表一行；[灰度放量计划](./07-上线与运维/灰度放量计划-2026-12-20.md) 升 v1.16（§五 表后「多实例口径」注）。**回执同步**——[协作版本与治理-规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) 升 v1.13（T5.2 / T5.3 改判已完成并写回执；T0.3 ② 完成、③ 随复跑清单 PR；批次 5 仅剩 T5.4 比对脚本）。纯文档 PR 的 CI 为跳过式绿灯，不作为回归证据；`docs/04` / `docs/05` 未动。
 
 - v6.07（2027-01-01）07 协作与治理批次 5 T5.4 服务层用例落地（测试 + 文档；堆叠于 v6.06 的 `collab` 段之上，比对脚本待做）：[ops.service.test.ts](../apps/api/src/ops/ops.service.test.ts) 新增 3 例（4 → 7）——同窗口径（进程启动后 3 次保存计 3、启动前 2h / 48h 不计，近 24h 另计 4；409 只取 `POST …/chapters/:chapterId/changes` 的 409，同路由 200 与其它路由 409 不计；近 7 个 UTC 日桶严格递增、6 天前落首桶、7 天前出窗；未读数与开关告警数，断言用「夹具基线 + 增量」），无保存时 `conflict_rate` 为 `null`，单来源读取失败只降级该指标且 `errors` 顺序固定；既有「数据库全失败」用例补 `collab` 段逐项 `null` 断言。[runtime-flags.service.test.ts](../apps/api/src/runtime-flags/runtime-flags.service.test.ts) 新增 3 例（11 → 14）：关闭态不查库且与 `getEffective` 同值——只剩 env 派生的提示性告警、**不是 0**（首版断言按「恒为 0」写错，修正的是用例而非产品，口径写进接口契约）、作者级覆盖不进系统视角而全局覆盖计 1、force-env 后只剩 `FORCED_ENV`。[ops.e2e-spec.ts](../apps/api/test/ops.e2e-spec.ts) 补 JSON 与文本形状断言（`collab` 字段齐全、7 个日桶、`storyforge_collab_*` 四个 TYPE）。验证（本地真实 PostgreSQL `127.0.0.1:5433` + Redis）：`ops.service.test.ts` 7 例、`runtime-flags.service.test.ts` 14 例、`ops.e2e-spec.ts` 4 例、四份开关 e2e 53 例无回归；`pnpm quality` 退出码 0。同步文档：[协作版本与治理-规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) 升 v1.12（T5.1 回执补完整测试清单，T5.4 的 ops 用例改判已完成、比对脚本待做）；产品代码零改动；`docs/04` / `docs/05` 未动。
 
