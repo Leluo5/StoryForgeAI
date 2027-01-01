@@ -464,3 +464,70 @@ describe('敏感开关策略（D3）', () => {
     expect(off.enabled).toBe(false);
   });
 });
+
+describe('运维指标：countWarningsForSystem（07 T5.1 collab.runtime_flag_warnings）', () => {
+  it('关闭态不查库，与 getEffective 同值——只剩 env 派生的提示性告警，没有运行态告警', async () => {
+    env.RUNTIME_FLAGS_ENABLED = false;
+    const stub = {
+      query: () => {
+        throw new Error('关闭态不应查询数据库');
+      }
+    } as unknown as DataSource;
+    const disabled = new RuntimeFlagsService(stub);
+    const count = await disabled.countWarningsForSystem();
+    const warnings = (await disabled.getEffective(fixture.authorId)).warnings;
+    expect(count).toBe(warnings.length);
+    // 半边开启 / 非法行 / force-env 依赖快照行或强制位，关闭态都不会出现；
+    // 敏感开关（ANNOTATION_LAYER 等测试环境默认开）与 service-only 能力键的提示属预期，随 env 取值变化，不钉死条数
+    expect(warnings.every((warning) => warning.code === 'SENSITIVE_ACTIVE' || warning.code === 'NO_WEB_FLAG')).toBe(true);
+  });
+
+  it('与 getEffective 同一构建口径：无覆盖时告警数相同；作者级覆盖不进系统视角，全局覆盖的半边开启才计数', async () => {
+    const original = env.PLOT_FORESHADOW;
+    env.PLOT_FORESHADOW = false;
+    try {
+      const baseline = await service.countWarningsForSystem();
+      expect(baseline).toBe((await service.getEffective(fixture.authorId)).warnings.length);
+
+      // 作者级覆盖：只对该作者产生 RUNTIME_ON_ENV_OFF；系统视角不带作者上下文，不计数
+      await service.upsert(
+        {
+          flag_key: 'PLOT_FORESHADOW',
+          scope_type: 'author',
+          scope_id: fixture.authorId,
+          enabled: true,
+          percent: null,
+          reason: '作者级灰度'
+        },
+        OWNER
+      );
+      expect(await service.countWarningsForSystem()).toBe(baseline);
+      expect((await service.getEffective(fixture.authorId)).warnings.length).toBe(baseline + 1);
+
+      // 全局覆盖：所有作者都看到半边开启，系统视角计数 +1
+      await service.upsert(
+        {
+          flag_key: 'PLOT_FORESHADOW',
+          scope_type: 'global',
+          scope_id: null,
+          enabled: true,
+          percent: null,
+          reason: '全局灰度'
+        },
+        OWNER
+      );
+      expect(await service.countWarningsForSystem()).toBe(baseline + 1);
+      const warnings = (await service.getEffective(fixture.otherAuthorId)).warnings;
+      expect(warnings.filter((warning) => warning.code === 'RUNTIME_ON_ENV_OFF')).toHaveLength(1);
+    } finally {
+      env.PLOT_FORESHADOW = original;
+    }
+  });
+
+  it('force-env 后与 getEffective 一样只剩 FORCED_ENV 一条', async () => {
+    await service.forceEnv(OWNER, '运维指标用例');
+    const warnings = (await service.getEffective(fixture.authorId)).warnings;
+    expect(warnings.map((warning) => warning.code)).toEqual(['FORCED_ENV']);
+    expect(await service.countWarningsForSystem()).toBe(warnings.length);
+  });
+});

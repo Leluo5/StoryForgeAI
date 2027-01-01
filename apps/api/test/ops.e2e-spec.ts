@@ -68,6 +68,17 @@ describe('ops endpoints (M6 T01/T05, real PostgreSQL + Redis)', () => {
         .expect(200);
       expect(res.body.data.tasks.window_hours).toBe(24);
       expect(res.body.data.sse).toMatchObject({ open: 0, opened: 0, closed: 0 });
+      // 07 T5.1：collab 段随 JSON 一起下发——进程内计数与窗口起点恒可读，数据库来源在健康库上非 null、无来源错误
+      expect(res.body.data.collab).toMatchObject({
+        window_started_at: expect.any(String),
+        conflict_409: expect.any(Number),
+        saves_since_start: expect.any(Number),
+        saves_24h: expect.any(Number),
+        notifications_unread: expect.any(Number),
+        runtime_flag_warnings: expect.any(Number),
+        errors: []
+      });
+      expect(res.body.data.collab.audit_daily).toHaveLength(7);
       // R-1：JSON 端点同样接受 Authorization: Bearer
       const viaBearer = await request(app.getHttpServer())
         .get('/api/v1/ops/metrics')
@@ -110,6 +121,12 @@ describe('ops endpoints (M6 T01/T05, real PostgreSQL + Redis)', () => {
       expect(viaBearer.text).toMatch(/storyforge_http_requests_total\{method="GET",route="\/api\/v1\/health\/ready",status="200"\} [1-9]\d*\n/);
       expect(viaBearer.text).not.toContain('route="/api/v1/health/ready",le=');
       expect(viaBearer.text).toContain('storyforge_queue_jobs{queue="agent-task-turn",state="waiting"}');
+      // 07 T5.1：collab 段以 storyforge_collab_* 暴露；审计日桶带 day 标签
+      expect(viaBearer.text).toContain('# TYPE storyforge_collab_save_conflicts_total counter\n');
+      expect(viaBearer.text).toContain('# TYPE storyforge_collab_saves gauge\n');
+      expect(viaBearer.text).toContain('# TYPE storyforge_collab_audit_events gauge\n');
+      expect(viaBearer.text).toMatch(/storyforge_collab_audit_events\{day="\d{4}-\d{2}-\d{2}"} \d+\n/);
+      expect(viaBearer.text).toContain('# TYPE storyforge_collab_notifications_unread gauge\n');
       expect(viaBearer.text).not.toContain('storyforge_metrics_source_error');
 
       const viaHeader = await request(app.getHttpServer())

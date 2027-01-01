@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v6.06 · 状态：生效（2027-01-01）
+> 版本：v6.07 · 状态：生效（2027-01-01）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -108,6 +108,8 @@
 | **测试与质量** | [测试稳定性专项](./04-测试与质量/测试稳定性专项.md) | 抖动定义、复现率门槛与 CI 策略 |
 
 ## 四、最近变更
+
+- v6.07（2027-01-01）07 协作与治理批次 5 T5.4 服务层用例落地（测试 + 文档；堆叠于 v6.06 的 `collab` 段之上，比对脚本待做）：[ops.service.test.ts](../apps/api/src/ops/ops.service.test.ts) 新增 3 例（4 → 7）——同窗口径（进程启动后 3 次保存计 3、启动前 2h / 48h 不计，近 24h 另计 4；409 只取 `POST …/chapters/:chapterId/changes` 的 409，同路由 200 与其它路由 409 不计；近 7 个 UTC 日桶严格递增、6 天前落首桶、7 天前出窗；未读数与开关告警数，断言用「夹具基线 + 增量」），无保存时 `conflict_rate` 为 `null`，单来源读取失败只降级该指标且 `errors` 顺序固定；既有「数据库全失败」用例补 `collab` 段逐项 `null` 断言。[runtime-flags.service.test.ts](../apps/api/src/runtime-flags/runtime-flags.service.test.ts) 新增 3 例（11 → 14）：关闭态不查库且与 `getEffective` 同值——只剩 env 派生的提示性告警、**不是 0**（首版断言按「恒为 0」写错，修正的是用例而非产品，口径写进接口契约）、作者级覆盖不进系统视角而全局覆盖计 1、force-env 后只剩 `FORCED_ENV`。[ops.e2e-spec.ts](../apps/api/test/ops.e2e-spec.ts) 补 JSON 与文本形状断言（`collab` 字段齐全、7 个日桶、`storyforge_collab_*` 四个 TYPE）。验证（本地真实 PostgreSQL `127.0.0.1:5433` + Redis）：`ops.service.test.ts` 7 例、`runtime-flags.service.test.ts` 14 例、`ops.e2e-spec.ts` 4 例、四份开关 e2e 53 例无回归；`pnpm quality` 退出码 0。同步文档：[协作版本与治理-规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) 升 v1.12（T5.1 回执补完整测试清单，T5.4 的 ops 用例改判已完成、比对脚本待做）；产品代码零改动；`docs/04` / `docs/05` 未动。
 
 - v6.06（2027-01-01）07 协作与治理批次 5 T5.1 运维指标 `collab` 段落地（代码 + 规则 + 文档；堆叠于 v6.05 的索引之上，服务层 / 开关服务 / e2e 用例随后续 test PR 入库）：`GET /api/v1/ops/metrics` 新增 `collab` 段——保存冲突数 `conflict_409`、同窗冲突率 `conflict_rate`、近 24h 保存数 `saves_24h`、近 7 个 UTC 日审计 `audit_daily`、未读数 `notifications_unread`、开关告警数 `runtime_flag_warnings`（`RuntimeFlagsService.countWarningsForSystem()`，与 `getEffective` 同一构建函数、不带作者上下文；含 env 派生的提示性告警，总开关关闭时也非零）、来源错误列表 `errors`；四个来源逐项降级，读取失败 → 该指标 `null` + `collab:<指标>`，端点不 5xx。**与规格的一处有意偏离**：409 在写 `chapter_changes` 之前抛出、不落库，JSON 里 `conflict_rate` 取「进程启动至今」同窗口径，真正的近 24h 比率由 [storyforge.yml](../infra/prometheus/rules/storyforge.yml) 新增的记录规则 `storyforge:collab_conflict_rate_24h` 计算，只记录不告警（§五 阈值 > 2% 是否直接用于告警由维护人确认）。[ops.service.ts](../apps/api/src/ops/ops.service.ts) / [prometheus-format.ts](../apps/api/src/ops/prometheus-format.ts) 新增 `storyforge_collab_*` 六个指标族（两个 `window` 的保存数共用一组 HELP / TYPE）。验证（本地真实 PostgreSQL `127.0.0.1:5433` + Redis）：`prometheus-format.test.ts` 9 例（六族序列、两 window 共用一组 HELP / TYPE、来源错误、分母 0 省略比率）、既有 `ops.service.test.ts` 4 例无回归；`promtool check rules` 11 条通过（4 录制 + 7 告警）；api `tsc --noEmit` 退出码 0。同步文档：[接口契约](./02-技术与架构/接口契约.md) 升 v1.3.25（§十·附二 `collab` 段与 `storyforge_collab_*`）、[协作版本与治理-规格闭环规划方案](./03-规划与路线/协作版本与治理-规格闭环规划方案.md) 升 v1.11（T5.1 改判已完成并写明偏离，T5.4 进行中）、[部署手册](./07-上线与运维/环境与依赖部署手册.md) 升 v1.11（规则行）、[ADR-0008](./02-技术与架构/架构决策记录/0008-首版发布形态与观测栈.md) v1.2（§五·附 追加）；不改开关默认值、不加告警阈值、不改 CI 门禁；`docs/04` / `docs/05` 未动。
 
