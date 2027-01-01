@@ -62,6 +62,14 @@ describe('RUNTIME_FLAG_BINDINGS 不变量', () => {
     expect(isRuntimeFlagEnvKey('PLOT_CHAT_ROOM')).toBe(true);
   });
 
+  it('SETTINGS_EXPERIMENTAL ↔ settings.experimental 按 dual 成对登记且非敏感（R-2）', () => {
+    const binding = getRuntimeFlagBindingByEnvKey('SETTINGS_EXPERIMENTAL');
+    expect(binding).toMatchObject({ webFlag: 'settings.experimental', kind: 'dual' });
+    expect(binding?.sensitive).toBeUndefined();
+    expect(getRuntimeFlagBindingByWebFlag('settings.experimental')).toMatchObject({ envKey: 'SETTINGS_EXPERIMENTAL' });
+    expect(isRuntimeFlagEnvKey('SETTINGS_EXPERIMENTAL')).toBe(true);
+  });
+
   it('AGENT_TASK_WINDOW ↔ agent.taskWindow 按 dual 成对登记且非敏感（P4-1）', () => {
     const binding = getRuntimeFlagBindingByEnvKey('AGENT_TASK_WINDOW');
     expect(binding).toMatchObject({ webFlag: 'agent.taskWindow', kind: 'dual' });

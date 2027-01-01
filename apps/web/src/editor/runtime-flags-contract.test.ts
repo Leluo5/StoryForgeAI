@@ -36,6 +36,18 @@ describe('RUNTIME_FLAG_BINDINGS ↔ DEFAULT_FEATURE_FLAGS', () => {
     expect(DEFAULT_FEATURE_FLAGS['plot.chatRoom']).toBe(false);
   });
 
+  // R-2（实验功能设置入口）：设置页「实验功能」分组的第二道门，前后端成对、前端键默认关
+  it('SETTINGS_EXPERIMENTAL ↔ settings.experimental 按 dual 成对登记，前端键默认关（R-2）', () => {
+    expect(RUNTIME_FLAG_BINDINGS.find((binding) => binding.envKey === 'SETTINGS_EXPERIMENTAL')).toMatchObject({
+      webFlag: 'settings.experimental',
+      kind: 'dual'
+    });
+    expect(RUNTIME_FLAG_BINDINGS.find((binding) => binding.webFlag === 'settings.experimental')?.envKey).toBe(
+      'SETTINGS_EXPERIMENTAL'
+    );
+    expect(DEFAULT_FEATURE_FLAGS['settings.experimental']).toBe(false);
+  });
+
   // T4.3：知识库与推荐域 dual 键前后端成对登记，前端同名键默认关（关闭态与改造前一致）
   it('知识库与推荐 dual 键前后端成对登记，前端键默认关', () => {
     const pairs: Array<[string, string]> = [
