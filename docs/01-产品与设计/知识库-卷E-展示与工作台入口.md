@@ -1,6 +1,7 @@
 # 知识库 · 卷 E · 展示与工作台入口
 
-> 版本：v1.0 · 状态：**N2 合并卷**（2026-12-21）  
+> 版本：v1.1 · 状态：**N2 合并卷**（2026-12-21）；**第五部交付注记**（2027-01-01）  
+> 变更：v1.1（2027-01-01）R-4 后续：第五部头部补交付注记（W18 T04–T05 已交付的 preview / flags 形态与本部旧稿的三处差异），第一 / 二部两处 `knowledge-list-preview.ts` 引用改为现行 `knowledge-preview.ts`；各部正文结论未改。v1.0（2026-12-21）N2 合并卷首版。  
 > 项目：StoryForgeAI  
 > 类型：界面与展示设计（卷 E 单卷权威）  
 > 合并策略：**N2** — 本文件为卷 E 唯一正文；历史六文件改为 stub  
@@ -263,7 +264,7 @@ type KnowledgeListItem = {
 权威计算规则与纯函数实现：
 
 - [知识库列表预览字段计算规格](./知识库-卷E-展示与工作台入口.md#part-e3b-preview)
-- `02-技术与架构/knowledge-list-preview.ts`（`buildPreview` / `buildFlags` / `toListItemView` / `sortTagsForCard`）
+- `apps/api/src/knowledge/knowledge-preview.ts`（已落地：`buildEntryPreview` / `buildEntryFlags`，W18 T04–T05；旧稿的 `buildPreview` 等命名未采用）
 
 ---
 
@@ -404,7 +405,7 @@ type KnowledgeListItem = {
 ```
 
 - 类型图标颜色使用知识库语义色 `--cyan-500`；徽章带类型中文，不单靠颜色区分。
-- **preview / flags**：由列表接口计算，规则见 [知识库列表预览字段计算规格](./知识库-卷E-展示与工作台入口.md#part-e3b-preview) 与 `02-技术与架构/knowledge-list-preview.ts`；展示密度与 11 类策略见 [知识库展示优化方案](./知识库-卷E-展示与工作台入口.md#part-e0-display)。
+- **preview / flags**：由列表接口计算，现行口径见 [第五部交付注记](./知识库-卷E-展示与工作台入口.md#part-e3b-preview)、[卷 B 第三部 §三](./知识库-卷B-强化与边界.md#part-b2-p1p2) 与 `apps/api/src/knowledge/knowledge-preview.ts`（`KNOWLEDGE_PREVIEW` 默认关）；展示密度与 11 类策略见 [知识库展示优化方案](./知识库-卷E-展示与工作台入口.md#part-e0-display)。
 - 标签 Chip 点击：追加到当前筛选（交集）；未知 slug 灰色可清理。
 - 悬停：轻微上浮 + 边框强调（`--brand-400`）。
 - 选中（多选）：左侧 checkbox + 背景 `--brand-50`。
@@ -924,6 +925,13 @@ const COMPRESS_EXIT = 8;
 ## 第五部　列表预览字段计算规格 {#part-e3b-preview}
 
 > 源分册：`知识库列表预览字段计算规格.md`（N2 并入；原文快照见 `_archive/knowledge-cluster/2026-12-21-n2-E/`）
+> **状态：已交付，实现未采用本部形态（2027-01-01 注记）**——preview / flags 已随 W18 T04–T05 交付（2026-12-16），现行口径见 [卷 B 第三部 §三](./知识库-卷B-强化与边界.md#part-b2-p1p2)（已交付设计与证据）与 `apps/api/src/knowledge/knowledge-preview.ts`（`buildEntryPreview` / `buildEntryFlags`）；按卷首冲突裁决第 1 条，代码 + 契约为最高优先。本部以下正文保留为设计阶段记录，不作为实现依据。三处关键差异：
+
+| 维度 | 本部旧稿（未采用） | 已落地（W18 T04–T05，`KNOWLEDGE_PREVIEW` / 前端 `knowledge.preview` 默认关） |
+|------|------|------|
+| preview 形态 | 单行字符串 ≤80 字（paper 研究问题 ≤40） | 结构化 `{ type, lines[], badge? }`，服务端按 11 类计算，`lines` 至多 3 行；关闭开关时不输出新字段 |
+| flags | `favorite / referenced / pending_tag_suggest / has_outline / unlinked_characters` 五字段 | 状态簇枚举 `has_refs / stale / private / needs_review` |
+| 纯函数落点 | `knowledge-list-preview.ts`（该文件未建） | `knowledge-preview.ts` + `knowledge-preview.perf.test.ts`（50 条 / 页 P95 ≤5ms 门禁，列表 P95 27.08ms） |
 
 ### 一、目的
 

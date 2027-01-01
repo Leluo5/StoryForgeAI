@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v5.96 · 状态：生效（2027-01-01）
+> 版本：v5.97 · 状态：生效（2027-01-01）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -109,6 +109,7 @@
 
 ## 四、最近变更
 
+- v5.97（2027-01-01）卷 E 第五部旧 preview 规格回写（纯文档，R-4 遗留登记项）：R-4 收口时发现[知识库-卷E-展示与工作台入口](./01-产品与设计/知识库-卷E-展示与工作台入口.md) 第五部仍是设计旧稿（单行 `preview ≤80 字`、`favorite` 等五字段 flags、`knowledge-list-preview.ts` 纯函数——该文件未建），与 W18 T04–T05 已交付形态（结构化 `preview {type, lines[], badge?}` ≤3 行、状态簇 `has_refs / stale / private / needs_review`、`knowledge-preview.ts`）冲突。卷 E v1.0 → v1.1：第五部头部补交付注记与三行差异表（正文保留为设计记录、不作为实现依据），第一 / 二部两处旧文件引用改为现行 `knowledge-preview.ts`（`buildEntryPreview` / `buildEntryFlags`）；[知识库-卷B-强化与边界](./01-产品与设计/知识库-卷B-强化与边界.md) v1.1 → v1.2：第三部 §三「尚未回写」表述同步；[知识库与角色图谱文档索引](./01-产品与设计/知识库与角色图谱文档索引.md) v1.29 → v1.30：§2.3 列表预览行改已交付口径；[未完成功能盘点](./03-规划与路线/未完成功能盘点-2026-12-18.md) v1.39 → v1.40：§11.4 补第 4 项登记并闭环。锚点 `#part-e3b-preview` 与入向链接不受影响；`docs/04` / `docs/05` 未动。
 - v5.96（2027-01-01）TS-09 测试同步修复（测试代码 + 台账，修复 PR 待合）：`character-workspace.test.tsx`「边聚合与增量新增关系组合」CI 两次同形态失败（run 53022359750 / 53033155791，`expected undefined to be '2'`）的根因经诊断用例确定性取证——测试在订阅副作用 flush 前派发 `online`，`handleOnline` 在 `transportRef` 非 polling 时**静默跳过**刷新（挂载后立即派发时 `getBoard` 保持 0 次），CI 四项形态全对上：无 act 警告、无 error 段落、`getBoard` 停在 1 次、轮询段落由 `openSse` 兜底渲染。修复只改测试：`实时更新` 组三个派发 `online` 的用例先 `waitFor` 轮询标记 `[data-realtime-transport="polling"]` 再派发（`setTransport` 先写 ref 再进 state，标记渲染即保证刷新必触发），断言与超时未动、产品代码未改；变异检查（临时禁用 `handleOnline` 刷新）用例转红后还原。[测试稳定性专项](./04-测试与质量/测试稳定性专项.md) v1.12 → v1.13（TS-09 行已落地、§3.2 取证与修复、变更记录）；[未完成功能盘点](./03-规划与路线/未完成功能盘点-2026-12-18.md) v1.38 → v1.39（§十一.2 Flake 行）。
 - v5.95（2027-01-01）TS-10 锚点校验回写竞态修复回写（纯文档；修复代码与 BUG 报告随修复 PR 入库）：`docs/BUG修复文档/BUG-2027-0101-01-锚点校验回写复活已删锚点修复报告.md` 记录根因（`applyValidation` 先 `find` 再逐条 `save(anchor)` 整实体回写，防抖 2 秒的校验与作者重新关联的 POST / DELETE 重叠时把已删除的锚点行 upsert 复活，trace 时间线坐实）与修复（校验路径按读到状态条件更新，`rebind` / `detach` / `batch` 只更新现存行，不变量写进文件头）；[测试稳定性专项](./04-测试与质量/测试稳定性专项.md) v1.11 → v1.12（TS-10 已落地，§3.2 补 A/B：新增 6 例竞态用例修复前 6/6 失败、修复后 12/12，连同消费方 e2e 28/28，Playwright 同用例 `--repeat-each 20` 20 passed，api `tsc` 与 `pnpm quality` 0；修复 PR 待合，CI 结论以其回执为准）；[未完成功能盘点](./03-规划与路线/未完成功能盘点-2026-12-18.md) v1.37 → v1.38（§十一.2 Flake 行；§九 文档口径行补记 O-1 / O-2 已于 2026-12-27 重写为 v2.0，纠正「仅剩两篇待重写」的快照残留）。
 - v5.94（2027-01-01）登记 TS-10（纯文档）：PR #227 的 CI run 53111460020 浏览器 E2E 107 例中 1 例失败（`m3c-4-plot-enhance.spec.ts:227` 重新关联后关联段落仍有 2 项），本地定向 `--repeat-each 5` 复现 1/5；trace 取证（POST / DELETE / 两次 GET 的时间线与响应体）定位为 `plot-anchor-lifecycle.service.ts` 的 `applyValidation` 在防抖 2 秒的校验里先 `find` 再逐条整实体 `save`，把作者刚删除的旧锚点 upsert 复活——产品数据竞态，非测试同步问题。[测试稳定性专项](./04-测试与质量/测试稳定性专项.md) v1.10 → v1.11（TS-10 行、§3.2、变更记录；已达 §2.3 门槛待修，修复方向为条件更新或行锁，测试不改）；[未完成功能盘点](./03-规划与路线/未完成功能盘点-2026-12-18.md) v1.36 → v1.37（§十一.2 Flake 行同步）。
