@@ -10,7 +10,9 @@ import {
   UseGuards
 } from '@nestjs/common';
 import {
+  promoteNovelCharactersBatchRequestSchema,
   promoteNovelCharacterRequestSchema,
+  type PromoteNovelCharactersBatchInput,
   type PromoteNovelCharacterRequest
 } from '@storyforge/contracts';
 import { SessionGuard } from '../auth/session.guard';
@@ -43,5 +45,23 @@ export class NovelCharacterController {
     input: PromoteNovelCharacterRequest
   ) {
     return ok(request, await this.promoteService.promote(request.author.id, novelId, input));
+  }
+
+  /**
+   * P0-1 前半「批量」：create 模式批量提升（重名候选标 duplicate 留给单提升人工裁决）。
+   * POST /knowledge/novels/:novelId/characters/promote-batch
+   * - confirm=false（默认）逐项返回预览，不落库；
+   * - confirm=true 逐项落库（每项独立事务，部分成功保留）。
+   */
+  @Post('novels/:novelId/characters/promote-batch')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CsrfGuard)
+  async promoteBatch(
+    @Req() request: AuthenticatedRequest,
+    @Param('novelId') novelId: string,
+    @Body(new ZodValidationPipe(promoteNovelCharactersBatchRequestSchema))
+    input: PromoteNovelCharactersBatchInput
+  ) {
+    return ok(request, await this.promoteService.promoteBatch(request.author.id, novelId, input));
   }
 }

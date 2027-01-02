@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { novelCharacterSchema } from './knowledge';
 import {
   characterPromotionOverridesSchema,
+  promoteNovelCharactersBatchRequestSchema,
+  promoteNovelCharactersBatchResponseSchema,
   createCharacterAppearanceRequestSchema,
   createCharacterAppearanceResultSchema,
   promoteNovelCharacterPreviewSchema,
@@ -233,5 +235,63 @@ describe('createCharacterAppearanceRequestSchema / 结果（流程 B）', () => 
       candidates: [{ character_id: ENTRY_ID, name: '苏清', matched_on: 'alias' }]
     });
     expect(duplicate.status).toBe('duplicate');
+  });
+});
+
+describe('promoteNovelCharactersBatchRequestSchema（P0-1 前半批量）', () => {
+  const INDEX_A = 0;
+  const INDEX_B = 3;
+
+  it('confirm 默认 false；合法索引数组可解析', () => {
+    const parsed = promoteNovelCharactersBatchRequestSchema.parse({
+      character_indexes: [INDEX_A, INDEX_B]
+    });
+    expect(parsed).toMatchObject({ character_indexes: [INDEX_A, INDEX_B], confirm: false });
+    expect(
+      promoteNovelCharactersBatchRequestSchema.parse({
+        character_indexes: [INDEX_A],
+        confirm: true
+      }).confirm
+    ).toBe(true);
+  });
+
+  it('空数组 / 超 50 项 / 重复索引 / 非整数 / 负数均拒绝', () => {
+    expect(() => promoteNovelCharactersBatchRequestSchema.parse({ character_indexes: [] })).toThrow();
+    expect(() =>
+      promoteNovelCharactersBatchRequestSchema.parse({ character_indexes: Array.from({ length: 51 }, (_, i) => i) })
+    ).toThrow();
+    expect(() =>
+      promoteNovelCharactersBatchRequestSchema.parse({ character_indexes: [INDEX_A, INDEX_A] })
+    ).toThrow();
+    expect(() =>
+      promoteNovelCharactersBatchRequestSchema.parse({ character_indexes: [1.5] })
+    ).toThrow();
+    expect(() =>
+      promoteNovelCharactersBatchRequestSchema.parse({ character_indexes: [-1] })
+    ).toThrow();
+  });
+
+  it('未知键拒绝（strict）；批量单项结果与响应可解析', () => {
+    expect(() =>
+      promoteNovelCharactersBatchRequestSchema.parse({
+        character_indexes: [INDEX_A],
+        mode: 'merge'
+      })
+    ).toThrow();
+
+    const response = promoteNovelCharactersBatchResponseSchema.parse({
+      novel_id: ENTRY_ID,
+      results: [
+        { character_index: 0, status: 'promoted', character_id: ENTRY_ID, created: true, name: '林远', missing_fields: [], candidates: [], error: null },
+        { character_index: 1, status: 'duplicate', character_id: null, created: null, name: '苏清', missing_fields: [], candidates: [{ character_id: ENTRY_ID, title: '林远档案', name: '林远', matched_on: 'name' }], error: null },
+        { character_index: 9, status: 'invalid', character_id: null, created: null, name: null, missing_fields: [], candidates: [], error: 'index out of range' }
+      ],
+      promoted: 1,
+      duplicates: 1,
+      invalid: 1,
+      failed: 0
+    });
+    expect(response.results).toHaveLength(3);
+    expect(response.promoted).toBe(1);
   });
 });
