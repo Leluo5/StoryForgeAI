@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v6.12 · 状态：生效（2027-01-02）
+> 版本：v6.13 · 状态：生效（2027-01-02）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -108,6 +108,8 @@
 | **测试与质量** | [测试稳定性专项](./04-测试与质量/测试稳定性专项.md) | 抖动定义、复现率门槛与 CI 策略 |
 
 ## 四、最近变更
+
+- v6.13（2027-01-02）env 模板补登记四个 `AI_*_RETENTION_*` 键（收口 06 T0.4 ② 登记过的缺口，纯模板 + 文档改动）：[.env.example](../.env.example) 与 [infra/release.env.example](../infra/release.env.example) 新增「AI 任务保留清理」注释段——`AI_TASK_EVENTS_RETENTION_DAYS=90` / `AI_TASK_RETENTION_DAYS=180` / `AI_RETENTION_BATCH_SIZE=5000` / `AI_RETENTION_PER_RUN_LIMIT=100000`，含入口说明（`pnpm --filter @storyforge/api exec ts-node src/ai/retention.script.ts`，部署者 cron 包裹；该清理无 npm script，与 `cleanup:collab` 形态不同）；`0` 语义严格按代码头注（仅单轮上限 `0` 或负数 = 本轮不执行，保留天数键不断言）。**部署手册欠账同批补齐**：[环境与依赖部署手册](./07-上线与运维/环境与依赖部署手册.md) 升 v1.13——§4.3 变量表补四键（使用方：清理脚本 `retention.script.ts`）与脚本入口说明（06 批次 5 交付时未同步）。[外部平台凭据清单模板](./07-上线与运维/外部平台凭据清单模板.md) 升 v1.1（§三 登记改判已补，含义列按代码头注修正）。纯模板 + 文档改动，零代码；`docs/04` / `docs/05` 未动。
 
 - v6.12（2027-01-02）P1-14 对账收口——盘点「体验残余」最后一项改判已交付（纯文档对账，代码零改动）：定向探查发现粘性头「滚动压缩为单行」状态机**已于 2026-12-22 随 PR #115（`5e95ec6`）交付**——[knowledge-sticky-header.ts](../apps/web/src/knowledge/knowledge-sticky-header.ts) 迟滞状态机（进入 >48 / 退出 <8，区间内保持原态，非法值按 0）+ [knowledge-manager.tsx](../apps/web/src/knowledge/knowledge-manager.tsx) 滚动接线（切条目回顶并恢复展开、编辑态强制展开）+ `knowledge-manager.css` 压缩态样式 + 测试（`knowledge-sticky-header.test.ts` 3 例 + manager P1-14 块，2027-01-02 本地复跑 8/8）；设计真源 [知识库密度与粘性详情头交互](./01-产品与设计/知识库密度与粘性详情头交互.md) 存在。台账矛盾的成因：[收口汇总](./03-规划与路线/收口汇总-2026-12-22.md)的「未做」是同日更早时点快照，PR #115 交付后未回写，导致[未完成功能盘点](./03-规划与路线/未完成功能盘点-2026-12-18.md) §十一「体验残余」行（引用快照）与 §十一.2「已全部交付」行自相矛盾。回写：盘点升 **v1.41**（体验残余行改判已交付并附回执与成因）、收口汇总升 **v1.1**（该行更正标注）。至此 A 类 19 项（无外部阻塞的代码 / 文档待办）**全部完成**——13 个 PR（#233–#248 与本批）全部落地；剩余均为外部阻塞项（真机 / 凭据 / 预发 / 灰度签署）。`docs/04` / `docs/05` 未动。
 
