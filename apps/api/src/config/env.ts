@@ -91,6 +91,15 @@ const envSchema = z.object({
   ),
   // 06 域批次 5（T5.4）：ArkClaw A2A 调用超时（毫秒，默认 120s；之前硬编码 120_000）
   ARKCLAW_A2A_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
+  // P1-14 后续 · A2A 协议版本（ED4 外部问答 v1.0 = SendMessage + artifacts 取答；0.3 = message/send + status.message）
+  ARKCLAW_A2A_PROTOCOL_VERSION: z.enum(['1.0', '0.3']).default('1.0'),
+  // A2A message.role（各实现对取值字符串不一致，规范未统一——以对端实际报文为准，env 可调）
+  ARKCLAW_A2A_ROLE: z.string().trim().min(1).max(40).default('user'),
+  // A2A 鉴权请求头（完整「头名: 值」一行，如 Bearer xxx 或 X-AppKey: yyy；只进 env，不进源码 / 日志）
+  ARKCLAW_A2A_AUTH_HEADER: z.preprocess(
+    (value) => value === '' ? undefined : value,
+    z.string().trim().min(3).max(600).optional()
+  ),
   // ── F11 多平台 Agent 协同（全部 optional：未配置即对应能力 configured=false） ──
   // ── M4-T7 作品文件上传落盘根目录（默认系统临时目录下 storyforge/uploads） ──
   WORK_UPLOADS_DIR: z.string().min(1).default(join(tmpdir(), 'storyforge', 'uploads')),
