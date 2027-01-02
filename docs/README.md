@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v6.16 · 状态：生效（2027-01-02）
+> 版本：v6.17 · 状态：生效（2027-01-02）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -108,6 +108,8 @@
 | **测试与质量** | [测试稳定性专项](./06-测试与质量/测试稳定性专项.md) | 抖动定义、复现率门槛与 CI 策略 |
 
 ## 四、最近变更
+
+- v6.17（2027-01-02）**ArkClaw 通路关闭裁决 + 凭据清单企业版专属登记**：维护人裁决 ArkClaw 通路先关闭、待后续重启——[AI 与 Agent 平台规格闭环规划方案](./03-规划与路线/AI与Agent平台-规格闭环规划方案.md) 升 v1.14（§4.8 TA.2 与 §八 TA.2 ArkClaw 标注「暂缓，重启前不排期」）、[灰度放量计划](./07-上线与运维/灰度放量计划-2026-12-20.md) 升 v1.17（`ARKCLAW` 暂缓评估入批，重启前置一并写明）、[默认关能力发布说明](./07-上线与运维/默认关能力发布说明-2026-12-23.md) 升 v1.10；关闭态由既有 `ARKCLAW` service-only 运行态开关默认关承载（404 `ARKCLAW_DISABLED` / 无外部调用 / 无入口零请求，e2e 已断言），零代码、不改任何默认值。[外部平台凭据清单模板](./07-上线与运维/外部平台凭据清单模板.md) 升 v1.3：ArkClaw 行升**企业版专属口径**（对齐 A2A 客户端已合入的变量全集与平台申请边界）——§二 变量补齐 `ARKCLAW_A2A_PROTOCOL_VERSION`（默认 `1.0`）/ `ARKCLAW_A2A_ROLE` / `ARKCLAW_A2A_AUTH_HEADER` / `ARKCLAW_A2A_TIMEOUT_MS`；§二·一 注明 A2A 公网调用仅 ArkClaw **企业版**开放（个人版 / 轻量版实例只有 Web 控制台 + IM 机器人 + Web 终端，解锁 06 TA.2 属采购决策），apikey 为明文 hex、取自企业版 Claw 实例「配置信息」页签并拼进端点 URL 查询串（`?apikey=…&clawId=…`，`ARKCLAW_A2A_AUTH_HEADER` 留空），端点域名恒为 `apigateway-*.volceapi.com` + `/a2a/jsonrpc`，`ark-` 前缀 key 属方舟模型服务（LLM）勿混填。纯文档，零代码；`docs/04` / `docs/05` 未动。
 
 - v6.16（2027-01-02）[外部平台凭据清单模板](./07-上线与运维/外部平台凭据清单模板.md) 升 v1.2：新增 §二·一「申请与配置指引」——按平台给出**去哪申请 / 最小权限 / 拿到后填哪里**（站点设置加密优先、env 兜底两条通道；ArkClaw 仅 env）与**采购优先级**（先 `AI_OPENAI_*` 解锁剧情 A 与 06 TA.1 / TC.1，再 Coze，其余按 TA.2 排期；开发 / 测试环境恒 Mock 不需要任何凭据）。纯文档，零代码；`docs/04` / `docs/05` 未动。
 
