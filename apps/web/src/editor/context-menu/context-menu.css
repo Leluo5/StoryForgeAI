@@ -182,3 +182,9 @@
   max-height: min(50vh, 360px);
   overflow-y: auto;
 }
+
+/* P1-13 窗口化模式：固定行高（窗口占位与 scrollToIndex 计算都按 36px） */
+.editor-entity-search-list.is-virtual .editor-menu-item {
+  height: 36px;
+  box-sizing: border-box;
+}

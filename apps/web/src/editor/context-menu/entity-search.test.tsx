@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { SelectionCharacterEntry } from '@storyforge/contracts';
@@ -183,12 +183,18 @@ function makeLargeModel(): { model: EntitySearchModel; entries: SelectionCharact
 }
 
 describe('T1.5 120 角色：菜单内搜索定位', () => {
-  it('进入即列全量 120 条，前缀过滤命中 30 个', async () => {
+  it('进入即播报全量 120 命中，DOM 按窗口渲染（P1-13）；前缀过滤命中 30 个', async () => {
     const user = userEvent.setup();
     const { model } = makeLargeModel();
     const { input } = renderSurface(model);
 
-    expect(screen.getAllByRole('option')).toHaveLength(120);
+    // P1-13 窗口化：120 > 阈值 60 时 DOM 只渲染可视窗口 ± overscan（远小于 120 行），
+    // 全量命中信息由 role=status 播报承载（原验收点「列全量 120 条」的读屏等价物）
+    expect(screen.getByRole('status')).toHaveTextContent(entitySearchCountLabel(120));
+    expect(screen.getAllByRole('option').length).toBeLessThanOrEqual(40);
+    expect(screen.getAllByRole('option').length).toBeGreaterThan(0);
+
+    // 前缀过滤命中 30 ≤ 阈值：回到全量渲染
     await user.type(input, '云隐');
     expect(screen.getAllByRole('option')).toHaveLength(30);
     expect(screen.getByRole('status')).toHaveTextContent(entitySearchCountLabel(30));
@@ -238,5 +244,49 @@ describe('T1.5 120 角色：菜单内搜索定位', () => {
     expect(screen.getByRole('status')).toHaveTextContent('未找到匹配角色');
     await user.keyboard('{Enter}');
     expect(onInvoke).not.toHaveBeenCalled();
+  });
+
+  it('P1-13 窗口化：300 命中时 DOM 行数受窗口限制，End 键扩窗到末行并回车打开', async () => {
+    const user = userEvent.setup();
+    const entries = Array.from({ length: 300 }, (_, index) =>
+      character(`角色${String(index + 1).padStart(3, '0')}`, null, [])
+    );
+    const model: EntitySearchModel = {
+      label: '搜索角色',
+      emptyLabel: '未找到匹配角色',
+      parentId: 'character.card',
+      options: characterSearchOptions(entries)
+    };
+    const { onInvoke, input } = renderSurface(model);
+
+    await user.type(input, '角色');
+    const rendered = screen.getAllByRole('option');
+    expect(rendered.length).toBeGreaterThan(0);
+    expect(rendered.length).toBeLessThanOrEqual(40);
+    expect(screen.getByRole('status')).toHaveTextContent(entitySearchCountLabel(300));
+
+    await user.keyboard('{End}');
+    await waitFor(() => {
+      const last = screen.getAllByRole('option').at(-1);
+      expect(last).toHaveAttribute('aria-selected', 'true');
+      expect(last).toHaveTextContent('角色300');
+    });
+    expect(input).toHaveAttribute(
+      'aria-activedescendant',
+      screen.getAllByRole('option').at(-1)!.id
+    );
+
+    await user.keyboard('{Enter}');
+    expect(onInvoke).toHaveBeenCalledWith(
+      expect.objectContaining({ entityId: entries[299]!.id, label: '角色300' })
+    );
+  });
+
+  it('P1-13 阈值以下不窗口化：命中数 ≤ 阈值时全量渲染（小菜单 DOM 与改造前一致）', () => {
+    const { model } = makeModel();
+    renderSurface(model);
+    // makeModel 默认 60 = 阈值：不触发窗口化，全量渲染
+    expect(screen.getAllByRole('option')).toHaveLength(60);
+    expect(screen.getByRole('listbox', { name: '搜索角色' })).not.toHaveClass('is-virtual');
   });
 });
