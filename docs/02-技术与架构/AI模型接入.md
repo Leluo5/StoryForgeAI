@@ -1,7 +1,7 @@
 # 章节、剧情与角色版图真实模型接入
 
-> 版本：v1.3 · 状态：生效（2026-12-19）
-> 变更：v1.3（2026-12-19）新增 §四 4.3 角色版图建图 Provider（M4-T8）：`CHARACTER_MAP_MODEL_PROVIDER` 由 Mock 占位改为真实通道装配，结构化请求（角色 / 关系类型 / 已有版图摘要 + 超长截断）、关系边 schema 校验与非法结果策略、未配置 / 超时 / 限流 / 上游错误回退 Mock 并记录原因；同时修正建图幂等键（在途去重 + 收尾后可重新建图）并在任务查询响应补 `summary` 统计，`generate` 请求 / 响应形状不变。v1.2（2026-12-19）新增 §四 4.2 聊天室推衍 Provider（F6）：复用 `AI_LLM_PROVIDER` / `AI_OPENAI_*` 与既有 OpenAI 兼容客户端，未配置或调用失败回退 Mock 并记录原因，chat-room 端点响应形状不变。v1.1（2026-12-16）新增 §七 FreeCN LLM Router 接入示例（环境变量、同机 / 容器网络、连通与最小对话验证、失败取证）。v1.0（2026-12-16）首版。
+> 版本：v1.4 · 状态：生效（2027-01-02）
+> 变更：v1.4（2027-01-02）新增 §7.5 FreeCN 计费与配额口径登记：FreeCN Router 无现金计费、无单价 / 成本 / 账单模块，「计费规则」仅为免费 token 配额估算（`catalog.json` 的 reset / once / 未知三档）与本地用量统计（`(供应商, 模型, key, 日期)` 粒度、仅 chat 计入 token 配额）——06 TC.1「成本基线」的「单次成本」现金口径在 FreeCN 通路不可得，可实测项为 token 分布与日上限触达。v1.3（2026-12-19）新增 §四 4.3 角色版图建图 Provider（M4-T8）：`CHARACTER_MAP_MODEL_PROVIDER` 由 Mock 占位改为真实通道装配，结构化请求（角色 / 关系类型 / 已有版图摘要 + 超长截断）、关系边 schema 校验与非法结果策略、未配置 / 超时 / 限流 / 上游错误回退 Mock 并记录原因；同时修正建图幂等键（在途去重 + 收尾后可重新建图）并在任务查询响应补 `summary` 统计，`generate` 请求 / 响应形状不变。v1.2（2026-12-19）新增 §四 4.2 聊天室推衍 Provider（F6）：复用 `AI_LLM_PROVIDER` / `AI_OPENAI_*` 与既有 OpenAI 兼容客户端，未配置或调用失败回退 Mock 并记录原因，chat-room 端点响应形状不变。v1.1（2026-12-16）新增 §七 FreeCN LLM Router 接入示例（环境变量、同机 / 容器网络、连通与最小对话验证、失败取证）。v1.0（2026-12-16）首版。
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 类型：技术文档（AI 模型接入）
 > 适用范围：章节 AI 创作（`AI_MODEL_PROVIDER`）、剧情推衍 / 自动建树（`PLOT_MODEL_PROVIDER`）、剧情推衍聊天室（`CHAT_ROOM_LLM_PROVIDER`）与角色版图建图（`CHARACTER_MAP_MODEL_PROVIDER`）的真实模型装配、提示词、超时重试与错误映射
@@ -222,6 +222,41 @@ cat /tmp/freecn-body.json
 ### 7.4 回退提醒
 
 > 【注意】Mock 回退仍生效：`AI_OPENAI_BASE_URL` / `AI_OPENAI_API_KEY` / `AI_OPENAI_MODEL` 任一缺失时，装配层回退 Mock，服务照常启动。若凭据已配置但 router 运行中不可用，章节 / 剧情任务按 `AUTH` / `UPSTREAM` / `TIMEOUT` 重试或标 `failed`，不会静默改走 Mock；聊天室与角色版图建图按 §4.2 / §4.3 回退 Mock 并写 `warn` 日志（响应形状不变）。需要临时回到 Mock 时，把 `AI_LLM_PROVIDER`（章节 / 聊天室）/ `PLOT_LLM_PROVIDER`（剧情）/ `CHARACTER_MAP_LLM_PROVIDER`（角色版图建图）设为 `mock` 并重启 API。
+
+### 7.5 计费与配额口径（FreeCN 侧，2027-01-02 登记）
+
+FreeCN Router **不计算现金费用，也没有单价、成本或账单模块**；其「计费规则」只涉及两件事：如何估计各模型剩余的**免费 token 配额**，以及如何统计本地**用量**。实际是否扣费、是否超额，仍以上游供应商账单为准。本节为口径登记，实现位于 FreeCN 仓库的 `freecnllm/quota.py` / `freecnllm/router.py` / `freecnllm/db.py` / `freecnllm/routes/openai.py`（非本仓文件，不设链接）。对本仓验收的含义：06 方案 TC.1「成本基线」的「单次成本」现金口径在 FreeCN 通路**不可得**，可实测项为 token 分布与日上限触达；配额数字来自内置 `catalog.json` 与本地估算，未必与供应商控制台实时一致，不按金额计价、不精确对账。
+
+**一、配额来源**
+
+- 模型配额来自 `catalog.json` 中每个模型的 `quota` 配置：`type: reset` 按 `period`（`hour` / `day` / `week` / `month`）与 `interval` 周期重置，`amount` 为每周期 token 数；`type: once` 为一次性总量，`expires_at` 到期后失效。
+- 模型没有 `quota` 只有 `free_quota_tokens_per_day` 时按「每日重置」处理；两者都无则视为未知额度。
+- `quota_source`（`official` / `aggregated` / `estimated`）与 `quota_audited_at` 只表示配置来源与审计时间，不参与计算。
+- 供应商级 `quota_default` 由该供应商下自动发现得到的模型继承；供应商 `free_quota.daily_calls` 等字段主要用于展示。
+
+**二、用量如何记录**
+
+- 本地以 `(供应商, 上游原生模型, key, 日期)` 为粒度记录：`prompt_tokens` / `completion_tokens` 取自上游响应 `usage`，总量为两者之和；`requests` 为成功请求次数。
+- 流式请求向上游要求返回 `usage`（`stream_options.include_usage=true`），从 SSE 最后一段解析；上游未提供时 token 按 0 记录。
+- 只有成功响应的 chat 请求写入配额用量表；失败尝试不计 token，但记录失败与冷却状态。
+- 目前只有 `/v1/chat/completions`（流式与非流式）写入配额用量表；`/v1/embeddings` 与 `/v1/images/generations` 只记调用统计，不计入 token 配额。
+- 不拆分 cached / reasoning tokens；上游返回的两个 token 数按原值相加。成功率与延迟另有 `model_stats` 统计，与配额用量分开计算。
+
+**三、额度计算规则**（对每个 `(供应商, 模型, key)` 单独计算，不跨 key 合并）
+
+- **reset 周期额度**：当前周期已用 = 周期内写入的 token 总量；原始剩余 = `amount − 已用`；路由使用的有效剩余 = `max(0, amount × (1 − 周期已过比例) − 已用)`（按时间比例自动扣减）；另算月度累计配额约束，月度剩余为正时与周期有效剩余取较小值。`hour` 周期因用量按天落库，只能用当天用量近似。
+- **once 一次性额度**：剩余 = `max(0, amount − 该 key 累计使用量)`；过期视为不可用；未过期时整体优先级高于 reset，接近到期（30 天内，按 60 天窗口计算紧急度）进一步提高优先级。
+- **未知额度**：展示视为剩余很多，路由排序分按 0 处理并归入「未知额度」档位；`free_aware` 策略中按「等效额度 × 置信度」参与比较，默认 `1,000,000 × 0.5`，可用 `FREECN_UNKNOWN_QUOTA_EQUIVALENT` / `FREECN_UNKNOWN_QUOTA_CONFIDENCE` 调整。
+
+**四、路由如何使用这些数据**
+
+- 额度档位：`0` = 有正的剩余有效额度，`1` = 未知，`2` = 已耗尽或过期，`3` = 已下架（stale）；档位数字较大的排后面。
+- `free_aware` 策略：综合额度价值、健康度、限速负载与探索因子；`quality` 策略：综合模型质量分、健康度、限速负载、探索因子与额度置信度。
+- 调用次数额度（`free_quota_calls_per_day` / 供应商 `daily_calls`）只在管理面板总览展示，不参与路由扣减；路由配额只看 token。RPM / TPM 是限速窗口，不算配额消耗。
+
+**五、面板与接口**
+
+- `GET /api/admin/overview` 的 `quota_overview` 是「启用且未隐藏模型」的按日折算容量估算，只统计今天写入的用量；`GET /api/admin/providers` 每模型含 `quota_status` / `used_tokens` / `quota_calls` / `used_calls`；`GET /api/admin/usage` 按 `(供应商, 模型, key, 日期)` 汇总原始用量；导出的模型配置只有 `free_quota_tokens_per_day`、`quota_source` 等配额信息，没有金额或价格字段。
 
 ## 八、验证与回归
 
