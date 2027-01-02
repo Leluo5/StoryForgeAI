@@ -12,7 +12,10 @@ import {
   type PromoteNovelCharacterInput,
   type PromoteNovelCharacterPreview,
   type PromoteNovelCharacterResult,
-  type PromotionMissingField
+  type PromotionMissingField,
+  type PromoteNovelCharactersBatchInput,
+  type PromoteNovelCharactersBatchItem,
+  type PromoteNovelCharactersBatchResponse
 } from '@storyforge/contracts';
 import { KnowledgeEntryEntity } from '../database/knowledge-entry.entity';
 import { KnowledgeEntryTagEntity } from '../database/knowledge-entry-tag.entity';
@@ -180,6 +183,161 @@ export class NovelCharacterPromoteService {
         tag_scope: tagScope
       };
     });
+  }
+
+  /**
+   * 批量提升（P0-1 前半「批量」）：仅 create 模式 + 服务端默认标签组装。
+   * 逐项复用单提升（每项独立事务，部分成功可保留）；重名候选非空时标 duplicate 跳过——
+   * link_existing / merge 需要人工决策，走单提升接口。
+   * confirm=false 逐项返回预览（字段清单 / 缺失项 / 重名候选 / 已提升链），不落库。
+   */
+  async promoteBatch(
+    authorId: string,
+    novelId: string,
+    input: PromoteNovelCharactersBatchInput
+  ): Promise<PromoteNovelCharactersBatchResponse> {
+    const uniqueIndexes = [...new Set(input.character_indexes)];
+    const results: PromoteNovelCharactersBatchItem[] = [];
+
+    let promoted = 0;
+    let duplicates = 0;
+    let invalid = 0;
+    let failed = 0;
+
+    for (const characterIndex of uniqueIndexes) {
+      // 预览：快照名 / 缺失项 / 重名候选 / 已提升链（越界或快照缺失在此抛出 → invalid）
+      let preview: PromoteNovelCharacterPreview;
+      let previewOk = true;
+      try {
+        const previewResult = await this.promote(authorId, novelId, {
+          character_index: characterIndex,
+          mode: 'create',
+          confirm: false
+        });
+        if (previewResult.status !== 'preview') {
+          throw new Error(`预期 preview，收到 ${previewResult.status}`);
+        }
+        preview = previewResult;
+      } catch (previewError) {
+        // 预览阶段的异常 = 索引越界 / 快照缺失 / 服务端异常
+        invalid += 1;
+        results.push({
+          character_index: characterIndex,
+          status: 'invalid',
+          character_id: null,
+          created: null,
+          name: null,
+          missing_fields: [],
+          candidates: [],
+          error: previewError instanceof Error ? previewError.message : String(previewError)
+        });
+        continue;
+      }
+
+      if (input.confirm !== true) {
+        results.push({
+          character_index: characterIndex,
+          status: 'preview',
+          character_id: preview.current_link?.character_id ?? null,
+          created: null,
+          name: preview.fields.name,
+          missing_fields: preview.missing_fields,
+          candidates: preview.candidates,
+          error: null
+        });
+        continue;
+      }
+
+      try {
+        // 已提升过（幂等）：直接确认，返回 created=false 的提升结果
+        if (preview.current_link !== null) {
+          const done = await this.promote(authorId, novelId, {
+            character_index: characterIndex,
+            mode: 'create',
+            confirm: true
+          });
+          if (done.status !== 'promoted') throw new Error('确认阶段返回非 promoted 状态');
+          promoted += 1;
+          results.push({
+            character_index: characterIndex,
+            status: 'promoted',
+            character_id: done.character_id,
+            created: done.created,
+            name: preview.fields.name,
+            missing_fields: [],
+            candidates: [],
+            error: null
+          });
+          continue;
+        }
+
+        // 重名候选非空：批量不静默建档
+        if (preview.candidates.length > 0) {
+          duplicates += 1;
+          results.push({
+            character_index: characterIndex,
+            status: 'duplicate',
+            character_id: null,
+            created: null,
+            name: preview.fields.name,
+            missing_fields: preview.missing_fields,
+            candidates: preview.candidates,
+            error: null
+          });
+          continue;
+        }
+
+        // 快照必填字段缺失（identity / personality）：无 overrides 补全则标 invalid 不落库
+        const overrides = input.overrides_by_index?.[String(characterIndex)];
+        if (preview.missing_fields.length > 0 && overrides === undefined) {
+          invalid += 1;
+          results.push({
+            character_index: characterIndex,
+            status: 'invalid',
+            character_id: null,
+            created: null,
+            name: preview.fields.name,
+            missing_fields: preview.missing_fields,
+            candidates: [],
+            error: '提升前需补全角色档案必填字段'
+          });
+          continue;
+        }
+
+        const done = await this.promote(authorId, novelId, {
+          character_index: characterIndex,
+          mode: 'create',
+          overrides,
+          confirm: true
+        });
+        if (done.status !== 'promoted') throw new Error('确认阶段返回非 promoted 状态');
+        promoted += 1;
+        results.push({
+          character_index: characterIndex,
+          status: 'promoted',
+          character_id: done.character_id,
+          created: done.created,
+          name: preview.fields.name,
+          missing_fields: [],
+          candidates: [],
+          error: null
+        });
+      } catch (confirmError) {
+        failed += 1;
+        results.push({
+          character_index: characterIndex,
+          status: 'failed',
+          character_id: null,
+          created: null,
+          name: preview.fields.name,
+          missing_fields: preview.missing_fields,
+          candidates: [],
+          error: confirmError instanceof Error ? confirmError.message : String(confirmError)
+        });
+      }
+    }
+
+    return { novel_id: novelId, results, promoted, duplicates, invalid, failed };
   }
 
   private async loadNovel(

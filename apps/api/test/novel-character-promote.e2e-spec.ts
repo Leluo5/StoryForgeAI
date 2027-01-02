@@ -472,4 +472,153 @@ describe('novel character promotion API (real PostgreSQL)', () => {
       confirm: false
     }).expect(404);
   });
+
+  // ── P0-1 前半「批量」：create 模式批量提升（重名候选标 duplicate 留给单提升） ──
+
+  const BATCH_CHARACTER = '批量角色';
+
+  it('批量预览（confirm=false）：逐项返回字段清单与缺失项，不落库', async () => {
+    const novelId = await createNovel({
+      characters: [
+        { name: BATCH_CHARACTER, description: '批量角色甲', relationships: [] },
+        { name: `${BATCH_CHARACTER}乙`, description: '批量角色乙', relationships: [] }
+      ],
+      title: '批量预览小说'
+    });
+
+    const res = await post(`/api/v1/knowledge/novels/${novelId}/characters/promote-batch`, {
+      character_indexes: [0, 1],
+      confirm: false
+    }).expect(200);
+    expect(res.body.data.novel_id).toBe(novelId);
+    expect(res.body.data.results).toHaveLength(2);
+    expect(res.body.data.results[0]).toMatchObject({
+      character_index: 0,
+      status: 'preview',
+      name: BATCH_CHARACTER,
+      character_id: null,
+      error: null
+    });
+    expect(res.body.data.results[0].missing_fields).toContain('identity');
+    expect(res.body.data.promoted).toBe(0);
+
+    // 未落库：novel 快照无 linked_character_id（未提升时字段不存在或为空）
+    const structured = await novelStructured(novelId);
+    for (const character of structured.characters as Array<Record<string, unknown>>) {
+      expect((character.linked_character_id as string | null | undefined) ?? null).toBeNull();
+    }
+  });
+
+  it('批量确认：逐项建档 + 回写链接，计数正确且幂等重跑 created=false', async () => {
+    const novelId = await createNovel({
+      characters: [
+        { name: `${BATCH_CHARACTER}甲`, description: '', relationships: [] },
+        { name: `${BATCH_CHARACTER}乙`, description: '', relationships: [] }
+      ],
+      title: '批量确认小说'
+    });
+
+    const first = await post(`/api/v1/knowledge/novels/${novelId}/characters/promote-batch`, {
+      character_indexes: [0, 1],
+      overrides_by_index: { '0': OVERRIDES, '1': OVERRIDES },
+      confirm: true
+    }).expect(200);
+    expect(first.body.data.promoted).toBe(2);
+    expect(first.body.data.duplicates).toBe(0);
+    for (const result of first.body.data.results) {
+      expect(result.status).toBe('promoted');
+      expect(result.created).toBe(true);
+      expect(result.character_id).not.toBeNull();
+    }
+
+    // novel 快照回写链接
+    const structured = await novelStructured(novelId);
+    for (const character of structured.characters as Array<Record<string, unknown>>) {
+      expect(character.linked_character_id).not.toBeNull();
+      expect(typeof character.promoted_at).toBe('string');
+    }
+
+    // 幂等重跑：created=false，仍计 promoted
+    const replay = await post(`/api/v1/knowledge/novels/${novelId}/characters/promote-batch`, {
+      character_indexes: [0, 1],
+      confirm: true
+    }).expect(200);
+    expect(replay.body.data.promoted).toBe(2);
+    for (const result of replay.body.data.results) {
+      expect(result.status).toBe('promoted');
+      expect(result.created).toBe(false);
+    }
+  });
+
+  it('批量确认：重名候选标 duplicate 跳过（不静默建档），其余正常提升', async () => {
+    // 先手工提升「林远」为档案，批量再提同一名字 → 命中重名候选
+    const novelId = await createNovel({ title: '批量重名小说' });
+    const single = await post(`/api/v1/knowledge/novels/${novelId}/characters/promote`, {
+      name: '林远',
+      mode: 'create',
+      overrides: OVERRIDES,
+      confirm: true
+    }).expect(200);
+    expect(single.body.data.status).toBe('promoted');
+
+    // 新小说同含「林远」与「批量新角色」：提升前者 → duplicate；后者 → promoted
+    const novel2 = await createNovel({
+      characters: [
+        { name: '林远', description: '同名角色', relationships: [] },
+        { name: `${BATCH_CHARACTER}新`, description: '', relationships: [] }
+      ],
+      title: '批量重名小说二'
+    });
+    const res = await post(`/api/v1/knowledge/novels/${novel2}/characters/promote-batch`, {
+      character_indexes: [0, 1],
+      overrides_by_index: { '1': OVERRIDES },
+      confirm: true
+    }).expect(200);
+    const results = res.body.data.results as Array<{
+      character_index: number;
+      status: string;
+      character_id: string | null;
+      created: boolean | null;
+      candidates: Array<{ character_id: string; title: string; name: string; matched_on: string }>;
+      error: string | null;
+    }>;
+    const byIndex = new Map(results.map((item) => [item.character_index, item]));
+    expect(byIndex.get(0)).toMatchObject({ status: 'duplicate', character_id: null });
+    expect(byIndex.get(0)!.candidates.length).toBeGreaterThan(0);
+    expect(byIndex.get(1)).toMatchObject({ status: 'promoted', created: true });
+    expect(res.body.data.duplicates).toBe(1);
+    expect(res.body.data.promoted).toBe(1);
+    expect(res.body.data.duplicates).toBe(1);
+    expect(res.body.data.promoted).toBe(1);
+  });
+
+  it('批量确认：越界索引标 invalid 不中断其余项；重复索引 422', async () => {
+    const novelId = await createNovel({
+      characters: [{ name: `${BATCH_CHARACTER}独`, description: '', relationships: [] }],
+      title: '批量越界小说'
+    });
+    const res = await post(`/api/v1/knowledge/novels/${novelId}/characters/promote-batch`, {
+      character_indexes: [0, 9],
+      overrides_by_index: { '0': OVERRIDES },
+      confirm: true
+    }).expect(200);
+    const results = res.body.data.results as Array<{ status: string; error: string | null }>;
+    const byStatus = new Map(results.map((item) => [item.status, item]));
+    expect(byStatus.get('promoted')).toBeDefined();
+    expect(byStatus.get('invalid')!.error).toContain('角色快照不存在');
+    expect(res.body.data.promoted).toBe(1);
+    expect(res.body.data.invalid).toBe(1);
+
+    await post(`/api/v1/knowledge/novels/${novelId}/characters/promote-batch`, {
+      character_indexes: [0, 0]
+    }).expect(422);
+  });
+
+  it('批量端点要求会话（401）', async () => {
+    const novelId = await createNovel({ title: '批量未登录小说' });
+    await request(app.getHttpServer())
+      .post(`/api/v1/knowledge/novels/${novelId}/characters/promote-batch`)
+      .send({ character_indexes: [0] })
+      .expect(401);
+  });
 });

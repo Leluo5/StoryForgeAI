@@ -174,6 +174,54 @@ export const promoteNovelCharacterResultSchema = z.object({
 });
 export type PromoteNovelCharacterResult = z.infer<typeof promoteNovelCharacterResultSchema>;
 
+// ───────────────────────────── 批量提升（P0-1 前半「批量」） ─────────────────────────────
+
+/**
+ * 批量提升请求：仅 create 模式 + 服务端默认标签组装。
+ * link_existing / merge 需要逐项人工决策，走单提升接口（重名候选在批量结果里标 duplicate 留给人工）。
+ * confirm=false（默认）逐项返回预览（字段清单 / 缺失项 / 重名候选）；confirm=true 才逐项落库。
+ * 快照普遍缺 identity / personality——批量确认必须经 `overrides_by_index` 逐项补全
+ * 必填字段，缺补的项标 invalid（error = 提升前需补全角色档案必填字段）不落库。
+ */
+export const promoteNovelCharactersBatchRequestSchema = z
+  .object({
+    character_indexes: z.array(z.number().int().nonnegative()).min(1).max(50),
+    /** 按索引补全必填字段（键为字符串化的 character_index）；与单提升 overrides 同构 */
+    overrides_by_index: z.record(z.string(), characterPromotionOverridesSchema).optional(),
+    confirm: z.boolean().default(false)
+  })
+  .strict()
+  .refine((value) => new Set(value.character_indexes).size === value.character_indexes.length, {
+    message: 'character_indexes 存在重复',
+    path: ['character_indexes']
+  });
+export type PromoteNovelCharactersBatchRequest = z.infer<typeof promoteNovelCharactersBatchRequestSchema>;
+/** 调用侧入参：confirm 有默认值，可省略 */
+export type PromoteNovelCharactersBatchInput = z.input<typeof promoteNovelCharactersBatchRequestSchema>;
+
+/** 批量单项结果：invalid（索引越界 / 快照缺失）、failed（服务端异常）带 error 说明 */
+export const promoteNovelCharactersBatchItemSchema = z.object({
+  character_index: z.number().int().nonnegative(),
+  status: z.enum(['preview', 'promoted', 'duplicate', 'invalid', 'failed']),
+  character_id: id.nullable(),
+  created: z.boolean().nullable(),
+  name: z.string().max(200).nullable(),
+  missing_fields: z.array(promotionMissingFieldSchema),
+  candidates: z.array(promoteNovelCharacterCandidateSchema),
+  error: z.string().nullable()
+});
+export type PromoteNovelCharactersBatchItem = z.infer<typeof promoteNovelCharactersBatchItemSchema>;
+
+export const promoteNovelCharactersBatchResponseSchema = z.object({
+  novel_id: id,
+  results: z.array(promoteNovelCharactersBatchItemSchema),
+  promoted: z.number().int().nonnegative(),
+  duplicates: z.number().int().nonnegative(),
+  invalid: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative()
+});
+export type PromoteNovelCharactersBatchResponse = z.infer<typeof promoteNovelCharactersBatchResponseSchema>;
+
 // ───────────────────────────── 流程 B：出场建档 ─────────────────────────────
 
 /**
