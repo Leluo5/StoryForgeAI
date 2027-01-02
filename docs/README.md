@@ -1,6 +1,6 @@
 # StoryForgeAI · 文档中心
 
-> 版本：v6.14 · 状态：生效（2027-01-02）
+> 版本：v6.15 · 状态：生效（2027-01-02）
 > 项目：StoryForgeAI —— 专业小说 AI 写作软件
 > 技术栈：NestJS 11 / TypeScript 5.8 / TypeORM 0.3 / React 19 / Vite 6 / ProseMirror + PostgreSQL 16（pgvector）/ Redis 7 + BullMQ / Zod 3 / Node.js 22 / pnpm 10
 
@@ -108,6 +108,8 @@
 | **测试与质量** | [测试稳定性专项](./06-测试与质量/测试稳定性专项.md) | 抖动定义、复现率门槛与 CI 策略 |
 
 ## 四、最近变更
+
+- v6.15（2027-01-02）env 模板补登记四个 `AI_*_RETENTION_*` 键（收口 06 T0.4 ② 登记过的缺口，纯模板 + 文档改动）：[.env.example](../.env.example) 与 [infra/release.env.example](../infra/release.env.example) 新增「AI 任务保留清理」注释段——`AI_TASK_EVENTS_RETENTION_DAYS=90` / `AI_TASK_RETENTION_DAYS=180` / `AI_RETENTION_BATCH_SIZE=5000` / `AI_RETENTION_PER_RUN_LIMIT=100000`，含入口说明（`pnpm --filter @storyforge/api exec ts-node src/ai/retention.script.ts`，部署者 cron 包裹；该清理无 npm script，与 `cleanup:collab` 形态不同）；`0` 语义严格按代码头注（仅单轮上限 `0` 或负数 = 本轮不执行，保留天数键不断言）。**部署手册欠账同批补齐**：[环境与依赖部署手册](./07-上线与运维/环境与依赖部署手册.md) 升 v1.13——§4.3 变量表补四键（使用方：清理脚本 `retention.script.ts`）与脚本入口说明（06 批次 5 交付时未同步）。[外部平台凭据清单模板](./07-上线与运维/外部平台凭据清单模板.md) 升 v1.1（§三 登记改判已补，含义列按代码头注修正）。纯模板 + 文档改动，零代码；`docs/04` / `docs/05` 未动。
 
 - v6.14（2027-01-02）修正文档树编号重复：`docs/04-测试与质量/` 更名 `docs/06-测试与质量/`（git mv，回归建仓以来一直空缺的 06 编号，消除与 `04-功能交付档案` 的 04 重复；堆叠于 v6.13 归档批之上）。起因：`04-功能交付档案` 为 2026-11-11 建仓初代的原始编号，2026-12-20 新增测试稳定性专项时误用了 04，此后 06 一直空缺且 [目录结构](./02-技术与架构/目录结构.md) 的 docs 树漏登该目录。同步：全仓 21 处旧路径引用改指新路径（文档中心 / AGENTS.md「改测试」行 / 未完成功能盘点 / 复跑环境与命令清单 / 收口汇总（已归档）/ 文档全量盘点（已归档）/ 小说AI改造路线图 / 历史变更记录 / BUG-2027-0101-01 报告 / superpowers 历史方案等）；[目录结构](./02-技术与架构/目录结构.md) 升 v2.5 补登 `06-测试与质量/`；AGENTS.md 升 v1.1 修正路径。**维护人同批裁决**：目录内 `P5-T5b命令面板验收报告.md` 按内容归位 [05-测试与验收报告](./05-测试与验收报告/P5-T5b命令面板验收报告.md)（2026-11-15 的验收留痕；superpowers 历史方案的三处引用同步改指新路径）。纯文档 PR，CI 为跳过式绿灯；`docs/04-功能交付档案` 未动。
 
